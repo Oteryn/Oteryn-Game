@@ -140,6 +140,7 @@ fn check_weapon_skill_damage(name: &str, aimed: bool, immune: Option<&str>) {
                 revision: binding.equipment_revision,
                 combat_mode: Some(CombatMode::Attack),
                 items: vec![EquippedItem {
+                    wear: None,
                     slot: if name == "Shield Slam" { 6 } else { 5 },
                     item_instance_id: [2; 16],
                     state_revision: 1,

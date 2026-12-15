@@ -1449,6 +1449,7 @@ mod tests {
             revision: 1,
             combat_mode: None,
             items: vec![EquippedItem {
+                wear: None,
                 slot: 5,
                 item_instance_id: [2; 16],
                 tier: 0,

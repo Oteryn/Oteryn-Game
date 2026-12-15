@@ -633,7 +633,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return super::park_step(busy);
             }
         };
-        let (permit, mut runtime, states, objects, field_pass) = loop {
+        let (permit, mut runtime, mut states, objects, field_pass) = loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
                 CheckoutOutcome::Acquired(permit) => permit,
                 CheckoutOutcome::Busy(_)
@@ -798,6 +798,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (StepOutcome::rejected(), None);
         }
+        states.settle_wear_before_movement(
+            &mut runtime,
+            self.movement_cells(),
+            actor,
+            session,
+            now,
+        );
         let cardinal = match direction {
             StepDirection::North => CardinalStep::North,
             StepDirection::East => CardinalStep::East,

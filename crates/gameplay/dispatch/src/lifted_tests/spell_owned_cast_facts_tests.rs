@@ -69,6 +69,7 @@ fn crystal_equipment_weapon_skill_cast_reads_intrinsic_attack() {
         revision: binding.equipment_revision,
         combat_mode: Some(CombatMode::Attack),
         items: vec![EquippedItem {
+            wear: None,
             slot: 5,
             item_instance_id: [2; 16],
             tier: 0,
@@ -159,6 +160,7 @@ fn crystal_equipment_ethereal_cast_uses_qualified_projectile_element() {
         .item_policy_for_source_id(763)
         .expect("Flaming Arrow");
     let equip = |slot, key: &str, revision: &str| EquippedItem {
+        wear: None,
         slot,
         item_instance_id: [slot; 16],
         tier: 0,

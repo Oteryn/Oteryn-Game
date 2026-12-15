@@ -95,8 +95,7 @@ async fn exercise(h: &Harness, check_clocks: bool) -> TestResult {
             item,
             ItemClock {
                 at_ms: 31,
-                pending: None,
-            },
+                pending: None, ..Default::default() },
         );
         timed
             .imbuement_clocks()

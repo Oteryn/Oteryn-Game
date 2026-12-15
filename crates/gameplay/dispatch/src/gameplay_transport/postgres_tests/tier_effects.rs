@@ -83,6 +83,7 @@ async fn scenario(admin: String) -> TestResult {
             revision: 1,
             combat_mode: None,
             items: vec![EquippedItem {
+                wear: None,
                 slot: 3,
                 tier: 10,
                 item_instance_id: id(71),

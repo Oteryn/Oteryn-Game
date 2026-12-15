@@ -272,7 +272,9 @@ fn peer_scenario(change: PeerChange) -> TestResult {
                     let mut states = owner.states.spell_states.lock().await;
                     states.get_mut(&runtime, dependencies.actor, dependencies.admitted.game_session_id)
                         .ok_or("peer spell state")?
-                        .install_equipped_invisibility(true);
+                        .install_equipped_invisibility(vec![[1;16]]);
+ states.get_mut(&runtime, dependencies.actor, dependencies.admitted.game_session_id)
+                        .ok_or("peer spell state")?.install_equipped_wear(vec![crate::spell::cast::EquippedWear::new([1;16], 0, u64::MAX, Default::default())]);
                 }
                 barrier.1.notify_one();
                 let during = projected.await.map_err(debug)?;

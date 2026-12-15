@@ -60,8 +60,7 @@ pub(super) async fn exercise(
             id(100),
             ItemClock {
                 at_ms: 0,
-                pending: Some((request, 1)),
-            },
+                pending: Some((request, 1)), ..Default::default() },
         );
     let before: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_timed_state_writes")
         .fetch_one(&h.pool)
@@ -152,7 +151,7 @@ pub(super) async fn exercise_refusal(
             conflicting.binding = [2; 32];
             owner.states.timed_items.sessions.lock().await.entry(session).or_default().items.insert(
                 item,
-                ItemClock { at_ms: 0, pending: Some((conflicting, 1)) },
+                ItemClock { at_ms: 0, pending: Some((conflicting, 1)), ..Default::default() },
             );
             drop(permit);
             assert!(owner.stop_timed_actor(actor, session).await);

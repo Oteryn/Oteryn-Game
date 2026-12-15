@@ -10,6 +10,113 @@ use crate::foundation::{ExactActorRef, GameSessionId};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
+use crate::durability::character_equipment::EquippedItem;
+use crate::spell::cast::EquippedWear;
+use oteryn_gameplay_domain::domain::timed_item::TIMEDITEM0B_RL_02_AMBIGUOUS_BOUND_MS;
+use std::collections::HashMap;
+pub(super) fn clock_ms(owner: &super::ComposedFreshAdmission<'_, '_, '_>) -> u64 {
+    owner.owner_now().get() / 1_000
+}
+
+fn track_item<'a>(
+    items: &'a mut HashMap<[u8; 16], ItemClock>,
+    item: &EquippedItem,
+    session: GameSessionId,
+    now: u64,
+    root: &crate::durability::DurabilityRoot,
+    full_ms: u64,
+) -> &'a mut ItemClock {
+    let placement = item.wear.map(|wear| wear.placement);
+    let lane = items.entry(item.item_instance_id).or_default();
+    if lane.deadline_ms.is_none() && lane.pending.is_none() && !lane.retired
+        || lane.placement != placement
+    {
+        let at_ms = item
+            .wear
+            .filter(|wear| wear.placement_session.as_ref() == Some(session.as_bytes()))
+            .and_then(|wear| root.equipment_placement_age_ms(wear))
+            .map_or(now, |age| now.saturating_sub(age));
+        let remaining = item
+            .wear
+            .and_then(|wear| wear.stored_remaining_ms)
+            .unwrap_or(Some(full_ms));
+        *lane = ItemClock {
+            placement,
+            started_at_ms: at_ms,
+            deadline_ms: remaining.map(|ms| at_ms.saturating_add(ms)),
+            at_ms,
+            ..ItemClock::default()
+        };
+    }
+    lane
+}
+
+impl ItemClock {
+    pub(super) fn begin_pending(&mut self, request: TimedRequest, debit_at: u64, now_ms: u64) {
+        self.pending = Some((request, debit_at));
+        self.pending_until_ms.store(
+            now_ms.saturating_add(TIMEDITEM0B_RL_02_AMBIGUOUS_BOUND_MS),
+            std::sync::atomic::Ordering::Release,
+        );
+    }
+
+    pub(super) fn clear_pending(&mut self) {
+        self.pending = None;
+        self.pending_until_ms
+            .store(0, std::sync::atomic::Ordering::Release);
+    }
+
+    fn qualified_wear(&self, item: [u8; 16]) -> Option<EquippedWear> {
+        Some(EquippedWear::new(
+            item,
+            self.started_at_ms,
+            self.deadline_ms?,
+            self.pending_until_ms.clone(),
+        ))
+    }
+}
+
+impl super::ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn prepare_equipped_wear(
+        &self,
+        session: GameSessionId,
+        equipment: &EquipmentSnapshot,
+        native: &crate::content::native_gameplay::NativeGameplayState,
+    ) -> Option<Vec<EquippedWear>> {
+        let timed = equipment
+            .items
+            .iter()
+            .filter_map(|item| {
+                Some((
+                    item,
+                    facts(native, &item.definition)?.0.full.remaining_ms()?,
+                ))
+            })
+            .collect::<Vec<_>>();
+        let now = clock_ms(self);
+        let mut clocks = self.states.timed_items.sessions.try_lock().ok()?;
+        let clock = if timed.is_empty() {
+            let Some(clock) = clocks.get_mut(&session) else {
+                return Some(Vec::new());
+            };
+            clock
+        } else {
+            clocks.entry(session).or_default()
+        };
+        let wear = timed
+            .into_iter()
+            .filter_map(|(item, full)| {
+                let lane = track_item(&mut clock.items, item, session, now, self.root, full);
+                if lane.retired {
+                    None
+                } else {
+                    lane.qualified_wear(item.item_instance_id)
+                }
+            })
+            .collect();
+        Some(wear)
+    }
+}
 #[derive(Debug)]
 pub(super) enum ClockCheckpointError {
     Equipment(EquipmentError),
@@ -215,7 +322,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn tick_timed_items(&self) {
-        let now = u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let now = clock_ms(self);
         use std::sync::atomic::Ordering;
         let next = &self.states.timed_items.next_tick_ms;
         if now < next.load(Ordering::Relaxed) {
@@ -424,7 +531,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             return Err(error);
         }
         let equipment = equipment?;
-        let now = u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let now = clock_ms(self);
         let Some(mut active_mana_shield) =
             super::equipment_move::equipment_effects_owner::equipped_mana_shield(
                 &equipment, native,
@@ -464,31 +571,38 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Err(error @ TimedWriteError::Unavailable(_)) => return Err(error.into()),
-                    Ok(_) | Err(_) => lane.pending = None,
+                    Ok(_) | Err(_) => lane.clear_pending(),
                 }
                 retired_equipment = true;
             }
         }
         clock.refresh_equipment = retired_equipment;
         if !house {
-            clock.items.retain(|id, _| held.contains(id));
+            clock
+                .items
+                .retain(|id, lane| held.contains(id) || lane.retired);
         }
         let mut proficiency_equipment = equipment.clone();
         let mut retired_items = HashSet::new();
+        let regeneration = super::equipment_move::equipment_effects_owner::equipped_regeneration(
+            &equipment, native,
+        )
+        .ok_or_else(|| ClockCheckpointError::rejected("worn regeneration"))?;
         for item in equipment.items {
             let Some((definition, target)) = facts(native, &item.definition) else {
                 continue;
             };
-            if definition.full.remaining_ms().is_none() {
+            let Some(full) = definition.full.remaining_ms() else {
+                continue;
+            };
+            let lane = track_item(&mut clock.items, &item, session, now, self.root, full);
+            lane.regeneration = regeneration
+                .iter()
+                .find(|r| r.item == item.item_instance_id)
+                .copied();
+            if lane.retired {
                 continue;
             }
-            let lane = clock
-                .items
-                .entry(item.item_instance_id)
-                .or_insert(ItemClock {
-                    at_ms: now,
-                    pending: None,
-                });
             if lane.pending.is_none() {
                 let elapsed = now.saturating_sub(lane.at_ms);
                 if elapsed == 0 {
@@ -536,7 +650,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 id[8] = (id[8] & 63) | 0x80;
                 let mut event = id;
                 event[15] ^= 1;
-                lane.pending = Some((
+                lane.begin_pending(
                     TimedRequest {
                         transaction_id: id,
                         content_digest: native.source_digest(),
@@ -550,7 +664,8 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
                     },
                     now,
-                ));
+                    now,
+                );
             }
             let Some((request, at)) = lane.pending.clone() else {
                 continue;
@@ -574,20 +689,83 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     clock.refresh_equipment |= result.retired;
                     if result.retired {
                         retired_items.insert(item.item_instance_id);
+                        lane.retired = true;
                     }
                     lane.at_ms = at;
-                    lane.pending = None;
+                    lane.clear_pending();
                 }
                 // A distinct command changed the revision. No old elapsed time may be applied
                 // to its successor lifetime; reload from that committed row.
                 Err(error @ TimedWriteError::Unavailable(_)) => return Err(error.into()),
                 Ok(_) | Err(_) => {
                     lane.at_ms = now;
-                    lane.pending = None;
+                    lane.clear_pending();
                 }
             }
         }
+        let wear: Vec<_> = clock
+            .items
+            .iter()
+            .filter_map(|(id, lane)| lane.qualified_wear(*id))
+            .collect();
+        let retired: Vec<_> = clock
+            .items
+            .iter()
+            .filter_map(|(id, lane)| lane.retired.then_some((*id, lane.regeneration)))
+            .collect();
         drop(clocks);
+        if !wear.is_empty() || !retired.is_empty() {
+            let mut runtime = self.runtime.lock().await;
+            let in_pz = house
+                || super::actor_spell::qualified_protection_zone(
+                    &mut runtime,
+                    self.movement_cells(),
+                    actor,
+                ) != Some(false);
+            let mut states = self.states.spell_states.lock().await;
+            let available = if house {
+                runtime
+                    .assert_house_actor_spell_unreserved(actor, session)
+                    .is_ok()
+            } else {
+                runtime.assert_actor_spell_unreserved(actor).is_ok()
+            };
+            if !available || states.has_pending_spell_commit(actor, session) {
+                return Err(ClockCheckpointError::rejected("pending worn effects"));
+            }
+            let state = if house {
+                states.house_equipment_state_mut(&runtime, actor, session, item_fence)
+            } else {
+                states.get_mut(&runtime, actor, session)
+            };
+            if let Some(state) = state {
+                let mut clocks = self
+                    .states
+                    .timed_items
+                    .sessions
+                    .try_lock()
+                    .map_err(|_| ClockCheckpointError::rejected("worn clock busy"))?;
+                let clock = clocks
+                    .get_mut(&session)
+                    .ok_or_else(|| ClockCheckpointError::rejected("worn session"))?;
+                let mut regeneration = regeneration;
+                for (id, source) in &retired {
+                    let Some(source) = source else {
+                        continue;
+                    };
+                    if !regeneration.iter().any(|w| w.item == *id) {
+                        regeneration.push(*source);
+                    }
+                }
+                state.install_equipped_regeneration(regeneration);
+                state.install_equipped_wear(wear);
+                state.settle_equipped_wear(now, in_pz);
+                for (id, _) in retired {
+                    state.retire_worn_effect(id);
+                    clock.items.remove(&id);
+                }
+            }
+        }
         if house {
             // Expiry can change the resident's equipment and every derived effect.
             if !retired_equipment && !refresh_move {
@@ -609,7 +787,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .get_mut(&session)
             {
-                clock.items.retain(|id, _| held.contains(id));
+                clock
+                    .items
+                    .retain(|id, lane| held.contains(id) || lane.retired);
                 clock.refresh_equipment = false;
                 clock.equipment_move_refresh_pending = false;
             }
