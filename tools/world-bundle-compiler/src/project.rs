@@ -99,6 +99,14 @@ pub struct SpawnPoint {
     pub respawn_ms: u32,
     pub boss_policy: Option<spawn::BossPolicy>,
     pub weight: Option<NonZeroU32>,
+    /// Unmarked legacy placements retain their creature-level eligibility.
+    pub owner: Option<SpawnOwner>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum SpawnOwner {
+    World,
+    Encounter,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -302,6 +310,7 @@ struct PointRecord {
     #[serde(default)]
     boss_policy: Option<spawn::BossPolicy>,
     weight: Option<NonZeroU32>,
+    owner: Option<SpawnOwner>,
 }
 
 #[derive(Deserialize)]
@@ -390,6 +399,7 @@ impl Families {
                     respawn_ms: point.respawn_ms,
                     boss_policy: point.boss_policy,
                     weight: point.weight,
+                    owner: point.owner,
                 });
             }
             self.spawns.push(SpawnSource {

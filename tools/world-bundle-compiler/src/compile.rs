@@ -438,12 +438,14 @@ fn family_facts(input: &Input<'_>, resolver: &dyn KeyResolver) -> Result<Facts, 
     cell_facts(input, resolver, &wanted)
 }
 
-/// The cells of every spawn point.
+/// Only World placements need cell facts.
 fn spawn_cells(families: &Families) -> BTreeSet<LegacyPosition> {
     families
         .spawns
         .iter()
-        .flat_map(|source| source.points.iter().map(|point| point.cell))
+        .flat_map(|source| &source.points)
+        .filter(|point| point.owner != Some(crate::project::SpawnOwner::Encounter))
+        .map(|point| point.cell)
         .collect()
 }
 
@@ -505,11 +507,23 @@ fn spawns_with(
         }
         let mut points = Vec::with_capacity(source.points.len());
         for point in &source.points {
+            use crate::project::SpawnOwner;
+            if point.owner == Some(SpawnOwner::Encounter) {
+                report.dropped.push(DroppedPoint {
+                    source: source.key.clone(),
+                    creature: point.creature.clone(),
+                    cell: point.cell,
+                    reason: SpawnReason::EncounterBound,
+                });
+                continue;
+            }
+            let encounter_bound =
+                |creature: &CreatureFacts| point.owner.is_none() && creature.encounter_bound;
             if point.weight.is_some()
                 && families
                     .creatures
                     .get(&point.creature)
-                    .is_none_or(|creature| creature.boss || creature.encounter_bound)
+                    .is_none_or(|creature| creature.boss || encounter_bound(creature))
             {
                 return Err(Error::Format(format!(
                     "weighted spawn {} requires an ordinary creature: {}",
@@ -518,7 +532,7 @@ fn spawns_with(
             }
             if let Some(creature) = families.creatures.get(&point.creature)
                 && point.boss_policy.is_some()
-                && (!creature.boss || creature.encounter_bound)
+                && (!creature.boss || encounter_bound(creature))
             {
                 return Err(Error::Format(
                     "boss policy requires an open-world boss".into(),
@@ -542,7 +556,7 @@ fn spawns_with(
                         "boss spawn requires a scheduling policy".into(),
                     ));
                 }
-                Some(creature) if creature.encounter_bound => Some(SpawnReason::EncounterBound),
+                Some(creature) if encounter_bound(creature) => Some(SpawnReason::EncounterBound),
                 Some(creature) => {
                     let cell = facts.get(&point.cell).copied().unwrap_or_default();
                     let reason = if !input.world.contains(x, y, native_floor(z)?) {
@@ -1632,6 +1646,63 @@ mod weighted_spawn_tests {
         assert_eq!(points[1].direction, spawn::Direction::East);
         assert_eq!(points[1].respawn_ms, 5000);
         assert_eq!(spawn::decode(&spawn::encode(&table), &input.world)?, table);
+        Ok(())
+    }
+    #[test]
+    fn explicit_spawn_owner_precedes_creature_encounters() -> Result<(), Error> {
+        let mut families = Families::default();
+        families.add_spawns(br#"{
+            "family":"Spawn.Source",
+            "coordinate_frame":"global-target-2026-09-27",
+            "records":[{"declaration":{
+                "identity":{"key":"test:weighted"},
+                "centre":{"floor":7,"x":1,"y":1},
+                "points":[
+                    {"cell":{"floor":7,"x":1,"y":1},"creature":"rat","direction":"north","respawn_ms":2000,"owner":"World"},
+                    {"cell":{"floor":7,"x":1,"y":1},"creature":"rat","direction":"east","respawn_ms":5000,"owner":"Encounter","weight":3}
+                ]
+            }}]
+        }"#)?;
+        families.creatures.insert(
+            "rat".into(),
+            CreatureFacts {
+                period: "All".into(),
+                boss: false,
+                encounter_bound: true,
+            },
+        );
+        let input = Input {
+            regions: &[],
+            palette: &[],
+            identity: Identity {
+                min_runtime_version: "4".into(),
+                ..Identity::default()
+            },
+            world: Extent {
+                min_x: 0,
+                min_y: 0,
+                max_x: 2,
+                max_y: 2,
+                floors: vec![-7],
+            },
+            build_class: BuildClass::NonProduction,
+            draft_areas: Vec::new(),
+            families: &families,
+        };
+        let facts = Facts::from([(
+            (1, 1, 7),
+            CellFacts {
+                tile: true,
+                ground: Some(true),
+                ..CellFacts::default()
+            },
+        )]);
+        let (table, report) =
+            spawns_with(&input, &crate::resolve::Registry::default(), Some(&facts))?;
+        assert_eq!(report.dropped.len(), 1);
+        assert_eq!(report.dropped[0].reason, SpawnReason::EncounterBound);
+        assert_eq!(table.sources[0].points.len(), 1);
+        assert_eq!(table.sources[0].points[0].weight, None);
         Ok(())
     }
 }

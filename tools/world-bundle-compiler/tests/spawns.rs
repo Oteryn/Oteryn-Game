@@ -125,6 +125,7 @@ fn creature(period: &str, boss: bool, encounter_bound: bool) -> CreatureFacts {
 fn point(creature: &str, x: u16) -> SpawnPoint {
     SpawnPoint {
         weight: None,
+        owner: None,
         creature: format!("oteryn:creature.{creature}"),
         cell: (x, 1, 7),
         direction: Direction::South,
