@@ -443,7 +443,8 @@ impl PlayerBatchPreflight {
     }
 
     // Only the compositor below calls this, after the unchanged exclusive owner borrow
-    // has validated every index. Publish the advisory receipts after all successors are installed.
+    // has validated every index. Publish the advisory receipts after all successors are
+    // installed; lock updates then use those same owned books.
     fn install(
         mut self,
         runtime: &ChannelRuntimeV1,
@@ -456,16 +457,6 @@ impl PlayerBatchPreflight {
                 .iter()
                 .any(|(a, s, _)| a == actor && s == session)
         });
-        if let Some(now) = self.batch.now_us {
-            for (actor, session, aggression) in self.pvp_locks {
-                let lock = super::super::pvp_live::lock_mut(states, actor, session);
-                lock.on_pvp_hit(now);
-                if aggression {
-                    lock.on_aggression(now);
-                }
-                super::super::pvp_live::publish_imbuement_fight(states, actor, session, now);
-            }
-        }
         for replacement in &mut self.replacements {
             std::mem::swap(
                 &mut states.actors[replacement.index].2,
@@ -480,6 +471,12 @@ impl PlayerBatchPreflight {
                 &replacement.before,
                 &states.actors[replacement.index].2,
             );
+        }
+        if let Some(now) = self.batch.now_us {
+            for (actor, session, aggression) in self.pvp_locks {
+                super::super::pvp_live::record_hit(states, actor, session, now, aggression);
+                super::super::pvp_live::publish_imbuement_fight(states, actor, session, now);
+            }
         }
         self.batch
     }
@@ -1403,6 +1400,7 @@ pub(in crate::gameplay_transport) fn commit_due_batch(
     if receipt.applied
         && let Some(children) = children
     {
+        states.analyser_spell_charms(runtime, batch, &receipt, &children.damage);
         for (actor, until) in &children.fatal_holds {
             states
                 .monster_melee

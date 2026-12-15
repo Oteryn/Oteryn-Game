@@ -39,8 +39,46 @@ enum Checkpoint {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Advance {
+    Running,
+    Stopped,
+    StopDeferred,
+}
+
+impl Advance {
+    fn from_running(running: bool) -> Self {
+        if running {
+            Self::Running
+        } else {
+            Self::Stopped
+        }
+    }
+
+    fn after_commit_failure(
+        error: &crate::durability::DurabilityError,
+        stop: bool,
+    ) -> Option<Self> {
+        let progress = if stop {
+            Self::StopDeferred
+        } else {
+            Self::Running
+        };
+        defer_exercise_commit(error).then_some(progress)
+    }
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) struct ExerciseCommitBarrier {
+    pub reached: tokio::sync::Notify,
+    pub resume: tokio::sync::Notify,
+    pub release_before_reply: bool,
+}
+
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static EXERCISE_COMMIT_BARRIER:
+        (std::cell::Cell<u32>, Arc<ExerciseCommitBarrier>);
     pub(in crate::gameplay_transport) static EXERCISE_READBACK_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
@@ -79,6 +117,21 @@ fn occurrence() -> Option<BuildOccurrence> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn has_exercise_run(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+    ) -> bool {
+        self.states
+            .training
+            .sessions
+            .lock()
+            .await
+            .get(&session)
+            .and_then(|state| state.exercise.as_ref())
+            .is_some_and(|run| run.actor == actor)
+    }
+
     /// Cadence and every actor-end save share the same pending checkpoint/reconciliation owner.
     pub(in crate::gameplay_transport) async fn training_before_save(
         &self,
@@ -86,14 +139,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         stop: bool,
     ) -> bool {
+        // An actor-end save must settle both sides of a split checkpoint.
         self.training_before_save_bound(actor, session, stop, None)
             .await
+            .is_some_and(|advance| {
+                advance == Advance::Stopped || (!stop && advance == Advance::Running)
+            })
     }
     pub(in crate::gameplay_transport) async fn loop_training_activity(
         &self,
         admitted: AdmittedSession,
         kind: u32,
-    ) -> bool {
+    ) -> Option<bool> {
         use oteryn_protocol_oteryn::{
             actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
             loop_training::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS,
@@ -107,14 +164,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | COMMAND_TYPE_MANA_SHIELD_REMAINING
                 | COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
         ) {
-            return true;
+            return Some(true);
         }
         // Exercise commands own their cadence and stop decisions after decoding.
         if kind == COMMAND_TYPE_EXERCISE_TRAINING {
-            return true;
+            return Some(true);
         }
         let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
-            return true;
+            return Some(true);
         };
         self.training_before_save_bound(
             actor,
@@ -123,6 +180,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(fence),
         )
         .await
+        .map(|advance| advance != Advance::StopDeferred)
     }
     async fn training_before_save_bound(
         &self,
@@ -130,41 +188,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         stop: bool,
         bound: Option<CurrentCharacterItemFence>,
-    ) -> bool {
+    ) -> Option<Advance> {
         let mut sessions = self.states.training.sessions.lock().await;
         let Some(state) = sessions.get_mut(&session) else {
-            return true;
+            return Some(Advance::Stopped);
         };
         let Some(mut run) = state.exercise.take() else {
-            return true;
+            return Some(Advance::Stopped);
         };
         if run.actor != actor || bound.is_some_and(|fence| fence != run.fence) {
             state.exercise = Some(run);
-            return false;
+            return None;
         }
         let now = self.owner_now().get();
         let result = loop {
             let result = self.advance_exercise(&mut run, stop, now).await;
-            if stop && result == Some(true) && run.pending.is_none() && run.next_tick <= now {
+            if stop
+                && result == Some(Advance::Running)
+                && run.pending.is_none()
+                && run.next_tick <= now
+            {
                 continue;
             }
             break result;
         };
-        match result {
-            Some(running) => {
-                state.last_weapon = Some(run.latest_weapon().clone());
-                if running {
-                    state.exercise = Some(run);
-                } else {
-                    self.release_house_dummy(&run).await;
-                }
-                true
-            }
-            None => {
-                state.exercise = Some(run);
-                false
-            }
+        if matches!(result, Some(Advance::Running | Advance::Stopped)) {
+            state.last_weapon = Some(run.latest_weapon().clone());
         }
+        if result == Some(Advance::Stopped) {
+            self.release_house_dummy(&run).await;
+        } else {
+            state.exercise = Some(run);
+        }
+        result
     }
     async fn release_house_dummy(&self, run: &Run) {
         let Some(key) = run.house_dummy else { return };
@@ -176,18 +232,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .release_exercise_dummy(self.character, self.holder, fence, key)
             .await;
     }
-    async fn advance_exercise(&self, run: &mut Run, stop: bool, now: u64) -> Option<bool> {
+    async fn advance_exercise(&self, run: &mut Run, stop: bool, now: u64) -> Option<Advance> {
         let unix_now = current_unix_micros();
         let mut ticks_left = 30;
         loop {
-            let running = self
+            let advance = self
                 .advance_exercise_batch(run, stop, now, unix_now, &mut ticks_left)
                 .await?;
-            if !running || !run.rate_boundary {
-                return Some(running);
-            }
-            if run.pending.is_some() {
-                return (!stop).then_some(true);
+            if advance != Advance::Running || !run.rate_boundary || run.pending.is_some() {
+                return Some(advance);
             }
             run.rate_boundary = false;
         }
@@ -200,7 +253,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         now: u64,
         unix_now: i64,
         ticks_left: &mut u32,
-    ) -> Option<bool> {
+    ) -> Option<Advance> {
         let context = self.training_context()?;
         let permit = self.optional_spell_lane_permit().await?;
         let mut slot = self
@@ -233,7 +286,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let current = self.training_fence_durable(run.fence).await.ok()?;
         if current.is_none() && run.pending.is_none() {
-            return Some(false);
+            return Some(Advance::Stopped);
         }
         if qualified && run.pending.is_none() {
             let fence = current?;
@@ -249,7 +302,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?;
             if live != run.durable {
-                return Some(false);
+                return Some(Advance::Stopped);
             }
             let build = self
                 .root
@@ -320,11 +373,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && run.spent < run.durable.charges
                 && now < run.checkpoint_due
             {
-                return Some(true);
+                return Some(Advance::Running);
             }
         }
         if run.spent == 0 && run.pending.is_none() {
-            return Some(qualified && !stop);
+            return Some(Advance::from_running(qualified && !stop));
         }
         if run.pending.is_none() {
             let event_id = *occurrence()?.as_bytes();
@@ -348,6 +401,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let checkpoint_due = now.checked_add(60_000_000)?;
+        #[cfg(test)]
+        let commit_barrier = EXERCISE_COMMIT_BARRIER
+            .try_with(|(remaining, barrier)| {
+                let batch = remaining.get();
+                remaining.set(batch.saturating_sub(1));
+                (batch == 1).then(|| Arc::clone(barrier))
+            })
+            .ok()
+            .flatten();
+        #[cfg(test)]
+        if let Some(barrier) = &commit_barrier {
+            barrier.reached.notify_one();
+            barrier.resume.notified().await;
+        }
         let result = self
             .root
             .commit_exercise_training(
@@ -358,11 +425,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request.clone(),
             )
             .await;
+        #[cfg(test)]
+        if let Some(barrier) = &commit_barrier
+            && barrier.release_before_reply
+            && result.is_err()
+        {
+            barrier.reached.notify_one();
+            barrier.resume.notified().await;
+        }
         slot.observe_loop_training();
         let committed = match result {
             Ok(committed) => committed,
             Err(error) => {
-                let deferred = defer_exercise_commit(&error);
+                let advance = Advance::after_commit_failure(&error, stop);
                 let kind = match error {
                     error if error.is_holder_unavailable() => "holder_busy",
                     crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
@@ -370,13 +445,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     crate::durability::DurabilityError::RootTaskFailed => "root_task_failed",
                     _ => "durability",
                 };
-                let outcome = if deferred { "deferred" } else { "disconnect" };
+                let outcome = if advance.is_some() {
+                    "deferred"
+                } else {
+                    "disconnect"
+                };
                 crate::gameplay_transport::operator_event(&format!(
                     "event=exercise_commit_failed kind={kind} outcome={outcome}"
                 ));
                 // Retain the original pending occurrence and charges for the next pass.
                 // Only a successful commit can replace it with a committed receipt.
-                return deferred.then_some(true);
+                return advance;
             }
         };
         run.pending = Some(Checkpoint::Committed {
@@ -401,7 +480,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         run: &mut Run,
         stop: bool,
         qualified: bool,
-    ) -> Option<bool> {
+    ) -> Option<Advance> {
         let Checkpoint::Committed {
             result,
             checkpoint_due,
@@ -410,7 +489,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let Some(current) = self.training_fence_durable(run.fence).await.ok()? else {
-            return Some(false);
+            return Some(Advance::Stopped);
         };
         if current.expected_character_revision != result.revision {
             // A receipt can outlive an unrelated Character write. It may still
@@ -421,14 +500,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?;
             if build != result.build {
-                return Some(false);
+                return Some(Advance::Stopped);
             }
             if self.training_fence_durable(run.fence).await.ok()? != Some(current) {
                 return None;
             }
         }
-        // Resolve session authority last: the revision/build reads above are
-        // historical evidence and cannot authorize a successor connection.
+        // The revision and build reads are historical evidence. Read the
+        // current session before renewing the reservation or publishing.
         let fresh = FreshAdmissionStore::from_root(self.root.clone())
             .current_session(run.fence.game_session_id)
             .await
@@ -436,7 +515,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if fresh.session_state() == crate::foundation::GameSessionState::Terminal
             || super::super::item_fence_of(fresh) != Some(run.fence)
         {
-            return Some(false);
+            return Some(Advance::Stopped);
         }
         if let Some(key) = run.house_dummy
             && !self
@@ -445,32 +524,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?
         {
-            return Some(false);
+            return Some(Advance::Stopped);
         }
+
         // The training owner, spell lane and Character revision slot still
         // serialize this receipt. Requalify the live actor after durable I/O.
         let (runtime, mut states, _) = self.lock_spell_cast_owners(false).await;
+        let session = run.fence.game_session_id;
         if runtime.owner_fence().is_err()
-            || runtime
-                .player_control_facts(run.actor, run.fence.game_session_id)
-                .is_err()
+            || runtime.player_control_facts(run.actor, session).is_err()
             || runtime.binding().runtime_scope() != run.fence.runtime_scope
             || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
             || !states.current_cooldown_transport(
                 run.actor,
-                run.fence.game_session_id,
+                session,
                 run.fence.connection_generation.get(),
             )
         {
-            return Some(false);
+            return Some(Advance::Stopped);
         }
-        let state = states.get_mut(&runtime, run.actor, run.fence.game_session_id)?;
+        let state = states.get_mut(&runtime, run.actor, session)?;
         state.rebase_after_death(&result.build);
         run.durable = result.weapon.clone();
         run.spent = 0;
         run.checkpoint_due = *checkpoint_due;
         run.pending = None;
-        Some(!stop && qualified && run.durable.charges > 0)
+        Some(Advance::from_running(
+            !stop && qualified && run.durable.charges > 0,
+        ))
     }
 
     pub(in crate::gameplay_transport) async fn exercise_training(
@@ -635,16 +716,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 checkpoint_due: now.checked_add(60_000_000)?,
                 pending: None,
             });
-        } else if !self
-            .training_before_save_bound(
-                actor,
-                admitted.game_session_id,
-                intent == ExerciseIntent::Stop,
-                Some(item),
-            )
-            .await
-        {
-            return None;
+        } else {
+            let advance = self
+                .training_before_save_bound(
+                    actor,
+                    admitted.game_session_id,
+                    intent == ExerciseIntent::Stop,
+                    Some(item),
+                )
+                .await?;
+            if advance == Advance::StopDeferred {
+                // A retryable Stop can reply without another pass on the busy holder.
+                return Some(TrainingResult::REFUSED);
+            }
         }
         let root = self
             .root
@@ -697,7 +781,7 @@ fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool {
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod nbrel2_tests {
-    use super::defer_exercise_commit;
+    use super::{Advance, defer_exercise_commit};
     use crate::durability::DurabilityError;
 
     #[test]
@@ -706,6 +790,23 @@ mod nbrel2_tests {
         assert!(defer_exercise_commit(
             &DurabilityError::RootPassDeadlineExceeded
         ));
+    }
+
+    #[test]
+    fn busy_checkpoint_keeps_stop_retryable() {
+        for error in [
+            DurabilityError::RootNotReady,
+            DurabilityError::RootPassDeadlineExceeded,
+        ] {
+            assert_eq!(
+                Advance::after_commit_failure(&error, true),
+                Some(Advance::StopDeferred)
+            );
+            assert_eq!(
+                Advance::after_commit_failure(&error, false),
+                Some(Advance::Running)
+            );
+        }
     }
 
     #[test]

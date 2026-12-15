@@ -19,7 +19,7 @@ use crate::content::{
     NativeEntryMovementCells,
 };
 use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
-use crate::movement::speed::{EngineeringGroundSpeed, GroundSpeedSource};
+use crate::movement::speed::GroundSpeedSource;
 use oteryn_gameplay_content::content::{ProjectV2SpawnEligibility, ProjectV2SpawnPeriod};
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
 use oteryn_world_bundle::bundle;
@@ -594,23 +594,6 @@ fn scan(
     Ok((facts, blocked, floors))
 }
 
-/// The one ground speed switch point of a bundle World (§2.4): the server paces every step with
-/// the Engineering 150 source until MAP-CLIENT-1, not the bundle's stored ground speed.
-fn ground_speed(pos: TilePos) -> u16 {
-    EngineeringGroundSpeed.ground_speed(LogicalCell {
-        x: i32::from(pos.x),
-        y: i32::from(pos.y),
-        z: -i32::from(pos.floor),
-    })
-}
-
-/// The ground speed domain 17 sends for `pos`, whose base ground stores `stored` (0 without a
-/// ground item): the speed the server paces with ([`ground_speed`]), so server and client stay
-/// on the Engineering 150 source until MAP-CLIENT-1; 0 without a ground item.
-pub fn view_ground_speed(pos: TilePos, stored: u16) -> u16 {
-    if stored == 0 { 0 } else { ground_speed(pos) }
-}
-
 /// A tile a player can enter: its ground is walkable and no entry blocks it.
 fn enterable(base: &WorldBase, blocked: &BTreeSet<TilePos>, pos: TilePos) -> bool {
     base.tile(pos.x, pos.y, pos.floor)
@@ -903,10 +886,10 @@ impl BundleWorld {
             })
     }
 
-    /// The ground speed a step onto `pos` uses. This is the one switch point: Engineering 150
-    /// until the map's own ground speed is served (MAP-CLIENT-1).
+    /// The composed tile's pacing speed, with the default from
+    /// [`crate::movement::speed::EngineeringGroundSpeed`] when no speed is stored.
     pub fn ground_speed(&self, pos: TilePos) -> u16 {
-        ground_speed(pos)
+        self.map.ground_speed_at(pos)
     }
 
     /// The Channel's movement cells over this bundle: `entry`'s scope in the bundle's frame and
@@ -950,7 +933,22 @@ pub struct BundleMap {
     pub spell_tiles: Arc<BundleSpellTiles>,
 }
 
+impl GroundSpeedSource for BundleMap {
+    fn ground_speed(&self, cell: LogicalCell) -> u16 {
+        tile_pos(cell).map_or(0, |pos| self.ground_speed_at(pos))
+    }
+}
+
 impl BundleMap {
+    fn ground_speed_at(&self, pos: TilePos) -> u16 {
+        super::view::ground_speed(self.overlay.base(), &self.facts, pos).unwrap_or(0)
+    }
+
+    /// House snapshots read the authored ground under their own custody.
+    pub fn house_ground_speed(&self, pos: TilePos) -> u16 {
+        super::view::ground_speed(self.overlay.base(), &self.facts.base_only(), pos).unwrap_or(0)
+    }
+
     fn bind_phase_owner(self) -> Result<Arc<Self>, BootRefusal> {
         let map = Arc::new(self);
         if !map
@@ -1805,17 +1803,22 @@ pub mod tests {
     /// [`floor_bundle`], plus a stair up onto a hole whose floor below leads back to the stair
     /// (`cycle`): stair `i1947` (north) on `z` 8 at (3, 3) and (3, 2), the hole on `z` 7 at (3, 2).
     pub fn floor_bundle_with(cycle: bool) -> (Vec<u8>, BundlePins) {
-        floor_bundle_of(cycle, false)
+        floor_bundle_of(cycle, false, false)
     }
 
     /// NEWHAVEN-TELEPORT-1: [`floor_bundle`], plus a row of teleports (palette Item `i37001`)
     /// on `z` 8 at `y` 1: (0, 1) to (5, 1), (3, 1) to the missing tile (9, 1) and (4, 1) to (6, 1)
     /// under a solid box; (5, 1) is plain grass in a protection zone (tile flag bit 0).
     pub fn teleport_bundle() -> (Vec<u8>, BundlePins) {
-        floor_bundle_of(false, true)
+        floor_bundle_of(false, true, false)
     }
 
-    fn floor_bundle_of(cycle: bool, teleports: bool) -> (Vec<u8>, BundlePins) {
+    /// Adds same-floor steps onto marble, grass and ground without waypoints.
+    pub fn pacing_bundle() -> (Vec<u8>, BundlePins) {
+        floor_bundle_of(false, false, true)
+    }
+
+    fn floor_bundle_of(cycle: bool, teleports: bool, pacing: bool) -> (Vec<u8>, BundlePins) {
         use oteryn_world_bundle::sector::{Attrs, Item, Tile};
         use oteryn_world_bundle::writer::{
             self as bundle, BuildClass, Extent, Family, Identity, Manifest, PaletteEntry, Sector,
@@ -1925,10 +1928,27 @@ pub mod tests {
                 tile(6, 1, &[0, 3]),
             ]);
         }
+        if pacing {
+            let mut marble = terrain("oteryn:terrain.tibia.i409", 5);
+            marble.terrain.as_mut().expect("terrain").ground_speed = Some(100);
+            let mut no_waypoints = terrain("oteryn:terrain.tibia.i410", 6);
+            let ground = no_waypoints.terrain.as_mut().expect("terrain");
+            ground.walkable = Some(false);
+            ground.ground_speed = Some(0);
+            let mut slow_ground = terrain("terrain:slow", 7);
+            slow_ground.terrain.as_mut().expect("terrain").ground_speed = Some(1);
+            manifest.palette.extend([marble, no_waypoints, slow_ground]);
+            lower.extend([
+                tile(0, 1, &[5]),
+                tile(1, 1, &[0]),
+                tile(2, 1, &[6]),
+                tile(3, 1, &[7]),
+            ]);
+        }
         for tiles in [&mut lower, &mut upper] {
             tiles.sort_by_key(|tile| (tile.y, tile.x));
         }
-        let sectors = [
+        let mut sectors = vec![
             Sector {
                 floor: -8,
                 sx: 0,
@@ -1942,6 +1962,39 @@ pub mod tests {
                 tiles: upper,
             },
         ];
+        if pacing {
+            let vortex = "oteryn:terrain.tibia.i23049";
+            let id = crate::content::static_surface_definition_id(vortex).expect("vortex id");
+            let mut vortex = terrain(vortex, id);
+            vortex.terrain.as_mut().expect("terrain").blocks_projectile = Some(false);
+            let mut endcap = item("oteryn:item.tibia.i12113", 4);
+            let mut marble = terrain("oteryn:terrain.tibia.i408", 8);
+            marble.terrain.as_mut().expect("terrain").ground_speed = Some(100);
+            endcap.terrain = marble.terrain;
+            manifest.palette.extend([vortex, endcap, marble]);
+            manifest.world.max_x = 33306;
+            manifest.world.max_y = 32803;
+            sectors.extend([
+                Sector {
+                    floor: -7,
+                    sx: 33300 / 32,
+                    sy: 32052 / 32,
+                    tiles: vec![tile(33299, 32052, &[0]), tile(33300, 32052, &[6])],
+                },
+                Sector {
+                    floor: -7,
+                    sx: 32306 / 32,
+                    sy: 32802 / 32,
+                    tiles: (32306..=32307)
+                        .map(|x| Tile {
+                            house: 1,
+                            ..tile(x, 32802, &[10])
+                        })
+                        .collect(),
+                },
+            ]);
+            sectors.sort_by_key(|sector| (sector.floor, sector.sy, sector.sx));
+        }
         let bytes =
             bundle::write(&manifest, &sectors, &Default::default()).expect("written bundle");
         let digest = bundle::read(&bytes).expect("read bundle").digest;
@@ -1963,6 +2016,7 @@ pub mod tests {
             "oteryn:item.tibia.i100" => (2, Some(true)),
             "oteryn:item.tibia.i1947" => (3, Some(false)),
             "oteryn:item.tibia.i37001" => (4, Some(false)),
+            "oteryn:item.tibia.i12113" => (5, Some(false)),
             _ => return None,
         };
         Some(ItemDefinition {

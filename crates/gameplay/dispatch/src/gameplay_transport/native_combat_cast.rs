@@ -1035,6 +1035,7 @@ impl PreparedNativeCombatCast {
             }
             if let Some(charms) = &self.outgoing_charms {
                 charms.install_fatal_holds(states);
+                states.analyser_spell_charms(runtime, &self.batch, &result, &charms.damage);
             }
             if let Some(companion) = self.direct_companion.take() {
                 companion
@@ -2862,7 +2863,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 if let Some(legacy) = legacy.as_ref()
                     && let Err(disposition) =
-                        self.reprove_offensive_rune_tile(&runtime, &states, actor, spell, legacy)
+                        self.reprove_player_rune_tile(&runtime, &states, actor, spell, legacy)
                 {
                     return NativeCastDispatch::RuneRefused(disposition);
                 }

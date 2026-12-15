@@ -456,6 +456,18 @@ pub(super) fn encode(
                 Vec::new()
             },
         ),
+        Dispatch::CharacterInfo(
+            crate::gameplay_transport::character_info::CharacterInfoReply::TitleIneligible(title),
+        ) => (
+            CommandStatus::Rejected,
+            if session.selected_capabilities.contains(
+                oteryn_protocol_oteryn::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+            ) {
+                oteryn_protocol_oteryn::character_info::encode_ineligible_title(*title).to_vec()
+            } else {
+                Vec::new()
+            },
+        ),
         Dispatch::Timed(payload, _) => {
             let (status, payload) = crate::gameplay_transport::timed_item_wire::reply(
                 std::mem::take(payload),

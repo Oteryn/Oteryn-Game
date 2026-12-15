@@ -1044,6 +1044,7 @@ if (( ${#NODE_CLOCK_FEATURES[@]} )); then
   fi
 fi
 fi # NODE_BOOT_REUSE_STACK == 0
+export NODE_BOOT_QUALIFICATION_LOG="$node_log"
 start_pg_sampler
 
 ops() { "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" "$@"; }
@@ -1369,7 +1370,7 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
     [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
     capture_dir=$(mktemp -d "$WORK/captures.XXXXXX")
-    local -x E2E_ALL_CAPTURE_DIR="$capture_dir"
+    local -x E2E_ALL_CAPTURE_DIR="$capture_dir" M01_CAPTURE_RUN="${capture_dir##*/}"
   fi
   ACTIVE_STAGE=$name
   echo "::group::stage $name"
@@ -1798,7 +1799,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     fi
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-    test_env+=("NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
+    test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
     local extra_accounts row_batch
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")
@@ -1832,6 +1833,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
