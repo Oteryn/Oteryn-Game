@@ -42,6 +42,8 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_protocol_oteryn::{CommandStatus, decode_command_result, decode_snapshot_chunk};
 use tokio::io::AsyncWriteExt;
 
+use crate::gameplay_transport::rune_use_bridge::test_faults::{Read, pause_after};
+
 const CASTER: MovementLocalPosition = MovementLocalPosition {
     x: 100,
     y: 100,
@@ -65,6 +67,8 @@ enum Case {
     AnimateRatSuccessor,
     AnimateBlackSkull,
     NonCorpse,
+    ReadRace(Read),
+    LockedRows,
 }
 
 #[test]
@@ -117,12 +121,51 @@ fn utility_runes_animate_real_dispatch_refuses_black_skull() -> TestResult {
     scenario(Case::AnimateBlackSkull)
 }
 
+#[test]
+fn runtime_sql_animate_group_state_change_is_retryable() -> TestResult {
+    scenario(Case::ReadRace(Read::Group))
+}
+
+#[test]
+fn runtime_sql_animate_corpse_state_change_is_retryable() -> TestResult {
+    scenario(Case::ReadRace(Read::Corpse))
+}
+
+#[test]
+fn runtime_sql_animate_reconnect_state_change_is_retryable() -> TestResult {
+    scenario(Case::ReadRace(Read::Reconnect))
+}
+
+#[test]
+fn runtime_sql_animate_tile_state_change_is_retryable() -> TestResult {
+    scenario(Case::ReadRace(Read::Tile))
+}
+
+#[test]
+fn runtime_sql_animate_rune_state_change_is_retryable() -> TestResult {
+    scenario(Case::ReadRace(Read::Rune))
+}
+
+#[test]
+fn runtime_sql_expert_publication_state_change_is_retryable() -> TestResult {
+    scenario(Case::ReadRace(Read::Expert))
+}
+
+#[test]
+fn runtime_sql_locked_animate_items_allow_other_player_to_move() -> TestResult {
+    scenario(Case::LockedRows)
+}
+
 fn scenario(case: Case) -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     std::thread::Builder::new()
-        .stack_size(128 << 20)
+        .stack_size(if matches!(case, Case::ReadRace(_) | Case::LockedRows) {
+            64 << 20
+        } else {
+            128 << 20
+        })
         .spawn(move || {
             run(async move |admin| run_case(admin, case).await).map_err(|e| e.to_string())
         })?
@@ -132,7 +175,10 @@ fn scenario(case: Case) -> TestResult {
 }
 
 async fn run_case(admin: String, case: Case) -> TestResult {
-    let rat = matches!(case, Case::AnimateRat | Case::AnimateRatDragged | Case::AnimateRatSuccessor);
+    let rat = matches!(
+        case,
+        Case::AnimateRat | Case::AnimateRatDragged | Case::AnimateRatSuccessor
+    );
     let animate = matches!(
         case,
         Case::Animate
@@ -142,14 +188,14 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             | Case::AnimateRatSuccessor
             | Case::AnimateBlackSkull
             | Case::NonCorpse
+            | Case::ReadRace(_)
+            | Case::LockedRows
     );
     let committed = matches!(
         case,
         Case::Convince | Case::Animate | Case::AnimateInProtectionZone
     ) || rat;
-    let harness =
-        Harness::create_with_admission_seed(admin, "utility_runes", !rat, false)
-            .await?;
+    let harness = Harness::create_with_admission_seed(admin, "utility_runes", !rat, false).await?;
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = production_generation_with_source(
         world,
@@ -284,7 +330,11 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             .filter(|p| p.display_name.eq_ignore_ascii_case("Skeleton"));
         let mut policies = vec![policy];
         policies.extend(skeletons.map(|p| p.as_ref().clone()));
-        assert_eq!(policies.len(), 3, "both Skeleton variants must be installed");
+        assert_eq!(
+            policies.len(),
+            3,
+            "both Skeleton variants must be installed"
+        );
         let policies =
             crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
                 native.source_digest(),
@@ -358,13 +408,18 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     owner.rooms = SeamRooms::new(None, Some(&room));
     owner.movement_cells = (&cells).into();
     let rune_target = if matches!(case, Case::AnimateRatDragged | Case::AnimateRatSuccessor) {
-        MovementLocalPosition { y: CASTER.y + 1, ..CASTER }
+        MovementLocalPosition {
+            y: CASTER.y + 1,
+            ..CASTER
+        }
     } else {
         VICTIM
     };
     let wire_victim = {
         let runtime = owner.runtime.lock().await;
-        owner.wire_position_frame(&runtime).and_then(|frame| frame.project(rune_target))
+        owner
+            .wire_position_frame(&runtime)
+            .and_then(|frame| frame.project(rune_target))
             .ok_or("project utility-rune victim")?
     };
 
@@ -486,44 +541,62 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             use crate::foundation::{CommandId, CommandRef};
             use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 
-            let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
+            let permit = owner
+                .optional_spell_lane_permit()
+                .await
+                .ok_or("item lane")?;
             let fence = admitted.item_fence.ok_or("current item fence")?;
             let mut destination = rune_target.x.to_be_bytes().to_vec();
             destination.extend_from_slice(&rune_target.y.to_be_bytes());
             destination.extend_from_slice(&(-rune_target.floor).to_be_bytes());
-            owner.root.commit_item_loop_move(
-                &permit, owner.character, owner.holder, &fence,
-                CommandRef::new(session, CommandId::new(90_000).map_err(debug)?),
-                &NativeItemWeights(native),
-                LoopMoveRequest {
-                    item: id(180),
-                    count: None,
-                    pickup_cell: Some(address.spatial_position),
-                    destination: LoopDestination::Ground(LoopGround {
-                        spatial_position: destination,
-                        map_revision: crate::map::overlay::map_revision(map.base()),
-                        content_revision: address.content_revision,
-                        placement_context: address.placement_context,
-                    }),
-                },
-            ).await?.map_err(debug)?;
+            owner
+                .root
+                .commit_item_loop_move(
+                    &permit,
+                    owner.character,
+                    owner.holder,
+                    &fence,
+                    CommandRef::new(session, CommandId::new(90_000).map_err(debug)?),
+                    &NativeItemWeights(native),
+                    LoopMoveRequest {
+                        item: id(180),
+                        count: None,
+                        pickup_cell: Some(address.spatial_position),
+                        destination: LoopDestination::Ground(LoopGround {
+                            spatial_position: destination,
+                            map_revision: crate::map::overlay::map_revision(map.base()),
+                            content_revision: address.content_revision,
+                            placement_context: address.placement_context,
+                        }),
+                    },
+                )
+                .await?
+                .map_err(debug)?;
         }
     }
     if case == Case::AnimateRatSuccessor {
-        let (successor, fence) = super::corpse_decay_fixtures::restart_rat_session(&mut owner, &harness, session).await?;
+        let (successor, fence) =
+            super::corpse_decay_fixtures::restart_rat_session(&mut owner, &harness, session)
+                .await?;
         actor = successor;
         admitted.runtime_actor = Some(actor);
         admitted.item_fence = Some(fence);
         let mut runtime = owner.runtime.lock().await;
-        runtime.install_companion_policies(native.policies().clone()).map_err(debug)?;
-        runtime.bind_attacker_lease(
-            actor,
-            session,
-            CharacterLease::new(
-                crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-                fence.character_lease_generation,
-            ).map_err(debug)?,
-        ).map_err(debug)?;
+        runtime
+            .install_companion_policies(native.policies().clone())
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(
+                actor,
+                session,
+                CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                        .map_err(debug)?,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
     }
     {
         let runtime = dependencies.runtime.lock().await;
@@ -566,6 +639,22 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     };
     if rat {
         assert_eq!(before.mana, 642);
+    }
+    if matches!(case, Case::ReadRace(_) | Case::LockedRows) {
+        Box::pin(runtime_sql_case(
+            &harness,
+            &owner,
+            admitted,
+            actor,
+            wire_victim,
+            before.mana,
+            case,
+        ))
+        .await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return harness.cleanup().await;
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -707,7 +796,13 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             assert_eq!(owned[0].state.policy.definition_revision, "definition-r1");
             assert_eq!(owned[0].state.policy.display_name, "Skeleton");
             if matches!(case, Case::AnimateRatDragged | Case::AnimateRatSuccessor) {
-                assert_eq!(runtime.read_actor_position(owned[0].actor).map_err(debug)?.position(), rune_target);
+                assert_eq!(
+                    runtime
+                        .read_actor_position(owned[0].actor)
+                        .map_err(debug)?
+                        .position(),
+                    rune_target
+                );
             }
         } else {
             assert_eq!(owned[0].actor, target_actor);
@@ -749,13 +844,303 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     harness.cleanup().await
 }
 
+async fn runtime_sql_case(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: super::AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+    target: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+    original_mana: u32,
+    case: Case,
+) -> TestResult {
+    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+    use crate::gameplay_transport::item_view::ItemKey;
+    use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, FightModes};
+    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+    use std::time::Duration;
+
+    let deadline = Duration::from_millis(500);
+    let session = admitted.game_session_id;
+    let command_id = admitted.continuity.next_command_id;
+    if case == Case::ReadRace(Read::Expert) {
+        let pause = pause_after(Read::Expert);
+        let modes = ExpertFightModes {
+            expert: ExpertMode::RedFist,
+            ..ExpertFightModes::default()
+        };
+        let publish = owner.expert_fight_modes(actor, session, command_id, modes);
+        let interleave = async {
+            pause.reached.notified().await;
+            let changes = FightModes {
+                secure: !modes.modes.secure,
+                ..modes.modes
+            };
+            let changed =
+                tokio::time::timeout(deadline, owner.set_fight_modes(actor, session, changes))
+                    .await;
+            pause.resume.notify_one();
+            assert_eq!(
+                changed.map_err(|_| "expert publication held the runtime during its read")?,
+                AttackIntentDisposition::Ok
+            );
+            Ok::<_, Box<dyn std::error::Error>>(changes)
+        };
+        let (published, changes) =
+            tokio::time::timeout(deadline * 3, join_two(publish, interleave)).await?;
+        let changes = changes?;
+        assert!(matches!(
+            published,
+            Err(crate::durability::DurabilityError::Unavailable)
+        ));
+        assert_eq!(
+            owner
+                .states
+                .attack
+                .lock()
+                .await
+                .expert_modes(actor, session),
+            ExpertFightModes {
+                modes: changes,
+                ..ExpertFightModes::default()
+            }
+        );
+        eprintln!("runtime_sql {case:?}: stale state refused");
+        return Ok(());
+    }
+    let cast = || {
+        Box::pin(owner.use_rune(
+            actor,
+            UseCommand {
+                game_session_id: session,
+                command_id,
+                item_fence: admitted.item_fence,
+            },
+            UseIntent {
+                target: UseTarget::Item(std::num::NonZeroU64::MIN),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: Some(SpellTargetPosition {
+                    x: target.x,
+                    y: target.y,
+                    floor: target.floor,
+                }),
+            },
+            Some(ItemKey::Instance(id(71))),
+            true,
+            true,
+        ))
+    };
+    if let Case::ReadRace(read) = case {
+        let pause = pause_after(read);
+        let interleave = async {
+            pause.reached.notified().await;
+            let moved = tokio::time::timeout(deadline, async {
+                let mut runtime = owner.runtime.lock().await;
+                let before = runtime.read_actor_position(actor).map_err(debug)?;
+                runtime
+                    .borrow_movement_position()
+                    .commit_cardinal(
+                        before,
+                        MovementLocalPosition {
+                            y: CASTER.y + 1,
+                            ..CASTER
+                        },
+                    )
+                    .map_err(debug)?;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            })
+            .await;
+            pause.resume.notify_one();
+            moved.map_err(|_| format!("{read:?} read retained the runtime guard"))?
+        };
+        let (result, moved) =
+            tokio::time::timeout(deadline * 3, join_two(cast(), interleave)).await?;
+        moved?;
+        assert_eq!(
+            result.map(|outcome| outcome.disposition),
+            Some(UseDisposition::StaleState),
+            "{read:?} stale state must be retryable"
+        );
+    } else {
+        use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+        let now: i64 =
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+                .fetch_one(&harness.pool)
+                .await?;
+        use crate::world_party_runtime_postgres_cases::{
+            FreshPlayerOwners, committed_fresh_player_owned,
+        };
+        let current = committed_fresh_player_owned(
+            &FreshPlayerOwners {
+                root: harness.root.clone(),
+                node: harness.node.clone(),
+                recovery: &harness.recovery,
+            },
+            60,
+            63,
+            112,
+            now,
+        )
+        .await?;
+        let mover_session = current.current_game_session_id();
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
+            .bind(current.commit().character_id().as_bytes().as_slice())
+            .execute(&harness.pool)
+            .await?;
+        let mover = {
+            let mut runtime = owner.runtime.lock().await;
+            let reserved = runtime
+                .reserve_fresh_session(mover_session)
+                .map_err(debug)?;
+            let mover = runtime.commit_fresh_session(reserved).map_err(debug)?;
+            runtime
+                .bind_attacker_lease(mover, mover_session, current.current_character_lease())
+                .map_err(debug)?;
+            runtime
+                .initialize_first_entry_position(mover)
+                .map_err(debug)?;
+            let before = runtime.read_actor_position(mover).map_err(debug)?;
+            runtime
+                .borrow_movement_position()
+                .commit_cardinal(
+                    before,
+                    MovementLocalPosition {
+                        y: CASTER.y + 1,
+                        ..CASTER
+                    },
+                )
+                .map_err(debug)?;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    mover,
+                    mover_session,
+                    crate::gameplay_transport::actor_spell::tests::FACTS,
+                    (0, 0),
+                    owner.owner_now(),
+                )
+                .ok_or("initialize second player")?;
+            mover
+        };
+        let mut blocker = harness.pool.begin().await?;
+        let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *blocker)
+            .await?;
+        let locked: Vec<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM game_item_instances WHERE item_instance_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid) ORDER BY item_instance_id FOR UPDATE"
+        ).bind(id(71).as_slice()).bind(id(180).as_slice()).fetch_all(&mut *blocker).await?;
+        assert_eq!(locked.len(), 2);
+        let busy = pause_after(Read::ItemsBusy);
+        let interleave = async {
+            let waiting = async {
+                loop {
+                    if sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)))")
+                        .bind(blocker_pid).fetch_one(&harness.pool).await? {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(2), async {
+                tokio::select! {
+                    result = waiting => result,
+                    () = busy.reached.notified() => Ok(()),
+                }
+            })
+            .await??;
+            let moved = async {
+                let blocked = "locked Animate Dead item rows blocked another player's paced step";
+                tokio::time::timeout(deadline, async {
+                    drop(owner.runtime.lock().await);
+                    let permit = owner
+                        .spell_lane
+                        .acquire()
+                        .await
+                        .map_err(|_| "unresolved spell lane")?;
+                    drop(permit);
+                    Ok::<_, &'static str>(())
+                })
+                .await
+                .map_err(|_| blocked)??;
+                let (step, _) = tokio::time::timeout(
+                    Duration::from_secs(2),
+                    Box::pin(owner.paced_step(mover, mover_session, StepDirection::East)),
+                )
+                .await
+                .map_err(|_| blocked)?;
+                assert_eq!(step.disposition, StepDisposition::Moved);
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }
+            .await;
+            blocker.rollback().await?;
+            busy.resume.notify_one();
+            moved
+        };
+        let (result, moved) =
+            tokio::time::timeout(Duration::from_secs(6), join_two(cast(), interleave)).await?;
+        moved?;
+        assert_eq!(
+            result.ok_or("row contention disposition")?.disposition,
+            UseDisposition::StaleState
+        );
+        assert_eq!(
+            cast()
+                .await
+                .ok_or("cast after releasing items")?
+                .disposition,
+            UseDisposition::Committed
+        );
+        eprintln!("runtime_sql {case:?}: concurrent paced step completed");
+        return Ok(());
+    }
+
+    let runtime = owner.runtime.lock().await;
+    assert_eq!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .get(&runtime, actor, session)
+            .ok_or("caster")?
+            .vitals()
+            .mana,
+        original_mana
+    );
+    assert!(
+        !runtime
+            .positioned_actor_census()
+            .map_err(debug)?
+            .iter()
+            .any(|(candidate, _, _)| {
+                runtime
+                    .companion_snapshot(*candidate)
+                    .is_ok_and(|c| c.state.master.is_some_and(|master| master.actor == actor))
+            })
+    );
+    drop(runtime);
+    let items: Vec<(i16, i64)> = sqlx::query_as(
+        "SELECT lifecycle,quantity FROM game_item_instances WHERE item_instance_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid) ORDER BY item_instance_id"
+    ).bind(id(71).as_slice()).bind(id(180).as_slice()).fetch_all(&harness.pool).await?;
+    assert_eq!(items, [(1, 3), (1, 1)]);
+    eprintln!("runtime_sql {case:?}: stale state refused");
+    Ok(())
+}
+
 async fn seed_target(
     h: &Harness,
     native: &crate::content::native_gameplay::NativeGameplayState,
     target: &crate::durability::native_world_items::SpellGroundTarget,
     case: Case,
 ) -> TestResult {
-    let rat = matches!(case, Case::AnimateRat | Case::AnimateRatDragged | Case::AnimateRatSuccessor);
+    let rat = matches!(
+        case,
+        Case::AnimateRat | Case::AnimateRatDragged | Case::AnimateRatSuccessor
+    );
     let creature_key = if rat {
         "oteryn:creature.rat"
     } else {
@@ -786,8 +1171,10 @@ async fn seed_target(
             .item_policy(&corpse_ref.key, &corpse_ref.revision)
             .ok_or("movable creature corpse policy")?;
         let qualified =
-            crate::durability::native_world_items::QualifiedItemDefinition::from_native_policy(policy)
-                .map_err(debug)?;
+            crate::durability::native_world_items::QualifiedItemDefinition::from_native_policy(
+                policy,
+            )
+            .map_err(debug)?;
         assert!(qualified.movable, "the actual creature corpse is movable");
         &corpse_ref.key
     };
@@ -1040,9 +1427,16 @@ async fn utility_inner(admin: String, case: WorldItemCase) -> TestResult {
     owner.movement_cells = (&cells).into();
     let wire_target = {
         let runtime = owner.runtime.lock().await;
-        owner.wire_position_frame(&runtime).and_then(|frame| frame.project(MovementLocalPosition {
-            x: target.x, y: target.y, floor: target.floor,
-        })).ok_or("project utility-rune item target")?
+        owner
+            .wire_position_frame(&runtime)
+            .and_then(|frame| {
+                frame.project(MovementLocalPosition {
+                    x: target.x,
+                    y: target.y,
+                    floor: target.floor,
+                })
+            })
+            .ok_or("project utility-rune item target")?
     };
 
     if case == WorldItemCase::House {
@@ -1223,7 +1617,11 @@ async fn utility_inner(admin: String, case: WorldItemCase) -> TestResult {
             use_with_position: if creature_target.is_some() {
                 None
             } else {
-                Some(SpellTargetPosition { x: wire_target.x, y: wire_target.y, floor: wire_target.floor })
+                Some(SpellTargetPosition {
+                    x: wire_target.x,
+                    y: wire_target.y,
+                    floor: wire_target.floor,
+                })
             },
         })
         .map_err(debug)?;

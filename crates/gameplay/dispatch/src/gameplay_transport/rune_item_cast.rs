@@ -48,13 +48,24 @@ pub(super) async fn reserve(
 ) -> Result<DurableRuneUseReservation, SpellItemError> {
     let (rune, placement) =
         source_context(authority.game_session_id(), runtime, room, content, spell)?;
+    reserve_at(tx, authority, content, intent, &rune, &placement).await
+}
+
+pub(super) async fn reserve_at(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    content: &NativeGameplayState,
+    intent: &ItemSpellCastIntent,
+    rune: &QualifiedRuneDefinition,
+    placement: &crate::durability::item_mint::GroundPlacement,
+) -> Result<DurableRuneUseReservation, SpellItemError> {
     items::prepare_rune_instance_consumption_in_transaction(
         tx,
         authority,
-        &rune,
+        rune,
         intent.rune_item_instance,
         intent.expected_state_revision,
-        &placement,
+        placement,
         &|definition| qualify_parent(content, definition),
     )
     .await
