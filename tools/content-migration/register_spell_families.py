@@ -2022,6 +2022,12 @@ def _outputs(
 
     apply_ctgap_creatures(root, generated)
 
+    import w4_content
+
+    creatures = json.loads(generated[creature_path])
+    w4_content.bind_native(root, creatures)
+    generated[creature_path] = spell_import.canonical_bytes(creatures)
+
     generated = bind_definitions(root, generated)
     presentation_path = spell_import.PROVIDER_DESTINATIONS["presentation_profiles"]
     manifest = json.loads(generated[NATIVE_MANIFEST])
@@ -2225,6 +2231,7 @@ def _outputs(
     fourth_quarter_corpses.apply_items(
         root, items, provider_order, ordinary_ids, corpse_capacity_projections
     )
+    w4_content.admit_rootthings(root, items, provider_order)
     import forge_item_profiles
 
     # Preserve Forge eligibility from the independently admitted loot cohort.

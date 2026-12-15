@@ -48,7 +48,7 @@
     },
     "Item": {
       "index": "content/items/index.json",
-      "records": 34139
+      "records": 34142
     },
     "Loot": {
       "index": "content/loot/index.json",
@@ -92,7 +92,7 @@
     },
     "Service.Trade": {
       "index": "content/services/trade/index.json",
-      "records": 326
+      "records": 329
     },
     "Service.Travel": {
       "index": "content/services/travel/index.json",
@@ -622,7 +622,7 @@
       "path": "content/items/definitions/items-33500-33999.json"
     },
     {
-      "path": "content/items/definitions/items-34000-34138.json"
+      "path": "content/items/definitions/items-34000-34141.json"
     },
     {
       "path": "content/items/definitions/spell-native-profiles.json"
@@ -772,7 +772,7 @@
       "path": "content/services/trade/trade-00000-00323.json"
     },
     {
-      "path": "content/services/trade/trade-00324-00325.json"
+      "path": "content/services/trade/trade-00324-00328.json"
     },
     {
       "path": "content/services/travel/index.json"
@@ -1008,7 +1008,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "4108d46423bd86e71ffef7e800c5e80eac51cdcc39a592b6017862c41d5fcb12"
+          "sha256": "5228c925ef1aadc1f108c5b171b918a4cea7050385577af6d0142bc1d61735ea"
         },
         {
           "creates_canonical_identities": false,
@@ -1079,7 +1079,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12009,
+          "record_count": 12011,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1087,7 +1087,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "ce6ec2373cb3f5c6a2d83f8f1b9bc840525d271fcf08ec48486838836de5aa8e"
+          "sha256": "cc741000bdc0f5d8b0178649f4a82e716d37aab9eb27c75b182fc0a339277913"
         },
         {
           "creates_canonical_identities": false,

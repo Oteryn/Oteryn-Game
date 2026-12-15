@@ -907,6 +907,15 @@ def repin_rust_inventory() -> None:
     )
     if count != 1:
         raise SystemExit(f"{npc_test.name}: source_tree_digest pin not found")
+    declarations = json.loads((WORLD / "definitions/declarations.json").read_bytes())
+    services = sum(row["kind"] == "Service" for row in declarations["records"])
+    npc_text, count = re.subn(
+        r"assert_eq!\(catalogue\.service_count\(\), [\d_]+\);",
+        f"assert_eq!(catalogue.service_count(), {services:_});",
+        npc_text,
+    )
+    if count != 1:
+        raise SystemExit(f"{npc_test.name}: service count pin not found")
     npc_test.write_text(npc_text, encoding="utf-8", newline="\n")
     # The inert raw intake must retain every normal non-raw batch, including
     # separately qualified source successors. Its historical cohort assertions

@@ -2773,8 +2773,8 @@ mod ordinary_corpse_slice2_tests {
     fn slice2_missing_bindings_resolve_exact_donor_corpses() -> Result<(), Box<dyn Error>> {
         let (rewards, _) = pinned_rewards()?;
         for (creature, id) in [
-            ("rootthing_amber_shaper", 48401),
-            ("rootthing_nutshell", 48396),
+            ("rootthing_amber_shaper", 48402),
+            ("rootthing_nutshell", 48397),
             ("tentacle", 35136),
         ] {
             let key = format!("oteryn:creature.{creature}");

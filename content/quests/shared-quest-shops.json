@@ -2888,7 +2888,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
-      "service": "oteryn:service.quest_shop.cael",
+      "service": "oteryn:service.trade.cael",
       "offers": [
         {
           "item": {
@@ -2929,7 +2929,7 @@
         {
           "item": {
             "family": "Item",
-            "key": "oteryn:item.tibia.i10216",
+            "key": "oteryn:item.tibia.i10212",
             "revision": "definition-r1"
           },
           "direction": "SellToPlayer",
@@ -2947,7 +2947,7 @@
         {
           "item": {
             "family": "Item",
-            "key": "oteryn:item.tibia.i10288",
+            "key": "oteryn:item.tibia.i10286",
             "revision": "definition-r1"
           },
           "direction": "SellToPlayer",
@@ -2964,7 +2964,7 @@
         }
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:30-37:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/cael.lua:33-38:sha256:d08aefb047d8318f0da923d4cb30bb71f0aa21a40aeb660962f0194b1e808af6"
       ]
     },
     {
