@@ -273,9 +273,9 @@ async fn managed_grants(admin: &str) -> TestResult {
         let mut acl_tx = h.pool.begin().await?;
         sqlx::query(
             "INSERT INTO game_house_management_receipts(game_session_id,command_id,character_id,
-                    world_id,house_key,request_binding,action_kind,list_key,result_revision)
+                    world_id,house_key,request_binding,action_kind,list_key,result_revision,connection_generation)
                  SELECT encode($1,'hex')::uuid,1,owner_character_id,world_id,house_key,
-                    sha256(convert_to($2,'UTF8')),1,$2,acl_revision+1
+                    sha256(convert_to($2,'UTF8')),1,$2,acl_revision+1,1
                  FROM game_house_properties WHERE world_id=encode($3,'hex')::uuid AND house_key=$4",
         )
         .bind(id(69).as_slice())

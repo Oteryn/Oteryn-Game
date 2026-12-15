@@ -11,10 +11,12 @@ struct SavedConditions {
 
 impl<S> ConditionInstance<S> {
     fn persistent_at(&self, now: u64) -> Option<ConditionInstance<String>> {
-        // Spatial effects are rebuilt by the map. A DOT with no end timestamp
-        // is finite when it has a remaining damage budget.
+        // A field without lineage or an end time is spatial (for example,
+        // underwater ground). A timed one-shot effect such as the Weeping
+        // outfit keeps its remaining duration after the item that granted it is gone.
         let environment = self.provenance.source_kind == ConditionSourceKind::Field
-            && self.provenance.lineage.is_none();
+            && self.provenance.lineage.is_none()
+            && self.ends_at.is_none();
         if environment
             || self.definition.permanent_outfit
             || self
@@ -203,6 +205,40 @@ impl ConditionStore<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn timed_field_without_lineage_keeps_remaining_duration_on_relog()
+    -> Result<(), ConditionRefusal> {
+        let root = GameplayDecisionRoot::from_bytes([7; 32]);
+        let at = 10_000_000;
+        let facts = ApplicationFacts {
+            now: at,
+            base_speed: 220,
+            mana_shield_capacity: 500,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &root,
+            occurrence: DecisionOccurrenceId::from_bytes([7; 16]),
+        };
+        let mut store = ConditionStore::<String>::new();
+        let light = ConditionDefinition::new(
+            "test.relog.field",
+            1,
+            ConditionValues::SpellLight {
+                level: 6,
+                color: 181,
+                duration_ms: 60_000,
+            },
+        )
+        .ok_or(ConditionRefusal::ArithmeticBounds)?;
+        store.apply(&light, None, ConditionSourceKind::Field, &[], &facts)?;
+        let saved = store.persistent_snapshot(at + 13_000_000)?;
+        let restored = ConditionStore::from_persistent_snapshot(&saved, 100)?;
+        assert_eq!(restored.instances().len(), 1);
+        assert_eq!(restored.instances()[0].ends_at, Some(47_000_100));
+        Ok(())
+    }
+
     #[test]
     fn c08_persistent_conditions_rebase_ticks_light_and_regeneration_phase()
     -> Result<(), ConditionRefusal> {

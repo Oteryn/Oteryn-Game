@@ -279,6 +279,39 @@ struct ServeState {
     policy: LivenessPolicy,
 }
 
+/// L2: the sole owner of a socket's session-binding requirement. Once a
+/// same-socket replacement commits (an activity switch, a Channel -> House
+/// transfer or a House -> Channel return), every later destination on that
+/// socket requires the explicit GameSession binding, because the destination
+/// restarts generation1/command1 and an unbound source frame would otherwise
+/// count against it. A new socket starts under the fresh/cold policy.
+struct SocketBinding {
+    origin: GameSessionId,
+    required: bool,
+}
+
+impl SocketBinding {
+    fn new(admitted: AdmittedSession) -> Self {
+        Self {
+            origin: admitted.game_session_id,
+            required: false,
+        }
+    }
+
+    /// A committed replacement, even one that keeps the session id.
+    fn replaced(&mut self) {
+        self.required = true;
+    }
+
+    /// The requirement for the destination about to build its ingress.
+    fn observe(&mut self, admitted: AdmittedSession) -> bool {
+        if admitted.game_session_id != self.origin {
+            self.required = true;
+        }
+        self.required
+    }
+}
+
 /// A wire command belongs to one GameSession, even when a successor restarts
 /// generation1/command1 on the same socket. Never acknowledge stale-session
 /// bytes against the successor's fresh counter or charge its ingress window.
@@ -539,7 +572,7 @@ where
     let mut server_messages = None;
     let mut scoped_authority: Option<A> = None;
     let mut activity_input = None;
-    let mut require_session_binding = false;
+    let mut binding = SocketBinding::new(admitted);
     let mut handoff_effect_start = None;
     loop {
         crate::gameplay_transport::listener::transport_owner(admitted);
@@ -662,7 +695,7 @@ where
                 house_transfer::Join {
                     policy,
                     integrity: &mut integrity,
-                    require_session_binding,
+                    require_session_binding: binding.observe(admitted),
                     deadline: join_deadline.take(),
                     repaired_io: repaired_io.take(),
                 },
@@ -758,7 +791,7 @@ where
         if let Some(cursor) = handoff_effect_start.take() {
             session.movement_effect_revision = cursor;
         }
-        session.require_session_binding = require_session_binding;
+        session.require_session_binding = binding.observe(admitted);
         if server_messages.is_none() {
             server_messages =
                 crate::gameplay_transport::raid_notices::ServerMessageConnection::join(
@@ -790,7 +823,7 @@ where
             .await
             {
                 Ok(Some((next, cursor))) => {
-                    require_session_binding = true;
+                    binding.replaced();
                     handoff_effect_start = cursor;
                     activity_input = Some((
                         std::mem::take(&mut session.frames),
@@ -859,7 +892,7 @@ where
             .await
             {
                 Ok(Some((next, cursor))) => {
-                    require_session_binding = true;
+                    binding.replaced();
                     handoff_effect_start = cursor;
                     activity_input = Some((
                         std::mem::take(&mut session.frames),
@@ -903,7 +936,7 @@ where
                 .await
                 {
                     Ok(Some((next, cursor))) => {
-                        require_session_binding = true;
+                        binding.replaced();
                         handoff_effect_start = cursor;
                         activity_input = Some((
                             std::mem::take(&mut session.frames),

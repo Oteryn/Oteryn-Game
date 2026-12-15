@@ -1191,9 +1191,9 @@ async fn edit_wrap_guest_list(
         "WITH edit AS (
             INSERT INTO game_house_management_receipts(
                 game_session_id,command_id,character_id,world_id,house_key,
-                request_binding,result_revision,action_kind,list_key)
+                request_binding,result_revision,action_kind,list_key,connection_generation)
             SELECT encode($1,'hex')::uuid,$2::text::numeric,owner_character_id,world_id,house_key,
-                   decode(repeat('01',32),'hex'),acl_revision+1,1,'guest'
+                   decode(repeat('01',32),'hex'),acl_revision+1,1,'guest',1
             FROM game_house_properties
             WHERE world_id=encode($3,'hex')::uuid AND house_key=$4 AND acl_revision=$5::text::numeric
             RETURNING world_id,house_key,list_key,character_id

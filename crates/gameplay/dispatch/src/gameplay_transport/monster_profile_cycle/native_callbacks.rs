@@ -64,7 +64,7 @@ pub(in crate::gameplay_transport) struct NativeCallbackState {
     omrafir: omrafir::NativeOmrafir,
     gaz: gaz::NativeGaz,
     ghulosh: Option<ghulosh::GhuloshActivity>,
-    malice_heal: malice_heal::NativeMaliceHeal,
+    area_defences: malice_heal::NativeAreaDefences,
     smelly: smelly::NativeSmelly,
     binding: Option<(
         crate::foundation::RuntimeScopeRefV1,
@@ -233,7 +233,7 @@ impl NativeCallbackState {
 
         // Player condition clocks may advance while this same native proposal
         // is retained. Keep its identity, but commit the cure at execution time.
-        self.malice_heal
+        self.area_defences
             .execute(runtime, states, room, native, map, proposals, execution_now)
             .await?;
 

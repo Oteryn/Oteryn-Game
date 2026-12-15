@@ -66,9 +66,9 @@ async fn seed_house(tx: &mut PgConnection) -> TestResult {
 
 async fn advance_acl(tx: &mut PgConnection, list_key: &str) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO game_house_management_receipts
-        (game_session_id,command_id,character_id,world_id,house_key,request_binding,action_kind,list_key,result_revision)
+        (game_session_id,command_id,character_id,world_id,house_key,request_binding,action_kind,list_key,result_revision,connection_generation)
         VALUES(encode($1,'hex')::uuid,2,encode($2,'hex')::uuid,encode($3,'hex')::uuid,
-         $4,decode(repeat('01',32),'hex'),1,$5,2)")
+         $4,decode(repeat('01',32),'hex'),1,$5,2,1)")
         .bind(id(SESSION).as_slice())
         .bind(id(CHARACTER).as_slice())
         .bind(id(WORLD).as_slice())
