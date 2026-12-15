@@ -165,7 +165,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:8a74db4ace0bb91a62a08ff3e3d5350c10ff23ff898a01edf7cb657fe121207b",
         "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
-        "content/world/placements/index.json:1:sha256:400fdd0191e9d920d09c1d11ebc44fff84bcd01eec51e9e7197265c7b0f9c932",
+        "content/world/placements/index.json:1:sha256:0787c91b4bb4a0ea18fe15806715cd6a3cb598962c88465209bb62b3c1c9f469",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
       ]
     },
@@ -241,7 +241,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:8a74db4ace0bb91a62a08ff3e3d5350c10ff23ff898a01edf7cb657fe121207b",
         "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
-        "content/world/placements/index.json:1:sha256:400fdd0191e9d920d09c1d11ebc44fff84bcd01eec51e9e7197265c7b0f9c932",
+        "content/world/placements/index.json:1:sha256:0787c91b4bb4a0ea18fe15806715cd6a3cb598962c88465209bb62b3c1c9f469",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
       ]
     },
@@ -317,7 +317,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:8a74db4ace0bb91a62a08ff3e3d5350c10ff23ff898a01edf7cb657fe121207b",
         "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
-        "content/world/placements/index.json:1:sha256:400fdd0191e9d920d09c1d11ebc44fff84bcd01eec51e9e7197265c7b0f9c932",
+        "content/world/placements/index.json:1:sha256:0787c91b4bb4a0ea18fe15806715cd6a3cb598962c88465209bb62b3c1c9f469",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
       ]
     },
