@@ -354,6 +354,8 @@ pub(super) async fn exercise(
     )
     .await?;
     expect(h, 2, &[(3044, 0)]).await?;
+    // The direct fixture drop bypasses the movement dispatcher.
+    owner.states.loop_ground.invalidate();
     super::annihilator_route_fixtures::step(
         owner,
         admitted,
