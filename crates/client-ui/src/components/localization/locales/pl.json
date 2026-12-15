@@ -998,5 +998,7 @@
  "The sleep action did not complete.": "Akcja snu nie została zakończona.",
  "Refresh Party Hunt before resetting again. The reset may have completed.": "Odśwież polowanie drużyny przed ponownym resetem. Reset mógł już zostać wykonany.",
  "The party hunt reset did not complete.": "Nie udało się zresetować polowania drużyny.",
- "Party hunt reset confirmed.": "Potwierdzono reset polowania drużyny."
+ "Party hunt reset confirmed.": "Potwierdzono reset polowania drużyny.",
+ "Looted {} of {} items from 1 corpse": "Zebrano {} z {} przedmiotów z 1 ciała",
+ "Looted {} of {} items from {} corpses": "Zebrano {} z {} przedmiotów (liczba ciał: {})"
 }

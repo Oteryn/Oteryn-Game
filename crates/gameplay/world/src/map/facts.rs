@@ -29,7 +29,7 @@ use super::floor::palette_mask;
 use super::floor_catalogue::WALKABLE_TRAVERSAL_FIXTURES;
 use super::overlay::{AddedItem, EntryId, TilePos, pickup};
 use super::view::{self, EntryFacts, MapFacts, placement_key};
-use super::{LoadError, palette_appearance};
+use super::{LoadError, TileView, palette_appearance};
 use oteryn_protocol_oteryn::world_map::{MAX_BASE_ORDINAL, MapDefinition};
 use oteryn_world_bundle::bundle::{Family, Manifest, PaletteEntry, Sector, TerrainKind};
 use oteryn_world_bundle::sector::Attrs;
@@ -153,8 +153,18 @@ struct PaletteFacts {
     family: Family,
     id: u32,
     facts: EntryFacts,
+    ground_speed: Option<u16>,
     solid: bool,
     door: PaletteDoor,
+    door_predicates: DoorPredicates,
+}
+
+/// Registry-derived properties of an appearance. The placement still supplies its action.
+#[derive(Debug, Clone, Copy, Default)]
+struct DoorPredicates {
+    level: bool,
+    quest: bool,
+    authored_open: bool,
 }
 
 /// The per-placement facts that differ from the palette entry's.
@@ -529,13 +539,12 @@ impl BundleFacts {
         })
     }
 
-    /// Whether palette entry `index` blocks a tile: a `wall`, explicitly unwalkable
-    /// Terrain layer or a solid Item. An index
+    /// Whether palette entry `index` has blocking collision facts. An index
     /// outside the palette blocks.
     pub fn blocks(&self, index: u32) -> bool {
         self.palette
             .get(index as usize)
-            .is_none_or(|entry| entry.facts.terrain_kind == Some(TerrainKind::Wall) || entry.solid)
+            .is_none_or(|entry| entry.solid)
     }
 
     /// Collision of a transformed entry whose exact definition and appearance
@@ -557,23 +566,78 @@ impl BundleFacts {
         {
             return Some(*blocked);
         }
+        self.override_palette(after).map(|entry| entry.solid)
+    }
+
+    fn override_palette(&self, after: EntryFacts) -> Option<&PaletteFacts> {
         let reference = match after.definition {
             MapDefinition::Item(reference) | MapDefinition::Terrain(reference) => reference,
         };
-        if let Some(index) = self.unique_index(reference.get() - 1)
-            && self.palette.get(index as usize).is_some_and(|entry| {
-                entry.facts.definition == after.definition
-                    && entry.facts.appearance_id == after.appearance_id
-            })
-        {
-            return Some(self.blocks(index));
-        }
-        let mut entries = self.palette.iter().enumerate().filter(|(_, entry)| {
+        let matches = |entry: &&PaletteFacts| {
             entry.facts.definition == after.definition
                 && entry.facts.appearance_id == after.appearance_id
-        });
-        let (index, _) = entries.next()?;
-        entries.next().is_none().then(|| self.blocks(index as u32))
+        };
+        if let Some(entry) = self
+            .unique_index(reference.get() - 1)
+            .and_then(|index| self.palette.get(index as usize))
+            .filter(matches)
+        {
+            return Some(entry);
+        }
+        let mut entries = self.palette.iter().filter(matches);
+        let entry = entries.next()?;
+        entries.next().is_none().then_some(entry)
+    }
+
+    fn projected_base_ground_speed(
+        &self,
+        callbacks: &CallbackStates,
+        pos: TilePos,
+        tile: TileView<'_>,
+    ) -> u16 {
+        let Some((ordinal, _)) = tile.ground() else {
+            return 0;
+        };
+        placement_key(pos, ordinal).map_or(0, |key| {
+            // The callback collision owner retains authored walkability unless it publishes
+            // an explicit passability change for this ground placement.
+            let walkable = callbacks
+                .passable
+                .get(&key)
+                .copied()
+                .unwrap_or(tile.walkable());
+            self.projected_ground_speed(
+                callbacks,
+                key,
+                (walkable, tile.stored_ground_speed()),
+                None,
+            )
+        })
+    }
+
+    fn projected_ground_speed(
+        &self,
+        callbacks: &CallbackStates,
+        key: u64,
+        authored: (bool, u16),
+        phase_ground: Option<EntryFacts>,
+    ) -> u16 {
+        if callbacks.hidden.contains(&key) {
+            return 0;
+        }
+        let (walkable, stored) = authored;
+        let stored = match callbacks.changed.get(&key) {
+            Some((_, after)) if Some(*after) != phase_ground => {
+                if after.terrain_kind != Some(TerrainKind::Ground) {
+                    return 0;
+                }
+                self.override_palette(*after)
+                    .and_then(|entry| entry.ground_speed)
+                    .unwrap_or(0)
+            }
+            _ => stored,
+        };
+        view::effective_ground_speed(walkable, stored)
     }
 
     /// Records the placements, house tiles and doors of one sector of `manifest`, and adds to
@@ -611,18 +675,16 @@ impl BundleFacts {
                     );
                 }
                 let door = palette.map_or(PaletteDoor::No, |entry| entry.door);
-                let (level, quest, authored_open) = palette.map_or((None, None, false), |entry| {
-                    let appearance = u32::from(entry.facts.appearance_id);
-                    let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
-                    let level = super::door_registry::level_door_of(closed);
-                    let quest = super::door_registry::quest_door_of(closed);
-                    (level, quest, level.or(quest) == Some(appearance))
-                });
+                let DoorPredicates {
+                    level,
+                    quest,
+                    authored_open,
+                } = palette.map_or_else(DoorPredicates::default, |entry| entry.door_predicates);
                 let action = item.attrs.action.filter(|action| *action > 0);
-                let required_level = level
-                    .and(action)
+                let required_level = action
+                    .filter(|_| level)
                     .map(|action| u32::from(action).saturating_sub(1000));
-                let required_storage = quest.and(action);
+                let required_storage = action.filter(|_| quest);
                 let key = u8::try_from(ordinal)
                     .ok()
                     .filter(|ordinal| *ordinal <= MAX_BASE_ORDINAL)
@@ -648,7 +710,7 @@ impl BundleFacts {
                 let quest_action = required_storage.is_some()
                     && item.attrs.unique.is_none()
                     && item.attrs.door.is_none();
-                let missing_predicate = (level.is_some() || quest.is_some()) && action.is_none();
+                let missing_predicate = (level || quest) && action.is_none();
                 let door = if dropped
                     || missing_predicate
                     || (bound(&item.attrs) && !key_action && !level_action && !quest_action)
@@ -1273,13 +1335,10 @@ const UNWALKABLE_BORDERS: &[u16] = &[
     38734, 38735,
 ];
 
-/// Whether the bundle routes the Item entry to a Terrain record that does not block by itself:
-/// the compiler routes the World's grounds and borders to Item keys whose production definitions
-/// leave them without a solidity fact. A `ground` never blocks by itself (the base tile's ground
-/// already decides whether the cell can be walked on); a `border` only when the terrain
-/// catalogue proves it walkable (`UNWALKABLE_BORDERS`), so an unwalkable or unknown border, a
-/// wall, any other Terrain kind and every other Item without the fact still block.
-fn terrain_floor(entry: &PaletteEntry) -> bool {
+/// Whether the Item's routed Terrain facts allow passage when Item solidity is absent.
+/// The base tile's ground already decides whether it can be walked on. A border
+/// needs a walkable catalogue entry, and a wall needs an explicit walkable fact.
+fn terrain_allows_item_passage(entry: &PaletteEntry) -> bool {
     let Some(terrain) = entry.terrain.as_ref() else {
         return false;
     };
@@ -1290,6 +1349,7 @@ fn terrain_floor(entry: &PaletteEntry) -> bool {
                 && palette_appearance(&entry.key)
                     .is_some_and(|id| UNWALKABLE_BORDERS.binary_search(&id).is_err())
         }
+        TerrainKind::Wall => terrain.walkable == Some(true),
         _ => false,
     }
 }
@@ -1322,10 +1382,15 @@ fn palette_facts(
     };
     // Crystal 201189f src/items/items.cpp:233 applies unpass to every layer,
     // including Soulpit's non-wall static decorations and blocked ground.
+    let wall_blocks = entry
+        .terrain
+        .is_some_and(|terrain| terrain.kind == TerrainKind::Wall && terrain.walkable != Some(true));
     let mut solid = entry
         .terrain
         .as_ref()
         .is_some_and(|terrain| terrain.walkable == Some(false));
+    let appearance = u32::from(facts.appearance_id);
+    let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
     let mut door = PaletteDoor::No;
     let static_surface = crate::content::qualified_static_surface(&entry.key);
     if let Some(surface) = static_surface {
@@ -1376,20 +1441,30 @@ fn palette_facts(
                 entry.key != CURSED_CRYSTAL_STAIR
                     && entry.key != FACELESS_BANE_RETURN_CARPET
                     && !walkable_floor_change(&entry.key)
-                    && !terrain_floor(entry)
+                    && !terrain_allows_item_passage(entry)
                     && !WALKABLE_TRAVERSAL_FIXTURES.contains(&facts.appearance_id)
             });
-        let appearance = u32::from(facts.appearance_id);
-        let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
         door = palette_door(&entry.key, appearance, closed, item);
     }
+    let level = super::door_registry::level_door_of(closed);
+    let quest = super::door_registry::quest_door_of(closed);
+    let ground_speed = entry
+        .terrain
+        .filter(|terrain| terrain.kind == TerrainKind::Ground)
+        .and_then(|terrain| terrain.ground_speed);
     Ok(PaletteFacts {
+        ground_speed,
         static_surface: static_surface.is_some(),
         family: entry.family,
         id: entry.id,
         facts,
-        solid,
+        solid: solid || wall_blocks,
         door,
+        door_predicates: DoorPredicates {
+            level: level.is_some(),
+            quest: quest.is_some(),
+            authored_open: level.or(quest) == Some(appearance),
+        },
     })
 }
 
@@ -1510,12 +1585,17 @@ impl MapFacts for BundleFacts {
         self.empty_amphora_pushable(pos, ordinal, id, depths, definition)
     }
 
+    fn base_ground_speed(&self, pos: TilePos, tile: TileView<'_>) -> u16 {
+        self.callbacks.lock().map_or(0, |callbacks| {
+            self.projected_base_ground_speed(&callbacks, pos, tile)
+        })
+    }
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
         Ok(self
             .callbacks
             .lock()
             .map_err(|_| view::ViewError::MissingFacts)?
-            .phase_composition(pos))
+            .phase_composition(pos, self))
     }
     fn movement_item(&self, id: u64) -> Option<(TilePos, EntryId)> {
         self.callbacks.lock().ok()?.movement_item(id)
@@ -1608,12 +1688,17 @@ impl MapFacts for PinnedFacts<'_> {
             .empty_amphora_pushable(pos, ordinal, id, depths, definition)
     }
 
+    fn base_ground_speed(&self, pos: TilePos, tile: TileView<'_>) -> u16 {
+        self.callbacks.as_ref().map_or(0, |callbacks| {
+            self.facts.projected_base_ground_speed(callbacks, pos, tile)
+        })
+    }
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
         Ok(self
             .callbacks
             .as_ref()
             .ok_or(view::ViewError::MissingFacts)?
-            .phase_composition(pos))
+            .phase_composition(pos, self.facts))
     }
     fn movement_item(&self, id: u64) -> Option<(TilePos, EntryId)> {
         self.callbacks.as_ref()?.movement_item(id)
@@ -1742,8 +1827,30 @@ mod tests {
         let (bytes, _) = fixture::bundle();
         let bundle = oteryn_world_bundle::bundle::read(&bytes).expect("source bundle");
         let mut facts = BundleFacts::palette(&bundle.manifest, fixture::items).expect("palette");
-        let mut push = |x, y, floor, appearance, door| {
-            facts.palette[3].facts.appearance_id = appearance;
+        let door_item = |key: &str| {
+            let id = key
+                .strip_prefix("oteryn:item.tibia.i")?
+                .parse::<u32>()
+                .ok()?;
+            let open = matches!(id, 5099 | 5108 | 5112 | 7713 | 7716);
+            Some(ItemDefinition {
+                reference: NonZeroU32::new(id)?,
+                solid: Some(!open),
+                blocks_projectile: !open,
+                pickupable: false,
+                door: true,
+            })
+        };
+        let mut push = |x, y, floor, appearance: u16, door| {
+            let entry = PaletteEntry {
+                key: format!("oteryn:item.tibia.i{appearance}"),
+                family: Family::Item,
+                id: u32::from(appearance) - 1,
+                terrain: None,
+            };
+            let resolved = palette_facts(&entry, &door_item).expect("source appearance");
+            facts.palette[3].facts.appearance_id = resolved.facts.appearance_id;
+            facts.palette[3].door_predicates = resolved.door_predicates;
             facts.palette[3].door = door;
             facts.push(
                 &bundle.manifest,
@@ -1774,20 +1881,6 @@ mod tests {
                 &mut BTreeSet::new(),
             );
             placement_key(TilePos { x, y, floor }, 1).expect("placement")
-        };
-        let door_item = |key: &str| {
-            let id = key
-                .strip_prefix("oteryn:item.tibia.i")?
-                .parse::<u32>()
-                .ok()?;
-            let open = matches!(id, 5099 | 5108 | 5112 | 7713 | 7716);
-            Some(ItemDefinition {
-                reference: NonZeroU32::new(id)?,
-                solid: Some(!open),
-                blocks_projectile: !open,
-                pickupable: false,
-                door: true,
-            })
         };
         let doors = [
             (32645, 31906, -3, 7714, 3800),
@@ -2238,8 +2331,10 @@ mod tests {
                 family: Family::Item,
                 id: 0,
                 facts: before,
+                ground_speed: None,
                 solid: false,
                 door: PaletteDoor::No,
+                door_predicates: DoorPredicates::default(),
             });
             facts.placements.push((
                 key,
@@ -2510,6 +2605,51 @@ mod tests {
             );
         }
         assert!(facts("oteryn:item.tibia.i4408", None, None), "plain item");
+    }
+
+    #[test]
+    fn a_walkable_wall_layer_does_not_block_an_authored_transition() {
+        for (key, family) in [
+            ("oteryn:item.tibia.i11553", Family::Item),
+            ("oteryn:terrain.tibia.i11553", Family::Terrain),
+        ] {
+            let mut facts = BundleFacts::default();
+            for (walkable, solid) in [
+                (Some(true), None),
+                (Some(false), None),
+                (None, None),
+                (Some(true), Some(true)),
+            ] {
+                let entry = PaletteEntry {
+                    key: key.into(),
+                    family,
+                    id: 0,
+                    terrain: Some(oteryn_world_bundle::bundle::Terrain {
+                        kind: TerrainKind::Wall,
+                        walkable,
+                        ground_speed: None,
+                        blocks_projectile: None,
+                    }),
+                };
+                let entry = palette_facts(&entry, &|_| {
+                    Some(ItemDefinition {
+                        reference: NonZeroU32::MIN,
+                        solid,
+                        blocks_projectile: false,
+                        pickupable: false,
+                        door: false,
+                    })
+                })
+                .expect("qualified wall layer");
+                facts.palette.push(entry);
+            }
+            assert!(!facts.blocks(0), "{key}");
+            assert!(facts.blocks(1), "{key}");
+            assert!(facts.blocks(2), "{key}");
+            if family == Family::Item {
+                assert!(facts.blocks(3), "{key}");
+            }
+        }
     }
 
     /// The unwalkable-border list equals the terrain catalogue's `border` records whose

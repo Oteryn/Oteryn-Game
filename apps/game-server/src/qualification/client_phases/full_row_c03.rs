@@ -25,6 +25,9 @@ use oteryn_protocol_oteryn::analyser::{
 };
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, combat};
+use oteryn_protocol_oteryn::inventory_capacity::{
+    CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
+};
 use oteryn_protocol_oteryn::item_view as items;
 use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
 use oteryn_protocol_oteryn::world_spatial_entities::{EntityDetail, WorldSpatialEntity};
@@ -815,6 +818,122 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     logout(&mut fresh).await
 }
 
+// Capacity varies with committed build and weight. Derive it independently from
+// the Global Formulae sorcerer curve and the carried item's reference weight.
+pub(super) async fn capacity_baseline(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+) -> TestResult<harness_support::CapacityAssertions> {
+    use sqlx::Connection as _;
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_INVENTORY_CAPACITY_V1)
+    {
+        return Err("C03 capacity capability absent".into());
+    }
+    let first_sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("capacity sequence overflow")?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (vocation, level, backpack): (String, i64, String) = sqlx::query_as(
+        "SELECT b.vocation, p.level, i.definition_production_key
+         FROM game_character_build_state b
+         JOIN game_character_progression_state p USING (character_id)
+         JOIN game_item_container_slots c USING (character_id)
+         JOIN game_item_instances i USING (item_instance_id)
+         WHERE b.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if vocation != "sorcerer" || backpack != "oteryn:item.tibia.i2854" || level < 1 {
+        return Err(format!(
+            "unexpected C03 committed capacity inputs {vocation} {level} {backpack}"
+        )
+        .into());
+    }
+    let capacity = u64::try_from(level)?
+        .checked_mul(1_000)
+        .and_then(|gain| gain.checked_add(59_000))
+        .ok_or("sorcerer capacity overflow")?;
+    let mut carried = 1_800_u64;
+    for (_, _, _, key, quantity) in super::client_row_c03::stored_custody(clients).await? {
+        // TibiaWiki item weights in centi-ounces. Scorcher uses the Newhaven donor
+        // profile because the Global archive has no page for it.
+        let weight = match key.strip_prefix("oteryn:item.tibia.i") {
+            Some("266" | "268") => 270,
+            Some("3003" | "3559") => 1_800,
+            // Global Cyclopedia capture (2026-11-14), Gold Coin: 0.01 oz.
+            Some("3031") => 1,
+            Some("3457") => 3_500,
+            Some("3578") => 520,
+            Some("21351") => 210,
+            Some("3355") => 2_200,
+            Some("3561") => 2_400,
+            Some("21348") => 1_500,
+            Some("21400") => 1_400,
+            Some("3552") => 900,
+            Some("34017") => 500,
+            _ => return Err(format!("C03 no independent capacity weight for {key}").into()),
+        };
+        carried = carried
+            .checked_add(
+                u64::try_from(quantity)?
+                    .checked_mul(weight)
+                    .ok_or("C03 item weight overflow")?,
+            )
+            .ok_or("C03 carried weight overflow")?;
+    }
+    let expected =
+        InventoryCapacity::from_carried(capacity, carried).ok_or("C03 capacity out of range")?;
+    let mut assertions = harness_support::CapacityAssertions::new(
+        client.selected_capabilities(),
+        expected,
+        carried,
+        first_sequence,
+    )?;
+    let events = client
+        .wait_for_events(Duration::from_secs(10))
+        .await
+        .map_err(|error| {
+            format!(
+                "C03 waiting for InventoryCapacity at {first_sequence}, last sequence {}: {error}",
+                client.last_server_sequence()
+            )
+        })?;
+    if !matches!(events.first(), Some(SessionEvent::InventoryCapacity(delta)) if delta.server_sequence == first_sequence)
+    {
+        return Err(format!("C03 first post-admission event was not InventoryCapacity at {first_sequence}: {:?}, last sequence {}", events.first(), client.last_server_sequence()).into());
+    }
+    observe_no_custody_change(&mut assertions, &events)?;
+    evidence(&format!(
+        "C03_CAPACITY sequence={first_sequence} vocation={vocation} level={level} carried={carried} expected={expected:?}"
+    ));
+    Ok(assertions)
+}
+
+fn observe_no_custody_change(
+    capacity: &mut harness_support::CapacityAssertions,
+    events: &[SessionEvent],
+) -> TestResult {
+    for event in events {
+        match event {
+            SessionEvent::InventoryCapacity(delta) => {
+                capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::AchievementEarned(_) => {
+                return Err(format!("C03 unexpected event {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -864,13 +983,14 @@ mod tests {
                 source: AnalyserDamageSource::Creature(None),
             },
             attacker,
+            charm: None,
         };
         let event = SessionEvent::AnalyserAttributedFacts(AppliedDelta {
             server_sequence: 2,
             base_revision: 0,
             new_revision: 1,
             value: vec![
-                AttributedFact { fact: damage, attacker: None },
+                AttributedFact { fact: damage, attacker: None, charm: None },
                 incoming(Some(target)),
                 incoming(Some(another_generation)),
                 incoming(None),

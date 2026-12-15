@@ -1412,6 +1412,7 @@ async fn loot_in_instance(
             }),
             selected_corpse: Some(corpse),
             loop_map_revision: None,
+            include_committed_corpse_count: false,
         }
     ).await?.map_err(debug)?;
     let result = wire::decode_quick_loot_result(&result).map_err(debug)?;

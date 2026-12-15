@@ -110,7 +110,10 @@ def main():
  ap=argparse.ArgumentParser();ap.add_argument('--reference-engine',type=pathlib.Path);ap.add_argument('--crystalserver',type=pathlib.Path);ap.add_argument('--corpus-manifest',type=pathlib.Path);ap.add_argument('--repo-root',type=pathlib.Path);ap.add_argument('--out',type=pathlib.Path,required=True);ap.add_argument('--summary-out',type=pathlib.Path);a=ap.parse_args()
  if not a.corpus_manifest and not (a.reference_engine and a.crystalserver):ap.error('Supply corpus manifest or both donor roots')
  packet=build({'canary':a.reference_engine,'crystalserver':a.crystalserver} if not a.corpus_manifest else {},a.repo_root,a.corpus_manifest);a.out.parent.mkdir(parents=True,exist_ok=True);payload=(json.dumps(packet,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n').encode()
- encoded=gzip.compress(payload,mtime=0) if a.out.suffix=='.gz' else payload;a.out.write_bytes(encoded)
+ # Pin the gzip header OS byte: Python 3.12 writes 3 and 3.13 writes 255 for mtime=0 output.
+ encoded=gzip.compress(payload,mtime=0) if a.out.suffix=='.gz' else payload
+ if a.out.suffix=='.gz':encoded=encoded[:9]+b'\x03'+encoded[10:]
+ a.out.write_bytes(encoded)
  if a.summary_out:
   summary={'schema':SCHEMA+'/index','capture_artifact':{'path':a.out.name,'sha256':sha(encoded),'encoding':'gzip' if a.out.suffix=='.gz' else 'json'},'summary':packet['summary'],'donor_pins':packet['donor_pins'],'corpus_manifest_sha256':sha(a.corpus_manifest.read_bytes()) if a.corpus_manifest else None}
   a.summary_out.write_text(json.dumps(summary,ensure_ascii=False,sort_keys=True,indent=2)+'\n')
