@@ -389,9 +389,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 if !settling_podium {
                     let mut sequence = admitted.continuity.server_sequence;
-                    zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
-                        .await
-                        .ok_or(ServeEnd::Disconnected)?;
+                    tokio::time::timeout(policy.interval,
+                        zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence),
+                    ).await.map_err(|_| {
+                        crate::gameplay_transport::tcp_tls::record_write_timeout();
+                        ServeEnd::ControlLost("server_message_timeout")
+                    })?
+                    .ok_or(ServeEnd::Disconnected)?;
                 }
                 let mut input = std::pin::pin!(queue.next(
                     stream,
