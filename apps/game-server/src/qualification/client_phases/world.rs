@@ -4312,7 +4312,9 @@ fn check_walker_town_bundle() -> TestResult {
             let observed =
                 land(TOWN, &observer).ok_or("C17b.client observer route has no landing")?;
             assert_eq!(full_row_w01b::distance(observed, caster), 1);
-            assert!(observer.iter().any(|action| matches!(action, TownAction::ChangeFloor { landing, .. } if *landing == grate)));
+            // Crystal collision opens a second sewer entrance (32368,32183), so the
+            // observer may land there; it must still go down to the caster's floor.
+            assert!(observer.iter().any(|action| matches!(action, TownAction::ChangeFloor { landing, .. } if landing.floor == caster.floor)));
         } else {
             missing.push(("C17b.client observer joins caster", start));
         }

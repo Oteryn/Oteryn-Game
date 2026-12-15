@@ -5299,6 +5299,15 @@ mod tests {
         );
         let added_keys = [
             "oteryn:quest-reward/between-the-lines-phillip-accept",
+            "oteryn:quest-reward/dark-trails-barazbaz-notebook",
+            "oteryn:quest-reward/dark-trails-barnabas-pollen",
+            "oteryn:quest-reward/dark-trails-barnabas-seance",
+            "oteryn:quest-reward/dark-trails-beggar-king-sewers",
+            "oteryn:quest-reward/dark-trails-elliott-sewers-permission",
+            "oteryn:quest-reward/dark-trails-jacob-sewers-permission",
+            "oteryn:quest-reward/dark-trails-jondrin-necrometer",
+            "oteryn:quest-reward/dark-trails-marvin-archives-vote",
+            "oteryn:quest-reward/dark-trails-sholley-friend",
             "oteryn:quest-reward/l10-brotherhood-dread-lord",
             "oteryn:quest-reward/l10-nightmare-lord-protector",
             "oteryn:quest-reward/l11-dream-warrior-task-base",
@@ -5337,7 +5346,7 @@ mod tests {
             .filter(|key| added_keys.contains(key))
             .collect();
         assert_eq!(added, BTreeSet::from(added_keys));
-        assert_eq!(legacy.len(), 217);
+        assert_eq!(legacy.len(), 226);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
@@ -6119,7 +6128,12 @@ mod lane_counter_tests {
         let published = published_markers::keys()?;
         let callback = parse(DOCUMENTS[0])?
             .into_iter()
-            .find(|callback| !callback.storage.is_empty() && callback.give.is_some())
+            // An empty catalogue declares no foreign prerequisite tracks.
+            .find(|callback| {
+                !callback.storage.is_empty()
+                    && callback.give.is_some()
+                    && callback.requires.is_empty()
+            })
             .ok_or("published item callback")?;
         assert!(!published_markers::needs_marker(&callback, &published));
         let before = callback_hash(callback.clone(), Vec::new())?;

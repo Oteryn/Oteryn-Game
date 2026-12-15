@@ -607,11 +607,14 @@ const NEW_FRONTIER_SOURCE_PIN: DefinitionHash =
     hash(b"e947f2485cdf2c3094ba301e71369a208d98b017d08aef8e727705a992b6f0be");
 // The Mortal Combat arena sequence follows the authored passage pin.
 const NEW_FRONTIER_AUTHORED_PIN: DefinitionHash =
+    hash(b"56e5e990d1691edac9b156855775e00c1fef5d3cb4fd0292e0bef6169ce9b35e");
+// Before the Mission 8 Ztiss and Mission 10 Chrak and Ongulf writers.
+const NEW_FRONTIER_PRE_HORIZONS_PIN: DefinitionHash =
     hash(b"681e73c68604d4488d59e5b6007e1db4aa297a234a7820b9b1d6bbe79f517407");
 const NEW_FRONTIER_PRE_ARENA_PIN: DefinitionHash =
     hash(b"01379af8fd71e9cd2d6fcdc60ded0350a0e24dac00136fa09a5a736d8eab6963");
 const NEW_FRONTIER_NATIVE_PIN: DefinitionHash =
-    hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0");
+    hash(b"bf0e2174f7fc88a14bc30274b1fb20fbffa3f0acad041dd400831a09e12cd775");
 const BATTLE_MAGE_TRAIN_PIN: DefinitionHash =
     hash(b"bf24b693b8465b1fec5abb34015bfba0de01da69addd023156ec598fdf14ebb7");
 const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
@@ -620,7 +623,11 @@ const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
 const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
     "oteryn:quest.the_new_frontier_quest",
     hash(b"61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f"),
-    &[NEW_FRONTIER_SOURCE_PIN],
+    &[
+        NEW_FRONTIER_SOURCE_PIN,
+        // The native route before the Mission 10 Chrak and Ongulf track bounds.
+        hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0"),
+    ],
 );
 
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
@@ -669,10 +676,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.dark_trails_quest",
-        hash(b"5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be"),
-        &[hash(
-            b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966",
-        )],
+        hash(b"e1c0ccfd0bbbd1726853732d3110d9602e20ed7146c2d3dbb46f6c3ea1591dca"),
+        &[
+            hash(b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966"),
+            // Before the Beggar King, Glooth brothers, Marvin, Jondrin, Barazbaz,
+            // Sholley and Barnabas reward writers.
+            hash(b"5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be"),
+        ],
     ),
     (
         "oteryn:quest.feaster_of_souls_quest",
@@ -1390,6 +1400,12 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
         FORGOTTEN_KNOWLEDGE_PREMIUM,
     ),
+    // Content train 3 Dark Trails: the pollen hand-in closes the Powder of the Stars track.
+    (
+        "oteryn:quest.oramond_quest",
+        hash(b"0f34901db811a0f602cde082799c50916065f4f5ec69599a248ef0c0218c7491"),
+        hash(b"b60c33502c0462edd9c2db8ff0d85a7f5ba0c6e1665fc6616146073d0d45d0ed"),
+    ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
         HERO_OF_RATHLETON_PRE_NPC,
@@ -1675,6 +1691,7 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             hash(b"af6dcf481c46b3e06577bd6ba47cb37fa06aca9e37b48b21c36b6159b3b4d462"),
             hash(b"cb5d7d7008e10821fc65677dec2475d278235b7f5c82ac1f99a2e615873b9e1c"),
             NEW_FRONTIER_PRE_ARENA_PIN,
+            NEW_FRONTIER_PRE_HORIZONS_PIN,
         ],
     ),
 ];
@@ -2351,6 +2368,33 @@ mod tests {
                 npc_rules::legacy_defaults(catalogue, quest, &predecessor).is_some(),
                 "source-era progress at the requested base must remain admitted: {quest}"
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn new_frontier_native_and_authored_routes_keep_saved_progress() -> Result<(), String> {
+        let quest = "oteryn:quest.the_new_frontier_quest";
+        let native = loader::lower_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let native = native.catalogue();
+        assert_eq!(native.definition_hash(quest), Some(NEW_FRONTIER_NATIVE_PIN));
+        for pin in [
+            NEW_FRONTIER_SOURCE_PIN,
+            NEW_FRONTIER_NATIVE_PREDECESSORS.1,
+            hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0"),
+        ] {
+            assert!(npc_rules::legacy_defaults(native, quest, &pin).is_some());
+        }
+        let authored =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let authored = authored.catalogue();
+        assert_eq!(
+            authored.definition_hash(quest),
+            Some(NEW_FRONTIER_AUTHORED_PIN)
+        );
+        for pin in [NEW_FRONTIER_PRE_HORIZONS_PIN, NEW_FRONTIER_PRE_ARENA_PIN] {
+            assert!(npc_rules::legacy_defaults(authored, quest, &pin).is_some());
         }
         Ok(())
     }

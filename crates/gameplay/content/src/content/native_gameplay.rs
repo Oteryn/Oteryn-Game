@@ -2994,6 +2994,37 @@ mod tests {
                     ));
                     continue;
                 }
+                if id == 9042 {
+                    // The inventory grant source gives the magical torch the same
+                    // extra-slot claim as the Crystal lamp. This audit still holds its decay.
+                    assert_eq!(row["held"], "absolute_deadline_creation");
+                    let ok_claims = |key: &str| {
+                        native
+                            .equipment_policy(key, "definition-r1")
+                            .map(|policy| {
+                                policy
+                                    .claims()
+                                    .iter()
+                                    .filter_map(|(slot, claim)| {
+                                        claim.as_ref().ok().map(|claim| {
+                                            (
+                                                *slot,
+                                                claim.level,
+                                                claim.slots.clone(),
+                                                claim.groups.is_empty()
+                                                    && claim.vocations.is_empty(),
+                                            )
+                                        })
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default()
+                    };
+                    let torch = ok_claims(&key);
+                    assert_eq!(torch.len(), 1, "{key}");
+                    assert_eq!(torch, ok_claims("oteryn:item.tibia.i16094"), "{key}");
+                    continue;
+                }
                 assert!(
                     equipment.is_none_or(|policy| policy
                         .claims()
@@ -3791,9 +3822,12 @@ mod tests {
         // (roshamuul_journey.py, Crystal actions_bone.lua:9-31).
         // Verified ordinary-creature loot corpses and carried inventory grants add 35 spell-native
         // profiles, 29 of them portable Items.
+        // Quest inventory grants admit seven more (inventory_grant_sources.py: i9042, i12669,
+        // i12672, i12724, i12784, i28483, i31306) and the Dark Trails key i21124 one more
+        // (qengine_reward_item_profiles.py).
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29
+            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 7 + 1
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

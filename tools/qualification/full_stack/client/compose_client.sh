@@ -22,6 +22,10 @@ kind = "await_snapshot"
 timeout_seconds = 60
 
 [[steps]]
+kind = "move_one_tile"
+timeout_seconds = 30
+
+[[steps]]
 kind = "logout"
 timeout_seconds = 30
 TOML
@@ -54,9 +58,20 @@ PY
 import json
 import sys
 from pathlib import Path
-events = [json.loads(line)["event"] for line in Path(sys.argv[1]).read_text().splitlines()]
+records = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
+events = [record["event"] for record in records]
 assert events.count("admitted") == 1 and events.count("logged_out") == 1
-assert events.index("admitted") < events.index("snapshot_committed") < events.index("logged_out")
-print(f"Native {sys.argv[2]}: admitted, snapshot committed, logged out")
+assert events.count("move_accepted") == 1
+assert (events.index("admitted") < events.index("snapshot_committed")
+        < events.index("move_accepted") < events.index("logged_out"))
+# The receipt is the server's step result as the play view received it, not a local prediction.
+receipt = records[events.index("move_accepted")]["receipt"]
+assert receipt["accepted"] is True and receipt["moved"] is True, receipt
+assert receipt["reply_count"] >= 1, receipt
+assert all(type(receipt[key]) is int for key in ("command_id", "result_server_sequence")), receipt
+# The logout step passes only on the server's accepted logout, which ends the session.
+assert {"event": "step_ok", "index": 6, "step": "logout"} in records
+print(f"Native {sys.argv[2]}: admitted, snapshot committed, move {receipt['command_id']} "
+      f"accepted at server sequence {receipt['result_server_sequence']}, logged out")
 PY
 done

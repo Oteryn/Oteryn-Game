@@ -23,7 +23,7 @@ pub(crate) fn m38_rascalio_postgres_case() -> crate::bestiary_postgres_harness::
                     let mut timed = TimedNpcSpawns::from_boot(Some(&boot))
                         .with_seasonal(Some(&boot), &[], |_| true, None);
                     for (epoch, enabled) in [(1u64, false), (2, true), (3, false)] {
-                        let stamp = format!("2026-05-{epoch:02} 06:00:00+00");
+                        let stamp = format!("2026-05-{epoch:02} 08:00:00+00");
                         let digest = [38u8;32];
                         sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,'m38-rascalio',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,$4::text::timestamptz,'2026-05')")
                             .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind(digest.as_slice()).bind(stamp).execute(&h.pool).await?;

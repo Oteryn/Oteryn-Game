@@ -55,6 +55,8 @@ CATALOGUES = {
     ),
 }
 BUILDER = "tools/content-schema/world-object-authoring/build_catalogue.py"
+# The world bundle compiler owns this Crystal collision table; the catalogue does not.
+FOREIGN_FILES = frozenset({"content/world/terrain/crystal-item-collision.bin"})
 
 
 def marker(directory, family, count, source):
@@ -541,7 +543,7 @@ def committed_files():
     for directory, _prefix, _notes in CATALOGUES.values():
         for path in (ROOT / directory).iterdir():
             found.add(path.relative_to(ROOT).as_posix())
-    return found
+    return found - FOREIGN_FILES
 
 
 def donor_shards():
