@@ -33,12 +33,12 @@ const fn at(x: u16, y: u16, floor: i8) -> Position {
 }
 
 const NPCS: [(&str, Position); 6] = [
-    (DORIAN, at(32318, 32209, -8)),
-    (OSWALD, at(32381, 32220, -7)),
-    (HERBERT, at(32332, 32839, -7)),
+    (BERT, at(32340, 32206, -6)),
     (CARINA, at(33015, 32048, -6)),
     (CHANTALLE, at(32363, 32792, -7)),
-    (BERT, at(32340, 32206, -6)),
+    (DORIAN, at(32318, 32209, -8)),
+    (HERBERT, at(32332, 32839, -7)),
+    (OSWALD, at(32381, 32220, -7)),
 ];
 const TUSK_LOOT: Position = at(32316, 32209, -8);
 const VINE: Position = at(32337, 31814, -7);
