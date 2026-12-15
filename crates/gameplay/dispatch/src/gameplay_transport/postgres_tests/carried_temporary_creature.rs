@@ -162,7 +162,7 @@ async fn exercise(
                 false,
             )
             .await
-            .map_err(|()| "USE result")?
+            .map_err(|_| "USE result")?
             .ok_or("carried callback")?;
         assert_eq!(result.disposition, UseDisposition::Committed);
         assert_eq!(

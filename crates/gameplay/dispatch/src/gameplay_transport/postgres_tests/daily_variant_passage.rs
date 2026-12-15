@@ -114,8 +114,8 @@ fn run(key: &'static str) -> TestResult {
                 fence.character_lease_generation,
             ).map_err(debug)?,
         ).map_err(debug)?;
-        let permit = owner.spell_lane_permit().await.ok_or("movement lane")?;
-        assert_eq!(owner.daily_variant_step(&permit, deps.actor, session, origin_snapshot, entered).await.position(), local(origin));
+        let permit = owner.spell_lane_permit().await.map_err(debug)?;
+        assert_eq!(owner.daily_variant_step(&permit, deps.actor, session, origin_snapshot, entered).await.ok_or("movement settlement")?.position(), local(origin));
         let recorded: (i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM game_daily_variant_entries),
              (SELECT count(*) FROM game_daily_variant_warpath),
