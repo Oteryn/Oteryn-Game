@@ -103,6 +103,7 @@ pub(super) async fn exchange_for_receipt(
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let client_task = async move {
+        let mut map_revision = None;
         let mut source = None;
         let mut target = None;
         loop {
@@ -132,6 +133,9 @@ pub(super) async fn exchange_for_receipt(
                                 .find(|entry| entry.item_definition_ref == definition)
                                 .map(|entry| entry.handle);
                         }
+                    }
+                    if domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW {
+                        map_revision = Some(domain.revision);
                     }
                     if domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW
                         && let Some(SelectedTarget::OnMap(x, y, floor, appearance)) = selected_target
@@ -175,6 +179,40 @@ pub(super) async fn exchange_for_receipt(
                 Err(error) => return Err(error),
             };
             let envelope = crate::foundation::decode_wire_envelope(&raw)?;
+            if envelope.message_type() == crate::foundation::MessageType::ProtocolError {
+                use oteryn_protocol_oteryn::{MessageType, ProtocolDisposition};
+                let error = oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())?;
+                assert_eq!(error.related_command_id, command_id);
+                assert_eq!(error.disposition, ProtocolDisposition::ResyncRequired);
+                assert_eq!(error.error_code, crate::foundation::FoundationProtocolError::StateRevisionMismatch.code());
+                let prior = map_revision.ok_or("resync without admitted map")?;
+                let request = oteryn_protocol_oteryn::encode_resync_request(
+                    1, 0, &[(STATE_DOMAIN_WORLD_MAP_VIEW, prior)],
+                )?;
+                client.write_u32(u32::try_from(request.len())?).await?;
+                client.write_all(&request).await?;
+                let mut replaced = false;
+                loop {
+                    let raw = super::item_look_fixtures::read_frame(&mut client).await?;
+                    let frame = crate::foundation::decode_wire_envelope(&raw)?;
+                    match frame.message_type() {
+                        MessageType::SnapshotBegin | MessageType::StateDelta => {}
+                        MessageType::SnapshotChunk => {
+                            let (_, domains) = oteryn_protocol_oteryn::decode_snapshot_chunk(frame.payload())?;
+                            for domain in domains {
+                                assert_eq!(domain.domain_id, STATE_DOMAIN_WORLD_MAP_VIEW);
+                                assert!(domain.revision > prior);
+                                decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                                replaced = true;
+                            }
+                        }
+                        MessageType::SnapshotCommit if replaced => break,
+                        _ => return Err("unexpected map recovery frame".into()),
+                    }
+                }
+                client.shutdown().await?;
+                return Ok((Some(UseDisposition::StaleState), actual));
+            }
             if envelope.message_type() == crate::foundation::MessageType::CommandResult {
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
                 if result.command_id == command_id {

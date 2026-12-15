@@ -189,7 +189,7 @@ fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearanc
                 admitted,
                 command,
                 &payload,
-                Some(sword_ref),
+                (!hotkey).then_some(sword_ref),
             )
             .await?;
             assert_eq!(
@@ -214,7 +214,7 @@ fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearanc
         assert!((last_attempt_started + decay..=owner.owner_now().get() + decay).contains(&due));
         let command = admitted.continuity.next_command_id;
         let (_, stale, _) = super::item_craft_fixtures::exchange(
-            &owner, admitted, command, &payload, Some(sword_ref),
+            &owner, admitted, command, &payload, (!hotkey).then_some(sword_ref),
         ).await?;
         assert_eq!(stale, UseDisposition::StaleState);
         assert_eq!(map.facts().object_revision(key), 1);
