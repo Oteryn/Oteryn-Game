@@ -2151,6 +2151,46 @@
         "https://tibia.fandom.com/index.php?curid=25591&oldid=898558"
       ],
       "experience": 1000
+    },
+    {
+      "key": "oteryn:quest-reward/new-frontier/ztiss-confirm",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "npc": "oteryn:npc.ztiss",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 24
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission09_1",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You may leave through the northern teleport. Take the boat to the tournament."
+      ],
+      "sources": [
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/ztiss.lua#L85-L94"
+      ]
     }
   ],
   "offers": [
@@ -2258,6 +2298,86 @@
         "The emperor has bound the dragon in an eternal slumber. Are you prepared to enter its dreams?"
       ],
       "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.ztiss",
+      "keywords": [
+        "guezt"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 23,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "My employer has an offer for you."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ztiss",
+      "keywords": [
+        "offer"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 23,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Agree to work for my employer and you can leave."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ztiss",
+      "keywords": [
+        "work"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 23,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "My employer needs a champion in the tournament. Will you enter?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ztiss",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 23,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Will you drink the poison that binds you to the agreement?"
+      ]
     }
   ],
   "greetings": [
@@ -2424,6 +2544,15 @@
       "walkaway": "Farewell.",
       "sources": [
         "https://www.tibiawiki.com.br/index.php?oldid=428851"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ztiss",
+      "greet": "Welcome, my guest. Ask why you are a guezt.",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell.",
+      "sources": [
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/ztiss.lua#L99"
       ]
     }
   ],

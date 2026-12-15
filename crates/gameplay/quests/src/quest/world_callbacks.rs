@@ -1058,6 +1058,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/m39-stories.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/new-frontier-mission-eight.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/cursed-crystal.json"
     ))?);
     callbacks.extend(parse(include_str!(

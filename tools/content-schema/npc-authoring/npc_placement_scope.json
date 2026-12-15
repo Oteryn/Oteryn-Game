@@ -896,7 +896,8 @@
     "oteryn:npc.zlak",
     "oteryn:npc.znozel",
     "oteryn:npc.zoltan",
-    "oteryn:npc.zora"
+    "oteryn:npc.zora",
+    "oteryn:npc.ztiss"
   ],
   "position_conflicts": [
     {

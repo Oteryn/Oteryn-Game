@@ -165,6 +165,15 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?oldid=428851"
       ]
+    },
+    {
+      "npc": "oteryn:npc.ztiss",
+      "greet": "Welcome, my guest. Ask why you are a guezt.",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell.",
+      "sources": [
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/ztiss.lua#L99"
+      ]
     }
   ]
 }

@@ -389,6 +389,86 @@
         "If you give me a pair of sniper gloves, I can let you wear the accessory. Would you like to?"
       ],
       "requires_premium": true
+    },
+    {
+      "npc": "oteryn:npc.ztiss",
+      "keywords": [
+        "guezt"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 23,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "My employer has an offer for you."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ztiss",
+      "keywords": [
+        "offer"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 23,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Agree to work for my employer and you can leave."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ztiss",
+      "keywords": [
+        "work"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 23,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "My employer needs a champion in the tournament. Will you enter?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ztiss",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 23,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Will you drink the poison that binds you to the agreement?"
+      ]
     }
   ]
 }
