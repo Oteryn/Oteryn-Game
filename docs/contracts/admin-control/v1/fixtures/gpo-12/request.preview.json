@@ -1,0 +1,23 @@
+{
+  "operation": "economy.gold.correct",
+  "operation_version": 1,
+  "dry_run": true,
+  "target": {
+    "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+    "account_ref": "28020304-0506-7008-800a-0b0c0d0e0f28"
+  },
+  "reason": {
+    "code": "VERIFIED_BANK_DISCREPANCY",
+    "text": "Reconcile the independently verified ledger discrepancy.",
+    "ticket_ref": "GAME-812"
+  },
+  "params": {
+    "currency": "GOLD",
+    "delta_gold": 12,
+    "expected_bank_revision": "68020304-0506-7008-800a-0b0c0d0e0f68",
+    "discrepancy_id": "69020304-0506-7008-800a-0b0c0d0e0f69",
+    "expected_discrepancy_revision": "1",
+    "source_ledger_entry_ref": "68020304-0506-7008-800a-0b0c0d0e0f68",
+    "correction_line_id": "6a020304-0506-7008-800a-0b0c0d0e0f6a"
+  }
+}

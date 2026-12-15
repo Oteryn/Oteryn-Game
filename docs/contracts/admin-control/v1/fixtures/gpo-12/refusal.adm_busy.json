@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "ADM_BUSY",
+    "retryable": true
+  },
+  "result": null
+}

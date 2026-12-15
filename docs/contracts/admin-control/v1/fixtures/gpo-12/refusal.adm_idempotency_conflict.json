@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "ADM_IDEMPOTENCY_CONFLICT",
+    "retryable": false
+  },
+  "result": null
+}

@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "CURRENCY_UNSUPPORTED",
+    "retryable": false
+  },
+  "result": null
+}

@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "UNHELD_BALANCE_INSUFFICIENT",
+    "retryable": false
+  },
+  "result": null
+}

@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "ADM_PRECONDITION_FAILED",
+    "retryable": false
+  },
+  "result": null
+}
