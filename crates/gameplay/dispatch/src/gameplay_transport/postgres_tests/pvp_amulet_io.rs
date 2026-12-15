@@ -49,3 +49,13 @@ fn pvp_amulet_pre_swing_rechecks_modes_after_staging() -> TestResult {
 fn pvp_amulet_queued_impact_rechecks_modes_after_staging() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("pvp-amulet-io", || scenario(100 + 31))
 }
+
+#[test]
+fn pvp_selection_cannot_overwrite_a_newer_stop() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("pvp-stop", || scenario(132))
+}
+
+#[test]
+fn pvp_cancelled_impact_does_not_debit_defence_or_charges() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("pvp-cancel", || scenario(133))
+}

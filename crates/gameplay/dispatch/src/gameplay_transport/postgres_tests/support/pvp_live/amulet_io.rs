@@ -150,6 +150,38 @@ pub(super) async fn exercise(
         assert_eq!(selection.map_err(debug)?, AttackIntentDisposition::TargetNotVisible);
         return Ok(());
     }
+    if mode == 32 {
+        let (arrived, resume) = pause_equipment(EquipmentCheckpoint::Selection);
+        let stop = async {
+            tokio::time::timeout(DEADLINE, arrived).await??;
+            assert_eq!(owner.select_attack_target(actor, session, 3, None).await,
+                AttackIntentDisposition::Ok);
+            resume.send(()).map_err(|_| "selection dropped the checkpoint")?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (selection, ()) = tokio::time::timeout(DEADLINE, async {
+            tokio::try_join!(async { Ok(select().await) }, stop)
+        }).await??;
+        assert_eq!(selection, Err(oteryn_protocol_oteryn::refusal_detail::RefusalDetail::AuthorityChanged));
+        assert_eq!(owner.states.attack.lock().await.combat_state(actor, session, owner.owner_now()).target, None);
+        return Ok(());
+    }
+    if mode == 33 {
+        assert_eq!(select().await.map_err(debug)?, AttackIntentDisposition::Ok);
+        let now = owner.owner_now();
+        owner.refresh_attack_weapon_at(actor, session, now).await;
+        let mut fault = arm(Point::FreshImpactBusy);
+        owner.drain_auto_attacks_at(now).await;
+        assert_eq!(fault.try_recv(), Ok(()));
+        assert_eq!(owner.states.attack.lock().await.pending_pvp_count(), 1);
+        assert_eq!(owner.select_attack_target(actor, session, 3, None).await,
+            AttackIntentDisposition::Ok);
+        owner.drain_auto_attacks_at(now).await;
+        assert_eq!(owner.states.attack.lock().await.pending_pvp_count(), 0);
+        assert_eq!(health(owner, target).await?, before);
+        assert_eq!(protective_charges(h).await?, vec![(1, 2, true); 2]);
+        return Ok(());
+    }
     if matches!(mode, 30 | 31) {
         assert_eq!(select().await.map_err(debug)?, AttackIntentDisposition::Ok);
         let now = owner.owner_now();

@@ -26,6 +26,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     ) -> Result<AttackIntentDisposition, RefusalDetail> {
+        let selection = self
+            .states
+            .attack
+            .lock()
+            .await
+            .target_selection_revision(actor, game_session_id);
         let equipment = if let Some(named) = target {
             let candidate = {
                 let runtime = self.runtime.lock().await;
@@ -146,7 +152,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             })?;
         }
-        match self.states.attack.lock().await.set_target(
+        let mut attack = self.states.attack.lock().await;
+        if target.is_some() && attack.target_selection_revision(actor, game_session_id) != selection
+        {
+            return Err(RefusalDetail::AuthorityChanged);
+        }
+        match attack.set_target(
             &runtime,
             room,
             actor,

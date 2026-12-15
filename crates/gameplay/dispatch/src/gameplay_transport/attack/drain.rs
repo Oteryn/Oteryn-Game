@@ -57,6 +57,9 @@ pub(super) struct SelectedSwing {
 /// the pass (PVP-DEFENCE-1).
 #[derive(Debug, Clone)]
 pub(super) struct PvpSwing {
+    primary: ExactActorRef,
+    target_session: GameSessionId,
+    leech: Option<crate::spell::delayed_execution::SpellLeechTarget>,
     pub(super) actor: ExactActorRef,
     pub(super) session: GameSessionId,
     pub(super) extension: bool,
@@ -587,6 +590,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         content,
                         entry,
                         &selected,
+                        equipment.get(&selected.target.placement_identity()),
                     )
                     .await
                 else {
@@ -683,6 +687,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     targets
                 }
             };
+            // Only eligible player victims participate in the blast divisor. Each
+            // queued impact is qualified again before spending a block or applying harm.
+            let mut qualified = Vec::with_capacity(targets.len());
+            for target in targets {
+                if runtime.contains_live_creature(target) {
+                    qualified.push(target);
+                    continue;
+                }
+                let Ok((session, _)) = runtime.present_player_lease(target) else {
+                    continue;
+                };
+                if !self.states.player_trades.allows_combat_write(session, []) {
+                    continue;
+                }
+                if target == primary
+                    || matches!(
+                        self.pvp_target_legal(
+                            &pvp_permit,
+                            &runtime,
+                            &states,
+                            room,
+                            &objects,
+                            entry.actor,
+                            target,
+                            selected.swing.lineage,
+                            oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
+                                modes: entry.modes,
+                                expert: entry.expert_mode,
+                            },
+                            equipment.get(&target.placement_identity()),
+                            #[cfg(test)]
+                            super::super::pvp_live::faults::EquipmentCheckpoint::PreSwing,
+                        )
+                        .await,
+                        Ok(Some(_))
+                    )
+                {
+                    qualified.push(target);
+                }
+            }
+            let targets = qualified;
+            let leech_targets = if has_area { targets.len() } else { 1 };
             let area_damage = if has_area {
                 draw_swing_damage(
                     entry,
@@ -913,9 +959,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 if !runtime.contains_live_creature(target) {
-                    // An area target can require a DB read after ammunition has changed.
-                    // Queue the rolled impact first, then qualify it at the landing boundary.
+                    let Ok((target_session, _)) = runtime.present_player_lease(target) else {
+                        continue;
+                    };
                     pending_pvp.push_back(PvpSwing {
+                        primary,
+                        target_session,
+                        leech: (has_area && (offence.life_leech != 0 || offence.mana_leech != 0))
+                            .then_some(crate::spell::delayed_execution::SpellLeechTarget {
+                                target,
+                                ordinal: 0,
+                                damage: None,
+                                rates: (
+                                    u32::from(offence.life_leech),
+                                    u32::from(offence.mana_leech),
+                                ),
+                                affected: leech_targets,
+                            }),
                         actor: entry.actor,
                         session: entry.session,
                         extension,
@@ -1508,8 +1568,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         )
                     },
                 );
-                charm_combat::committed_hit_bonuses(&mut offence, &outcomes, extension);
-                if !extension {
+                charm_combat::committed_hit_bonuses(&mut offence, &outcomes, cleave);
+                if !cleave {
                     // Canary on_combat_taskboard.lua:24-27 adds the proc to the ordinary
                     // life skill. The owner uses the retained pre-Prey, pre-overkill basis.
                     offence.life_leech = offence.life_leech.saturating_add(talisman_life);
@@ -1522,7 +1582,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) {
                     equipped_offence::leech_hit(
                         &mut states, &runtime, entry.actor, entry.session, &offence,
-                        leech_damage, &result,
+                        (leech_damage, leech_targets), &result,
                     );
                 }
                 if result.committed_health_loss().is_some()
@@ -2022,7 +2082,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return true;
         }
-        if hit.weapon.content_digest != *digest {
+        if !attack.holds_swing(
+            (runtime, states),
+            hit.actor,
+            hit.session,
+            hit.primary,
+            hit.lineage,
+            hit.extension,
+        ) || !self
+            .states
+            .player_trades
+            .allows_combat_write(hit.session, [])
+            || !self
+                .states
+                .player_trades
+                .allows_combat_write(hit.target_session, [])
+            || hit.weapon.content_digest != *digest
+        {
             return true;
         }
         if hit.weapon.ranged.is_none()
@@ -2041,6 +2117,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             clear_refused_pvp_target(attack, hit);
             return true;
         };
+        if target_session != hit.target_session {
+            return true;
+        }
         let modes = attack.expert_modes(hit.actor, hit.session);
         let target_protection = match self
             .pvp_target_legal(
@@ -2318,6 +2397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 modes,
                 super::super::pvp_live::PvpSwingProtection {
                     target: target_protection,
+                    leech: hit.leech.as_ref(),
                     spends,
                     block,
                 },
@@ -2359,7 +2439,9 @@ fn clear_refused_pvp_target(attack: &mut ChannelAttackStates, hit: &PvpSwing) {
             .and_then(|state| state.held_target_lineage())
             == Some((hit.target, hit.lineage))
     {
-        attack.clear_target_of(hit.actor, hit.session);
+        if let Some(index) = attack.index(hit.actor, hit.session) {
+            attack.entries[index].finish_primary();
+        }
     }
 }
 
@@ -2844,7 +2926,7 @@ fn settle_kill(
         Some(now),
     );
     if clear {
-        entry.clear_target();
+        entry.finish_primary();
     }
 }
 

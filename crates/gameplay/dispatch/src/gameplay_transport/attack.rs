@@ -228,6 +228,8 @@ struct ActorAttack {
     target_set_at: SemanticTimeMicros,
     /// The swing ordinal of the next swing of the held target's lineage.
     next_ordinal: u16,
+    target_selection_revision: u64,
+    finished_primary: Option<(ExactActorRef, CommandRef)>,
     /// CHASE-1: the chase route towards the held target (runtime-only).
     chase: ChaseState,
     /// The last swing weapon read; a swing waits while it is missing or stale.
@@ -262,9 +264,15 @@ impl ActorAttack {
     }
 
     fn clear_target(&mut self) {
+        self.finished_primary = None;
         self.state.clear_target();
         self.target_ref = None;
         self.chase.reset();
+    }
+    fn finish_primary(&mut self) {
+        let finished = self.state.held_target_lineage();
+        self.clear_target();
+        self.finished_primary = finished;
     }
 }
 
@@ -306,6 +314,33 @@ pub struct ChannelAttackStates {
 }
 
 impl ChannelAttackStates {
+    pub(super) fn holds_swing(
+        &self,
+        (runtime, states): (&ChannelRuntimeV1, &super::actor_spell::ChannelSpellStates),
+        actor: ExactActorRef,
+        session: GameSessionId,
+        target: ExactActorRef,
+        lineage: CommandRef,
+        secondary: bool,
+    ) -> bool {
+        self.index(actor, session).is_some_and(|index| {
+            let entry = &self.entries[index];
+            let swing = Some((target, lineage));
+            (entry.state.held_target_lineage() == swing
+                || (secondary && entry.finished_primary == swing))
+                && !pacified_applied_since(runtime, states, actor, session, entry.target_set_at)
+        })
+    }
+
+    pub(super) fn target_selection_revision(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> u64 {
+        self.index(actor, session)
+            .map_or(0, |index| self.entries[index].target_selection_revision)
+    }
+
     #[cfg(test)]
     pub(super) fn pending_pvp_count(&self) -> usize {
         self.pending_pvp.len()
@@ -602,13 +637,6 @@ impl ChannelAttackStates {
     }
 
     /// An equipment move of `actor`: its swing weapon must be read again.
-    /// Clear the held target of `actor` in `session`, if it has an entry.
-    fn clear_target_of(&mut self, actor: ExactActorRef, session: GameSessionId) {
-        if let Some(index) = self.index(actor, session) {
-            self.entries[index].clear_target();
-        }
-    }
-
     pub fn forget_weapon(&mut self, actor: ExactActorRef, session: GameSessionId) {
         if let Some(index) = self.index(actor, session) {
             let entry = &mut self.entries[index];
@@ -653,6 +681,8 @@ impl ChannelAttackStates {
                     target_ref: None,
                     target_set_at: SemanticTimeMicros::from_micros(0),
                     next_ordinal: 0,
+                    target_selection_revision: 0,
+                    finished_primary: None,
                     chase: ChaseState::default(),
                     weapon: None,
                     weapon_epoch: 0,
@@ -708,6 +738,7 @@ impl ChannelAttackStates {
         };
         let Some(target_ref) = target else {
             entry.clear_target();
+            entry.target_selection_revision = entry.target_selection_revision.wrapping_add(1);
             return AttackIntentDisposition::Ok;
         };
         // CONDITIONS-0 §3.5: `pacified` refuses setting a target before every other check.
@@ -761,6 +792,8 @@ impl ChannelAttackStates {
             .set_target(creature, CommandRef::new(session, command), &facts)
         {
             Ok(()) => {
+                entry.target_selection_revision = entry.target_selection_revision.wrapping_add(1);
+                entry.finished_primary = None;
                 entry.target_ref = Some(target_ref);
                 entry.target_set_at = now;
                 entry.next_ordinal = 0;

@@ -963,7 +963,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 .bind(id(101).as_slice()).execute(&mut *seed).await?;
             seed.commit().await?;
         }
-        if retro || matches!(mode, 14 | 15 | 19 | 26 | 122..=131) || splash.is_some() {
+        if retro || matches!(mode, 14 | 15 | 19 | 26 | 122..=133) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -990,7 +990,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             h.cleanup().await?;
             return Ok(());
         }
-        if (122..=131).contains(&mode) {
+        if (122..=133).contains(&mode) {
             seed_protective_charges(&h, native).await?;
             let result =
                 amulet_io::exercise(mode - 100, &h, &deps, &owner, (actor, session), target, entity)

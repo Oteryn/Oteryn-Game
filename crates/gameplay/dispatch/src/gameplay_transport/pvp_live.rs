@@ -240,6 +240,7 @@ impl PvpSwingTarget<'_> {
 }
 
 pub(super) struct PvpSwingProtection<'a> {
+    pub(super) leech: Option<&'a crate::spell::delayed_execution::SpellLeechTarget>,
     pub(super) target: PvpSwingTarget<'a>,
     pub(super) spends: BTreeSet<[u8; 16]>,
     pub(super) block: Option<super::attack::PvpBlock>,
@@ -394,13 +395,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     character_equipment::lock_combat_equipment_tables(&mut tx)
                         .await
                         .map_err(PvpRefusal::Unavailable)?;
+                    let staged =
+                        equipment.ok_or(PvpRefusal::Unavailable(DurabilityError::RootNotReady))?;
+                    storage::lock_swing_guilds(
+                        &mut tx,
+                        authority.character_id_bytes(),
+                        *staged.fence.character_id.as_bytes(),
+                    )
+                    .await
+                    .map_err(PvpRefusal::Unavailable)?;
                     let facts = legal_player_at(
                         &mut tx, owner.root, &authority, runtime, states, room, objects, actor,
                         target, modes,
                     )
                     .await?;
-                    let equipment =
-                        equipment.ok_or(PvpRefusal::Unavailable(DurabilityError::RootNotReady))?;
+                    let equipment = staged;
                     equipment
                         .check(&mut tx, runtime, &facts, target)
                         .await
@@ -551,6 +560,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(false);
         };
+        if let Some(leech) = protection.leech
+            && player
+                .stage_pvp_swing_leech(runtime, &physical, leech)
+                .is_err()
+        {
+            return Ok(false);
+        }
         if let Some((definition, occurrence)) = &condition {
             player.stage_pvp_hit_condition(
                 runtime.content_pin().server_artifact_digest(),
@@ -627,6 +643,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         Err(PvpRefusal::Illegal) => return Ok(false),
                         Err(PvpRefusal::Unavailable(error)) => return Err(error),
                     };
+                    storage::lock_swing_guilds(
+                        &mut tx,
+                        authority.character_id_bytes(),
+                        target_character,
+                    )
+                    .await?;
                     let facts = match legal_player_at(
                         &mut tx,
                         owner.root,
@@ -646,7 +668,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         Err(PvpRefusal::Unavailable(error)) => return Err(error),
                     };
                     if facts.target_black != protection.target.black {
-                        return Err(DurabilityError::Unavailable);
+                        return Err(DurabilityError::RootNotReady);
                     }
                     let source = hit.batch.caster;
                     let source_session = hit.batch.command.game_session_id();
@@ -656,6 +678,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .find(|(a, _, _)| *a == target)
                         .ok_or(DurabilityError::Unavailable)?
                         .1;
+                    if !owner
+                        .states
+                        .player_trades
+                        .allows_combat_write(source_session, [])
+                        || !owner
+                            .states
+                            .player_trades
+                            .allows_combat_write(target_session, protection.spends.iter().copied())
+                    {
+                        return Ok(false);
+                    }
                     let equipment = protection.target.equipment;
                     let digest = runtime.content_pin().server_artifact_digest();
                     let equipment_authority = if protection.spends.is_empty() {
