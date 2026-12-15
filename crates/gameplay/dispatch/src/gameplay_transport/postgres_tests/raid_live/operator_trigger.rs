@@ -89,7 +89,7 @@ pub(super) async fn commit_and_observe(
             .is_empty()
     );
 
-    let due_ms = {
+    let (fired_at_ms, due_ms) = {
         let deadline = Instant::now() + DB_PASS_DEADLINE;
         let mut connection = loop {
             let now = Instant::now();
@@ -125,15 +125,29 @@ pub(super) async fn commit_and_observe(
             )
             .await?;
         let wave = selected.definition.waves.first().ok_or("catalog wave")?;
-        let due_ms = prepared.firing()?.fired_at_ms + i64::from(wave.delay_ms);
+        let fired_at_ms = prepared.firing()?.fired_at_ms;
+        let due_ms = fired_at_ms + i64::from(wave.delay_ms);
         prepared.apply().await?;
         tx.commit().await?;
         connection.return_to_pool().await;
-        due_ms
+        (fired_at_ms, due_ms)
     };
     let due = harness.root.due_raid_firings(owner.channel_id).await?;
     assert_eq!(due, [(firing_id, key.clone())]);
     let mut progress = RaidEffectProgress::default();
+    // The persistent badger wave falls on the claim deadline. The live
+    // worker first claims the firing when it becomes visible.
+    owner
+        .drive_raid_firing(
+            due[0].0,
+            &due[0].1,
+            catalogue,
+            bundle_digest,
+            fired_at_ms,
+            &mut progress,
+        )
+        .await
+        .map_err(|()| "operator firing could not be claimed")?;
     owner
         .drive_raid_firing(
             due[0].0,

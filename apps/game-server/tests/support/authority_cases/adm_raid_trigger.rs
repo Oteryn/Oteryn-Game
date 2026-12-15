@@ -40,6 +40,7 @@ fn adm_raid_trigger_commit_makes_a_catalog_wave_visible_to_the_channel_runner() 
 
 async fn exercise(h: &Harness) -> TestResult {
     let seal = h.recovery.seal_current().map_err(debug)?;
+    h.root.await_ready().await?;
     let authority = h
         .root
         .open_character_authority(&seal)
@@ -72,6 +73,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .await?;
 
     // The normal checker opens a current schedule but no attempt is due at initialization.
+    h.root.await_ready().await?;
     let outcome = h
         .root
         .check_raid_schedules(
@@ -99,6 +101,7 @@ async fn exercise(h: &Harness) -> TestResult {
         )
         .await?;
     assert!(outcome.firings.is_empty());
+    h.root.await_ready().await?;
     assert!(h.root.due_raid_firings(channel).await?.is_empty());
 
     let request = || OperatorRaidTrigger {
@@ -138,6 +141,7 @@ async fn exercise(h: &Harness) -> TestResult {
     prepared.apply().await?;
     tx.rollback().await?;
     connection.return_to_pool().await;
+    h.root.await_ready().await?;
     assert!(h.root.due_raid_firings(channel).await?.is_empty());
 
     let mut connection = holder(&h.root).await?;
@@ -146,15 +150,33 @@ async fn exercise(h: &Harness) -> TestResult {
         .root
         .prepare_operator_raid_trigger(&mut tx, &authority, &h.node, &catalogue, request())
         .await?;
-    let due_ms = prepared.firing()?.fired_at_ms + i64::from(selected.definition.waves[0].delay_ms);
+    let fired_at_ms = prepared.firing()?.fired_at_ms;
+    let due_ms = fired_at_ms + i64::from(selected.definition.waves[0].delay_ms);
     prepared.apply().await?;
     tx.commit().await?;
     connection.return_to_pool().await;
 
+    h.root.await_ready().await?;
     assert_eq!(
         h.root.due_raid_firings(channel).await?,
         vec![(firing_id, key)]
     );
+    // Claim this persistent raid before its single wave reaches the cutoff.
+    h.root.await_ready().await?;
+    assert!(
+        h.root
+            .advance_raid_run(
+                &h.node,
+                firing_id,
+                channel,
+                generation,
+                selected.definition.clone(),
+                fired_at_ms,
+            )
+            .await?
+            .is_none()
+    );
+    h.root.await_ready().await?;
     let step = h
         .root
         .advance_raid_run(
@@ -180,6 +202,7 @@ async fn exercise(h: &Harness) -> TestResult {
     assert_eq!(step.identity.channel, channel);
     assert_eq!(step.identity.generation, generation);
 
+    h.root.await_ready().await?;
     let replay = h
         .root
         .advance_raid_run(
