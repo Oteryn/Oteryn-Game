@@ -23,6 +23,9 @@ pub struct CompletionSet {
     /// Optional final interaction and personal progress to settle alongside the claims.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     finish: Option<Finish>,
+    /// Progress and claims may be earned independently; both are needed to complete.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    required_progress: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -57,9 +60,13 @@ impl QuestStateCatalogue {
                             .iter()
                             .all(|(key, minimum)| value(key) >= *minimum)
                 }) && rule
-                    .groups
+                    .required_progress
                     .iter()
-                    .all(|group| group.iter().any(|key| value(key) >= 1))
+                    .all(|(key, minimum)| value(key) >= *minimum)
+                    && rule
+                        .groups
+                        .iter()
+                        .all(|group| group.iter().any(|key| value(key) >= 1))
             },
         )
     }
@@ -136,6 +143,14 @@ fn parse_entries(
                     .any(|(key, minimum)| !super::valid_quest_key(key) || *minimum <= 0)
         }) {
             return Err("completion finish bounds".into());
+        }
+        if rule.required_progress.len() > 16
+            || rule
+                .required_progress
+                .iter()
+                .any(|(key, minimum)| !super::valid_quest_key(key) || *minimum <= 0)
+        {
+            return Err("completion progress bounds".into());
         }
         if let Some(finish) = &rule.finish
             && !events.insert(finish.transition.clone())
@@ -284,6 +299,26 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                 );
             }
         }
+        for (key, minimum) in &declaration.required_progress {
+            let valid = if let Some(track) = base.track(key) {
+                track.quest == *quest && (track.min..=track.max).contains(minimum)
+            } else {
+                // World callbacks register their tracks after claim sets.
+                super::world_callbacks::embedded_callbacks()?
+                    .iter()
+                    .any(|callback| {
+                        callback.quest == *quest
+                            && callback.track_initials.contains_key(key)
+                            && callback
+                                .storage
+                                .iter()
+                                .any(|storage| storage.track == *key && storage.maximum >= *minimum)
+                    })
+            };
+            if !valid {
+                return Err("completion requires its exact quest progress tracks".into());
+            }
+        }
         let mut seen = BTreeSet::new();
         let mut groups = Vec::new();
         for group in &declaration.groups {
@@ -314,6 +349,7 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                 groups,
                 mint_only: declaration.mint_only,
                 finish: declaration.finish.clone(),
+                required_progress: declaration.required_progress.clone(),
             },
         );
     }
@@ -546,6 +582,7 @@ impl QuestStateCatalogue {
                             .iter()
                             .flat_map(|finish| finish.minimum_tracks.keys()),
                     )
+                    .chain(rule.required_progress.keys())
                     .map(String::as_str)
             })
     }
@@ -573,6 +610,7 @@ mod tests {
             CompletionSet {
                 mint_only: false,
                 finish: None,
+                required_progress: BTreeMap::new(),
                 groups: vec![
                     vec![keys[0].clone(), keys[1].clone()],
                     vec![keys[2].clone()],
@@ -600,7 +638,7 @@ mod tests {
         let catalogue = lowered.catalogue();
         // Devil Helmet and Dragon Corpse add two source claim sets.
         let shared = parse(SHARED_CLAIM_SETS)?;
-        assert_eq!(shared.len(), 28);
+        assert_eq!(shared.len(), 31);
         assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
         for quest in shared.keys() {
             let rule = &catalogue.completion_sets[quest];
@@ -617,6 +655,16 @@ mod tests {
                     vec![vec![
                         "oteryn:quest-progress/kv/legiondawnport/claimed".to_owned()
                     ]]
+                );
+            } else if !rule.required_progress.is_empty() {
+                assert!(rule.mint_only, "{quest}: native mint owns the claim");
+                assert_eq!(
+                    rule.groups.len(),
+                    match quest.as_str() {
+                        "oteryn:quest.steel_helmet_quest" => 4,
+                        "oteryn:quest.stealth_ring_quest" => 2,
+                        _ => 1,
+                    }
                 );
             } else if quest == "oteryn:quest.dragon_corpse_quest" {
                 assert!(rule.mint_only);
@@ -636,7 +684,7 @@ mod tests {
             // independently necessary.
             for shift in 0..rule.groups.len() {
                 for reverse in [false, true] {
-                    let mut stored = BTreeMap::new();
+                    let mut stored = rule.required_progress.clone();
                     for index in 0..rule.groups.len() {
                         let position = if reverse {
                             (shift + rule.groups.len() - index) % rule.groups.len()
@@ -659,6 +707,15 @@ mod tests {
                             rule.finish.is_none() && index + 1 == rule.groups.len(),
                             "{quest}: {key}"
                         );
+                        for progress in rule.required_progress.keys() {
+                            let mut missing = stored.clone();
+                            missing.remove(progress);
+                            assert!(
+                                !catalogue
+                                    .completes_after_claim_sets(transition, &missing, &changes,),
+                                "{quest}: {progress} is independently required"
+                            );
+                        }
                         for change in changes {
                             stored.insert(change.track, change.after);
                         }
@@ -898,6 +955,7 @@ mod mint_authority_tests {
             groups: vec![vec!["kv/a".into()], vec!["kv/b".into()]],
             mint_only: false,
             finish: None,
+            required_progress: BTreeMap::new(),
         };
         assert_eq!(
             serde_json::to_string(&rule).map_err(|e| e.to_string())?,

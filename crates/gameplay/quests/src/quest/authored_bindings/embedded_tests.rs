@@ -657,7 +657,7 @@ mod main_native_contract {
             track(&stage.track, &arena.quest, stage.goal)?;
         }
         // The claims include three Devil Helmet markers and one Dragon Corpse marker.
-        assert_eq!(additions.len(), 75);
+        assert_eq!(additions.len(), 82);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;

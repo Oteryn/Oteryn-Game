@@ -1240,6 +1240,9 @@ const FACELESS_BANE_RETURN_CARPET: &str = "oteryn:item.tibia.i17396";
 // Its floor changes are action callbacks, so the ordinary floor mask has no entry.
 const CURSED_CRYSTAL_STAIR: &str = "oteryn:item.tibia.i19387";
 
+// The Kazordoon hideout archway halves are non-solid WorldObjects routed to Item keys.
+const KAZORDOON_ARCHWAY: [&str; 2] = ["oteryn:item.tibia.i1125", "oteryn:item.tibia.i1126"];
+
 /// Whether the catalogue says the entry `key` names changes floors and can be walked onto: the
 /// compiler routes stairs and holes to Item entries that production definitions leave without a
 /// solidity fact, and a solid floor-change object (`SOLID_FLOOR_CHANGE`) is not one of them.
@@ -1375,6 +1378,7 @@ fn palette_facts(
             .unwrap_or_else(|| {
                 entry.key != CURSED_CRYSTAL_STAIR
                     && entry.key != FACELESS_BANE_RETURN_CARPET
+                    && !KAZORDOON_ARCHWAY.contains(&entry.key.as_str())
                     && !walkable_floor_change(&entry.key)
                     && !terrain_floor(entry)
                     && !WALKABLE_TRAVERSAL_FIXTURES.contains(&facts.appearance_id)
@@ -2306,6 +2310,26 @@ mod tests {
         assert_eq!(blocks["state"], "KNOWN");
         assert_eq!(blocks["value"], false);
         assert!(!item_solid(CURSED_CRYSTAL_STAIR));
+    }
+
+    #[test]
+    fn kazordoon_hideout_archway_inherits_the_source_collision_facts() {
+        let source: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/world/objects/objects-00000-00499.json"
+        ))
+        .expect("WorldObject catalogue");
+        let records = source["records"].as_array().expect("WorldObject records");
+        for key in KAZORDOON_ARCHWAY {
+            let object = key.replace(":item.", ":world-object.");
+            let record = records
+                .iter()
+                .find(|record| record["identity"]["key"] == object)
+                .expect("Kazordoon archway");
+            let blocks = &record["collision"]["blocks_movement"];
+            assert_eq!(blocks["state"], "KNOWN");
+            assert_eq!(blocks["value"], false);
+            assert!(!item_solid(key));
+        }
     }
 
     #[test]
