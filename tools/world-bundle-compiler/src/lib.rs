@@ -10,5 +10,7 @@ pub mod project;
 pub mod resolve;
 pub mod source;
 mod startup_attributes;
+#[cfg(test)]
+mod w23_citizenship;
 
 pub use oteryn_world_bundle::{Error, npc, sector, spawn};
