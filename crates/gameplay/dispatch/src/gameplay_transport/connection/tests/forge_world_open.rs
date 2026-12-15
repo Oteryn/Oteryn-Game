@@ -172,9 +172,9 @@ impl FreshAdmissionAuthority for ForgeAuthority {
         (outcome, None, None)
     }
 
-    async fn training_activity(&self, _: AdmittedSession, _: u32) -> bool {
+    async fn training_activity(&self, _: AdmittedSession, _: u32) -> Option<bool> {
         self.training_calls.set(self.training_calls.get() + 1);
-        true
+        Some(true)
     }
 }
 

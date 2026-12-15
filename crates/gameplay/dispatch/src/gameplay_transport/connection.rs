@@ -212,6 +212,8 @@ use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 pub(super) use serve::discarded_guard_refusal;
 pub(crate) use serve::reject_unavailable_use;
+#[cfg(feature = "qualification-clock")]
+pub(super) use serve::step_clock_trace;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::{
     melee_tick_test, regression_grizzly_step_capacity, regression_routed_step_with_wait,
@@ -921,7 +923,7 @@ struct BufferedStep {
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;
 /// at most the FND-02 outstanding-command window. Reading pauses while it is full.
-const MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP: usize = 64;
+pub(super) const MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP: usize = 64;
 
 /// The command identity of one `USE_INTENT` (C2): its FND-02 `CommandRef` parts and the
 /// admitted session's Character item fence. Never client input beyond the CommandId, which the
@@ -2030,12 +2032,14 @@ async fn record_actor_step<A: FreshAdmissionAuthority>(
     actor: ExactActorRef,
     holder: &std::sync::Arc<()>,
     duration: Option<std::time::Duration>,
-) {
-    pacer.record(tokio::time::Instant::now(), duration);
+) -> tokio::time::Instant {
+    let committed_at = tokio::time::Instant::now();
+    pacer.record(committed_at, duration);
     let due = duration.and(pacer.next_due());
     authority
         .record_actor_step_deadline(actor, holder, due)
         .await;
+    committed_at
 }
 
 /// MAP-WIRE-2: the domain 17 update at the sequence after `sequence`, `Some(None)` when

@@ -92,9 +92,9 @@ impl FreshAdmissionAuthority for GateAuthority {
         })
     }
 
-    async fn training_activity(&self, _: AdmittedSession, _: u32) -> bool {
+    async fn training_activity(&self, _: AdmittedSession, _: u32) -> Option<bool> {
         self.training.set(self.training.get() + 1);
-        true
+        Some(true)
     }
 
     async fn house_transfer(

@@ -30,6 +30,12 @@ fn pc04_house_transfer_handoff_restarts_the_command_namespace() -> Result<(), Bo
                             (command.command_type, command.command_id),
                             (102, command_id)
                         );
+                        // L2: the source command names the joined session; the exit
+                        // command names the House destination.
+                        assert_eq!(
+                            envelope.client_command_session_id()?,
+                            Some(uuid_v7(if exit { 4 } else { 1 }).as_slice())
+                        );
                         let intent = wire::decode_house_transfer_intent(command.payload)
                             .map_err(|e| format!("{e:?}"))?;
                         assert_eq!(intent.exit, exit);
@@ -84,6 +90,11 @@ fn pc04_house_transfer_handoff_restarts_the_command_namespace() -> Result<(), Bo
                     let envelope = decode_wire_envelope(&frame)?;
                     let command = envelope.client_command(1)?;
                     assert_eq!((command.command_type, command.command_id), (77, 1));
+                    // L2: after the House exit, ordinary commands name the destination.
+                    assert_eq!(
+                        envelope.client_command_session_id()?,
+                        Some(uuid_v7(4).as_slice())
+                    );
                     write_frame(
                         &mut server,
                         &encode_command_result(1, 1, 1, CommandStatus::Rejected, &[])?,

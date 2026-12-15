@@ -380,6 +380,15 @@ where
         .map_err(|_| ServeEnd::Disconnected)?;
     }
     session.sequence = result_sequence;
+    #[cfg(feature = "qualification-clock")]
+    if matches!(dispatch, Dispatch::Logout(LogoutResult::Accepted)) {
+        step_clock_trace::logout_released(
+            session.admitted,
+            command.command_id,
+            outcome.logout_release,
+            result_sequence,
+        );
+    }
     session.admitted.continuity.server_sequence = session.sequence;
     if matches!(
         dispatch,
