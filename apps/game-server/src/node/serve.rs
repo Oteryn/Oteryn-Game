@@ -2978,6 +2978,35 @@ struct Readiness<'a> {
     config: &'a NodeConfig,
 }
 
+struct BootReadiness<'a> {
+    channel: Readiness<'a>,
+    activity: Option<Readiness<'a>>,
+}
+
+impl BootReadiness<'_> {
+    async fn publish(&self) -> Result<AdmissionAuthorityPublicationV1, BootError> {
+        if let Some(activity) = &self.activity {
+            activity.publish(true, None).await?;
+        }
+        self.channel.publish(true, None).await
+    }
+
+    async fn withdraw(
+        &self,
+        budget: tokio::time::Instant,
+    ) -> (
+        Result<AdmissionAuthorityPublicationV1, BootError>,
+        Result<(), BootError>,
+    ) {
+        let channel = self.channel.publish(false, Some(budget)).await;
+        let activity = match &self.activity {
+            Some(activity) => activity.publish(false, Some(budget)).await.map(|_| ()),
+            None => Ok(()),
+        };
+        (channel, activity)
+    }
+}
+
 impl Readiness<'_> {
     fn holder_deadline(&self, budget: Option<tokio::time::Instant>) -> tokio::time::Instant {
         let cap = tokio::time::Instant::now()
@@ -3161,7 +3190,8 @@ impl Readiness<'_> {
                             .publish_runtime_readiness_for_activation(
                                 self.proof,
                                 &publication,
-                                ready.then_some(self.activation_sequence),
+                                (ready && self.scope.channel_id().is_some())
+                                    .then_some(self.activation_sequence),
                             )
                             .await
                     }
@@ -3175,10 +3205,12 @@ impl Readiness<'_> {
                         GuardPublicationDisposition::Applied
                         | GuardPublicationDisposition::Existing,
                     )) => {
-                        event(&format!(
-                            "event=readiness ready={ready} ownership_generation={}",
-                            self.generation
-                        ));
+                        if matches!(self.scope, RuntimeScopeRefV1::Channel { .. }) {
+                            event(&format!(
+                                "event=readiness ready={ready} ownership_generation={}",
+                                self.generation
+                            ));
+                        }
                         return Ok(publication);
                     }
                     Ok(Some(
@@ -4865,6 +4897,46 @@ async fn boot_and_serve(
         stopped_before_ready();
         return Ok(());
     }
+    // The operator assigns this single-use scope with the ordinary control
+    // writer. This node can only publish readiness for its own incarnation.
+    let activity_readiness = match std::env::var_os("OTERYN_ACTIVITY_INSTANCE_ID") {
+        None => None,
+        Some(raw) => {
+            let instance = raw
+                .to_str()
+                .and_then(super::uuid_bytes)
+                .and_then(|id| RuntimeScopeRefV1::instance(material.world, id).ok())
+                .ok_or(BootError::Readiness("invalid activity instance id"))?;
+            if soulpit_template.is_none() {
+                return Err(BootError::Readiness("Soulpit template unavailable"));
+            }
+            let Some(allocation) = first(
+                await_assignment(
+                    root,
+                    &proof,
+                    instance,
+                    Duration::from_millis(config.scope.assignment_wait_ms),
+                ),
+                signalled.cancelled(),
+            )
+            .await
+            else {
+                stopped_before_ready();
+                return Ok(());
+            };
+            Some(Readiness {
+                root,
+                proof: &proof,
+                scope: instance,
+                generation: allocation?.ownership_generation,
+                activation_sequence: active_content
+                    .active()
+                    .ok_or(BootError::ContentActivation("active generation"))?
+                    .activation_sequence(),
+                config,
+            })
+        }
+    };
     // D3 step 7: bind configured listeners before publishing readiness.
     boot_report::start(Step::Bind);
     let metrics_listener = match &config.metrics {
@@ -4895,16 +4967,19 @@ async fn boot_and_serve(
         .map_err(|_| BootError::Bind("gameplay listener address"))?;
     event(&format!("event=listener_bound address={bound_address}"));
     boot_report::ok(Step::Bind);
-    let readiness = Readiness {
-        root,
-        proof: &proof,
-        scope,
-        generation,
-        activation_sequence: active_content
-            .active()
-            .ok_or(BootError::ContentActivation("active generation"))?
-            .activation_sequence(),
-        config,
+    let readiness = BootReadiness {
+        channel: Readiness {
+            root,
+            proof: &proof,
+            scope,
+            generation,
+            activation_sequence: active_content
+                .active()
+                .ok_or(BootError::ContentActivation("active generation"))?
+                .activation_sequence(),
+            config,
+        },
+        activity: activity_readiness,
     };
     // A signal while binding: never publish ready after shutdown was requested.
     if signalled.is_cancelled() {
@@ -4913,16 +4988,17 @@ async fn boot_and_serve(
         return Ok(());
     }
     boot_report::start(Step::Readiness);
-    let committed = match first(readiness.publish(true, None), signalled.cancelled()).await {
+    let committed = match first(readiness.publish(), signalled.cancelled()).await {
         Some(Ok(publication)) => publication,
         failure => {
             // Cancellation or a lost response can follow a committed ready=true.
             // Withdraw even when the publication's outcome is still unknown.
-            let withdrawn = readiness
-                .publish(false, Some(tokio::time::Instant::now() + SHUTDOWN_BUDGET))
+            let (channel, activity) = readiness
+                .withdraw(tokio::time::Instant::now() + SHUTDOWN_BUDGET)
                 .await;
             let _ = std::fs::remove_file(&config.control.socket_path);
-            withdrawn?;
+            channel?;
+            activity?;
             if let Some(Err(error)) = failure {
                 return Err(error);
             }
@@ -7670,9 +7746,7 @@ assignment_epoch = 1
             .expect("boot entry")
             .1;
         let boot = boot.split_once("#[cfg(test)]").expect("test boundary").0;
-        let publication = boot
-            .find("readiness.publish(true,")
-            .expect("ready publication");
+        let publication = boot.find("readiness.publish()").expect("ready publication");
         let stream_preflight = boot
             .find("prepare_platform_stream_clients(")
             .expect("preflight prepares Premium and stream clients");
@@ -7706,6 +7780,7 @@ assignment_epoch = 1
             "prepare_platform_stream_clients(",
             "CastRuntimeConfig::from_env(",
             "material.coins.lock()",
+            "OTERYN_ACTIVITY_INSTANCE_ID",
         ] {
             assert!(
                 boot.find(loader).expect("serving configuration loader") < publication,
