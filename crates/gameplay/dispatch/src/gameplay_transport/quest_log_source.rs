@@ -120,8 +120,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(content) = self.quest_log_content.as_ref()
             && let Ok(mut sessions) = self.states.quest_sessions.lock()
             && let Some(entry) = sessions.get_mut(&session)
-            && let Some(before) = entry.copy.as_ref()
-            && content.receipt_progressed(before, receipt)
+            && content.receipt_progressed(entry.copy.as_ref(), receipt)
         {
             entry.seasons.recovered_notice = true;
         }
