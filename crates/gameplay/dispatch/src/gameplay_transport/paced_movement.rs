@@ -1533,6 +1533,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .await;
                             } else {
                                 step.at = self
+                                    .daily_variant_step(&permit, actor, session, origin, step.at)
+                                    .await?;
+                                step.at = self
                                     .step_quest_callback(&permit, actor, session, origin, step.at)
                                     .await;
                             }

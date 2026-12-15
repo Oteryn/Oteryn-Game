@@ -137,6 +137,10 @@ impl DurabilityRoot {
                         OR (c.location_kind='ground'
                           AND convert_from(c.proof,'UTF8')::jsonb #>> '{callback,effects,survey,role}'='probe'))
                    UNION ALL
+                   SELECT NULL::bytea,p.item_instance_id,p.ingress FROM game_quest_carried_presence p
+                    WHERE p.character_id=encode($1,'hex')::uuid AND p.cause_id=encode($2,'hex')::uuid
+                      AND p.cause_ordinal=$3::text::numeric
+                   UNION ALL
                    SELECT r.proof,r.item_instance_id,NULL::bytea FROM game_quest_world_tool_reads r
                     WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid
                       AND r.cause_ordinal=$3::text::numeric

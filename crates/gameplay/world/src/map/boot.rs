@@ -162,6 +162,7 @@ pub fn native_item_definition(
 /// the walkable tiles a wall or a solid item blocks.
 #[derive(Debug)]
 pub struct BundleWorld {
+    recipes: super::daily::recipes::VariantProjection,
     source_bases: Arc<crate::content::QualifiedBundleSourceBases>,
     daily: Option<super::daily::DailyMap>,
     base: Arc<WorldBase>,
@@ -461,6 +462,7 @@ impl CheckedBundle {
         Ok(BundleWorld {
             source_bases: Arc::new(source_bases),
             daily: self.daily,
+            recipes: projection.map(|p| p.recipes).unwrap_or_default(),
             map: BundleMap {
                 entry_start: self.start,
                 overlay: ChannelOverlay::for_scope(Arc::clone(&self.base), scope),
@@ -518,6 +520,14 @@ fn scan(
             return Ok(());
         };
         for tile in &sector.tiles {
+            let at = TilePos {
+                x: tile.x,
+                y: tile.y,
+                floor: sector.floor,
+            };
+            if daily.is_some_and(|p| p.recipes.barrier(at)) {
+                blocked.insert(at);
+            }
             let mask = tile
                 .items
                 .iter()
@@ -586,6 +596,9 @@ fn scan(
         None => BundleFacts::palette(&manifest, item)?,
     };
     facts.finish();
+    if let Some(p) = daily {
+        facts.set_daily_variant_passages(p.recipes.passages());
+    }
     Ok((facts, blocked, floors))
 }
 
@@ -708,6 +721,7 @@ impl BundleWorld {
         Ok(Self {
             source_bases: Arc::clone(&self.source_bases),
             daily: self.daily.clone(),
+            recipes: self.recipes.clone(),
             base: Arc::clone(&self.base),
             map,
             map_revision: self.map_revision.clone(),
@@ -733,11 +747,19 @@ impl BundleWorld {
     ) -> Option<Vec<BundleSpawnFacts>> {
         let mut sources =
             table_activation_spawns_with_eligibility(&self.spawns, &profile, eligibility)?;
-        if !self.base.active_layers().is_empty() {
+        if !self.base.active_layers().is_empty()
+            || self
+                .daily
+                .as_ref()
+                .is_some_and(|day| day.recipes.installed())
+        {
             // A layer may replace previously admitted ground. Recheck the composed map
             // before handing ordinary source points to the creature owner.
             for (points, _) in &mut sources {
                 points.retain(|point| {
+                    if self.recipes.owns_spawn(point.position) {
+                        return false;
+                    }
                     let (x, y, z) = point.position;
                     let (Ok(x), Ok(y), Ok(floor)) =
                         (u16::try_from(x), u16::try_from(y), i8::try_from(-z))
@@ -1365,6 +1387,8 @@ pub mod tests {
         for camp in NomadCamp::ALL.map(Some).into_iter().chain([None]) {
             let selected = nomads(camp)?;
             let day = super::super::daily::DailyMap {
+                recipes: Default::default(),
+                unavailable_variants: Vec::new(),
                 seed: [0; 32],
                 fungus: false,
                 lumberjack: false,
@@ -2175,6 +2199,8 @@ pub mod tests {
         let world = checked
             .compose_epoch_layers(1, &["fury_gates/thais"], &["fury_gates/thais"])?
             .with_daily_map(super::super::daily::DailyMap {
+                recipes: Default::default(),
+                unavailable_variants: Vec::new(),
                 seed: [7; 32],
                 lumberjack: false,
                 fungus: true,
@@ -3598,5 +3624,21 @@ mod boss_spawn_tests {
             super::table_activation_spawns(&table, |_| None),
             Some(Vec::new())
         );
+    }
+}
+
+impl BundleWorld {
+    pub fn daily_variant_spawns(
+        &self,
+    ) -> impl Iterator<Item = (&str, &[oteryn_gameplay_world_change::recipes::Spawn])> {
+        self.recipes.spawns()
+    }
+
+    pub fn owns_daily_variant_npc(&self, key: &str) -> bool {
+        self.recipes.owns_npc(key)
+    }
+
+    pub fn daily_variant_npcs(&self) -> impl Iterator<Item = (&'static str, (u16, u16, i8))> + '_ {
+        self.recipes.npcs()
     }
 }

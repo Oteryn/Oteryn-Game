@@ -180,6 +180,7 @@ struct PlacedDoorEntry {
 /// The production map facts of one bundle World.
 #[derive(Debug, Default)]
 pub struct BundleFacts {
+    daily_variant_passages: BTreeSet<(u16, u16, i8)>,
     palette: Vec<PaletteFacts>,
     /// Movement targets may be unplaced; these are resolved by the same served Item index.
     movement_definitions: BTreeMap<u16, EntryFacts>,
@@ -208,6 +209,15 @@ pub struct BundleFacts {
 const AMBIGUOUS: u32 = u32::MAX;
 
 impl BundleFacts {
+    pub fn daily_variant_passage(&self, position: (u16, u16, i8)) -> bool {
+        self.daily_variant_passages.contains(&position)
+    }
+    pub(super) fn set_daily_variant_passages(
+        &mut self,
+        positions: impl Iterator<Item = (u16, u16, i8)>,
+    ) {
+        self.daily_variant_passages.extend(positions);
+    }
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn fresh_for_test(&self) -> Self {
         Self {
@@ -222,6 +232,7 @@ impl BundleFacts {
             map_source_children: self.map_source_children.clone(),
             unsupported_source_containers: self.unsupported_source_containers.clone(),
             houses: self.houses.clone(),
+            daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self.house_doors.clone(),
             doors: self.doors.fresh_for_test(),
             ..Self::default()
@@ -330,6 +341,7 @@ impl BundleFacts {
                 .filter(|(pos, _)| inside(*pos))
                 .copied()
                 .collect(),
+            daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self
                 .house_doors
                 .iter()
@@ -378,6 +390,7 @@ impl BundleFacts {
                 .filter(|(pos, _)| inside(*pos))
                 .copied()
                 .collect(),
+            daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self
                 .house_doors
                 .iter()
@@ -520,6 +533,7 @@ impl BundleFacts {
             map_source_children: BTreeMap::new(),
             unsupported_source_containers: BTreeSet::new(),
             houses: Vec::new(),
+            daily_variant_passages: BTreeSet::new(),
             house_doors: Vec::new(),
             doors: DoorBook::default(),
             door_entry: BTreeMap::new(),
@@ -660,7 +674,19 @@ impl BundleFacts {
                 } else {
                     door
                 };
-                let closed_solid = self.blocks(item.palette);
+                let closed_solid = self.blocks(item.palette)
+                    && !(tile.house == 0
+                        && !dropped
+                        && self
+                            .palette
+                            .get(item.palette as usize)
+                            .is_some_and(|entry| {
+                                source_bindings::walkable_coal_basin_flame(
+                                    pos,
+                                    ordinal,
+                                    entry.facts.appearance_id,
+                                )
+                            }));
                 blocks |= closed_solid && door == PaletteDoor::No;
                 let Some(key) = key else {
                     // A door beyond the ordinal reach cannot be named, so it blocks as a wall.

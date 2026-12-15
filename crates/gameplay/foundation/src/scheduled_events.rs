@@ -39,7 +39,9 @@ pub struct EventRates {
     pub boss_loot: u32,
     pub spawn: u32,
     pub skill: u32,
+    pub double_daily_rewards: bool,
     pub exaltation_overload: bool,
+    pub overload_profile: Option<ExaltationOverload>,
 }
 
 impl Default for EventRates {
@@ -50,7 +52,9 @@ impl Default for EventRates {
             boss_loot: NEUTRAL_RATE,
             spawn: NEUTRAL_RATE,
             skill: NEUTRAL_RATE,
+            double_daily_rewards: false,
             exaltation_overload: false,
+            overload_profile: None,
         }
     }
 }
@@ -123,6 +127,9 @@ struct SourceRates {
     bosslootrate: Option<u32>,
     spawnrate: Option<u32>,
     skillrate: Option<u32>,
+    #[serde(default)]
+    double_daily_rewards: bool,
+    exaltation_overload: Option<ExaltationOverload>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,7 +194,10 @@ impl Schedule {
                     boss_loot: rate(event.ingame.bosslootrate),
                     spawn: rate(event.ingame.spawnrate),
                     skill: rate(event.ingame.skillrate),
-                    exaltation_overload: event.name == EXALTATION_OVERLOAD,
+                    double_daily_rewards: event.ingame.double_daily_rewards,
+                    exaltation_overload: event.name == EXALTATION_OVERLOAD
+                        || event.ingame.exaltation_overload.is_some(),
+                    overload_profile: event.ingame.exaltation_overload,
                 },
             });
         }
@@ -259,6 +269,9 @@ impl Schedule {
                 boss_loot: compound(active.boss_loot, event.rates.boss_loot),
                 spawn: compound(active.spawn, event.rates.spawn),
                 skill: compound(active.skill, event.rates.skill),
+                double_daily_rewards: active.double_daily_rewards
+                    || event.rates.double_daily_rewards,
+                overload_profile: event.rates.overload_profile.or(active.overload_profile),
                 exaltation_overload: active.exaltation_overload || event.rates.exaltation_overload,
             })
     }
@@ -496,6 +509,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn double_daily_rewards_window() -> Result<(), ScheduleError> {
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"Double Daily Rewards","startdate":"10/02/2026","starthour":"04:00","enddate":"10/06/2026","endhour":"04:00","ingame":{"double_daily_rewards":true}}]}"#,
+        )?;
+        let start = utc_instant("10/02/2026", "04:00").expect("start");
+        let end = utc_instant("10/06/2026", "04:00").expect("end");
+        assert!(!schedule.rates_at(start - 1).double_daily_rewards);
+        assert!(schedule.rates_at(start).double_daily_rewards);
+        assert!(schedule.rates_at(end).double_daily_rewards);
+        assert!(!schedule.rates_at(end + 1).double_daily_rewards);
+        Ok(())
+    }
+
+    #[test]
     fn exaltation_overload_only_during_the_scheduled_window() -> Result<(), &'static str> {
         let schedule = content_schedule();
         let start = utc_instant("04/03/2026", "08:00").ok_or("invalid start")?;
@@ -671,5 +698,56 @@ mod tests {
         assert_eq!(scale_respawn_delay_micros(500_000, NEUTRAL_RATE), 500_000);
         let _clock = test_clock::set(double_weekend(), START);
         assert_eq!(current_rates().spawn, 200);
+    }
+}
+
+#[test]
+fn dated_overload_selects_profile_and_expires() -> Result<(), ScheduleError> {
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"Exaltation Overload","startdate":"01/01/2030","enddate":"01/01/2030","ingame":{"exaltation_overload":"october_2026"}}]}"#,
+    )?;
+    let rates = schedule.rates_at(1_893_456_000);
+    assert!(rates.exaltation_overload);
+    assert_eq!(
+        rates.overload_profile,
+        Some(ExaltationOverload::October2026)
+    );
+    assert_eq!(schedule.rates_at(1_893_456_000 - 1).overload_profile, None);
+    Ok(())
+}
+
+/// Dated Tibia announcements. The two profiles share the Forge population
+/// and XP rules but grant different additive combat chances.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ExaltationOverload {
+    /// Tibia news 8634.
+    #[serde(rename = "january_2026")]
+    January2026,
+    /// Tibia news 8947.
+    #[serde(rename = "october_2026")]
+    October2026,
+}
+
+impl ExaltationOverload {
+    pub const fn onslaught_permyriad(self) -> u16 {
+        match self {
+            Self::January2026 => 400,
+            Self::October2026 => 0,
+        }
+    }
+
+    pub const fn ruse_permyriad(self) -> u16 {
+        match self {
+            Self::January2026 => 0,
+            Self::October2026 => 400,
+        }
+    }
+
+    pub const fn transcendence_permyriad(self) -> u16 {
+        match self {
+            Self::January2026 => 100,
+            Self::October2026 => 150,
+        }
     }
 }

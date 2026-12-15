@@ -14,45 +14,53 @@ use oteryn_gameplay_foundation::foundation::condition::ConditionDefinition;
 #[test]
 fn creature_field_bundle_pickupable_stack_keeps_current_zone_and_residual_ticks_postgres()
 -> TestResult {
-    scenario(false)
+    scenario(FieldCase::Residual)
 }
 
 #[test]
 fn creature_field_bundle_installs_fresh_ground_field_condition_postgres() -> TestResult {
-    scenario(true)
+    scenario(FieldCase::Live)
 }
 
-fn scenario(live_field: bool) -> TestResult {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum FieldCase { Residual, Live, Empty }
+
+#[test]
+fn creature_without_field_or_conditions_skips_tile_and_zone_reads_postgres() -> TestResult {
+    scenario(FieldCase::Empty)
+}
+
+fn scenario(case: FieldCase) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || routed_scenario(live_field).map_err(|error| error.to_string()))?
+        .spawn(move || routed_scenario(case).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "creature bundle field scenario panicked")?
         .map_err(Into::into)
 }
 
-fn routed_scenario(live_field: bool) -> TestResult {
+fn routed_scenario(case: FieldCase) -> TestResult {
     let started = std::time::Instant::now();
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "creature_bundle_field", false, false)
                 .await?;
-        let result = exercise(&harness, live_field).await;
+        let result = exercise(&harness, case).await;
         let cleanup = harness.cleanup().await;
         result?;
         cleanup?;
         eprintln!(
-            "POSTGRES_CASE_COMPLETED creature_bundle_field live_field={live_field} elapsed={:?}",
+            "POSTGRES_CASE_COMPLETED creature_bundle_field case={case:?} elapsed={:?}",
             started.elapsed()
         );
         Ok(())
     })
 }
 
-async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
+async fn exercise(harness: &Harness, case: FieldCase) -> TestResult {
     prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -79,7 +87,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
     let states = owner.states.spell_states.lock().await;
     // TEST_PARAMETERS: an existing residual Drown condition distinguishes PZ suppression
     // from ordinary damage. Its native store and due cursor remain the production owners.
-    if live_field {
+    if case == FieldCase::Live {
         let target =
             crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
                 &deps.room,
@@ -118,7 +126,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
             .execute(&mut *tx).await?;
         tx.commit().await?;
     }
-    for (ordinal, actor) in actors.iter().enumerate().filter(|_| !live_field) {
+    for (ordinal, actor) in actors.iter().enumerate().filter(|_| case == FieldCase::Residual) {
         let field = CreatureFieldEntry {
             definition: ConditionDefinition::new(
                 "test.bundle.creature.residual",
@@ -223,7 +231,18 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
                 .map_err(|_| DurabilityError::Unavailable)?;
             let mut map =
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
-            if live_field {
+            if case == FieldCase::Empty {
+                let stamp = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
+                owner.tick_creature_fields(&mut map, runtime, states, native, 1_000_000, native_health_names).await?;
+                let next = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
+                assert_eq!(next.ordinal().get(), stamp.ordinal().get() + 3);
+                assert_eq!(map.field_read_counts_for_test(), [0, 0, 0]);
+                assert!(map.validate_transaction(runtime).await);
+                drop(map);
+                tx.rollback().await?;
+                return Ok(());
+            }
+            if case == FieldCase::Live {
                 let actor = actors[0];
                 assert!(
                     runtime
@@ -244,6 +263,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
                         native_health_names,
                     )
                     .await?;
+                assert_eq!(map.field_read_counts_for_test(), [1, 1, 1]);
                 let after = runtime
                     .companion_snapshot(actor)
                     .map_err(|_| DurabilityError::Unavailable)?;

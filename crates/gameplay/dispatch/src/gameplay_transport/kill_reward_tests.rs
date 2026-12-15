@@ -140,6 +140,7 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
     )
     .expect("facts");
     PendingKillSettlement {
+        spider_death: None,
         mummy_death: None,
         seasonal_boss: None,
         world_change: None,

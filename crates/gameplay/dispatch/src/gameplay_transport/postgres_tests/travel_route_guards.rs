@@ -250,7 +250,7 @@ async fn exercise(h: &Harness, passage: Passage) -> TestResult {
             assert_eq!(line(&refused), expected);
             assert!(!refused.inventory_changed);
             assert_eq!(travel_writes(h).await?, (0, 0, 0));
-            assert_eq!(cheese_quantity(h).await?, 3);
+            assert_eq!(cheese_quantity(h).await?, 1);
             move_cheese_bag_to_inbox(h).await?;
         }
         Passage::Meluna => {
@@ -289,7 +289,7 @@ async fn exercise(h: &Harness, passage: Passage) -> TestResult {
     );
     assert_eq!(travel_writes(h).await?, (1, i64::from(fare > 0), 0));
     if passage.checks_cheese() {
-        assert_eq!(cheese_quantity(h).await?, 3);
+        assert_eq!(cheese_quantity(h).await?, 1);
     }
     Ok(())
 }
@@ -322,7 +322,7 @@ async fn seed_cheese(h: &Harness) -> TestResult {
         &[
             ("oteryn:item.tibia.i3035", 2),
             ("oteryn:item.tibia.i2854", 1),
-            ("oteryn:item.tibia.i169", 3),
+            ("oteryn:item.tibia.i169", 1),
         ],
     )
     .await?;
@@ -401,4 +401,19 @@ async fn set_wedding_age(h: &Harness, age_ms: i64) -> TestResult {
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[test]
+fn haunted_darashia_retries_keep_the_same_server_choice() -> TestResult {
+    if std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL").is_err() { return Ok(()); }
+    run(async |admin| {
+        let h = Harness::create_with_admission_seed(admin,"haunted_retry",true,false).await?;
+        let character=crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?;
+        let occurrence=id(82);
+        let selected=h.root.haunted_travel_diversion(character,occurrence).await?;
+        assert_eq!(h.root.haunted_travel_diversion(character,occurrence).await?,selected);
+        assert!(sqlx::query("UPDATE game_receipt_random_root SET secret=secret").execute(&h.pool).await.is_err());
+        h.cleanup().await?;
+        Ok(())
+    })
 }

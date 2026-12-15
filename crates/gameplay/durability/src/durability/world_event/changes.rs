@@ -18,6 +18,7 @@ pub mod civic;
 pub mod counters;
 pub(crate) mod timed_hatch;
 pub mod seasonal;
+pub mod variants;
 
 /// Preview a legacy UTC-calendar roll. Committed resets use the Berlin server-save day.
 pub fn roll(
@@ -215,14 +216,14 @@ pub fn utc_month_day(unix_ms: i64) -> (u8, u8) {
 pub(super) async fn record(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
-    epoch: u64,
+    epoch: u64,new_reset:bool,
 ) -> Result<DailyWorldChanges, DurabilityError> {
     let existing: Option<(serde_json::Value, bool)> = sqlx::query_as("SELECT decision,native_binding_required FROM game_world_change_days WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric")
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_optional(&mut **tx).await?;
     if let Some((existing, required)) = existing {
         let mut day: DailyWorldChanges =
             serde_json::from_value(existing).map_err(|_| DurabilityError::InvalidStoredState)?;
-        if day.reset_epoch != epoch {
+        if day.reset_epoch != epoch || !day.recipes.validate() {
             return Err(DurabilityError::InvalidStoredState);
         }
         bindings::verify(tx, world, &day, required).await?;
@@ -240,6 +241,7 @@ pub(super) async fn record(
     )
     .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
     let mut selected = roll_on_day(world, epoch, calendar_day(month, day)?)?;
+if new_reset {selected.recipes=oteryn_gameplay_world_change::recipes::Selected::roll(world.as_bytes(),epoch).map_err(|_|DurabilityError::InvalidStoredState)?;}
     let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT reset_epoch::text, decision FROM game_world_change_days
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch<$2::text::numeric
@@ -295,7 +297,7 @@ pub async fn load(
     if current.as_deref() != Some(epoch.to_string().as_str()) {
         return Ok(None);
     }
-    record(tx, world, epoch).await.map(Some)
+    record(tx, world, epoch,false).await.map(Some)
 }
 
 impl DurabilityRoot {
@@ -393,3 +395,13 @@ pub async fn tally(
         .transpose()
         .map(|v| v.unwrap_or(0))
 }
+/// Drive the production reset finalization with an already inserted test epoch.
+#[cfg(feature = "test-support")]
+pub async fn finalize_reset_for_test(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+) -> Result<(), DurabilityError> {
+    let catalogue = super::prepare_catalogue()?;
+    super::record_reset(tx, world, epoch, true, &catalogue).await
+ }

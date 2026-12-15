@@ -270,6 +270,9 @@ pub type Cell = (i32, i32, i32);
 /// only the few cells it considers, so an implementation answers by lookup, not by a set built
 /// per step.
 pub trait CellBlocker: Sync {
+    fn permits_house_door(&self, _cell: LogicalCell) -> bool {
+        false
+    }
     fn blocks(&self, cell: LogicalCell) -> bool;
     /// Player door predicates default to fail-closed without admitted Character facts.
     fn admits_door_entry(&self, _requirement: super::door::DoorEntryRequirement) -> bool {
@@ -825,7 +828,10 @@ fn destination(
         if entry_blocked(cell) {
             Ground::Blocked
         } else {
-            base_ground(cell)
+            match base_ground(cell) {
+                Ground::Blocked if closed.permits_house_door(logical(cell)) => Ground::Walkable,
+                ground => ground,
+            }
         }
     };
     let ((x, y, z), starts_stairhop) = resolve_landing_with_teleports(

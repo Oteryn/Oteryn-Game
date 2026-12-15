@@ -682,6 +682,10 @@ fn m09_gathering_wire_mechanical_sewer_water_reaches_complete_classifier() -> Te
     run_gathering(9306, 4597, Some(4609), Some(9307), true)
 }
 #[test]
+fn mechanical_sewer_shock_costs_health_and_applies_temporary_outfit() -> TestResult {
+    run_gathering_at(9306,4597,Some(4597),None,false,true,SculptureSetup::SewerShock)
+}
+#[test]
 fn fishing_use_route_missing_mechanical_nail_never_trains() -> TestResult {
     run_gathering_at(9306, 4597, Some(4597), None, false, true, SculptureSetup::MissingBait)
 }
@@ -739,6 +743,10 @@ fn review_all_marble_tiers_keep_the_sculptor_inscription() -> TestResult {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SculptureSetup {
+    AuthoredDesert,
+    RiverTerrain,
+    RiverRetired,
+    SewerShock,
     Base,
     MissingBait,
     Carried,
@@ -952,6 +960,9 @@ fn gathering_scenario(
         let bag = "oteryn:item.tibia.i2854";
         let tool_key = format!("oteryn:item.tibia.i{tool}");
         let rod = tool_key.as_str();
+        let desert=matches!(target_id,13989|13988) && setup!=SculptureSetup::AuthoredDesert;
+        let desert_terrain=setup==SculptureSetup::RiverTerrain;
+        let epoch=if desert {river_reset(&harness,deps.admitted.world_id,1).await?} else {0};
         let lake = matches!(target_id, 4610 | 12558..=12563);
         let deposit = tool == 4178;
         if lake {
@@ -979,32 +990,86 @@ fn gathering_scenario(
         } else {
             oteryn_gameplay_items::fishing::WORM
         };
-        let (offset_x, offset_y) = if sewer { (32736, 31168) } else if lake { (32608, 32640) } else { (0, 0) };
+        let (offset_x, offset_y) = if desert {(33425,31523)} else if sewer { (32736, 31168) } else if lake { (32608, 32640) } else { (0, 0) };
         let start = crate::map::overlay::TilePos {
             x: offset_x + 6,
             y: offset_y + if lake { 2 } else { 0 },
-            floor: if sewer { -8 } else { -7 },
+            floor: if desert {-11} else if sewer { -8 } else { -7 },
         };
-        let (mut bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
+        let alternate = if target_id == oteryn_gameplay_items::fishing::DESERT_FISHING_WATER {
+            "oteryn:item.tibia.i13988"
+        } else {
+            "oteryn:item.tibia.i13989"
+        };
+        let extra = if (desert || setup==SculptureSetup::AuthoredDesert) && !desert_terrain {
+            vec![(
+                alternate,
+                reference(alternate)
+                    .ok_or("other desert water state")?
+                    .get()
+                    - 1,
+            )]
+        } else {
+            Vec::new()
+        };
+        let (mut bytes, mut pins) = crate::map::boot::tests::bundle_with_item_states(
             (bag, reference(bag).ok_or("bag")?.get() - 1),
             (water, reference(water).ok_or("water")?.get() - 1),
+            &extra,
         );
-        if sewer || lake {
-            // Move the room into the source bounds for location-qualified actions.
+        if lake || sewer || desert {
+            // Re-anchor the verified fixture at the exact gathering source.
             let mut data = oteryn_world_bundle::bundle::read(&bytes)?;
-            data.manifest.world.min_x += offset_x;
-            data.manifest.world.max_x += offset_x;
-            data.manifest.world.min_y += start.y;
-            data.manifest.world.max_y += start.y;
+            let dx = start.x - 6;
+            let dy = start.y;
+            data.manifest.world.min_x += dx;
+            data.manifest.world.max_x += dx;
+            data.manifest.world.min_y += dy;
+            data.manifest.world.max_y += dy;
             data.manifest.world.floors = vec![start.floor];
             for sector in &mut data.sectors {
                 sector.floor = start.floor;
-                sector.sx += offset_x / 32;
-                sector.sy += offset_y / 32;
+                sector.sx = (sector.sx * 32 + dx) / 32;
+                sector.sy = (sector.sy * 32 + dy) / 32;
                 for tile in &mut sector.tiles {
-                    tile.x += offset_x;
-                    tile.y += start.y;
+                    tile.x += dx;
+                    tile.y += dy;
                 }
+            }
+            if desert_terrain {
+                use oteryn_world_bundle::bundle::{Family, PaletteEntry, Terrain, TerrainKind};
+                let projected_water = data
+                    .manifest
+                    .palette
+                    .iter_mut()
+                    .find(|entry| entry.key == water)
+                    .ok_or("desert fixture water")?;
+                projected_water.key = "oteryn:terrain.tibia.i13989".into();
+                projected_water.family = Family::Terrain;
+                let terrain = Terrain {
+                    kind: TerrainKind::Ground,
+                    walkable: Some(true),
+                    ground_speed: Some(200),
+                    blocks_projectile: None,
+                };
+                projected_water.terrain = Some(terrain);
+                let tile = data
+                    .sectors
+                    .iter_mut()
+                    .flat_map(|sector| &mut sector.tiles)
+                    .find(|tile| (tile.x, tile.y) == (start.x + 1, start.y))
+                    .ok_or("projected river tile")?;
+                tile.items.remove(0);
+
+                data.manifest.palette.push(PaletteEntry {
+                    key: "oteryn:terrain.tibia.i13988".into(),
+                    family: Family::Terrain,
+                    id: reference("oteryn:item.tibia.i13988")
+                        .ok_or("spent desert water")?
+                        .get()
+                        - 1,
+                    terrain: Some(terrain),
+                });
             }
             bytes = oteryn_world_bundle_compiler::bundle::write_with_npcs(
                 &data.manifest,
@@ -1031,9 +1096,9 @@ fn gathering_scenario(
                 door: false,
             })
         };
-        let map = crate::map::boot::boot(
-            &bytes,
-            &boot_pins,
+        let checked = crate::map::boot::check(bytes,boot_pins).map_err(debug)?;
+        let checked = if desert {checked.compose_epoch_admitted_layers(epoch,&[],&[]).map_err(debug)?} else {checked};
+        let map = checked.boot(
             deps.admitted.world_id,
             deps.admitted.channel_id,
             definitions,
@@ -1084,6 +1149,7 @@ fn gathering_scenario(
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(active);
+        owner.reset_epoch=epoch;
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
@@ -1096,6 +1162,11 @@ fn gathering_scenario(
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
+        if target_id==9582 {
+            super::item_look_fixtures::seed_main_backpack(&harness,&[(rod,1)]).await?;
+            super::achievement_granters::seed_gathering(&harness).await?;
+            return fish_corpse(&owner,&harness,deps.actor,fence,yield_item.ok_or("corpse payout")?).await;
+        }
         let supplies = if item_target { (water, 1) } else { (bait_key, 3) };
         let mut entries = vec![(rod, 1), supplies];
         if setup == SculptureSetup::MissingBait {
@@ -1226,7 +1297,7 @@ fn gathering_scenario(
             floor: start.floor,
         };
         placement.extend_from_slice(
-            &crate::map::view::placement_key(target_pos, 1)
+            &crate::map::view::placement_key(target_pos, u8::from(!desert_terrain))
                 .ok_or("target placement")?
                 .to_be_bytes(),
         );
@@ -1317,7 +1388,7 @@ fn gathering_scenario(
                     crate::foundation::CommandId::new(999).map_err(debug)?,
                 ),
                 base_bundle_digest: map.base().digest(),
-                placement_key: crate::map::view::placement_key(target_pos, 1).ok_or("placement")?,
+                placement_key: crate::map::view::placement_key(target_pos, u8::from(!desert_terrain)).ok_or("placement")?,
                 reset_epoch: 0,
                 item: crate::gameplay_transport::item_ref_admission::generation_item_facts(
                     native,
@@ -1400,6 +1471,9 @@ fn gathering_scenario(
                     &actual,
                 )
                 .unwrap_or(0);
+                if setup == SculptureSetup::SewerShock {
+                    return catch_roll > 50_000 && (1..=10_000).contains(&roll);
+                }
                 // Exercise the wire at a donor-qualified roll outside the old Crystal tiers.
                 match (target_id, after, yield_item) {
                     (7442 | 7444 | 7445, Some(_), None) => return (10_000..=20_000).contains(&roll),
@@ -1407,6 +1481,7 @@ fn gathering_scenario(
                     (10426, None, Some(10428)) => return (10_001..=26_764).contains(&roll),
                     _ => {}
                 }
+                if setup==SculptureSetup::AuthoredDesert {return oteryn_gameplay_items::fishing::authored_desert_catch(tool,target_id,10,catch_roll,roll).is_some_and(|p|p.after==after && p.yield_item==yield_item);}
                 let attempt = oteryn_gameplay_items::fishing::gathering_attempt(
                     tool, target_id, 10, catch_roll, roll,
                 );
@@ -1424,6 +1499,23 @@ fn gathering_scenario(
         }
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         admitted.continuity.item_view.handle_counter = counter;
+        if setup==SculptureSetup::RiverRetired {
+            river_reset(&harness,deps.admitted.world_id,epoch+1).await?;
+            assert!(owner.root.world_changes(deps.admitted.world_id,epoch).await?.is_none());
+        }
+        let before_shock = if setup == SculptureSetup::SewerShock {
+            owner.runtime.lock().await.bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                crate::foundation::CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                    fence.character_lease_generation,
+                ).map_err(debug)?,
+            ).map_err(debug)?;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            Some(states.get(&runtime, deps.actor, session).ok_or("before shock")?.vitals().health)
+        } else { None };
         let (next, result, actual) = if nested || dropped || setup == SculptureSetup::Offered {
             use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
             if setup == SculptureSetup::Offered {
@@ -1498,6 +1590,20 @@ fn gathering_scenario(
         } else {
             exchange(&owner, admitted, command_id, &payload, reference(rod)).await?
         };
+        if let Some(health) = before_shock {
+            use oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let player = states.get(&runtime, deps.actor, session).ok_or("after shock")?;
+            assert_eq!(player.vitals().health, health - 35);
+            let now = owner.owner_now().get();
+            assert!(matches!(
+                player.owned_conditions().displayed_temporary_appearance_at(now),
+                Some(TemporaryDisplayedAppearance::Outfit(selection))
+                    if selection.outfit_key == "oteryn:outfit.source.canary.look33"
+            ));
+            assert!(player.owned_conditions().displayed_temporary_appearance_at(now+4_000_000).is_none());
+        }
         if deposit {
             assert_eq!(result, UseDisposition::Committed);
             assert_deposit(&harness).await?;
@@ -1551,7 +1657,7 @@ fn gathering_scenario(
         } else {
             assert!(!tile.entries.iter().any(|e| e.source.key()
                 == crate::map::view::MapEntryKey::Base(
-                    crate::map::view::placement_key(target_pos, 1).unwrap_or(0)
+                    crate::map::view::placement_key(target_pos, u8::from(!desert_terrain)).unwrap_or(0)
                 )));
         }
         let live_yield: Option<i64> = sqlx::query_scalar("SELECT sum(quantity)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
@@ -1753,14 +1859,14 @@ fn gathering_scenario(
                 assert_eq!(key, "oteryn:item.tibia.i7442");
             }
         }
-        if sewer && committed {
+        if (sewer || desert) && committed {
             let schedule: (Vec<i64>, Vec<i64>) = sqlx::query_as(
                 "SELECT decay_states,decay_delays FROM game_terrain_tool_transforms",
             )
             .fetch_one(&harness.pool)
             .await?;
-            assert_eq!(schedule, (vec![4597], vec![1_200_000]));
-            // Receipt replay preserves the rod and consumes exactly one nail.
+            assert_eq!(schedule, (vec![i64::from(target_id)], vec![1_200_000]));
+            // Receipt replay preserves the rod and consumes exactly one unit of bait.
             let bait: i64 = sqlx::query_scalar(
                 "SELECT quantity FROM game_item_instances WHERE definition_production_key=$1",
             )
@@ -1777,7 +1883,7 @@ fn gathering_scenario(
                 crate::map::view::compose_tile(&map.overlay, &map.facts.pinned(), target_pos)
                     .map_err(debug)?
                     .ok_or("tile")?;
-            assert!(tile.entries.iter().any(|e| e.facts.appearance_id == 4597));
+            assert!(tile.entries.iter().any(|e| e.facts.appearance_id == target_id));
         }
         if target_id == 7236 && committed {
             let schedule: (Vec<i64>, Vec<i64>) = sqlx::query_as(
@@ -1884,4 +1990,244 @@ async fn assert_next_save(h: &Harness, world: crate::foundation::WorldId) -> Tes
         assert_eq!(day.lake_state, expected);
     }
     Ok(())
+}
+
+async fn river_reset(
+    h: &Harness,
+    world: crate::foundation::WorldId,
+    first: u64,
+) -> TestResult<u64> {
+    use oteryn_gameplay_world_change::recipes::Selected;
+    let epoch = (first..first + 1_000)
+        .find(|epoch| {
+            Selected::roll(world.as_bytes(), *epoch).is_ok_and(|selected| {
+                selected
+                    .active()
+                    .any(|(definition, _)| definition.key == "river_runs_deep")
+            })
+        })
+        .ok_or("flowing Zao river epoch")?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'1970-01-01T06:00:00Z','1970-01')")
+        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind([7_u8;32].as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2::text::numeric) ON CONFLICT(world_id) DO UPDATE SET reset_epoch=excluded.reset_epoch")
+        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).execute(&mut *tx).await?;
+    crate::durability::world_event::changes::finalize_reset_for_test(&mut tx, world, epoch).await?;
+    tx.commit().await?;
+    Ok(epoch)
+}
+
+#[test]
+fn daily_variant_river_fishing_spends_bait_and_replays_the_single_sandfish() -> TestResult {
+    run_gathering_at(3483,13989,Some(13988),Some(oteryn_gameplay_items::fishing::SANDFISH),true,false,SculptureSetup::RiverTerrain)
+}
+#[test]
+fn daily_variant_river_fishing_spends_bait_without_a_sandfish() -> TestResult {
+    run_gathering_at(3483,13989,Some(13988),None,true,false,SculptureSetup::Base)
+}
+#[test]
+fn daily_variant_river_fishing_refuses_a_mechanical_cast_after_reset() -> TestResult {
+    run_gathering_at(9306,13989,None,None,false,false,SculptureSetup::RiverRetired)
+}
+#[test]
+fn daily_variant_river_fishing_refuses_a_cast_on_spent_projected_water() -> TestResult {
+    run_gathering_at(3483,13988,None,None,false,false,SculptureSetup::Base)
+}
+async fn fish_corpse(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    expected_yield: u16,
+) -> TestResult {
+    use crate::durability::item_mint::{
+        CORPSE_MATERIALIZATION_PURPOSE_KEY, GroundPlacement, ItemMintCause, ItemMintOutcome,
+        ItemMintRequest, TypedDefinitionRef,
+    };
+    use crate::gameplay_transport::connection::UseCommand;
+    use crate::gameplay_transport::item_view::ItemKey;
+    use std::num::NonZeroU64;
+
+    super::maintain_ready(owner.root).await?;
+    let inventory = owner
+        .root
+        .read_item_use_inventory(owner.character, owner.holder, fence)
+        .await?;
+    let rod = inventory
+        .backpack
+        .iter()
+        .flat_map(|bag| &bag.entries)
+        .find(|entry| entry.item.definition.production_key == "oteryn:item.tibia.i3483")
+        .ok_or("carried rod")?
+        .item
+        .item_instance_id;
+    let definition = TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: "oteryn:item.tibia.i9582".into(),
+        revision_ref: "definition-r1".into(),
+    };
+    let native = owner
+        .active_generation
+        .and_then(crate::content::ActiveGeneration::native_gameplay)
+        .ok_or("active loot table")?;
+    let race = native
+        .reward_table()
+        .row("oteryn:creature.water_elemental")
+        .map_err(debug)?
+        .race
+        .clone()
+        .ok_or("water elemental race")?;
+    let cause = ItemMintCause::for_test(
+        owner.world_id,
+        owner.channel_id,
+        fence.scope_ownership_generation,
+        819,
+        1,
+        definition.clone(),
+        CORPSE_MATERIALIZATION_PURPOSE_KEY.into(),
+        0,
+    )
+    .with_corpse_race(race)
+    .map_err(debug)?;
+    let (map_digest, content_digest, frame_digest) = {
+        let runtime = owner.runtime.lock().await;
+        let pin = runtime.content_pin();
+        (pin.map_revision_digest(), pin.server_artifact_digest(), pin.frame_binding_digest())
+    };
+    let mut candidate = owner
+        .root
+        .freeze_item_mint(
+            owner.character,
+            owner.holder,
+            ItemMintRequest {
+                cause,
+                item: definition,
+                quantity: 1,
+                ground: GroundPlacement {
+                    spatial_position:
+                        crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, 7),
+                    corpse_ref: vec![5; 16],
+                    map_revision: crate::durability::map_item_mint_audit::map_revision_of(&map_digest),
+                    content_revision: crate::durability::map_item_mint_audit::map_revision_of(&content_digest),
+                    native_room_placement_context: frame_digest.to_vec(),
+                },
+                content_revision: "content-1".into(),
+                ruleset_revision: "ruleset-1".into(),
+                sim_revision: "sim-1".into(),
+            },
+        )
+        .await?;
+    let permit = candidate.fresh_death_lane_permit().await;
+    let ItemMintOutcome::Committed(minted) = owner
+        .root
+        .commit_corpse_mint(
+            &permit,
+            owner.character,
+            &harness.node,
+            &mut candidate,
+            id(41),
+        )
+        .await?
+    else {
+        return Err("water elemental corpse was not minted".into());
+    };
+    drop(permit);
+    let corpse = minted.item_instance_id;
+    let intent = UseIntent {
+        target: UseTarget::Item(NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(
+            NonZeroU64::new(2).ok_or("target handle")?,
+        )),
+        use_with_position: None,
+    };
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
+    use sha2::{Digest, Sha256};
+    let command_id = (940_u64..4_000)
+        .find(|candidate| {
+            let digest = Sha256::new()
+                .chain_update(fence.game_session_id.as_bytes())
+                .chain_update(candidate.to_be_bytes())
+                .chain_update(corpse)
+                .finalize();
+            let mut occurrence = [0; 16];
+            occurrence.copy_from_slice(&digest[..16]);
+            // Last of the five ordinary trash outcomes: 90% / 5 of all draws.
+            deterministic_decision_u64(
+                &GameplayDecisionRoot::from_bytes(native.source_digest()),
+                DecisionOccurrenceId::from_bytes(occurrence),
+                "oteryn.corpse-fishing.v1",
+                0,
+            )
+            .is_ok_and(|roll| roll % 6000 >= 4920)
+        })
+        .ok_or("deterministic trash-tier corpse draw")?;
+    let command = UseCommand {
+        game_session_id: fence.game_session_id,
+        command_id,
+        item_fence: Some(fence),
+    };
+    let first = owner
+        .use_cooking_conversion(
+            actor,
+            command,
+            intent.clone(),
+            Some(ItemKey::Instance(rod)),
+            Some(ItemKey::Instance(corpse)),
+        )
+        .await
+        .ok_or("corpse fishing disposition")?;
+    assert_eq!(first.disposition, UseDisposition::Committed);
+    let replay = owner
+        .use_cooking_conversion(actor, command, intent, None, None)
+        .await
+        .ok_or("corpse fishing replay disposition")?;
+    assert_eq!(replay.disposition, UseDisposition::Committed);
+    let (key, revision): (String, String) = sqlx::query_as(
+        "SELECT definition_production_key,state_revision::text FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+    ).bind(corpse.as_slice()).fetch_one(&harness.pool).await?;
+    assert_eq!(key, "oteryn:item.tibia.i9583");
+    assert_eq!(revision, "2");
+    let reached: bool = sqlx::query_scalar(
+        "SELECT game_ordinary_corpse_skinning_reached(item_instance_id,1,definition_production_key,
+            definition_revision_ref,state_revision,last_transaction_id)
+         FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+    ).bind(corpse.as_slice()).fetch_one(&harness.pool).await?;
+    assert!(reached, "spent remains must retain the original decay chain");
+    let craft_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_item_craft_records WHERE NOT consume_source")
+            .fetch_one(&harness.pool)
+            .await?;
+    assert_eq!(craft_count, 1);
+    let outputs: serde_json::Value = sqlx::query_scalar(
+        "SELECT outputs FROM game_item_craft_records WHERE recipe='oteryn:fishing.corpse'",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(outputs.as_array().ok_or("corpse craft outputs")?.len(), 1);
+    assert_eq!(
+        outputs[0]["key"],
+        format!("oteryn:item.tibia.i{expected_yield}")
+    );
+    Ok(())
+}
+
+#[test]
+fn fishing_sources_owned_elemental_remains_are_spent_once_without_bait() -> TestResult {
+    run_gathering_at(3483,9582,Some(9583),Some(3578),true,false,SculptureSetup::Base)
+}
+
+#[test]
+fn fishing_sources_mechanical_shallows_and_drain_replay_the_exact_spent_appearance() -> TestResult {
+    for (target,spent) in [(629,4809),(21312,21314)] {
+        run_gathering_at(9306,target,Some(spent),Some(9307),true,true,SculptureSetup::Base)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn fishing_sources_desert_water_yields_sandfish_on_the_four_percent_tier() -> TestResult {
+    run_gathering_at(3483,13988,Some(13989),Some(13992),true,false,SculptureSetup::AuthoredDesert)
 }

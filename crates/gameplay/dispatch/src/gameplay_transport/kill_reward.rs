@@ -122,6 +122,7 @@ struct PreparedKillExperience {
 pub struct PendingKillSettlement {
     mummy_death: Option<crate::durability::world_event::changes::counters::ordered_use::MummyDeath>,
     pub(super) seasonal_boss: Option<crate::durability::world_event::changes::seasonal::BossDeath>,
+    pub(super) spider_death: Option<crate::durability::world_event::changes::variants::SpiderDeath>,
     pub(super) world_change: Option<(
         u64,
         crate::durability::world_event::changes::counters::CreditEvent,
@@ -335,6 +336,7 @@ impl PendingKillSettlement {
             boss_achievements: None,
             mummy_death: None,
             seasonal_boss: None,
+            spider_death: None,
             world_change: None,
             prey_checkpoint: None,
             forge: None,
@@ -2368,6 +2370,22 @@ fn record_quest_encounter_kill(
                 },
             )
         });
+    let spider_death =
+        if wild && creature == crate::durability::world_event::changes::variants::SPIDER_BOSS {
+            runtime
+                .world_change_cycles()
+                .map(|(epoch, _)| *epoch)
+                .and_then(|epoch| {
+                    crate::durability::world_event::changes::variants::SpiderDeath::capture(
+                        runtime,
+                        target,
+                        principal.character,
+                        epoch,
+                    )
+                })
+        } else {
+            None
+        };
     let world_change = if wild {
         runtime.world_change_cycles().and_then(|(epoch, cycles)| {
             let mut credits = world_change_credits(&creature, facts.corpse);
@@ -2515,6 +2533,7 @@ fn record_quest_encounter_kill(
                 // Prey kill counter. Its actual settled loot value remains zero.
                 if echo.is_some()
                     || prey_checkpoint.is_some()
+                    || spider_death.is_some()
                     || world_change.is_some()
                     || seasonal_boss.is_some()
                     || mummy_death.is_some()
@@ -2541,6 +2560,7 @@ fn record_quest_encounter_kill(
                             boss_achievements: None,
                             mummy_death,
                             seasonal_boss,
+                            spider_death,
                             world_change,
                             prey_checkpoint,
                             forge: None,
@@ -2646,6 +2666,7 @@ fn record_quest_encounter_kill(
             entry.boss_achievements = boss_achievements;
             // Only the actual lethal producer supplies the retained Instance clock.
             entry.activity_death = activity_death;
+            entry.spider_death = spider_death;
             entry.world_change = world_change;
             entry.mummy_death = mummy_death;
             entry.seasonal_boss = seasonal_boss;
@@ -2737,7 +2758,15 @@ fn record_quest_encounter_kill(
         None
     };
     if let Some((kind, _)) = forge_kind {
-        let Some(amount) = kind.experience(row.xp_amount.get()) else {
+        let amount = if oteryn_gameplay_foundation::scheduled_events::current_rates()
+            .overload_profile
+            .is_some()
+        {
+            kind.overload_experience(row.xp_amount.get())
+        } else {
+            kind.experience(row.xp_amount.get())
+        };
+        let Some(amount) = amount else {
             refuse("forge_xp_overflow", &creature);
             return;
         };
@@ -2951,6 +2980,7 @@ fn record_quest_encounter_kill(
     let entry = PendingKillSettlement {
         mummy_death,
         seasonal_boss,
+        spider_death,
         world_change,
         boss_reward,
         activity_death,
@@ -4333,7 +4363,10 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 });
             }
         }
-        if entry.world_change.is_some() || entry.mummy_death.is_some() {
+        if entry.spider_death.is_some()
+            || entry.world_change.is_some()
+            || entry.mummy_death.is_some()
+        {
             let current = {
                 let runtime = admission.runtime.lock().await;
                 let digest = runtime.content_pin().server_artifact_digest();
@@ -4376,6 +4409,18 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     verdict: SettleVerdict::Retry,
                     no_progression: false,
                 });
+            }
+            if let Some(death) = entry.spider_death {
+                admission
+                    .root
+                    .record_spider_nest_death(
+                        admission.character,
+                        admission.holder,
+                        scope,
+                        generation,
+                        death,
+                    )
+                    .await?;
             }
             if let Some((epoch, event)) = &entry.world_change {
                 match admission.root.credit_world_change_event(admission.character, admission.holder, scope, generation, *epoch, event.clone()).await {

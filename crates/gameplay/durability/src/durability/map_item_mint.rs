@@ -93,7 +93,7 @@ use super::spell_owner_commit::SpellLanePermit;
 use super::{CheckoutOutcome, CheckoutResult, DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::domain::CharacterId;
-use crate::foundation::{ChannelId, CommandRef, WorldId};
+use crate::foundation::{ChannelId, CommandRef, RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 
@@ -539,6 +539,31 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         candidate: &mut MapItemMintCandidate,
     ) -> Result<MapItemMintOutcome> {
+        self.commit_map_item_mint_with_seal_text(permit, authority, node, fence, candidate, None)
+            .await
+    }
+
+    /// The retained seal's inscription travels with the materialized item.
+    #[allow(clippy::too_many_arguments, reason = "the text is part of the exact map MINT source")]
+    pub async fn commit_map_item_mint_with_seal_text(
+        &self,
+        permit: &SpellLanePermit,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        candidate: &mut MapItemMintCandidate,
+        seal_text: Option<&str>,
+    ) -> Result<MapItemMintOutcome> {
+        use oteryn_gameplay_items::map_pickup::{PARCHMENT_SEAL_ITEM, PARCHMENT_SEAL_PLACEMENT};
+        let request = candidate.request();
+        let seal = request.placement_key == PARCHMENT_SEAL_PLACEMENT
+            && request.item.definition.production_key == PARCHMENT_SEAL_ITEM;
+        if seal != seal_text.is_some()
+            || seal_text.is_some_and(|text| text.is_empty() || text.len() > 7996)
+        {
+            return Err(MapItemMintError::InvalidInput);
+        }
+        let seal_text = seal_text.map(str::to_owned);
         // A non-Channel scope owns no Ground, so its fence is refused as stale authority
         // before the lane check, as the transaction refused it before SPELL-LOCK-2.
         if !matches!(
@@ -567,6 +592,12 @@ impl DurabilityRoot {
                         &mut tx, permit, &recovery, &node, &fence, &frozen,
                     )
                     .await?;
+                    if let (Ok(MapItemMintOutcome::Committed(committed)), Some(text)) = (&result, seal_text) {
+                        sqlx::query("INSERT INTO game_item_text_revisions VALUES (encode($1,'hex')::uuid,1)")
+                            .bind(committed.item_instance_id.as_slice()).execute(&mut **tx).await?;
+                        sqlx::query("INSERT INTO game_item_texts(item_instance_id,text,written_at,text_revision) VALUES (encode($1,'hex')::uuid,$2,statement_timestamp(),1)")
+                            .bind(committed.item_instance_id.as_slice()).bind(text).execute(&mut **tx).await?;
+                    }
                     if result.is_ok() {
                         #[cfg(any(test, feature = "test-support"))]
                         let _ = LOSE_MAP_ITEM_MINT_COMMIT.try_with(|armed| {
@@ -727,6 +758,26 @@ impl DurabilityRoot {
             max_entries,
             false,
         )
+        .await.map(|(v,_)| v)
+    }
+
+    pub async fn read_map_item_mint_projection(
+        &self,
+        world_id: WorldId,
+        channel_id: ChannelId,
+        base_bundle_digest: [u8; 32],
+        reset_epoch: u64,
+        max_entries: usize,
+    ) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
+        Self::read_placement_states(
+            self.try_issue_semantic_pass()?,
+            world_id,
+            channel_id,
+            base_bundle_digest,
+            reset_epoch,
+            max_entries,
+            false,
+        )
         .await
     }
 
@@ -759,13 +810,60 @@ impl DurabilityRoot {
         )
         .await;
         CheckoutResult::from_outcome(match placements {
-            Ok(placements) => CheckoutOutcome::Acquired(
+            Ok((placements,_)) => CheckoutOutcome::Acquired(
                 placements.into_iter().map(|(key, _)| key).collect(),
             ),
             Err(error) => CheckoutOutcome::Failed(error),
         })
     }
 
+    pub async fn read_parchment_wave(
+        &self,
+        node: &NodeIncarnationProof,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+        map_digest: [u8; 32],
+        content_digest: [u8; 32],
+        epoch: u64,
+    ) -> Result<Option<[u8; 16]>> {
+        let RuntimeScopeRefV1::Channel { world_id, channel_id } = scope else {
+            return Err(MapItemMintError::AuthorityRejected);
+        };
+        let node = node.clone();
+        let removed = self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                lock_admission_relations(&mut tx).await?;
+                if !super::character_progression::assert_runtime_scope_fence(
+                    &mut tx, scope, generation, &node,
+                ).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let removed: Option<String> = sqlx::query_scalar(
+                    "SELECT p.move_transaction_id::text FROM game_parchment_wave_intents w \
+                     JOIN game_parchment_removals p USING(move_transaction_id) \
+                     JOIN game_map_item_mint_receipts m ON m.transaction_id=p.mint_transaction_id \
+                     JOIN game_runtime_scope_assignments a \
+                       ON a.scope_key=decode('01','hex')||uuid_send(m.world_id)||uuid_send(m.channel_id) \
+                     WHERE m.world_id=encode($1,'hex')::uuid AND m.channel_id=encode($2,'hex')::uuid \
+                     AND a.ownership_generation=$3::text::numeric AND a.state=1 \
+                     AND m.base_bundle_digest=$4 AND m.reset_epoch=$5::text::numeric \
+                     AND game_world_reset_map_epoch_current(m.world_id,m.reset_epoch) \
+                     AND m.content_revision='sha256:'||encode($6,'hex') \
+                     AND p.reset_at>statement_timestamp() \
+                     ORDER BY m.committed_at DESC,m.transaction_id DESC LIMIT 1",
+                ).bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
+                  .bind(generation.get().to_string())
+                  .bind(map_digest.as_slice()).bind(epoch.to_string()).bind(content_digest.as_slice())
+                  .fetch_optional(&mut *tx).await?;
+                commit_semantic_transaction(tx, deadline).await?;
+                Ok(removed)
+            })
+        }).await?;
+        Ok(removed.as_deref().map(uuid_text).transpose()?)
+    }
+
+    /// Take the hidden origins and the next seal reset from one database snapshot.
     async fn read_placement_states(
         pass: super::IssuedSemanticPass,
         world_id: WorldId,
@@ -774,19 +872,19 @@ impl DurabilityRoot {
         reset_epoch: u64,
         max_entries: usize,
         only_retired_casks: bool,
-    ) -> Result<Vec<(u64, bool)>> {
+    ) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
         let limit = i64::try_from(max_entries.saturating_add(1)).unwrap_or(i64::MAX);
         let keys = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let keys: Vec<(String, bool)> = sqlx::query_as(
-                        "SELECT placement_key::text, retired_cask FROM (
+                    let keys: Vec<(String, bool, Option<i64>)> = sqlx::query_as(
+                        "SELECT placement_key::text, retired_cask, reset_left FROM (
                            SELECT m.placement_key, m.definition_production_key=$6 AND EXISTS (
                               SELECT 1 FROM game_item_instances i WHERE i.item_instance_id=m.item_instance_id
-                                AND i.world_id=m.world_id AND i.lifecycle=2) AS retired_cask
-                           FROM game_map_item_mint_receipts m
-                           WHERE world_id = encode($1,'hex')::uuid
+                                AND i.world_id=m.world_id AND i.lifecycle=2) AS retired_cask, ceil(extract(epoch FROM (r.reset_at-statement_timestamp()))*1000)::bigint AS reset_left
+                           FROM game_map_item_mint_receipts m LEFT JOIN game_parchment_removals r ON r.mint_transaction_id=m.transaction_id
+                           WHERE (r.reset_at IS NULL OR r.reset_at>statement_timestamp()) AND world_id = encode($1,'hex')::uuid
                              AND channel_id = encode($2,'hex')::uuid
                              AND base_bundle_digest = $3
                              AND reset_epoch = $4::text::numeric(20,0)
@@ -810,13 +908,17 @@ impl DurabilityRoot {
         if keys.len() > max_entries {
             return Err(MapItemMintError::CapacityExceeded);
         }
-        keys.iter()
-            .map(|(key, retired_cask)| {
-                key.parse::<u64>()
-                    .map(|key| (key, *retired_cask))
-                    .map_err(|_| DurabilityError::InvalidStoredState.into())
-            })
-            .collect()
+        let mut rearm_in = None;
+        let mut placements = Vec::with_capacity(keys.len());
+        for (key, retired, reset_left) in keys {
+            placements.push((key.parse::<u64>().map_err(|_| DurabilityError::InvalidStoredState)?, retired));
+            if let Some(delay) = reset_left {
+                let delay = u64::try_from(delay).map_err(|_| DurabilityError::InvalidStoredState)?;
+                let delay = std::time::Duration::from_millis(delay);
+                rearm_in = Some(rearm_in.map_or(delay, |current: std::time::Duration| current.min(delay)));
+            }
+        }
+        Ok((placements, rearm_in))
     }
 }
 
@@ -986,12 +1088,12 @@ async fn admit(
         )));
     }
     let already_taken: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_map_item_mint_receipts \
-                         WHERE world_id = encode($1,'hex')::uuid \
-                           AND channel_id = encode($2,'hex')::uuid \
-                           AND base_bundle_digest = $3 \
-                           AND placement_key = $4::text::numeric(20,0) \
-                           AND reset_epoch = $5::text::numeric(20,0))",
+        "SELECT EXISTS (SELECT 1 FROM game_map_item_mint_receipts m \
+                          LEFT JOIN game_parchment_removals r ON r.mint_transaction_id=m.transaction_id \
+                         WHERE m.world_id=encode($1,'hex')::uuid AND m.channel_id=encode($2,'hex')::uuid \
+                           AND m.base_bundle_digest=$3 AND m.placement_key=$4::text::numeric(20,0) \
+                           AND m.reset_epoch=$5::text::numeric(20,0) \
+                           AND (r.reset_at IS NULL OR r.reset_at>statement_timestamp()))",
     )
     .bind(reservation.world_id.as_slice())
     .bind(reservation.channel_id.as_slice())

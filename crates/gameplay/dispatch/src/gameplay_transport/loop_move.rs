@@ -25,6 +25,7 @@ pub(super) use house_container::{HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault};
 #[path = "loop_map_pickup.rs"]
 pub(super) mod map_pickup;
 mod map_sources;
+mod parchment;
 mod seed_drop;
 
 use super::ComposedFreshAdmission;
@@ -304,6 +305,7 @@ pub struct LoopGroundOverlay {
     field_pin: ([u8; 32], [u8; 32], u64),
     taken_sources: std::collections::BTreeSet<u64>,
     ground_push_definition: Option<NonZeroU32>,
+    seal_reset_at: Option<std::time::Instant>,
 }
 
 impl LoopGroundOverlay {
@@ -533,6 +535,7 @@ impl LoopGroundOverlay {
             field_pin,
             taken_sources: Default::default(),
             ground_push_definition,
+            seal_reset_at: None,
         }
     }
 
@@ -656,6 +659,7 @@ impl<F: MapFacts> MapFacts for LoopGroundFacts<'_, F> {
 
 #[derive(Debug, Default)]
 struct CacheState {
+    published_parchment_removal: Option<[u8; 16]>,
     synchronize_sculpture: bool,
     epoch: u64,
     current: Option<Arc<LoopGroundOverlay>>,
@@ -678,6 +682,10 @@ struct CaskCollisionPin {
 #[derive(Debug, Default)]
 pub struct LoopGroundCache {
     state: Mutex<CacheState>,
+    #[cfg(test)]
+    pub(super) interrupt_parchment_publication: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    pub(super) interrupt_after_parchment_mint: std::sync::atomic::AtomicBool,
 }
 
 /// Cancellation after a COMMIT must also discard any pre-commit map projection.
@@ -776,7 +784,10 @@ impl LoopGroundCache {
             .map(|state| {
                 (
                     state.epoch,
-                    state.current.clone(),
+                    state.current.clone().filter(|o| {
+                        o.seal_reset_at
+                            .is_none_or(|t| t > std::time::Instant::now())
+                    }),
                     state.synchronize_sculpture,
                 )
             })
@@ -989,6 +1000,18 @@ async fn loop_ground_with_policy(
     }) {
         return Some(cached);
     }
+    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
+        && !parchment::reconcile(
+            admission,
+            (
+                scope,
+                crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
+            ),
+        )
+        .await
+    {
+        return None;
+    }
     let index = index?;
     let retry_busy = |busy| {
         if let Some(busy) = busy
@@ -1014,14 +1037,14 @@ async fn loop_ground_with_policy(
         |error| retry_busy(super::checkout_outcome(error)),
     )
     .await?;
-    let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
+    let (taken, reset_in) = if let crate::foundation::RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
     } = scope
     {
         projection_read(
             || {
-                admission.root.read_map_item_mint_placement_states(
+                admission.root.read_map_item_mint_projection(
                     world_id,
                     channel_id,
                     base.digest(),
@@ -1040,7 +1063,7 @@ async fn loop_ground_with_policy(
         )
         .await?
     } else {
-        Vec::new()
+        (Vec::new(), None)
     };
     let mut built = LoopGroundOverlay::build_with_native(
         base.clone(),
@@ -1052,6 +1075,7 @@ async fn loop_ground_with_policy(
             .active_generation
             .and_then(|generation| generation.native_gameplay()),
     );
+    built.seal_reset_at = reset_in.and_then(|delay| std::time::Instant::now().checked_add(delay));
     let valid_source = |key| {
         map_sources::is_top_level(base, key)
             || admission
@@ -1156,17 +1180,18 @@ pub(super) async fn probe_loop_move_receipt(
     };
     let command = CommandRef::new(command.game_session_id, command_id);
     let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
-    let (replay, corpse) = match read_loop_move_receipt(admission, &budget, fence, command).await {
-        Ok(super::ReceiptOutcome::Committed(receipt)) => receipt,
-        Ok(super::ReceiptOutcome::NotIssued) => return Ok(super::ReceiptOutcome::not_issued()),
-        Ok(super::ReceiptOutcome::ReceiptReadFailed(error)) => {
-            return Ok(super::ReceiptOutcome::ReceiptReadFailed(error));
-        }
-        Ok(super::ReceiptOutcome::IssuedUnknown(pending)) => {
-            return Ok(super::ReceiptOutcome::IssuedUnknown(pending));
-        }
-        Err(busy) => return Err(busy),
-    };
+    let (replay, corpse, map_trigger) =
+        match read_loop_move_receipt(admission, &budget, fence, command).await {
+            Ok(super::ReceiptOutcome::Committed(receipt)) => receipt,
+            Ok(super::ReceiptOutcome::NotIssued) => return Ok(super::ReceiptOutcome::not_issued()),
+            Ok(super::ReceiptOutcome::ReceiptReadFailed(error)) => {
+                return Ok(super::ReceiptOutcome::ReceiptReadFailed(error));
+            }
+            Ok(super::ReceiptOutcome::IssuedUnknown(pending)) => {
+                return Ok(super::ReceiptOutcome::IssuedUnknown(pending));
+            }
+            Err(busy) => return Err(busy),
+        };
     if replay == LoopMoveReplay::Moved {
         super::record_committed();
     }
@@ -1185,6 +1210,24 @@ pub(super) async fn probe_loop_move_receipt(
                 crate::gameplay_transport::ReceiptReadFailure::Unavailable,
             ),
         );
+    }
+    if map_trigger
+        && matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+        )
+        && admission.bundle_map().is_some()
+    {
+        let Ok(_permit) = admission.spell_lane_permit().await else {
+            return Ok(super::ReceiptOutcome::ReceiptReadFailed(
+                super::ReceiptReadFailure::Unavailable,
+            ));
+        };
+        if !parchment::publish(admission, fence).await {
+            return Ok(super::ReceiptOutcome::ReceiptReadFailed(
+                super::ReceiptReadFailure::Unavailable,
+            ));
+        }
     }
     if let Some(item) = corpse {
         match retry_corpse_custody_publication(admission, &budget, fence, item).await {
@@ -1216,7 +1259,7 @@ async fn read_loop_move_receipt(
     budget: &super::AdmissionRetryBudget<'_>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
-) -> Result<super::ReceiptOutcome<(LoopMoveReplay, Option<[u8; 16]>)>, super::HolderBusy> {
+) -> Result<super::ReceiptOutcome<(LoopMoveReplay, Option<[u8; 16]>, bool)>, super::HolderBusy> {
     loop {
         match admission
             .root
@@ -1228,7 +1271,7 @@ async fn read_loop_move_receipt(
             .await
             .checkout_outcome()
         {
-            super::CheckoutOutcome::Acquired((LoopMoveReplay::Absent, _)) => {
+            super::CheckoutOutcome::Acquired((LoopMoveReplay::Absent, _, _)) => {
                 return Ok(super::ReceiptOutcome::not_issued());
             }
             super::CheckoutOutcome::Acquired(receipt) => {
@@ -2237,6 +2280,13 @@ async fn move_loop_item_attempt(
     }
     drop(ground_change);
     let refresh_terrain = touches_ground && matches!(committed, Ok(Ok(_)));
+    let parchment_removed = matches!(committed, Ok(Ok(_))) && pickup == Some((33063, 31624, -15));
+    if touches_ground && !matches!(committed, Ok(Err(_))) {
+        admission.states.loop_ground.invalidate();
+    }
+    if parchment_removed && !parchment::publish(admission, fence).await {
+        return LoopMoveResult::Unknown;
+    }
     let result = finish_drag_equipment(
         admission,
         actor,
@@ -2251,16 +2301,17 @@ async fn move_loop_item_attempt(
     // keep the original command outstanding so replay reads the committed receipt.
     let publication = if replayed_ground {
         match read_loop_move_receipt(admission, budget, fence, command_ref).await {
-            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, Some(item)))) => {
+            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, Some(item), _))) => {
                 retry_corpse_custody_publication(admission, budget, fence, item).await
             }
-            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, None))) => Ok(Some(())),
+            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, None, _))) => Ok(Some(())),
             Ok(
                 super::ReceiptOutcome::NotIssued
                 | super::ReceiptOutcome::ReceiptReadFailed(_)
                 | super::ReceiptOutcome::IssuedUnknown(_)
                 | super::ReceiptOutcome::Committed((
                     LoopMoveReplay::Absent | LoopMoveReplay::Conflicting,
+                    _,
                     _,
                 )),
             ) => Ok(None),
@@ -2821,23 +2872,50 @@ async fn relocate_source_item_attempt(
         )),
         destination: LoopDestination::Ground(ground),
     };
-    let result = admission
-        .root
-        .commit_item_loop_teleport(
+    let reference = CommandRef::new(command.game_session_id, command_id);
+    let weights = NativeItemWeights(native).for_admission(admission);
+    let offering = if from != to {
+        ground_add::commit(
+            admission,
             permit,
-            admission.character,
-            admission.holder,
-            &fence,
-            CommandRef::new(command.game_session_id, command_id),
-            &NativeItemWeights(native).for_admission(admission),
-            request,
-            None,
-            &[],
-            &|| proof.current(admission),
+            fence,
+            reference,
+            &weights,
+            &request,
+            destination,
         )
-        .await;
+        .await
+    } else {
+        None
+    };
+    let result = match offering {
+        Some(receipt) => receipt,
+        None => {
+            admission
+                .root
+                .commit_item_loop_teleport(
+                    permit,
+                    admission.character,
+                    admission.holder,
+                    &fence,
+                    CommandRef::new(command.game_session_id, command_id),
+                    &NativeItemWeights(native).for_admission(admission),
+                    request,
+                    None,
+                    &[],
+                    &|| proof.current(admission),
+                )
+                .await
+        }
+    };
     if !matches!(result, Ok(Err(_))) {
         admission.states.loop_ground.invalidate();
+    }
+    if (from.x, from.y, from.floor) == (33063, 31624, -15)
+        && matches!(result, Ok(Ok(_)))
+        && !parchment::publish(admission, fence).await
+    {
+        return LoopMoveResult::Unknown;
     }
     match result {
         Ok(Ok(_)) => {
@@ -3174,6 +3252,7 @@ mod tests {
 
         let pin = runtime.content_pin();
         let projection = Arc::new(LoopGroundOverlay {
+            seal_reset_at: None,
             overlay: ChannelOverlay::for_scope(base.clone(), scope),
             facts: HashMap::new(),
             ordinals: HashMap::new(),
