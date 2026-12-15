@@ -87,7 +87,7 @@ fn scenario(admin: String, guild_war: bool) -> TestResult {
         }
         request.policy.terminal_exclusive_experience = ExactI64::new(10_000_000);
         let ordinary_loss =
-            crate::domain::death::death_experience_loss_for_experience(21, ExactI64::new(2_000_000), 0, false, 0).map_err(debug)?;
+            crate::domain::death::death_experience_loss(21, 0, false).map_err(debug)?;
         let expected_loss = i64::try_from(if guild_war {
             ordinary_loss / 2
         } else {
