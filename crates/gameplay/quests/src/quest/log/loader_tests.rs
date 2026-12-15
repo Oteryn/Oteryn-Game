@@ -80,6 +80,12 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         } else if key == super::super::super::sea_serpent::QUEST {
             // The source files both missions under Tibia Tales; the native journal owns them.
             vec!["Fish for a Serpent", "The hunt for the Sea Serpent"]
+        } else if key == "oteryn:quest.liquid_black_quest" {
+            // q115 train 2: the native single-mission journal (log/loader.rs) shows Visitor.
+            vec!["Visitor"]
+        } else if key == "oteryn:quest.machinery_of_war_quest" {
+            // q115 train 2: the native single-mission journal (log/loader.rs) shows War Plans.
+            vec!["War Plans"]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
             assert!(admitted.shown_in_quest_log);

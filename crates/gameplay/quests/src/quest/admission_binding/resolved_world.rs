@@ -229,7 +229,11 @@ mod tests {
         // Liquid Black adds the seashell, the east shortcut and three stairs,
         // the q115 integration 6 batch adds its own callbacks, and the
         // Q115 Tinder Box Chyllfroest and Pits of Inferno and Dreamer riddle and Spirit Grounds callbacks.
-        assert_eq!(base.len(), 2_250);
+        // Against origin/staging (2_246) the q115 train 2 merge adds ten: the
+        // Machinery of War plans, three Hive insectoid claims,
+        // the Liquid Black coordinates notes, the Kroazur entry, the Nightmare Isles
+        // hunt start and three Nightmare Isles entries (Ankrahmun north, Darashia north and west).
+        assert_eq!(base.len(), 2_256);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -242,11 +246,16 @@ mod tests {
         // the Small Ruby fire field, the lake panpipes, three present deliveries, five
         // sentient stones, the fly agaric, the fairy rescues, the light vessels,
         // the twelve swan pond placements and the eleven Podzilla journey callbacks.
-        assert_eq!(bindings.world_callbacks().count(), 218);
+        // Against origin/staging (148) the q115 train 2 merge adds 256: Within the Tides
+        // 75, Threatened Dreams 69, Shards of a Broken Moon 42, Make Believe 35, 20 Years
+        // a Cook 18, A Pirate's Death to Me 8, Annual Autumn Vintage 6, Bewitched 2 and
+        // the Small Ruby 1.
+        assert_eq!(bindings.world_callbacks().count(), 404);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own.
-        assert_eq!(callbacks.len(), 2_468);
+        // q115 train 2: the 2_256 resolved base callbacks plus the 404 authored ones.
+        assert_eq!(callbacks.len(), 2_660);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

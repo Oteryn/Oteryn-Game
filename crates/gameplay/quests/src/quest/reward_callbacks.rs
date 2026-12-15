@@ -3978,8 +3978,10 @@ mod tests {
         let loaded = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         let rows = load_for(loaded.catalogue())?;
+        // q115 train 2 authored journeys also bind NPC areas; keep only the Spike sites.
         let parcels = rows
             .iter()
+            .filter(|row| row.quest == "oteryn:quest.spike_task")
             .filter_map(|row| row.npc_area.as_ref())
             .collect::<Vec<_>>();
         assert_eq!(parcels.len(), 5);
@@ -5161,8 +5163,11 @@ mod tests {
             // Includes the source seal callbacks, packed counter and Siflind vial grant.
             (
                 "oteryn:quest.the_ice_islands_quest",
-                // The source Sven route binds the Barbarian Test and native mammoth.
-                "8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d",
+                // The source Sven route binds the Barbarian Test and native mammoth;
+                // q115 train 2 adds the Waterskin of Mead memory-crystal route and
+                // keeps the mead success streak across Sven's refill
+                // (8795c038 stays an accepted predecessor pin).
+                "ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9",
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",

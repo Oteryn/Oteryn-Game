@@ -656,8 +656,9 @@ mod main_native_contract {
         for stage in arena.stages {
             track(&stage.track, &arena.quest, stage.goal)?;
         }
-        // The claims include three Devil Helmet markers and one Dragon Corpse marker.
-        assert_eq!(additions.len(), 75);
+        // The claims include three Devil Helmet markers and one Dragon Corpse marker;
+        // the q115 train 2 Panpipe claim set adds its `kv/panpipe` marker.
+        assert_eq!(additions.len(), 76);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -702,7 +703,12 @@ mod main_native_contract {
         // Horse Station its rental start.
         // Kilmaresh adds three investigation tracks; the q115 batches add their own.
         // Lightbearer adds the mission and first deed claim tracks.
-        assert_eq!(before.tracks.len(), 2_703);
+        // Against origin/staging (2_692) the q115 train 2 merge adds 23: six Frosty
+        // Percht Sleigh and six Nightmare Isles tracks, two each for Annual Autumn
+        // Vintage and Bewitched, and one each for Insectoid Outfits, Between the Lines,
+        // Machinery of War, No Rest for the Wicked, Primal Ordeal, the Ice Islands and
+        // Threatened Dreams.
+        assert_eq!(before.tracks.len(), 2_715);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

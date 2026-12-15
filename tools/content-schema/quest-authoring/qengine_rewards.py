@@ -1543,7 +1543,8 @@ def build():
         [
             storage(stage, 1, 2),
             storage(barbarian + "mission01", 1, 2),
-            storage(barbarian + "mead_success_sips", -1, 0, 2147483647),
+            # Crystal 201189f8 npc/sven.lua:145-150 refills only MeadTotalSips;
+            # the saved success streak carries into the next round.
             storage(barbarian + "mead_total_sips", 0, 0, 2147483647),
         ],
         take=[(5902, 1)],

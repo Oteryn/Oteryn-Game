@@ -598,9 +598,10 @@ mod tests {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
         let catalogue = lowered.catalogue();
-        // Devil Helmet and Dragon Corpse add two source claim sets.
+        // Devil Helmet and Dragon Corpse add two source claim sets; the q115 train 2
+        // Panpipe quest adds its one-group `kv/panpipe` set.
         let shared = parse(SHARED_CLAIM_SETS)?;
-        assert_eq!(shared.len(), 28);
+        assert_eq!(shared.len(), 29);
         assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
         for quest in shared.keys() {
             let rule = &catalogue.completion_sets[quest];
@@ -625,6 +626,13 @@ mod tests {
                     vec![vec![
                         "oteryn:quest-progress/kv/dragoncorpse/claimed".to_owned()
                     ]]
+                );
+            } else if quest == "oteryn:quest.panpipe_quest" {
+                // q115 train 2: the lake panpipes are the quest's only once-claim.
+                assert!(rule.mint_only);
+                assert_eq!(
+                    rule.groups,
+                    vec![vec!["oteryn:quest-progress/kv/panpipe/claimed".to_owned()]]
                 );
             } else {
                 assert!(

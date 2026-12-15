@@ -104,8 +104,9 @@ mod tests {
         let catalogue = loaded.catalogue();
         let callbacks = crate::quest::reward_callbacks::load_for(catalogue)?;
         let mut sites = Vec::new();
+        // q115 train 2 authored journeys also bind NPC areas; count only the Spike sites.
         for row in &callbacks {
-            if row.npc_area.is_some() {
+            if row.quest == "oteryn:quest.spike_task" && row.npc_area.is_some() {
                 sites.push(row.key.as_str());
             }
         }
