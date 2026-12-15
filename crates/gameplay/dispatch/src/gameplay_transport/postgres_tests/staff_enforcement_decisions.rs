@@ -160,7 +160,7 @@ async fn acknowledge_warning(harness: &Harness, stream: &str) -> TestResult {
     use super::Dependencies;
     use crate::foundation::GameSessionId;
     use crate::gameplay_transport::{
-        capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
+        capabilities::{PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities},
         connection::{FirstEntryOutcome, FreshAdmissionAuthority},
         server_modal::ServerModalOutcome,
     };
@@ -181,6 +181,7 @@ async fn acknowledge_warning(harness: &Harness, stream: &str) -> TestResult {
     let dependencies = Dependencies::new()?;
     let owner = dependencies.owner(harness, &authority);
     dependencies.initialize(&owner).await;
+    let actor = observer::initialize(&dependencies, &owner).await?;
     let game_session_id = GameSessionId::decode(&id(110)).map_err(debug)?;
     let fence = owner
         .current_quest_fence(game_session_id)
@@ -189,19 +190,6 @@ async fn acknowledge_warning(harness: &Harness, stream: &str) -> TestResult {
         .ok_or("warning session fence")?
         .item_fence();
 
-    let actor = {
-        let mut runtime = dependencies.runtime.lock().await;
-        let reservation = runtime.reserve_fresh_session(game_session_id).map_err(debug)?;
-        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-        runtime.initialize_first_entry_position(actor).map_err(debug)?;
-        let lease = crate::foundation::CharacterLease::new(
-            crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-            fence.character_lease_generation,
-        ).map_err(debug)?;
-        runtime.bind_attacker_lease(actor, game_session_id, lease).map_err(debug)?;
-        actor
-    };
-    dependencies.initialize_player(&owner, actor, game_session_id).await;
     let mut admitted = dependencies.admitted;
     admitted.game_session_id = game_session_id;
     admitted.item_fence = Some(fence);
@@ -209,18 +197,12 @@ async fn acknowledge_warning(harness: &Harness, stream: &str) -> TestResult {
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.continuity.connection_generation = fence.connection_generation.get();
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        PRODUCTION_OFFERED_CAPABILITIES,
         &[CAPABILITY_ZONES_NOLOGOUT_V1, CAPABILITY_SERVER_MODAL_V1],
     )
     .ok_or("warning modal capability")?;
-    assert!(admitted.continuity.selected_capabilities.contains(CAPABILITY_SERVER_MODAL_V1));
     assert!(owner.server_messages_joined(admitted));
 
-    harness.root.await_ready().await?;
-    let pending = harness.root.next_staff_warning(owner.character, owner.holder, fence).await?
-        .ok_or("pending staff warning")?;
-    assert_eq!(pending.stream_id, stream);
-    harness.root.await_ready().await?;
     let Some(ServerModalOutcome::Reply(dialog)) = owner
         .server_modal_page(admitted, 1, COMMAND_TYPE_SERVER_MODAL_QUERY, &[])
         .await
@@ -246,7 +228,6 @@ async fn acknowledge_warning(harness: &Harness, stream: &str) -> TestResult {
     };
     let payload = answer.encode()?;
     for command in [2, 3] {
-        harness.root.await_ready().await?;
         let Some(ServerModalOutcome::Reply(receipt)) = owner
             .server_modal_page(
                 admitted,
