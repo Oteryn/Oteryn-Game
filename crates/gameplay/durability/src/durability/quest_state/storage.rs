@@ -231,9 +231,8 @@ impl DurabilityRoot {
         request: QuestTransitionRequest,
     ) -> Result<Option<CommittedQuestTransition>> {
         let binding = request_binding(character, &request);
-        self.reconcile_quest_binding(authority, character, request, binding, false)
+        self.reconcile_quest_binding(authority, character, request, binding)
             .await
-            .map(|receipt| receipt.map(|(transition, _)| transition))
     }
 
     /// Recover the selected branch from the original NPC exchange's immutable
@@ -248,7 +247,7 @@ impl DurabilityRoot {
             return Err(CharacterProgressionError::InvalidInput);
         }
         let binding = request_binding(character, &request);
-        self.reconcile_quest_binding(authority, character, request, binding, true)
+        self.reconcile_quest_binding_with_reply(authority, character, request, binding, true)
             .await
             .map(|receipt| receipt.map(|(_, reply)| reply))
     }
@@ -270,9 +269,8 @@ impl DurabilityRoot {
         };
         let mut binding = request_binding(character, &request);
         handover.bind(&mut binding)?;
-        self.reconcile_quest_binding(authority, character, request, binding, false)
+        self.reconcile_quest_binding(authority, character, request, binding)
             .await
-            .map(|receipt| receipt.map(|(transition, _)| transition))
     }
 
     /// Receipt-only reconciliation of the exact retained essence source binding.
@@ -302,10 +300,23 @@ impl DurabilityRoot {
         };
         let mut binding = request_binding(character, &request);
         opening.bind(&mut binding);
-        self.reconcile_quest_binding(authority, character, request, binding).await
+        self.reconcile_quest_binding(authority, character, request, binding)
+            .await
     }
 
     async fn reconcile_quest_binding(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        request: QuestTransitionRequest,
+        binding: [u8; 33],
+    ) -> Result<Option<CommittedQuestTransition>> {
+        self.reconcile_quest_binding_with_reply(authority, character, request, binding, false)
+            .await
+            .map(|receipt| receipt.map(|(committed, _)| committed))
+    }
+
+    async fn reconcile_quest_binding_with_reply(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character: CharacterId,
@@ -947,7 +958,8 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
     ) -> Option<oteryn_gameplay_quests::quest::log::QuestLogState<'_>> {
         use oteryn_gameplay_quests::quest::carried_demand::{DEMONS_LULLABY, LULLABY_TRACK};
         if quest == DEMONS_LULLABY.quest {
-            return (self.tracks.get(LULLABY_TRACK).copied()? == i64::from(DEMONS_LULLABY.rules.goal) + 2)
+            return (self.tracks.get(LULLABY_TRACK).copied()?
+                == i64::from(DEMONS_LULLABY.rules.goal) + 2)
                 .then_some(oteryn_gameplay_quests::quest::log::QuestLogState {
                     pinned_content_revision: "",
                     completed: true,
