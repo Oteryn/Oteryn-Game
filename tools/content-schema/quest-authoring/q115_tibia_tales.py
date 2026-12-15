@@ -176,7 +176,7 @@ def jack_journey():
     reward("accept", "spectulus", ["yes"], 29,
            [state(LINE, 0, 0, 1), state(START, 0, 1, 1, at_least=True)],
            "Ask Jack about me and see what he remembers.", "305-313",
-           requires=[requirement(SEA, 10)])
+           participants=[dict(quest="oteryn:quest.sea_of_light_quest", storage=[state(SEA, 10, 10, 11)])])
     offer("jack", ["spectulus"], 0, 1, 1, "Is that someone's name?")
     offer("jack", ["yes"], 1, 2, 1, "And you say I used to work for him in Edron?")
     transition("first-talk", "jack", ["yes"], 2, 1, 2, "I think you have the wrong man.", "123-139")

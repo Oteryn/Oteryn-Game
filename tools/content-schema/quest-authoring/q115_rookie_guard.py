@@ -214,6 +214,16 @@ def fortress():
     return rows
 
 
+def inventory(identity, minimum=0, maximum=0):
+    return [{"item": item(identity)["item"], "minimum": minimum, "maximum": maximum}]
+
+
+def replacement_timer(track):
+    return [{"track": TRACK + track,
+             "from": {"kind": "elapsed_at_least", "seconds": 1},
+             "effect": {"kind": "set_now"}}]
+
+
 def dialogue():
     return [
         npc("start", "mission", [state(2, -1, 1), state("questline", -1, 1)],
@@ -226,6 +236,10 @@ def dialogue():
             "You are ready for more work. Speak to Lily about her herbs.", give=reward(3273), experience=30),
         npc("herbs", "herbs", [state(4, 1, 2)], "Bring this bundle to Hyacinth.",
             speaker="lily", give=reward(12671)),
+        npc("herbs-replace", "yes", [state(4, 2)],
+            "Here you go, honey. I really appreciate your help.",
+            speaker="lily", topic=42, give=reward(12671), inventory=inventory(12671),
+            per_occurrence_mint=True, state_ops=replacement_timer("herb_replacement_at")),
         npc("herbs-delivered", "herbs", [state(4, 2, 3)], "Thank you. Ask me about your potions.",
             speaker="hyacinth", take=(12671,)),
         npc("potions", "potions", [state(4, 3, 4)], "Here are your potions. Ask me about the ring.",
@@ -236,35 +250,51 @@ def dialogue():
         npc("spider", "spider", [state(4, 6), state(5, -1, 1)],
             "Use the greasy stone in the spider lair, then fetch a sample of the deeper chamber's web."),
         npc("spider-done", "yes", [state(5, 3, 6), state(6, -1, 1)],
-            "Take this armor and ask Tom about the war wolf.", give=reward(3378)),
+            "Take this armor and ask Tom about the war wolf.", give=reward(3378), experience=50),
         npc("wolf", "wolf", [state(6, 1, 2)], "Find the poacher's knife and skin the dead wolf.",
             speaker="tom"),
         npc("wolf-done", "yes", [state(6, 6, 7)], "I can use this hide. Report back to Vascalir.",
-            speaker="tom", take=(12740,)),
+            speaker="tom", take=(12740,), give=reward(3552)),
         npc("library-search", "library", [state(6, 7), state(7, -1, 1), state("library_door", -1, 1)],
             "Recover the orc language book from the academy vault."),
-        npc("library-done", "yes", [state(7, 1, 2), state("library_chest", 1)], "Ask me about the bank.",
-            take=(12675,)),
-        npc("bank", "bank", [state(7, 2), state(8, -1, 1)], "Take this coin and speak to Paulie about saving.",
-            give=reward(3035)),
+        npc("library-done", "yes",
+            [state(7, 1, 2), state("library_chest", 1), state("library_door", -1, -1, maximum=1)],
+            "Great job down there! Here is a platinum coin for you, worth 100 gold coins. Ask me about the bank.",
+            take=(12675,), give=reward(3035), experience=100, inventory=inventory(12675, 1, 2147483647)),
+        npc("library-lost", "yes",
+            [state(7, 1, 2), state("library_chest", 1), state("library_door", -1, -1, maximum=1)],
+            "The book was already burnt to ashes? That's too bad. Thanks for at least trying. Ask me about the bank.",
+            experience=100, inventory=inventory(12675)),
+        npc("bank", "bank", [state(7, 2), state(8, -1, 1)], "Speak to Paulie about saving."),
         npc("bank-done", "saving", [state(8, 1, 2)], "You can deposit your savings here. Return to Vascalir.",
             speaker="paulie"),
         npc("trolls", "trolls", [state(8, 2), state(9, -1, 1)],
             "Find the troll tunnel. Take a pick from the chest and weaken the supports."),
-        npc("trolls-report", "yes", [state(9, 8, 9)], "The tunnel is secure. Confirm to claim your helmet."),
+        npc("trolls-report", "yes", [state(9, 8, 9)], "The tunnel is secure. Confirm to claim your helmet.", experience=50),
         npc("trolls-done", "yes", [state(9, 9, 10)], "Take this helmet. Ask me about the tomb.",
             give=reward(3354)),
         npc("tomb", "tomb", [state(9, 10), state(10, -1, 1)],
-            "Search the sarcophagus in the crypt and bring me the bone."),
+            "Search the sarcophagus in the crypt and bring me the bone.", give=reward(3083)),
         npc("tomb-report", "yes", [state(10, 1, 2), state("sarcophagus", 1)], "This bone will distract the guard.",
-            take=(12674,)),
-        npc("tomb-done", "yes", [state(10, 2, 3)], "Confirm again when you are ready to collect wasp poison."),
+            take=(12674,), experience=150, inventory=inventory(12674, 1, 2147483647)),
+        npc("tomb-lost", "yes", [state(10, 1, 2), state("sarcophagus", 1)],
+            "Ah... well, if you lost that bone on the way, that's too bad. You can still have this old sword as reward, do you want it?",
+            experience=80, inventory=inventory(12674)),
+        npc("tomb-done", "yes", [state(10, 2, 3)], "Confirm again when you are ready to collect wasp poison.",
+            give=reward(3264)),
+        npc("wasp-empty-replace", "yes", [state(11, 1, maximum=2)],
+            "No problem. Here's a new one. Try not to lose it again this time.",
+            give=reward(12785), inventory=inventory(12785),
+            per_occurrence_mint=True, state_ops=replacement_timer("wasp_flask_replacement_at")),
+        npc("wasp-poison-reset", "yes", [state(11, 3, 1)],
+            "Alright. Here is the empty flask to use on a dead wasp. Don't lose it this time!",
+            topic=43, give=reward(12785), inventory=inventory(12784), per_occurrence_mint=True),
         npc("wasp-flask-use", "poison sample", [state(11, 2, 3)], "You collected wasp poison.",
             carried_item=item(12785)["item"], fresh_corpse=True, creature_target="oteryn:creature.wasp",
             per_occurrence_mint=True, take=(12785,), give=reward(12784),
             sources=[source("scripts/quests/the_rookie_guard/mission11_sweet_poison.lua:52-66")]),
         npc("wasp-poison", "yes", [state(11, 3, 4)], "I will keep this poison for your next mission.",
-            take=(12784,), give=reward(7644), experience=150),
+            take=(12784,), give=reward(7644), experience=150, inventory=inventory(12784, 1, 2147483647)),
         npc("wasp-reward", "yes", [state(11, 4, 5)], "Take the shield. Ask me about the fortress.",
             give=reward(3411)),
         npc("fortress-start", "fortress", [state(11, 5), state(12, -1, 1), state("academy_door", -1, 1)],
@@ -289,7 +319,18 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     for path, rows in outputs().items():
-        expected = json.dumps({"schema": 1, "callbacks": rows}, indent=2) + "\n"
+        document = {"schema": 1, "callbacks": rows}
+        if "/npc-callbacks/" in path:
+            document["tracks"] = [
+                {"key": TRACK + track, "quest": QUEST, "initial": 0, "min": 0,
+                 "max": 9223372036854775807, "writable": True,
+                 "sources": [source(citation)]}
+                for track, citation in (
+                    ("herb_replacement_at", "npc/lily.lua:138-172"),
+                    ("wasp_flask_replacement_at", "npc/vascalir.lua:763-765"),
+                )
+            ]
+        expected = json.dumps(document, indent=2) + "\n"
         target = ROOT / path
         if args.check:
             if target.read_text() != expected:

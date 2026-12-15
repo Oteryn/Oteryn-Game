@@ -34,7 +34,8 @@ def state(track, minimum, maximum=None, *, after=None):
 
 def reply_row(npc, word, topic, next_topic, mission, reply):
     return dict(npc="oteryn:npc." + npc, keywords=[word], topic=topic, next_topic=next_topic,
-                storage=[state("mission01", mission)], reply=[reply])
+                storage=[state("mission01", mission)],
+                reply=[reply] if isinstance(reply, str) else reply)
 
 
 def reward(npc, name, topic, before, after, reply, source, *, give=None, experience=None, **terms):
@@ -84,22 +85,22 @@ def outputs():
     ]
     rewards = [
         reward("spectulus", "issue-meter", 18, 0, 1,
-               "Use this meter on the gravestones north of Edron and bring back three readings.",
+               "Good. Take this wand - we call it a spirit meter - and go to the graveyard I have marked on your map and take a few measurements on the graves.",
                spectulus + ":271-275", give=(4049, 1)),
         reward("spectulus", "report-measurements", 19, 1, 2,
-               "These readings will help us calibrate the cage. Sinclair is ready for the next test.",
+               "Let me see the spirit meter. Hmmm... those are grave news you bring - uhm, you know what I mean. But this is awesome! Now I know for sure that the calibration is only some short bursts of magically enhanced energy away.",
                spectulus + ":276-281", give=(3035, 5), experience=500, requires=[guard("tomb_use", progress, 4)]),
         reward("sinclair", "issue-cage", 2, 2, 3,
-               "Take this spirit cage and bring me a ghost sample.",
+               "Good, now all you need to do is find a ghost, defeat it and catch its very essence with the cage. Once you have it, return to me and Spectulus and I will move it into our chamber device. Good luck, return to me as soon as you are prepared.",
                sinclair + ":93-97", give=(4050, 1)),
         reward("sinclair", "report-ghost", 3, 3, 4,
-               "The chamber held the ghost. Come back when you are ready to help with more research.",
+               ["Fascinating, let me see. ...", "Amazing! I will transfer this to our spirit chamber right about - now! ...", "Alright, the device is holding it. The magical barrier should be able to contain nearly 20 times the current load. That's a complete success! Spectulus, are you seeing this? We did it! ...", "Well, you did! You really helped us pulling this off. Thank you Lord Stalks! ...", "I doubt we will have much time to hunt for new specimens ourselves in the near future. If you like, you can continue helping us by finding and capturing more and different ghosts. Just talk to me to receive a new task."],
                sinclair + ":98-114", experience=500, requires=[guard("charm_use", 1)]),
         reward("sinclair", "accept-fieldwork", 4, 4, 5,
-               "Return when you have five additional ghosts, five nightstalkers, and five souleaters.",
+               ["Magnificent! Alright, we will at least need 5 caught ghosts. We will pay some more if you can catch 5 nightstalkers. Of course you will earn some more if you bring us 5 souleaters. ...", "I heard they dwell somewhere in that new continent - Zao? Well anyway, if you feel you've got enough, just return with what you've got and we will see. Good luck! ...", "Keep in mind that the specimens are only of any worth to us if the exact amount of 5 per specimen is reached. ...", "Furhtermore, to successfully bind Nightstalkers to the cage, you will need to have caught at least 5 Ghosts. To bind Souleaters, you will need at least 5 Ghosts and 5 Nightstalkers. ...", "The higher the amount of spirit energy in the cage, the higher its effective capacity. Oh and always come back and tell me if you lose your spirit cage."],
                sinclair + ":115-127"),
         reward("sinclair", "report-fieldwork", 6, 5, 6,
-               "We have enough of every specimen. Thank you for the fieldwork.",
+               "Alright, let us see how many ghosts you caught!",
                sinclair + ":131-143", give=(3035, 60), experience=10000,
                requires=final_requires, completes=True),
     ]

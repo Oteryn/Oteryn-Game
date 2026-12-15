@@ -32,6 +32,23 @@ def outputs():
                  'next_topic': 91, 'storage': [dict(s, preserve=True, set=0) for s in storage],
                  'reply': [('I can give you a silver amulet and a flask to collect wasp '
                         'poison. Are you prepared for that mission?')]}
+    recovery = [
+        ('lily', 'no', 0, 41, 'mission04', 2, 12671,
+         "Is something... wrong? You didn't lose the herbs, did you?"),
+        ('lily', 'yes', 41, 42, 'mission04', 2, 12671,
+         "Well, at least you're honest. I can give you another sack, but only if you promise not to lose them this time. Okay?"),
+        ('vascalir', 'yes', 0, 43, 'mission11', 3, 12784,
+         "Oh, but you don't carry any - did you lose the flask? I can give you a new empty one, but that will also reset your mission, meaning you have to extract new poison. Would you like that?"),
+    ]
+    offers = [offer] + [
+        {'npc': f'oteryn:npc.{speaker}', 'keywords': [word], 'topic': before,
+         'next_topic': after, 'storage': [
+             {'track': TRACK+track, 'minimum': stage, 'maximum': stage,
+              'set': stage, 'preserve': True}],
+         'inventory': [{'item': f'oteryn:item.tibia.i{item}', 'minimum': 0, 'maximum': 0}],
+         'reply': [reply]}
+        for speaker, word, before, after, track, stage, item, reply in recovery
+    ]
     chests = []
     for label, x, y, item, count in [
             ('telescope', 32144, 32968, 9616, 1),
@@ -68,7 +85,7 @@ def outputs():
     return {
         'content/quests/npc-callbacks/m09-rookie.json':
             {'schema': 1, 'callbacks': [callback]},
-        'content/quests/npc-offers/m09-rookie.json': {'schema': 1, 'offers': [offer]},
+        'content/quests/npc-offers/m09-rookie.json': {'schema': 1, 'offers': offers},
         'content/quests/world-callbacks/m09-treasure.json':
             {'schema': 1, 'callbacks': chests},
         'content/dialogues/quests/m09-rookie-greetings.json': {'schema': 1, 'npcs': [{
