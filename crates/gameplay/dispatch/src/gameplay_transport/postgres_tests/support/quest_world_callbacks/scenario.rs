@@ -77,7 +77,7 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
-    let thieves = name == super::super::thieves_guild_journey::NAME;
+    let thieves = name == super::super::thieves_guild_fixtures::NAME;
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
     let spirithunters = name == super::super::spirithunters_fixtures::NAME;
@@ -1011,7 +1011,7 @@ fn scenario_case(
     } else if hunter_hymn {
         super::super::quest_hunter_hymn_fixtures::world()?
     } else if thieves {
-        super::super::thieves_guild_journey::world()?
+        super::super::thieves_guild_fixtures::world()?
     } else if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::world()?
     } else if name == "nx6-wayfarer" {
@@ -4039,7 +4039,7 @@ fn scenario_case(
             ))
             .await?;
         } else if thieves {
-            pin_scenario_future!(super::super::thieves_guild_journey::exercise(
+            pin_scenario_future!(super::super::thieves_guild_fixtures::exercise(
                 &mut owner, &mut admitted, &h,
             )).await?;
         } else if name.starts_with("authored-trader") {
