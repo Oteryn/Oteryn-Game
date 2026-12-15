@@ -34,6 +34,7 @@ pub(super) mod momentum;
 mod monk_shrines;
 mod perfect_shot;
 pub(super) mod player_block;
+pub(super) use player_block::PvpBlock;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;
 pub(super) mod skill_training;
@@ -305,6 +306,11 @@ pub struct ChannelAttackStates {
 }
 
 impl ChannelAttackStates {
+    #[cfg(test)]
+    pub(super) fn pending_pvp_count(&self) -> usize {
+        self.pending_pvp.len()
+    }
+
     #[cfg(test)]
     pub(super) fn test_creature_blocks(&self, actor: ExactActorRef) -> Option<u8> {
         self.blocks

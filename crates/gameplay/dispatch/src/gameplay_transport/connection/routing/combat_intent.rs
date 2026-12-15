@@ -80,6 +80,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             .await
         {
             Ok(disposition) => Dispatch::Attack(disposition),
+            Err(RefusalDetail::Busy) => return Dispatch::Reply(
+                CommandStatus::Rejected,
+                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+            ),
             Err(detail) => evaluated_refusal(selected, detail),
         }
     } else {

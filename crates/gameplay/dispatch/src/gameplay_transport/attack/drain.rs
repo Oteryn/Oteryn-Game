@@ -2,7 +2,7 @@
 
 mod melee_damage;
 
-use super::player_block::PlayerBiteVitals;
+use super::super::pvp_live::StagedPvpEquipment;
 use super::shared_experience::aggressive_monster;
 use super::skill_training::{TrainingDue, swing_block, swing_family, train_hit};
 use super::*;
@@ -39,6 +39,9 @@ use oteryn_gameplay_progression::charm_effects::{
 };
 use oteryn_gameplay_progression::hit_training::HitBlock;
 use sha2::Digest;
+use std::collections::BTreeMap;
+
+type PvpEquipment = BTreeMap<[u8; 16], StagedPvpEquipment>;
 
 #[derive(Debug, Clone)]
 pub(super) struct SelectedSwing {
@@ -56,7 +59,6 @@ pub(super) struct SelectedSwing {
 pub(super) struct PvpSwing {
     pub(super) actor: ExactActorRef,
     pub(super) session: GameSessionId,
-    pub(super) modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     pub(super) extension: bool,
     pub(super) train: bool,
     pub(super) target: ExactActorRef,
@@ -65,7 +67,7 @@ pub(super) struct PvpSwing {
     pub(super) components: (i64, i64, crate::content::ProjectV2RangedElement),
     pub(super) outgoing_percent: i32,
     modifiers: HitModifiers,
-    pub(super) committed_magnitude: Option<i64>,
+    pub(super) committed_impact: Option<(i64, Option<PvpBlock>)>,
     pub(super) revision: &'static str,
     pub(super) weapon: WeaponFacts,
     pub(super) attacker: CharacterId,
@@ -83,16 +85,7 @@ fn native_health_swing_targets(
     now: SemanticTimeMicros,
     constants: &AttackConstants,
 ) -> Result<Vec<ExactActorRef>, ()> {
-    let mut preview = entry.clone();
-    let Some(selected) = select_swing(&mut preview, runtime, states, room, digest, now, constants)
-    else {
-        return Ok(Vec::new());
-    };
-    let mut targets = equipped_offence::cleave_targets(&preview, &selected, runtime, room, now);
-    targets.extend(ranged::possible_area_targets(
-        &preview, &selected, runtime, room, now,
-    ));
-    targets.push(selected.target);
+    let mut targets = swing_candidate_targets(entry, runtime, states, room, digest, now, constants);
     targets.retain(|target| runtime.contains_live_creature(*target));
     let mut required = Vec::new();
     for target in targets {
@@ -115,6 +108,28 @@ fn native_health_swing_targets(
         }
     }
     Ok(required)
+}
+
+fn swing_candidate_targets(
+    entry: &ActorAttack,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    digest: [u8; 32],
+    now: SemanticTimeMicros,
+    constants: &AttackConstants,
+) -> Vec<ExactActorRef> {
+    let mut preview = entry.clone();
+    let Some(selected) = select_swing(&mut preview, runtime, states, room, digest, now, constants)
+    else {
+        return Vec::new();
+    };
+    let mut targets = equipped_offence::cleave_targets(&preview, &selected, runtime, room, now);
+    targets.extend(ranged::possible_area_targets(
+        &preview, &selected, runtime, room, now,
+    ));
+    targets.push(selected.target);
+    targets
 }
 
 fn observe_native_attack_health(
@@ -180,6 +195,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if cloak_target && !self.ensure_source_map_initialized().await {
             return;
         }
+        // Preview due swings and retain targets of queued impacts before taking the lane.
+        // The real pass selects again and retries a target whose sample is missing or stale.
+        let candidate_now = now.unwrap_or_else(|| self.owner_now());
+        let (digest, candidates) = {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            let attack = self.states.attack.lock().await;
+            let digest = runtime.content_pin().server_artifact_digest();
+            let mut candidates = BTreeMap::new();
+            let mut add = |target: ExactActorRef| {
+                if let Ok((session, _)) = runtime.present_player_lease(target) {
+                    candidates.insert(target.placement_identity(), (target, session));
+                }
+            };
+            for hit in &attack.pending_pvp {
+                if hit.committed_impact.is_none() {
+                    add(hit.target);
+                }
+            }
+            for entry in &attack.entries {
+                for target in swing_candidate_targets(
+                    entry,
+                    &runtime,
+                    &states,
+                    room,
+                    digest,
+                    candidate_now,
+                    constants,
+                ) {
+                    add(target);
+                }
+            }
+            (digest, candidates)
+        };
+        let mut equipment = PvpEquipment::new();
+        for (key, (target, session)) in candidates {
+            if let Ok(Some(read)) = self.stage_pvp_equipment(target, session, digest).await {
+                equipment.insert(key, read);
+            }
+        }
+        #[cfg(test)]
+        super::super::pvp_live::faults::equipment_read(
+            super::super::pvp_live::faults::EquipmentCheckpoint::DrainStaged,
+        )
+        .await;
         let Some(mut pvp_permit) = self.optional_spell_lane_permit().await else {
             return;
         };
@@ -269,6 +329,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (&root, &digest, constants, now),
                 &mut trained,
                 &mut stalled_pvp,
+                &equipment,
             )
             .await;
             if pvp_permit.has_unresolved() {
@@ -500,6 +561,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             modes: entry.modes,
                             expert: entry.expert_mode,
                         },
+                        equipment.get(&selected.target.placement_identity()),
+                        #[cfg(test)]
+                        super::super::pvp_live::faults::EquipmentCheckpoint::PreSwing,
                     )
                     .await;
                 if legality.is_err() {
@@ -854,10 +918,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     pending_pvp.push_back(PvpSwing {
                         actor: entry.actor,
                         session: entry.session,
-                        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                            modes: entry.modes,
-                            expert: entry.expert_mode,
-                        },
                         extension,
                         train,
                         target,
@@ -866,7 +926,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         components: (raw[0], raw[1], element),
                         outgoing_percent: retained,
                         modifiers,
-                        committed_magnitude: None,
+                        committed_impact: None,
                         revision,
                         weapon: selected.weapon.clone(),
                         attacker: lease.character_id(),
@@ -1772,6 +1832,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 break;
             }
         }
+        #[cfg(test)]
+        if super::super::pvp_live::faults::take(
+            super::super::pvp_live::faults::Point::FreshImpactBusy,
+        ) {
+            return;
+        }
         self.drain_pvp_impacts(
             &mut pvp_permit,
             &mut runtime,
@@ -1783,6 +1849,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (&root, &digest, constants, now),
             &mut trained,
             &mut stalled_pvp,
+            &equipment,
         )
         .await;
         drop(attack);
@@ -1849,7 +1916,7 @@ impl ChannelAttackStates {
         command: CommandRef,
         ordinal: u16,
         target: ExactActorRef,
-        committed_magnitude: Option<i64>,
+        committed_impact: Option<(i64, Option<PvpBlock>)>,
     ) {
         let Some(hit) = self.pending_pvp.front_mut() else {
             return;
@@ -1857,8 +1924,8 @@ impl ChannelAttackStates {
         if (hit.lineage, hit.ordinal, hit.target) != (command, ordinal, target) {
             return;
         }
-        if committed_magnitude.is_some() {
-            hit.committed_magnitude = committed_magnitude;
+        if committed_impact.is_some() {
+            hit.committed_impact = committed_impact;
         } else if hit.weapon.ranged.is_none() {
             self.pending_pvp.pop_front();
         }
@@ -1885,6 +1952,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ),
         trained: &mut TrainingDue,
         stalled: &mut Vec<ExactActorRef>,
+        equipment: &PvpEquipment,
     ) {
         while !permit.has_unresolved() {
             let Some(index) = attack
@@ -1903,6 +1971,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if self
                 .land_pvp_swing(
                     permit, runtime, states, attack, room, objects, content, facts, &hit, trained,
+                    equipment,
                 )
                 .await
             {
@@ -1939,8 +2008,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ),
         hit: &PvpSwing,
         trained: &mut TrainingDue,
+        equipment: &PvpEquipment,
     ) -> bool {
-        if let Some(magnitude) = hit.committed_magnitude {
+        if let Some((magnitude, block)) = hit.committed_impact {
+            finish_pvp_block(
+                runtime,
+                states,
+                attack,
+                content,
+                (hit.target, block, now),
+                trained,
+            );
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return true;
         }
@@ -1963,6 +2041,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             clear_refused_pvp_target(attack, hit);
             return true;
         };
+        let modes = attack.expert_modes(hit.actor, hit.session);
         let target_protection = match self
             .pvp_target_legal(
                 permit,
@@ -1973,7 +2052,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 hit.actor,
                 hit.target,
                 hit.lineage,
-                hit.modes,
+                modes,
+                equipment.get(&hit.target.placement_identity()),
+                #[cfg(test)]
+                super::super::pvp_live::faults::EquipmentCheckpoint::Impact,
             )
             .await
         {
@@ -2023,29 +2105,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.target_physical_protection(runtime, hit.target, target_session),
             )
         });
-        let mut vitals = PlayerBiteVitals {
-            quest_sessions: Some(&self.states.quest_sessions),
-            charm: None,
-            conditions: None,
-            states: &mut *states,
-            attack: &mut *attack,
-            formula: content.training_formula(),
-            trained: &mut *trained,
-        };
         let (physical_raw, secondary_raw, converted_element) = components;
-        // The physical primary spends an available block even on a pure elemental swing.
-        let defence = if hit.weapon.ranged.is_some() {
+        // The physical primary meets a block even on a pure elemental swing.
+        let block = if hit.weapon.ranged.is_some() {
             None
         } else {
-            vitals.target_defence(
-                runtime,
-                hit.target,
-                target_session,
-                OwnerTime::from_micros(now.get()),
-            )
+            attack.preview_pvp_block(runtime, states, hit.target, target_session, now)
         };
-        let armor = vitals.target_armor(runtime, hit.target, target_session);
-        let protection = vitals.target_physical_protection(runtime, hit.target, target_session);
+        let defence = block.and_then(|block| block.bounds);
+        let armor = states.target_armor(runtime, hit.target, target_session);
+        let protection = states.target_physical_protection(runtime, hit.target, target_session);
         let Some(mitigated) = (if hit.weapon.ranged.is_some() {
             ranged_damage
                 .as_ref()
@@ -2130,14 +2199,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         };
         let mut spends = std::collections::BTreeSet::new();
-        let charges = if let Some(equipment) = &target_protection.equipment {
-            let Some(charges) = super::super::equipment_move::equipment_effects_owner::combat_charges::CombatCharges::qualify(
-                equipment, content,
-            ) else { return true; };
-            Some(charges)
-        } else {
-            None
-        };
+        let charges = target_protection.charges();
         let mut after_equipment = |magnitude: u32, kind: crate::player_lethal::PlayerHitKind| {
             use crate::content::ReferenceResistanceKind as Kind;
             use crate::player_lethal::PlayerHitKind;
@@ -2198,6 +2260,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let magnitude = i64::from(damage.magnitude());
         if magnitude == 0 && spends.is_empty() {
+            finish_pvp_block(
+                runtime,
+                states,
+                attack,
+                content,
+                (hit.target, block, now),
+                trained,
+            );
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return true;
         }
@@ -2245,10 +2315,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 objects,
                 batch,
                 hit.ordinal,
-                hit.modes,
+                modes,
                 super::super::pvp_live::PvpSwingProtection {
                     target: target_protection,
                     spends,
+                    block,
                 },
                 damage,
                 poison,
@@ -2260,6 +2331,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(true) => {
+                finish_pvp_block(
+                    runtime,
+                    states,
+                    attack,
+                    content,
+                    (hit.target, block, now),
+                    trained,
+                );
                 finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
                 true
             }
@@ -2267,6 +2346,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 clear_refused_pvp_target(attack, hit);
                 true
             }
+            Err(error) if super::super::pvp_live::retryable_pvp(&error) => false,
             Err(_) => !permit.has_unresolved() && hit.weapon.ranged.is_none(),
         }
     }
@@ -2280,6 +2360,31 @@ fn clear_refused_pvp_target(attack: &mut ChannelAttackStates, hit: &PvpSwing) {
             == Some((hit.target, hit.lineage))
     {
         attack.clear_target_of(hit.actor, hit.session);
+    }
+}
+
+fn finish_pvp_block(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    attack: &mut ChannelAttackStates,
+    content: &NativeGameplayState,
+    (target, block, now): (ExactActorRef, Option<PvpBlock>, SemanticTimeMicros),
+    trained: &mut TrainingDue,
+) {
+    if let Some(block) = block
+        && let Some((session, shield)) = attack.commit_pvp_block(runtime, target, block)
+    {
+        train_hit(
+            states,
+            runtime,
+            content.training_formula(),
+            target,
+            session,
+            oteryn_gameplay_progression::hit_training::SkillFamily::Shielding,
+            now.get(),
+            |hits| hits.block_hit(shield),
+            trained,
+        );
     }
 }
 
