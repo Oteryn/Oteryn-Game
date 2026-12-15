@@ -18,6 +18,8 @@ use oteryn_protocol_oteryn::damage_element::DamageElement;
 #[path = "analyser/production.rs"]
 mod production;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) use production::publish_party_loot;
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "analyser/tests.rs"]
 mod tests;
 
@@ -433,9 +435,11 @@ pub(super) struct DeathReceipts {
     pub(super) boss_defeated: bool,
     pub(super) kill: bool,
     pub(super) loot: HashSet<[u8; 16]>,
+    pub(super) pending_party_loot: Vec<(AnalyserItemCount, String)>,
     pub(super) loot_reported: bool,
     pub(super) xp: HashSet<crate::domain::CharacterId>,
     pub(super) recipients: Option<Vec<(crate::domain::CharacterId, ExactActorRef, GameSessionId)>>,
+    pub(super) shared_loot: Option<super::party_kill_settlement::SharedLootRecipients>,
 }
 
 pub(super) fn race(key: &str) -> Option<NonZeroU32> {

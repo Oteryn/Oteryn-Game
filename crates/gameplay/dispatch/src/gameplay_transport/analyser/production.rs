@@ -1,22 +1,19 @@
 //! The owner-facing producer and connection reads. All live reads use their runtime guard.
 use super::*;
 use crate::combat::CapturedRewardPrincipal;
-use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::{
-    DurabilityError,
-    admission_journal::party_target_binding::{
-        CurrentVisibleActorObservation, observe_current_visible_actor_for_source_read,
-    },
-    spell_item_transaction as item_tx,
-    spell_owner_commit::SpellLanePermit,
-    world_party::read_world_party_views_for_observations_in_transaction,
-};
+use crate::durability::admission_journal::party_target_binding::observe_current_visible_actor_for_source_read;
+use crate::gameplay_transport::party_kill_settlement::SharedLootRecipients;
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, connection::AdmittedSession, kill_reward::loot_notice,
-    raid_notices::ServerMessageHub,
+    ComposedFreshAdmission, connection::AdmittedSession, raid_notices::ServerMessageHub,
 };
 use oteryn_gameplay_entities::PartySnapshot;
+use oteryn_protocol_oteryn::analyser::MAX_ANALYSER_LOOT_ITEMS;
+use oteryn_protocol_oteryn::zones_nologout::{
+    MAX_PARTY_LOOT_TEXT_BYTES, MAX_SERVER_MOTD_BYTES, PartyLootNotice, PartyLootTracker,
+};
 
+use crate::content::native_gameplay::NativeGameplayState;
+use crate::gameplay_transport::kill_reward::loot_notice;
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn analyser_snapshot(
         &self,
@@ -76,125 +73,280 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         target: ExactActorRef,
     ) -> Arc<Mutex<DeathReceipts>> {
+        let kills = self.states.attack.lock().await.kills().clone();
         let runtime = self.runtime.lock().await;
-        self.states
-            .attack
-            .lock()
-            .await
-            .kills()
-            .analyser_receipts(&runtime, target)
+        kills.analyser_receipts(&runtime, target)
     }
 
     pub(in crate::gameplay_transport) async fn analyser_loot(
         &self,
-        permit: &SpellLanePermit,
         entry: &crate::gameplay_transport::kill_reward::PendingKillSettlement,
+        party_xp_pending: bool,
+        corpse_looted: bool,
         committed: &[(
             crate::durability::item_mint::CommittedItemMint,
             crate::combat::LootDefinitionRef,
             u32,
         )],
-        corpse_looted: bool,
-    ) {
-        // A rolled corpse with no item is still reported as "nothing".
-        if committed.is_empty() && !corpse_looted {
-            return;
-        }
-        let receipts = self.analyser_receipts(entry.target).await;
+    ) -> Vec<(AnalyserItemCount, String)> {
         let principal = &entry.facts.principal;
-        let party = self.read_kill_loot_party(permit, principal).await;
+        let generation = self.states.analyser.loot_generation(principal);
+        let messages = &self.states.server_messages;
+        let notice_generation = messages.loot_generation(principal.session);
+        let kills = self.states.attack.lock().await.kills().clone();
         let runtime = self.runtime.lock().await;
+        if !owns_kill_loot(&runtime, principal)
+            || !runtime.retains_corpse_projection(entry.target)
+            || self.states.analyser.loot_generation(principal) != generation
+            || messages.loot_generation(principal.session) != notice_generation
+        {
+            return Vec::new();
+        }
         let Some(index) = crate::gameplay_transport::item_ref_admission::pinned_index(
             &runtime,
             self.active_generation,
         ) else {
-            return;
+            return Vec::new();
         };
+        let receipts = kills.analyser_receipts(&runtime, entry.target);
+        let native = self
+            .active_generation
+            .filter(|pin| {
+                pin.identity().server_artifact_digest()
+                    == runtime.content_pin().server_artifact_digest()
+            })
+            .and_then(|pin| pin.native_gameplay());
         self.states.analyser.publish_kill_loot(
             &runtime,
             &receipts,
             index,
             (principal, &entry.creature),
-            Some((
-                &*self.states.server_messages,
-                party
-                    .as_ref()
-                    .filter(|(observed, party)| {
-                        party.party_id.is_some() && observed.matches(&runtime)
-                    })
-                    .map(|(_, party)| party),
-                self.active_generation
-                    .filter(|pin| {
-                        pin.identity().server_artifact_digest()
-                            == runtime.content_pin().server_artifact_digest()
-                    })
-                    .and_then(|pin| pin.native_gameplay()),
-            )),
+            (corpse_looted || !committed.is_empty()).then_some((messages, None, native)),
             committed,
         );
+        let Ok(mut receipts) = receipts.lock() else {
+            return Vec::new();
+        };
+        if party_xp_pending {
+            Vec::new()
+        } else {
+            std::mem::take(&mut receipts.pending_party_loot)
+        }
     }
 
-    async fn read_kill_loot_party(
+    pub(in crate::gameplay_transport) async fn party_loot_notice(
         &self,
-        permit: &SpellLanePermit,
-        principal: &CapturedRewardPrincipal,
-    ) -> Option<(Arc<CurrentVisibleActorObservation>, PartySnapshot)> {
-        let (binding, observed) = {
+        entry: &crate::gameplay_transport::kill_reward::PendingKillSettlement,
+        items: &[(AnalyserItemCount, String)],
+        source_generation: Option<u64>,
+        shared_loot: Option<&SharedLootRecipients>,
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        let principal = &entry.facts.principal;
+        let (world, observed, generations) = {
             let runtime = self.runtime.lock().await;
-            let observed = observe_current_visible_actor_for_source_read(
+            let Some(observed) = observe_current_visible_actor_for_source_read(
                 &runtime,
                 principal.actor,
                 principal.session,
-            )?;
-            (runtime.binding(), Arc::new(observed))
+            ) else {
+                return;
+            };
+            let Some(generations) = self.states.server_messages.loot_generations() else {
+                return;
+            };
+            if generations.get(&principal.session).copied() != source_generation {
+                return;
+            }
+            (runtime.binding().world_id(), observed, generations)
         };
-        // Resolve current World membership, since another member can change the roster.
-        let mut context = (self, permit, [Arc::clone(&observed)]);
-        let mut parties = (match self.root.checkout_semantic_pass().checkout_outcome() {
-            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
-            crate::durability::CheckoutOutcome::Busy(busy) => {
-                crate::gameplay_transport::flag_busy(busy);
-                None
-            }
-            crate::durability::CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                None
-            }
-        })?
-        .run_with_context(&mut context, move |holder, deadline, context| {
-            Box::pin(async move {
-                let (owner, permit, observations) = context;
-                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                let scope = item_tx::assert_spell_item_scope_in_transaction(
-                    &mut tx,
-                    permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    binding.runtime_scope(),
-                    binding.scope_generation().get(),
+        let read_roster = || self.root.read_party_loot_roster(world, principal.character);
+        let mut party = read_roster().await;
+        if matches!(
+            party,
+            Err(
+                crate::durability::spell_item_transaction::SpellItemError::Durability(
+                    crate::durability::DurabilityError::HolderBusy(_)
+                        | crate::durability::DurabilityError::Unavailable
                 )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                let parties = read_world_party_views_for_observations_in_transaction(
-                    &mut tx,
-                    owner.root,
-                    &scope,
-                    observations,
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                tx.rollback().await?;
-                Ok(parties)
+            )
+        ) {
+            let now = tokio::time::Instant::now();
+            self.root
+                .wait_holder_retry(now, now + std::time::Duration::from_millis(25))
+                .await;
+            party = read_roster().await;
+        }
+        let Ok(party) = party else {
+            return;
+        };
+        let runtime = self.runtime.lock().await;
+        if !observed.matches(&runtime)
+            || !owns_kill_loot(&runtime, principal)
+            || !runtime.retains_corpse_projection(entry.target)
+        {
+            return;
+        }
+        // A newer projection can have landed while the advisory SQL read was in flight.
+        let party = runtime
+            .cached_world_party(principal.actor, principal.session)
+            .ok()
+            .flatten()
+            .filter(|current| {
+                if current.party_id == party.party_id {
+                    party_snapshot_order(current) > party_snapshot_order(&party)
+                } else {
+                    current.observed_database_micros > party.observed_database_micros
+                }
             })
-        })
-        .await
-        .ok()?;
-        Some((observed, parties.pop()?))
+            .unwrap_or(&party);
+        let creature = runtime.companion_snapshot_including_dead(entry.target).ok();
+        let name = creature.as_ref().map_or(entry.creature.as_str(), |view| {
+            view.state.policy.display_name.as_str()
+        });
+        publish_party_loot(
+            &self.states.server_messages,
+            &runtime,
+            principal,
+            (party, &generations),
+            (name, &entry.creature),
+            items,
+            shared_loot,
+        );
     }
 }
 
+pub(in crate::gameplay_transport) fn publish_party_loot(
+    messages: &ServerMessageHub,
+    runtime: &ChannelRuntimeV1,
+    principal: &CapturedRewardPrincipal,
+    roster: (&PartySnapshot, &HashMap<GameSessionId, u64>),
+    creature: (&str, &str),
+    items: &[(AnalyserItemCount, String)],
+    shared_loot: Option<&SharedLootRecipients>,
+) {
+    let (party, generations) = roster;
+    if items.is_empty()
+        || party.party_id.is_none()
+        || party.character != *principal.character.as_bytes()
+        || party.world != *runtime.binding().world_id().as_bytes()
+        || !party.is_well_formed()
+    {
+        return;
+    }
+    let (name, creature) = creature;
+    let Ok(census) = runtime.positioned_actor_census() else {
+        return;
+    };
+    // A peer can have published the party's new mode or roster while this read was in flight.
+    let party = census
+        .iter()
+        .filter_map(|&(actor, _, session)| {
+            let session = session?;
+            let lease = runtime.bound_attacker_lease(actor, session).ok()?;
+            let current = runtime.cached_world_party(actor, session).ok().flatten()?;
+            (current.world == party.world
+                && current.party_id == party.party_id
+                && &current.character == lease.character_id().as_bytes()
+                && party_snapshot_order(current) > party_snapshot_order(party)
+                && current.is_well_formed())
+            .then_some(current)
+        })
+        .max_by_key(|current| party_snapshot_order(current))
+        .unwrap_or(party);
+    if !party
+        .members
+        .iter()
+        .any(|member| &member.character == principal.character.as_bytes())
+    {
+        return;
+    }
+    let shared_loot = shared_loot
+        .filter(|shared| party.shared_xp_enabled && party.party_id == Some(shared.party_id));
+    let peers: Vec<_> = census
+        .into_iter()
+        .filter_map(|(actor, _, session)| {
+            let session = session?;
+            if session == principal.session {
+                return None;
+            }
+            let generation = *generations.get(&session)?;
+            let lease = runtime.bound_attacker_lease(actor, session).ok()?;
+            if runtime
+                .cached_world_party(actor, session)
+                .ok()
+                .flatten()
+                .is_some_and(|current| {
+                    current.observed_database_micros > party.observed_database_micros
+                        && current.party_id != party.party_id
+                })
+            {
+                return None;
+            }
+            party
+                .members
+                .iter()
+                .any(|member| &member.character == lease.character_id().as_bytes())
+                .then(|| {
+                    let shares_loot = shared_loot
+                        .is_some_and(|shared| shared.members.contains(&(actor, session)));
+                    (session, generation, shares_loot)
+                })
+        })
+        .collect();
+    if peers.is_empty() {
+        return;
+    }
+    // The capability-92 route emits one status line for the entire kill.
+    let policy = runtime.companion_policy(creature).ok();
+    let legacy_name = policy
+        .as_ref()
+        .map_or(creature, |policy| policy.display_name.as_str());
+    let legacy_descriptions: Vec<_> = items.iter().map(|(_, label)| label.to_owned()).collect();
+    let mut legacy = format!("Loot of {legacy_name}: {}.", legacy_descriptions.join(", "));
+    if legacy.len() > MAX_SERVER_MOTD_BYTES {
+        legacy.truncate(legacy.floor_char_boundary(MAX_SERVER_MOTD_BYTES - 3));
+        legacy.push_str("...");
+    }
+
+    let mut notices = Vec::new();
+    for chunk in items.chunks(MAX_ANALYSER_LOOT_ITEMS) {
+        let mut text = format!("Loot of {name}: ");
+        for (ordinal, (_, label)) in chunk.iter().enumerate() {
+            if ordinal != 0 {
+                text.push_str(", ");
+            }
+            text.push_str(label);
+        }
+        if text.len() > MAX_PARTY_LOOT_TEXT_BYTES {
+            text.truncate(text.floor_char_boundary(MAX_PARTY_LOOT_TEXT_BYTES - 3));
+            text.push_str("...");
+        }
+        notices.push(PartyLootNotice {
+            dropped_tracker_fragments: 0,
+            text,
+            tracker: shared_loot.map(|_| PartyLootTracker {
+                race: race(creature),
+                items: chunk.iter().map(|(item, _)| *item).collect(),
+            }),
+        });
+    }
+    let source = (
+        principal.session,
+        generations.get(&principal.session).copied(),
+    );
+    messages.send_party_loot(source, &peers, &legacy, &notices);
+}
+
 impl AnalyserStreams {
+    fn loot_generation(&self, principal: &CapturedRewardPrincipal) -> Option<u64> {
+        let streams = self.0.lock().ok()?;
+        let stream = streams.get(&principal.session)?;
+        (stream.actor == principal.actor).then_some(stream.generation)
+    }
+
     pub(in crate::gameplay_transport) fn publish_kill_loot(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -273,7 +425,14 @@ impl AnalyserStreams {
             {
                 gold = gold.saturating_add(coin.worth() * u64::from(*quantity));
             }
-            items.push(AnalyserItemCount { item_type, count });
+            let item = AnalyserItemCount { item_type, count };
+            let label = loot_notice::item_description(
+                notice.and_then(|(_, _, native)| native),
+                definition,
+                *quantity,
+            );
+            receipts.pending_party_loot.push((item, label));
+            items.push(item);
             receipts.loot.insert(mint.item_instance_id);
         }
         if items.is_empty() {
@@ -318,6 +477,19 @@ fn party_loot_recipients(
                 .then_some(session)
         })
         .collect()
+}
+
+fn party_snapshot_order(party: &PartySnapshot) -> (Option<u64>, i64) {
+    (party.revision, party.observed_database_micros)
+}
+
+fn owns_kill_loot(runtime: &ChannelRuntimeV1, principal: &CapturedRewardPrincipal) -> bool {
+    runtime
+        .bound_attacker_lease(principal.actor, principal.session)
+        .is_ok_and(|lease| {
+            lease.character_id() == principal.character
+                && lease.generation() == principal.lease_generation
+        })
 }
 
 impl crate::gameplay_transport::actor_spell::ChannelSpellStates {

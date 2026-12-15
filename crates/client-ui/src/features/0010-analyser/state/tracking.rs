@@ -54,6 +54,7 @@ struct Receipt {
     sequence: u64,
     race: Option<NonZeroU32>,
     items: VecDeque<(u32, Qualification)>,
+    personal: bool,
     counted: bool,
     alert_epoch: u64,
 }
@@ -217,6 +218,17 @@ pub(super) fn receive(
     items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
     tracked_entries: &mut TrackedEntries,
 ) {
+    receive_drop(panel, sequence, race, items, tracked_entries, true);
+}
+
+pub(super) fn receive_drop(
+    panel: &mut Panel,
+    sequence: u64,
+    race: Option<NonZeroU32>,
+    items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
+    tracked_entries: &mut TrackedEntries,
+    personal: bool,
+) {
     // Alert once per item type in first-occurrence order. The report still counts every row.
     let mut seen = BTreeSet::new();
     let items: VecDeque<_> = items
@@ -232,6 +244,7 @@ pub(super) fn receive(
         sequence,
         race,
         items,
+        personal,
         counted: false,
         alert_epoch: panel.pending_drop_alerts.epoch(),
     };
@@ -274,6 +287,10 @@ fn advance(panel: &mut Panel, receipt: &mut Receipt, tracked_entries: &mut Track
         };
         receipt.items.pop_front();
         if earned {
+            tracked_entries.insert((receipt.sequence, item));
+            if !receipt.personal {
+                continue;
+            }
             if !receipt.counted {
                 panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
                 receipt.counted = true;
@@ -285,7 +302,6 @@ fn advance(panel: &mut Panel, receipt: &mut Receipt, tracked_entries: &mut Track
                     race: receipt.race,
                 },
             );
-            tracked_entries.insert((receipt.sequence, item));
         }
     }
     true

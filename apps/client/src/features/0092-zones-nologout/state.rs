@@ -56,7 +56,7 @@ impl ServerMessageInbox {
                 ServerMessage::Advance(text) => ("advance", text),
                 ServerMessage::StatusText(_)
                 | ServerMessage::BossDefeated(_)
-                | ServerMessage::LeaderMonsterKilled { .. } => return None,
+                | ServerMessage::PartyLoot(_) | ServerMessage::LeaderMonsterKilled { .. } => return None,
             };
             let mut key = format!("server-{kind}:");
             for byte in Sha256::digest(text.as_bytes()) {

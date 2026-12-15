@@ -15,8 +15,8 @@ use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounter_rules::raid::{MAX_ANNOUNCEMENTS, MAX_CANDIDATES};
 use oteryn_protocol_oteryn::zones_nologout::{
     CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_LEADER_MONSTER_KILLED_V1,
-    CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage,
-    ServerMessageCategory, ServerNotification, encode_server_message,
+    CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, CAPABILITY_ZONES_NOLOGOUT_V1, PartyLootNotice,
+    ServerMessage, ServerMessageCategory, ServerNotification, encode_server_message,
 };
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -36,12 +36,20 @@ struct Recipient {
     connection_root: ConnectionRoot,
     boss_defeats: bool,
     categorized: bool,
+    party_loot: bool,
     raid_subscribed: bool,
     delivered_raid_revisions: VecDeque<u64>,
     leader_monster_killed: bool,
     soulpit_completion: Option<[u8; 16]>,
     queue: VecDeque<Arc<ServerNotification>>,
+    loot_queue: VecDeque<QueuedLoot>,
     loot_reports: VecDeque<VecDeque<String>>,
+}
+
+struct QueuedLoot {
+    message: ServerMessage,
+    // Legacy loot is a status delta in the original announcement order.
+    announcements_ahead: usize,
 }
 
 #[derive(Default)]
@@ -124,8 +132,12 @@ impl ServerMessageHub {
                 raid_subscribed: true,
                 delivered_raid_revisions: VecDeque::new(),
                 leader_monster_killed: selected.contains(CAPABILITY_LEADER_MONSTER_KILLED_V1),
+                party_loot: selected.contains(
+                    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1,
+                ),
                 soulpit_completion: None,
                 queue: VecDeque::new(),
+                loot_queue: VecDeque::new(),
                 loot_reports: VecDeque::new(),
             },
         );
@@ -250,6 +262,83 @@ impl ServerMessageHub {
         self.changed.notify_waiters();
         true
     }
+    pub(super) fn loot_generation(&self, session: GameSessionId) -> Option<u64> {
+        let state = self.state.lock().ok()?;
+        Some(state.recipients.get(&session)?.connection_generation)
+    }
+
+    pub(super) fn loot_generations(&self) -> Option<HashMap<GameSessionId, u64>> {
+        let state = self.state.lock().ok()?;
+        Some(
+            state
+                .recipients
+                .iter()
+                .map(|(session, recipient)| (*session, recipient.connection_generation))
+                .collect(),
+        )
+    }
+
+    /// Keep the roster read bound to the connections that were present when it started.
+    pub(super) fn send_party_loot(
+        &self,
+        source: (GameSessionId, Option<u64>),
+        recipients: &[(GameSessionId, u64, bool)],
+        legacy: &str,
+        notices: &[PartyLootNotice],
+    ) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        if state
+            .recipients
+            .get(&source.0)
+            .map(|r| r.connection_generation)
+            != source.1
+        {
+            return;
+        }
+        let mut queued = false;
+        for &(session, generation, shares_loot) in recipients {
+            let Some(recipient) = state.recipients.get_mut(&session) else {
+                continue;
+            };
+            if recipient.connection_generation != generation {
+                continue;
+            }
+            if recipient.party_loot {
+                for notice in notices {
+                    let mut notice = notice.clone();
+                    if session == source.0 || !shares_loot {
+                        notice.tracker = None;
+                    }
+                    if recipient.loot_queue.len() == MAX_ANNOUNCEMENTS
+                        && let Some(QueuedLoot {
+                            message: ServerMessage::PartyLoot(evicted),
+                            ..
+                        }) = recipient.loot_queue.pop_front()
+                    {
+                        notice.carry_evicted_tracker_loss(&evicted);
+                    }
+                    recipient.loot_queue.push_back(QueuedLoot {
+                        message: ServerMessage::PartyLoot(notice),
+                        announcements_ahead: 0,
+                    });
+                    queued = true;
+                }
+            } else if recipient.loot_queue.len() < MAX_ANNOUNCEMENTS {
+                recipient.loot_queue.push_back(QueuedLoot {
+                    message: ServerMessage::StatusText(legacy.into()),
+                    announcements_ahead: recipient.queue.len(),
+                });
+                queued = true;
+            }
+        }
+        drop(state);
+        if queued {
+            self.changed.notify_waiters();
+        }
+    }
+
     /// An ordinary loot report can span existing status-text frames. Enqueue
     /// the whole report together so a busy recipient never sees half of it.
     pub(super) fn send_loot_report(&self, session: GameSessionId, lines: &[String]) -> bool {
@@ -371,6 +460,7 @@ impl ServerMessageHub {
             return Err(());
         };
         recipient.connection_generation = next_generation;
+        recipient.loot_queue.clear();
         state
             .recipients
             .insert(destination.game_session_id, recipient);
@@ -507,6 +597,16 @@ impl ServerMessageHub {
             .map(|notice| notice.message)
     }
 
+    pub(super) fn take_for_connection(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<ServerNotification> {
+        self.take_notification(
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        )
+    }
+
     pub(super) fn take_notification(
         &self,
         session: GameSessionId,
@@ -517,8 +617,19 @@ impl ServerMessageHub {
         if recipient.connection_generation != connection_generation {
             return None;
         }
-        if let Some(notice) = recipient.queue.pop_front() {
+        let legacy_is_next = !recipient.party_loot
+            && recipient
+                .loot_queue
+                .front()
+                .is_some_and(|loot| loot.announcements_ahead == 0);
+        if !legacy_is_next && let Some(notice) = recipient.queue.pop_front() {
+            for loot in &mut recipient.loot_queue {
+                loot.announcements_ahead = loot.announcements_ahead.saturating_sub(1);
+            }
             return Some(notice.as_ref().clone());
+        }
+        if let Some(loot) = recipient.loot_queue.pop_front() {
+            return Some(loot.message.into());
         }
         let front = recipient.loot_reports.front_mut()?;
         let text = front.pop_front()?;
@@ -538,7 +649,9 @@ impl ServerMessageHub {
             if self.state.lock().is_ok_and(|state| {
                 state.recipients.get(&session).is_some_and(|recipient| {
                     recipient.connection_generation == connection_generation
-                        && (!recipient.queue.is_empty() || !recipient.loot_reports.is_empty())
+                        && (!recipient.queue.is_empty()
+                            || !recipient.loot_reports.is_empty()
+                            || !recipient.loot_queue.is_empty())
                 })
             }) {
                 return;

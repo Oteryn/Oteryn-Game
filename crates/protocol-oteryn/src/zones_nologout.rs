@@ -10,6 +10,8 @@ use crate::charm_wire::{
 pub const CAPABILITY_ZONES_NOLOGOUT_V1: u32 = 92;
 pub const CAPABILITY_SERVER_MESSAGE_CATEGORY_V1: u32 = 575;
 pub const CAPABILITY_BOSS_DEFEATED_V1: u32 = 615;
+pub const CAPABILITY_PARTY_LOOT_NOTICE_V1: u32 = 798;
+pub const DELTA_TYPE_PARTY_LOOT_NOTICE_V1: u32 = 3;
 pub const CAPABILITY_LEADER_MONSTER_KILLED_V1: u32 = 748;
 pub const STATE_DOMAIN_SERVER_MESSAGES: u32 = 57;
 pub const MAX_SERVER_MOTD_BYTES: usize = 255;
@@ -24,6 +26,7 @@ pub enum ServerMessage {
     Warning(String),
     Advance(String),
     BossDefeated(String),
+    PartyLoot(PartyLootNotice),
     LeaderMonsterKilled { creature: String, charm_points: u32 },
 }
 
@@ -32,6 +35,7 @@ impl ServerMessage {
     pub fn required_capability(&self) -> Option<u32> {
         match self {
             Self::BossDefeated(_) => Some(CAPABILITY_BOSS_DEFEATED_V1),
+            Self::PartyLoot(_) => Some(CAPABILITY_PARTY_LOOT_NOTICE_V1),
             Self::LeaderMonsterKilled { .. } => Some(CAPABILITY_LEADER_MONSTER_KILLED_V1),
             Self::StatusText(_) | Self::Warning(_) | Self::Advance(_) => None,
         }
@@ -77,6 +81,7 @@ pub fn encode_server_message(message: &ServerMessage) -> WireResult<Vec<u8>> {
         ServerMessage::Warning(text) => (3, text),
         ServerMessage::Advance(text) => (4, text),
         ServerMessage::BossDefeated(key) => (5, key),
+        ServerMessage::PartyLoot(_) => return Err(ServerMessageError::Malformed),
         ServerMessage::LeaderMonsterKilled {
             creature,
             charm_points,
@@ -250,4 +255,117 @@ impl PlayerStatus {
             no_logout: no_logout == 1,
         })
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartyLootNotice {
+    pub text: String,
+    pub tracker: Option<PartyLootTracker>,
+    /// Queue loss carried as optional StateDelta metadata outside the capability 798 payload.
+    pub dropped_tracker_fragments: u64,
+}
+
+impl PartyLootNotice {
+    pub fn carry_evicted_tracker_loss(&mut self, evicted: &Self) {
+        self.dropped_tracker_fragments = self
+            .dropped_tracker_fragments
+            .saturating_add(evicted.dropped_tracker_fragments)
+            .saturating_add(u64::from(evicted.tracker.is_some()));
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartyLootTracker {
+    pub race: crate::analyser::AnalyserRace,
+    pub items: Vec<crate::analyser::AnalyserItemCount>,
+}
+
+pub const MAX_PARTY_LOOT_TEXT_BYTES: usize = 4096;
+const MAX_PARTY_LOOT_NOTICE_BYTES: usize =
+    MAX_PARTY_LOOT_TEXT_BYTES + crate::analyser::MAX_ANALYSER_FACT_BYTES + 6;
+
+pub fn encode_party_loot_notice(notice: &PartyLootNotice) -> WireResult<Vec<u8>> {
+    use crate::analyser::{AnalyserFact, encode_analyser_fact};
+    if notice.text.is_empty() || notice.text.len() > MAX_PARTY_LOOT_TEXT_BYTES {
+        return Err(ServerMessageError::Malformed);
+    }
+    let mut payload = Vec::new();
+    push_message_field(&mut payload, 1, notice.text.as_bytes());
+    if let Some(tracker) = &notice.tracker {
+        let encoded = encode_analyser_fact(&AnalyserFact::KillLoot {
+            race: tracker.race,
+            corpse_items: tracker.items.clone(),
+            gold: 0,
+        })?;
+        push_message_field(&mut payload, 2, &encoded);
+    }
+    Ok(payload)
+}
+
+/// Keep the capability 798 payload readable by clients that skip unknown StateDelta fields.
+pub fn encode_party_loot_delta(
+    connection_generation: u64,
+    server_sequence: u64,
+    base_revision: u64,
+    new_revision: u64,
+    notice: &PartyLootNotice,
+) -> WireResult<Vec<u8>> {
+    let payload = encode_party_loot_notice(notice)?;
+    crate::encode_state_delta_body(
+        connection_generation,
+        server_sequence,
+        crate::StateDeltaView {
+            domain_id: STATE_DOMAIN_SERVER_MESSAGES,
+            base_revision,
+            new_revision,
+            delta_type: DELTA_TYPE_PARTY_LOOT_NOTICE_V1,
+            payload: &payload,
+            npc_purchase_attribution: None,
+            dropped_party_loot_tracker_fragments: notice.dropped_tracker_fragments,
+        },
+    )
+    .map_err(|_| ServerMessageError::Malformed)
+}
+
+pub fn decode_party_loot_notice(payload: &[u8]) -> WireResult<PartyLootNotice> {
+    use crate::analyser::{AnalyserFact, decode_analyser_fact};
+    if payload.len() > MAX_PARTY_LOOT_NOTICE_BYTES {
+        return Err(ServerMessageError::LimitExceeded);
+    }
+    let mut cursor = 0;
+    if read_varint(payload, &mut cursor)? != 0x0a {
+        return Err(ServerMessageError::Malformed);
+    }
+    let text = read_bytes(payload, &mut cursor)?;
+    if text.is_empty() || text.len() > MAX_PARTY_LOOT_TEXT_BYTES {
+        return Err(ServerMessageError::Malformed);
+    }
+    let text = std::str::from_utf8(text).map_err(|_| ServerMessageError::Malformed)?;
+    let tracker = if cursor == payload.len() {
+        None
+    } else {
+        if read_varint(payload, &mut cursor)? != 0x12 {
+            return Err(ServerMessageError::Malformed);
+        }
+        let AnalyserFact::KillLoot {
+            race,
+            corpse_items,
+            gold: 0,
+        } = decode_analyser_fact(read_bytes(payload, &mut cursor)?)?
+        else {
+            return Err(ServerMessageError::Malformed);
+        };
+        if cursor != payload.len() {
+            return Err(ServerMessageError::Malformed);
+        }
+        Some(PartyLootTracker {
+            race,
+            items: corpse_items,
+        })
+    };
+    Ok(PartyLootNotice {
+        text: text.into(),
+        tracker,
+        dropped_tracker_fragments: 0,
+    })
 }

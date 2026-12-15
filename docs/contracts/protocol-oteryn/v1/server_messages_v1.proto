@@ -42,3 +42,13 @@ message LeaderMonsterKilledV1 {
   string creature = 1; // Canonical oteryn:creature.<name> key, up to 128 bytes.
   uint32 charm_points = 2;
 }
+
+// Capability 798, domain 57 delta type 3. A transient, committed party drop.
+message PartyLootNoticeV1 {
+  string text = 1; // 1..4096 UTF-8 bytes
+  // Present for peers only when the party's shared XP setting is enabled.
+  // Uses the KillLoot fact encoding with gold zero. Only the loot tracker
+  // consumes this field. It gives no personal analyser or screenshot credit.
+  bytes tracker = 2;
+  // Server-side tracker loss travels in StateDelta metadata.
+}

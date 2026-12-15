@@ -1041,10 +1041,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if !raid_notices::selected(admitted) {
             return None;
         }
-        self.states.server_messages.take_notification(
-            admitted.game_session_id,
-            admitted.continuity.connection_generation,
-        )
+        self.states.server_messages.take_for_connection(admitted)
     }
 
     async fn server_messages_changed(&self, admitted: AdmittedSession) {
