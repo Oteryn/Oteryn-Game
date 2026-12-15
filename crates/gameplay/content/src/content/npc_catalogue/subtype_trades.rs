@@ -34,6 +34,7 @@ pub fn fluid_container(key: &str) -> bool {
             | "oteryn:item.tibia.i2877"
             | "oteryn:item.tibia.i2880"
             | "oteryn:item.tibia.i2901"
+            | "oteryn:item.tibia.i3465"
             | "oteryn:item.tibia.i5552"
             | "oteryn:item.tibia.i9232"
     )
@@ -206,4 +207,48 @@ pub(super) fn declarations(
             Some(((*reference).clone(), declaration))
         })
         .collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use crate::content::*;
+    use std::{ffi::OsStr, path::PathBuf};
+    fn build() -> NpcDataCatalogue {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/world");
+        let project = capture_world_project(
+            root.parent().expect("parent"),
+            OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )
+        .expect("validated repository source");
+        NpcDataCatalogue::from_project(project, npc_catalogue_preproduction_limits().project)
+            .expect("data import")
+    }
+
+    #[test]
+    fn firewater_suppliers_sell_the_empty_pot_and_the_exact_beer_subtype() {
+        let model = build().service_model_for_project().expect("service model");
+        for (seller, item, subtype, price) in [
+            ("chephan", "oteryn:item.tibia.i3465", 0, 30),
+            ("boozer", "oteryn:item.tibia.i2880", 3, 2),
+        ] {
+            let key = format!("oteryn:service.trade.{seller}");
+            let (_, service) = model
+                .services()
+                .iter()
+                .find(|(definition, _)| definition.key == key)
+                .expect("supplier trade service");
+            assert!(
+                service.offers.iter().any(|offer| {
+                    offer.direction == ProjectV2ServiceOfferDirection::SellToPlayer
+                        && offer.item.key == item
+                        && offer.count == Some(1)
+                        && offer.sub_type == Some(subtype)
+                        && offer.unit_price == price
+                }),
+                "{seller} must offer {item} with fluid subtype {subtype}"
+            );
+        }
+    }
 }
