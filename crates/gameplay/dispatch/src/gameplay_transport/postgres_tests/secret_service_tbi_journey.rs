@@ -343,6 +343,15 @@ async fn exercise(
                 phase += 1;
             }
             Trigger::Collect { .. } => {
+                // The only approach to the ticket chest is through the mission 2 door.
+                let door = Position {
+                    x: 32872,
+                    y: 31957,
+                    floor: -11,
+                };
+                approach(owner, admitted, door).await?;
+                let payload = encode_use_intent(&target(owner, door, 5104)?).map_err(debug)?;
+                confirmed_use(owner, admitted, payload).await?;
                 chest(owner, admitted, LOOT[0]).await?;
                 change(&mut held, &item_key(5956), 1)?;
                 phase += 1;
