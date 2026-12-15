@@ -721,6 +721,9 @@ impl Trigger {
 mod hit_tests;
 
 #[cfg(test)]
+mod kissing_a_pig_tests;
+
+#[cfg(test)]
 mod child_of_destiny_tests;
 
 #[cfg(test)]

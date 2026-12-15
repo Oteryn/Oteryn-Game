@@ -209,12 +209,12 @@ mod tests {
             assert!(base.iter().any(|callback| callback.key == key));
         }
         // The authored bindings also admit train 9's two Temporal Tides lion statues
-        // and the eleven Podzilla journey callbacks.
-        assert_eq!(bindings.world_callbacks().count(), 148);
+        // plus eleven Podzilla and three Kissing a Pig callbacks.
+        assert_eq!(bindings.world_callbacks().count(), 151);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own.
-        assert_eq!(callbacks.len(), 2_394);
+        assert_eq!(callbacks.len(), 2_397);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(
