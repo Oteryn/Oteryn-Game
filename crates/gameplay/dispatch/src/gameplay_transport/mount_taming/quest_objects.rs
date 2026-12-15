@@ -113,6 +113,10 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/ape-city-cask-32503"
                             | "oteryn:quest-callback/ape-city-cask-32505"
                             | "oteryn:quest-callback/ape-city-cask-32507"
+                            | "oteryn:quest-callback/the-thieves-guild/break-lock-pick"
+                            | "oteryn:quest-callback/the-thieves-guild/lift-vase"
+                            | "oteryn:quest-callback/the-thieves-guild/place-note"
+                            | "oteryn:quest-callback/the-thieves-guild/unlock-room"
                             | "oteryn:quest-callback/thieves-guild-cathedral-note"
                             | "oteryn:quest-callback/thieves-guild-fish-room-key"
                             | "oteryn:quest-callback/thieves-guild-sarina-vase"
@@ -255,6 +259,8 @@ mod tests {
             ("druid-ceiron-waterskin", 1),
             ("to-blind-the-enemy/", 1),
             ("roshamuul-", 7),
+            ("the-thieves-guild/", 4),
+            ("secret-service-tbi-", 3),
         ] {
             let selected_tools: Vec<_> = callbacks
                 .iter()

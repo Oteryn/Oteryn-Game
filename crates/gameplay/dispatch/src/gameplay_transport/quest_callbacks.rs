@@ -2039,6 +2039,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_some_and(|tool| tool.selected_instance)
                 == selected_tool.is_some()
         });
+        // Both routes visit the same props and advance the same native
+        // mission counters. Only the full journey also owns the stage track.
+        if selected.iter().any(|c| {
+            c.key
+                .starts_with("oteryn:quest-callback/the-thieves-guild/")
+        }) && selected
+            .iter()
+            .any(|c| c.key.starts_with("oteryn:quest-callback/thieves-guild-"))
+        {
+            let authored = self.states.quest_sessions.lock().ok().and_then(|sessions| {
+                let copy = sessions.get(&command.game_session_id)?.copy.as_ref()?;
+                let tracks = copy.read_tracks(self.quest_catalogue.as_deref()?)?;
+                Some(
+                    tracks
+                        .get("oteryn:quest-progress/chosen/the-thieves-guild/stage")
+                        .is_some_and(|value| *value > 0),
+                )
+            });
+            let Some(authored) = authored else {
+                return Some(UseOutcome::rejected());
+            };
+            selected.retain(|c| {
+                !c.key.starts_with(if authored {
+                    "oteryn:quest-callback/thieves-guild-"
+                } else {
+                    "oteryn:quest-callback/the-thieves-guild/"
+                })
+            });
+        }
         if selected
             .iter()
             .any(|callback| callback.key == SARINA_PICK_BREAK)
