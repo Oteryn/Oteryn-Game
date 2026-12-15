@@ -156,9 +156,14 @@ pub struct ActorCombatState {
     /// Minimum HP this exact creature can reach through native damage.
     pub(super) encounter_damage_floor: Option<i64>,
     pub(super) encounter_reflection_percent: u32,
+    pub(super) encounter_health_floor: i64,
+    pub(super) encounter_hits: u64,
+    pub(super) encounter_hit_range: Option<(MovementLocalPosition, u8)>,
+    pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     /// None for ordinary creatures, an empty range while an encounter shield is raised.
     pub(super) encounter_vulnerability_ms: Option<std::ops::Range<u64>>,
     pub(super) arbaziloth_shields: Option<super::arbaziloth::ShieldSequence>,
+    pub(super) mimar_shield: Option<super::mimar::MimarShield>,
     /// Additive source reflection on the exact Soul War monster incarnation.
     pub soul_war_reflection: u32,
     /// Source Hatred empowerment on this exact Instance boss incarnation.
@@ -194,7 +199,12 @@ impl ActorCombatState {
     /// gameplay conditions/vitals remain with their existing physical owners.
     pub(super) fn reset_for_scope_handoff(&mut self) {
         self.reentry = None;
+        self.activity_boss_forms = None;
         self.arbaziloth_shields = None;
+        self.mimar_shield = None;
+        self.encounter_health_floor = 0;
+        self.encounter_hits = 0;
+        self.encounter_hit_range = None;
         self.encounter_rebirth = None;
         self.encounter_vulnerability_ms = None;
         self.pending_owner = None;

@@ -18,6 +18,7 @@ mod capture_pickup;
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
+mod ground_add;
 mod ground_teleport;
 mod house_container;
 #[cfg(test)]
@@ -307,6 +308,12 @@ pub struct LoopGroundOverlay {
 }
 
 impl LoopGroundOverlay {
+    pub(super) fn appearance(&self, item: [u8; 16]) -> Option<u32> {
+        self.facts
+            .get(&item)
+            .map(|entry| u32::from(entry.appearance_id))
+    }
+
     fn build_with_native(
         base: Arc<WorldBase>,
         scope: crate::foundation::RuntimeScopeRefV1,
@@ -1956,23 +1963,40 @@ async fn move_loop_item_attempt(
         None
     };
     let mut ground_change = GroundChange(touches_ground.then_some(&admission.states.loop_ground));
-    let elemental_result = if equipped_slot.is_none() && teleport_hops.is_none() {
-        admission
-            .commit_elemental_arrival(
-                &mut permit,
-                actor,
-                command,
-                native,
-                &loop_request,
-                ground.as_deref(),
-            )
-            .await
+    let ground_add = if teleport_hops.is_none()
+        && let LoopTarget::Ground(to) = request.target
+    {
+        ground_add::commit(
+            admission,
+            &permit,
+            fence,
+            command_ref,
+            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &loop_request,
+            to,
+        )
+        .await
     } else {
         None
     };
-    let ordinary_move = elemental_result.is_none();
+    let arrival_result =
+        if equipped_slot.is_none() && teleport_hops.is_none() && ground_add.is_none() {
+            admission
+                .commit_elemental_arrival(
+                    &mut permit,
+                    actor,
+                    command,
+                    native,
+                    &loop_request,
+                    ground.as_deref(),
+                )
+                .await
+        } else {
+            ground_add
+        };
+    let ordinary_move = arrival_result.is_none();
     let mut ring_opened = false;
-    let ring_result = match (elemental_result.is_none(), ring_target.as_ref()) {
+    let ring_result = match (arrival_result.is_none(), ring_target.as_ref()) {
         (true, Some(prepared)) => {
             admission
                 .root
@@ -1990,7 +2014,7 @@ async fn move_loop_item_attempt(
         }
         _ => Ok(None),
     };
-    let seed_result = match elemental_result {
+    let seed_result = match arrival_result {
         Some(result) => result.map(Some),
         None => match ring_result {
             Ok(Some(Ok((receipt, opened)))) => {

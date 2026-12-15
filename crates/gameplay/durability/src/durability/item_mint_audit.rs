@@ -2343,6 +2343,8 @@ pub(super) mod tests {
                 "crates/gameplay/durability/src/durability/item_loop_move/dreamer_ring.rs",
                 "crates/gameplay/durability/src/durability/item_loop_move/floor_assembly.rs",
                 "crates/gameplay/durability/src/durability/item_loop_move/floor_transform.rs",
+                // Ancient Tombs ground adds bind the caller's fenced Type2 tuple.
+                "crates/gameplay/durability/src/durability/item_loop_move/ground_add.rs",
                 // W19 seed drops share the move owner's Type2 transaction and tuple.
                 "crates/gameplay/durability/src/durability/item_loop_move/seed_drop.rs",
                 "crates/gameplay/durability/src/durability/item_mint.rs",

@@ -368,6 +368,29 @@
           "type": "string",
           "maxLength": 128
         },
+        "weekday": {
+          "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        },
+        "mint_decay": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["duration_millis", "target"],
+          "properties": {
+            "duration_millis": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "target": {
+              "type": "string",
+              "pattern": "^oteryn:item\\.[a-z0-9_./-]+$",
+              "maxLength": 128
+            }
+          }
+        },
+        "fragile_on_drop": {
+          "type": "boolean"
+        },
         "clear_topic_on_refusal": {
           "type": "boolean"
         },
@@ -742,6 +765,20 @@
           }
         },
         "npc_area": {"$ref": "#/$defs/surveyArea"},
+        "corpse_target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["appearance", "maximum_age_ms"],
+          "properties": {
+            "appearance": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+            "maximum_age_ms": {"type": "integer", "minimum": 1, "maximum": 3600000}
+          }
+        },
+        "creature_target": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^oteryn:creature[.][a-z0-9_]+$"
+        },
         "carried_item": {
           "type": "string",
           "pattern": "^oteryn:item\\.[a-z0-9._/:-]+$",
@@ -950,6 +987,18 @@
         "carried_exchange": {
           "type": "boolean",
           "default": false
+        },
+        "requires_raid_reset": {
+          "type": "object",
+          "required": ["raid_key"],
+          "additionalProperties": false,
+          "properties": {
+            "raid_key": {
+              "type": "string",
+              "pattern": "^(raid:|oteryn:raid[.])[a-z0-9._/-]+$",
+              "maxLength": 128
+            }
+          }
         },
         "requires_completed_quests": {
           "type": "array",

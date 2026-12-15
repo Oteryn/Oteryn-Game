@@ -24,6 +24,30 @@ pub(super) fn decode_live(
     decode_statistics_reply(reply, extensions, movement_speed)
 }
 
+pub(super) async fn query(
+    client: &mut DevClientSession,
+    limit: u8,
+) -> TestResult<(
+    oteryn_protocol_oteryn::cyclopedia_character::GeneralStats,
+    Option<u8>,
+)> {
+    use oteryn_protocol_oteryn::cyclopedia_character as wire;
+    let request = [wire::CharacterTab::GeneralStats as u8, 0, 0, limit];
+    let reply = client
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+            &request,
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("native GeneralStats query refused: {reply:?}").into());
+    }
+    decode_live(&reply, client.selected_capabilities())
+        .ok_or_else(|| "malformed native GeneralStats frame".into())
+}
+
 pub(super) fn selected(client: &DevClientSession) -> bool {
     client.selected_capabilities().contains(
         &oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,

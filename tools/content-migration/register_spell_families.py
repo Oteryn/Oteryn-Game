@@ -453,7 +453,9 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
     # Crystal king_tibianus.lua:78,89 consumes the flask through dialogue.
     # Last Creep's 12057 also agrees with Crystal 201189f8 XML and appearance:
     # a movable, pickupable, nonstackable reward box with source weight 100.
-    ids = {10009, 12057, 29991, 30009}
+    # Crystal 201189f8 items.xml:29876-29879 agrees with the retained XML
+    # and client identity for bunches of winterberries.
+    ids = {10009, 12057, 12252, 29991, 30009}
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
     client = (root / CLIENT).read_bytes()
     if (
@@ -472,11 +474,10 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
         profile = source.profile(
             item, nodes[item], appearances[item], physical[item], bindings, None
         )
-        if profile["admission"] != {
-            "materializable": True,
-            "stack_class": "NonStackable",
-            "legal_destinations": ["CharacterInventory", "Ground"],
-        }:
+        admission = profile["admission"]
+        if (not admission["materializable"]
+                or admission["stack_class"] not in ({"NonStackable", "StackCapable"} if item == 12252 else {"NonStackable"})
+                or admission["legal_destinations"] != ["CharacterInventory", "Ground"]):
             raise ValueError(f"PORTABLE_QUEST_ITEM_CUSTODY:{item}")
         profiles.append(profile)
     qualified = source.bind_profiles(
@@ -988,6 +989,16 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    import thornfire_item_profiles
+
+    thornfire_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import m41_quest_item_profiles
 
     m41_quest_item_profiles.admit(
@@ -1391,6 +1402,21 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    tainted_talisman.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        items={
+            20053: ("bucket filled with gravel", 2400, False),
+            20054: ("bucket filled with chalk", 2400, False),
+            20055: ("crude horn of bone", 400, False),
+            20169: ("gravel and chalk in a bucket", 2800, False),
+            20170: ("bucket full of mortar", 3000, False),
+        },
+    )
     quests_2_emperor_item_profiles.admit(
         root,
         generated,
@@ -1507,6 +1533,16 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    import world_contribution_item_profiles
+
+    world_contribution_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import engnpc2_slug_corpse_profiles
 
     engnpc2_slug_corpse_profiles.admit(
@@ -1550,6 +1586,16 @@ def _outputs(
     import engnpc_m05_item_profiles
 
     engnpc_m05_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
+    import spirithunters_item_profiles
+
+    spirithunters_item_profiles.admit(
         root,
         generated,
         spell_import.PROVIDER_DESTINATIONS["item_profiles"],

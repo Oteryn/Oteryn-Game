@@ -37,6 +37,8 @@ pub use elemental_summons::{
 
 pub(super) mod first_move_decay;
 mod floor_assembly;
+mod ground_add;
+pub use ground_add::{GroundAddReceipt, GroundAddTarget};
 pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
 
@@ -1747,9 +1749,20 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         )
         .await?
     };
+    // A fragile quest item still passes the ordinary Ground target checks.
+    // The drop receipt retires it atomically without publishing an intact floor item.
+    let shatters = matches!(source, SourceKind::Main | SourceKind::Nested { .. })
+        && matches!(target, Target::Ground(_))
+        && quantity == 1
+        && height == 0
+        && definition.family == "Item"
+        && oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
+            &definition.production_key,
+            &definition.revision_ref,
+        );
     let fresh = partial;
     let topup = count - rest;
-    let placed = rest > 0;
+    let placed = rest > 0 && !shatters;
 
     let transaction_id = new_uuid(tx).await?;
     let event_id = new_uuid(tx).await?;

@@ -62,6 +62,7 @@ use super::{ComposedFreshAdmission, operator_event};
 mod boss_reward_contribution;
 #[path = "boss_reward_settlement.rs"]
 mod boss_reward_settlement;
+pub(super) mod loot_notice;
 mod orc_sam_backpack;
 pub(super) use boss_reward_settlement::personal_death_id;
 
@@ -122,6 +123,8 @@ struct PreparedKillExperience {
 pub struct PendingKillSettlement {
     pub(super) world_encounter:
         Option<crate::durability::world_event::changes::encounters::EncounterDeath>,
+    mummy_death: Option<crate::durability::world_event::changes::counters::ordered_use::MummyDeath>,
+    pub(super) seasonal_boss: Option<crate::durability::world_event::changes::seasonal::BossDeath>,
     pub(super) world_change: Option<(
         u64,
         crate::durability::world_event::changes::counters::CreditEvent,
@@ -338,6 +341,8 @@ impl PendingKillSettlement {
             death_outfit_grant: None,
             boss_achievements: None,
             death_outfit: None,
+            mummy_death: None,
+            seasonal_boss: None,
             world_change: None,
             world_encounter: None,
             prey_checkpoint: None,
@@ -415,7 +420,6 @@ pub(super) async fn prepare_experience(
 #[derive(Debug, Clone)]
 pub(super) struct ForgeDeath {
     pub kind: crate::domain::forge_creature::ForgeCreature,
-    pub roll: u8,
     pub origin: crate::foundation::MovementLocalPosition,
     pub recipients: Vec<(
         ExactActorRef,
@@ -712,12 +716,12 @@ impl KillSettlementQueue {
         let receipts = self.analyser_receipts(runtime, target);
         if let Ok(mut receipts) = receipts.lock()
             && !receipts.boss_defeated
-        {
-            receipts.boss_defeated = true;
-            hub.send_current(
+            && hub.send_current(
                 lethal.session,
                 oteryn_protocol_oteryn::zones_nologout::ServerMessage::BossDefeated(creature),
-            );
+            )
+        {
+            receipts.boss_defeated = true;
         }
     }
 
@@ -2046,6 +2050,18 @@ pub fn record_creature_kill(
     now_ms: u64,
     observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
 ) {
+    record_quest_encounter_kill(runtime, sink, target, lethal, now_ms, observed_at, false);
+}
+
+fn record_quest_encounter_kill(
+    runtime: &mut ChannelRuntimeV1,
+    sink: KillSink<'_>,
+    target: ExactActorRef,
+    lethal: CapturedRewardPrincipal,
+    now_ms: u64,
+    observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
+    linked: bool,
+) {
     let lethal_unix_micros = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -2163,6 +2179,7 @@ pub fn record_creature_kill(
         .map(|identity| identity.firing_id);
     let daily_boost = runtime.daily_boost().cloned();
     // Freeze the principal's Prey boost on the death turn, before any command can reroll it.
+    let first_projection = !runtime.retains_corpse_projection(target);
     if crate::combat::project_fixed_one_creature_death(&mut runtime.borrow_combat_death(), target)
         .is_err()
     {
@@ -2172,13 +2189,14 @@ pub fn record_creature_kill(
         sink.queue
             .publish_boss_defeat(runtime, target, lethal, boss);
     }
-    if let Some(states) = sink.prey {
-        states.encounter_phases.note_projected_death(
+    if let Some(states) = sink.prey
+        && let Some(peer) = states.encounter_phases.note_projected_death(
             runtime,
             target,
-            now_ms.saturating_mul(1000),
-            now_ms,
-        );
+            observed_at.map_or(now_ms.saturating_mul(1000), |at| at.get()),
+        )
+    {
+        record_quest_encounter_kill(runtime, sink, peer, lethal, now_ms, observed_at, true);
     }
     super::grizzly_kills::note_guardian_death(sink.queue, runtime, target);
     let Ok(creature) = creature else {
@@ -2192,6 +2210,14 @@ pub fn record_creature_kill(
             &creature,
             now_ms.saturating_mul(1000),
         );
+    }
+    if wild
+        && first_projection
+        && let Some(states) = sink.prey
+    {
+        states
+            .quest_combat_gates
+            .record(runtime, target, &creature, now_ms);
     }
     // Retain room victory independently of loot admission. If a personal reward
     // plan is admitted, its existing atomic settlement consumes the room death;
@@ -2263,10 +2289,25 @@ pub fn record_creature_kill(
     else {
         return;
     };
+    // Null-source linked damage does not turn the triggering player's hit into
+    // damage credit for a boss they never attacked.
+    if linked && untracked {
+        let entry = PendingKillSettlement::without_materialization(
+            facts,
+            creature,
+            None,
+            ground,
+            target,
+            observed_at,
+        );
+        accept_encounter_kill(runtime, sink.queue, sink.prey, entry, lethal_unix_micros);
+        return;
+    }
     facts.bank_robbery = robbery;
-    facts.died_at_unix_ms =
-        u64::try_from(overlord_death_at.unwrap_or_else(super::npc_trade_command::unix_ms_now))
-            .unwrap_or(0);
+    facts.died_at_unix_ms = u64::try_from(overlord_death_at.unwrap_or_else(|| {
+        oteryn_gameplay_foundation::scheduled_events::current_unix_micros().div_euclid(1000)
+    }))
+    .unwrap_or(0);
     if untracked {
         // The lethal hit is the untracked principal's own clocked damage.
         facts.principal_last_damage_at_ms = Some(facts.death_at_ms);
@@ -2319,12 +2360,66 @@ pub fn record_creature_kill(
     } else {
         None
     };
+    let mummy_death = if wild {
+        use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+        let cohort = runtime.world_spawn_cohort(target);
+        runtime.world_change_cycles().and_then(|(epoch, _)| {
+            let (key, generation, home) = cohort?;
+            if key != mummy::KEY || epoch.checked_add(1)? != generation {
+                return None;
+            }
+            Some(
+                crate::durability::world_event::changes::counters::ordered_use::MummyDeath {
+                    epoch: *epoch,
+                    at_ms: facts.died_at_unix_ms,
+                    member: mummy::bindings()?.death((home.x, home.y, home.floor), &creature)?,
+                },
+            )
+        })
+    } else {
+        None
+    };
+    let seasonal_boss = runtime
+        .world_spawn_cohort(target)
+        .and_then(|(cohort, year, _)| {
+            let (key, phase) = cohort.split_once('@')?;
+            let season = oteryn_gameplay_world_change::owner::seasonal::seasons()
+                .iter()
+                .find(|season| season.key == key)?;
+            let at_ms = i64::try_from(facts.died_at_unix_ms).ok()?;
+            let participants = damage_shares
+                .iter()
+                .filter(|share| {
+                    share.total > 0
+                        && share.last_damage_at_ms.is_some_and(|at| {
+                            at <= facts.death_at_ms
+                                && facts.death_at_ms - at <= season.recent_damage_ms
+                        })
+                })
+                .map(|share| share.character)
+                .collect();
+            Some(
+                crate::durability::world_event::changes::seasonal::BossDeath {
+                    season,
+                    cohort_year: year,
+                    phase: phase.parse().ok()?,
+                    boss: creature.clone(),
+                    at_ms,
+                    participants,
+                },
+            )
+        });
     let world_change = if wild {
         runtime.world_change_cycles().and_then(|(epoch, cycles)| {
             let mut credits = world_change_credits(&creature, facts.corpse);
             let cohort = runtime.world_spawn_cohort(target);
-            use crate::durability::world_event::changes::counters::{CounterKind, Credit};
+            use crate::durability::world_event::changes::counters::{
+                self, COUNTER_COUNT, CounterKind, Credit,
+            };
             if let Some((key, _, home)) = cohort {
+                credits.extend(counters::bindings().ok().and_then(|bindings| {
+                    bindings.cohort_credit(key, &creature, (home.x, home.y, home.floor))
+                }));
                 if let Some(wave) = key
                     .strip_prefix("their_masters_voice.wave.")
                     .and_then(|wave| wave.parse::<u8>().ok())
@@ -2338,6 +2433,10 @@ pub fn record_creature_kill(
                         CounterKind::TheirMastersVoice,
                         Credit::VoiceServant { wave, ordinal },
                     ));
+                } else if let Some(ordinal) =
+                    oteryn_gameplay_world_change::phase::home_credit(key, &creature)
+                {
+                    credits.push((CounterKind::Thornfire, Credit::Kill(ordinal)));
                 } else if key == "their_masters_voice.mage" {
                     credits.push((CounterKind::TheirMastersVoice, Credit::VoiceMage));
                 }
@@ -2345,13 +2444,19 @@ pub fn record_creature_kill(
             if credits.is_empty() {
                 return None;
             }
-            let mut generations = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
+            let mut generations = [0; COUNTER_COUNT];
             for kind in crate::durability::world_event::changes::counters::CounterKind::ALL {
-                generations[kind.index()] = *cycles.get(kind.key())?;
+                generations[kind.index()] = match cycles.get(kind.key()) {
+                    Some(generation) => *generation,
+                    None if kind == CounterKind::Thornfire => 0,
+                    None => return None,
+                };
             }
             if let Some((key, generation, _)) = cohort {
                 let kind = if key.starts_with("their_masters_voice.") {
                     Some(CounterKind::TheirMastersVoice)
+                } else if key.starts_with("thornfire.home.") {
+                    Some(CounterKind::Thornfire)
                 } else {
                     CounterKind::from_key(key)
                 };
@@ -2455,6 +2560,8 @@ pub fn record_creature_kill(
                     || prey_checkpoint.is_some()
                     || world_change.is_some()
                     || world_encounter.is_some()
+                    || seasonal_boss.is_some()
+                    || mummy_death.is_some()
                 {
                     accept_encounter_kill(
                         runtime,
@@ -2478,6 +2585,8 @@ pub fn record_creature_kill(
                             death_outfit_grant: None,
                             boss_achievements: None,
                             death_outfit: None,
+                            mummy_death,
+                            seasonal_boss,
                             world_change,
                             world_encounter,
                             prey_checkpoint,
@@ -2586,6 +2695,8 @@ pub fn record_creature_kill(
             // Only the actual lethal producer supplies the retained Instance clock.
             entry.activity_death = activity_death;
             entry.world_change = world_change;
+            entry.mummy_death = mummy_death;
+            entry.seasonal_boss = seasonal_boss;
             refuse(reason.as_str(), &creature);
             entry.prey_checkpoint = prey_checkpoint;
             accept_encounter_kill(runtime, sink.queue, sink.prey, entry, lethal_unix_micros);
@@ -2792,7 +2903,6 @@ pub fn record_creature_kill(
         }
         Some(ForgeDeath {
             kind,
-            roll: facts.occurrence[15],
             origin,
             recipients,
         })
@@ -2887,6 +2997,8 @@ pub fn record_creature_kill(
         None
     };
     let entry = PendingKillSettlement {
+        mummy_death,
+        seasonal_boss,
         world_change,
         world_encounter,
         boss_reward,
@@ -2996,7 +3108,10 @@ fn record_soulpit_kill(
     else {
         return;
     };
-    facts.died_at_unix_ms = u64::try_from(super::npc_trade_command::unix_ms_now()).unwrap_or(0);
+    facts.died_at_unix_ms = u64::try_from(
+        oteryn_gameplay_foundation::scheduled_events::current_unix_micros().div_euclid(1000),
+    )
+    .unwrap_or(0);
     let Ok(shares) = death.reward_damage_shares(target) else {
         return;
     };
@@ -3053,7 +3168,18 @@ fn accept_encounter_kill(
         }
     };
     if entry.soulpit_experience.is_none() {
-        super::grizzly_kills::capture(runtime, queue, &mut entry, lethal_unix_micros);
+        let room_source = states.and_then(|states| {
+            states
+                .encounter_phases
+                .room_source(runtime, entry.facts.death)
+        });
+        super::grizzly_kills::capture(
+            runtime,
+            queue,
+            &mut entry,
+            lethal_unix_micros,
+            room_source.as_deref(),
+        );
         super::quest_kill_objectives::capture(runtime, queue, states, &mut entry);
     }
     if matches!(
@@ -3093,7 +3219,17 @@ fn accept_encounter_kill(
 
     let target = entry.target;
     let creature = entry.creature.clone();
+    let sequence_death = entry
+        .grizzly
+        .as_ref()
+        .filter(|frozen| frozen.sequence_terminal)
+        .map(|_| entry.facts.death);
     let outcome = queue.append(entry);
+    if let (AppendOutcome::Full, Some(states), Some(death)) = (&outcome, states, sequence_death) {
+        states
+            .encounter_phases
+            .finish_sequence_death(target, death, false);
+    }
     match &outcome {
         AppendOutcome::Queued | AppendOutcome::Parked(_) => {
             // The pins become those of the held entries, at most KILLRW-RL-01, so this one
@@ -3724,6 +3860,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(entry) = taken.entry() else {
                 return Ok(self.kill_reward_deferred("missing_taken_entry", Some(core_head.0)));
             };
+            if !self
+                .settle_quest_encounter_death(entry.target, &entry.creature, entry.facts.corpse)
+                .await
+            {
+                taken.requeue();
+                return Ok(self.kill_reward_deferred("quest_encounter_death", Some(core_head.0)));
+            }
             let report = DurableKillSettle {
                 admission: self,
                 fence,
@@ -4264,7 +4407,43 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 no_progression: false,
             });
         }
-        if let Some((epoch, event)) = &entry.world_change {
+        if let Some(death) = &entry.seasonal_boss {
+            let (scope, generation) = {
+                let runtime = admission.runtime.lock().await;
+                if runtime.owner_fence().is_err()
+                    || runtime.binding().runtime_scope() != entry.facts.death.runtime_scope()
+                    || runtime.binding().scope_generation()
+                        != entry.facts.death.scope_ownership_generation()
+                {
+                    return Ok(SettleReport {
+                        verdict: SettleVerdict::Retry,
+                        no_progression: false,
+                    });
+                }
+                (
+                    runtime.binding().runtime_scope(),
+                    runtime.binding().scope_generation(),
+                )
+            };
+            if admission
+                .root
+                .credit_seasonal_boss(
+                    admission.character,
+                    admission.holder,
+                    scope,
+                    generation,
+                    death.clone(),
+                )
+                .await
+                .is_err()
+            {
+                return Ok(SettleReport {
+                    verdict: SettleVerdict::Retry,
+                    no_progression: false,
+                });
+            }
+        }
+        if entry.world_change.is_some() || entry.mummy_death.is_some() {
             let current = {
                 let runtime = admission.runtime.lock().await;
                 let digest = runtime.content_pin().server_artifact_digest();
@@ -4290,13 +4469,33 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     no_progression: false,
                 });
             };
-            match admission.root.credit_world_change_event(admission.character, admission.holder, scope, generation, *epoch, event.clone()).await {
+            if let Some(death) = entry.mummy_death
+                && admission
+                    .root
+                    .record_mummy_death(
+                        admission.character,
+                        admission.holder,
+                        scope,
+                        generation,
+                        death,
+                    )
+                    .await
+                    .is_err()
+            {
+                return Ok(SettleReport {
+                    verdict: SettleVerdict::Retry,
+                    no_progression: false,
+                });
+            }
+            if let Some((epoch, event)) = &entry.world_change {
+                match admission.root.credit_world_change_event(admission.character, admission.holder, scope, generation, *epoch, event.clone()).await {
                 Ok(crate::durability::world_event::changes::counters::CreditOutcome::Applied { .. } |
                    crate::durability::world_event::changes::counters::CreditOutcome::AlreadyApplied) => {},
                 Ok(crate::durability::world_event::changes::counters::CreditOutcome::Refused) => {
                     operator_event("world_change_credit_refused reason=stale_source_or_cycle");
                 },
                 Err(error) => return Err(error),
+            }
             }
         }
         if entry.soulpit_experience.is_some() {
@@ -4697,6 +4896,24 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     })
                     .cloned()
             });
+            use crate::durability::world_event::vintage;
+            if row.corpse_item.is_some()
+                && vintage::berry_drop_creature(&entry.creature)
+                && admission
+                    .root
+                    .vintage_berry_season(admission.world_id, admission.reset_epoch)
+                    .await
+                    .unwrap_or(false)
+                && let Some(item) = admission.reward_table().admitted_source_item(12252)
+            {
+                loot_table.entries.push(crate::combat::LootTableEntry {
+                    item: item.clone(),
+                    min_count: 1,
+                    max_count: 1,
+                    probability_ppm: Some(vintage::BERRY_DROP_PPM),
+                    details: Default::default(),
+                });
+            }
             apply_hunting_stamina_to_loot(&mut loot_table, live_stamina);
             if loot_table.entries.is_empty()
                 && let Some(bag) = &robbery_bag
@@ -4868,7 +5085,12 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         };
         if let Ok(outcome) = &outcome {
             admission
-                .analyser_loot(&permit, &entry, &outcome.rewards.committed_loot)
+                .analyser_loot(
+                    &permit,
+                    &entry,
+                    &outcome.rewards.committed_loot,
+                    matches!(outcome.rewards.loot, Ok(Some(_))),
+                )
                 .await;
             if !party_was_settled && let Ok(xp) = &outcome.rewards.xp {
                 let award = match xp {
@@ -5306,19 +5528,24 @@ mod party_loot_tests {
 
     #[test]
     fn party_kill_loot_notice_reaches_members() {
-        check_party_kill_loot(false);
+        check_party_kill_loot(false, true);
     }
 
     #[test]
     fn party_kill_loot_does_not_change_a_peers_personal_totals() {
-        check_party_kill_loot(true);
+        check_party_kill_loot(true, true);
+    }
+
+    #[test]
+    fn solo_kill_loot_notice_reaches_only_the_owner() {
+        check_party_kill_loot(false, false);
     }
 
     #[allow(
         clippy::expect_used,
         reason = "fixture and wire assertions name the failed step"
     )]
-    fn check_party_kill_loot(accounting: bool) {
+    fn check_party_kill_loot(accounting: bool, in_party: bool) {
         use crate::gameplay_transport::raid_notices::ServerMessageHub;
         use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
         let messages = ServerMessageHub::default();
@@ -5418,7 +5645,7 @@ mod party_loot_tests {
                 &receipts,
                 &index,
                 (&principal, creature),
-                Some((&messages, &party, None)),
+                Some((&messages, in_party.then_some(&party), None)),
                 &committed,
             )
         };
@@ -5457,13 +5684,17 @@ mod party_loot_tests {
         for (actor, session, _) in [member, other_member] {
             assert!(streams.next(actor, session, 1).is_none());
         }
+        let notified = if in_party {
+            vec![players[0], member, other_member]
+        } else {
+            vec![players[0]]
+        };
         for (_, session, _) in [players[0], member, other_member] {
-            assert_eq!(
-                messages.take(session, 1),
-                Some(ServerMessage::StatusText(format!(
-                    "Loot of {creature}: 1 {key}."
-                )))
-            );
+            let expected = notified
+                .iter()
+                .any(|player| player.1 == session)
+                .then(|| ServerMessage::StatusText(format!("Loot of {creature}: a gold coin.")));
+            assert_eq!(messages.take(session, 1), expected);
         }
         assert!(streams.next(outsider.0, outsider.1, 1).is_none());
         assert!(messages.take(outsider.1, 1).is_none());

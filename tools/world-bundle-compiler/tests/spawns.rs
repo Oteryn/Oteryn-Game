@@ -538,8 +538,9 @@ fn boss_spawn_world_points_reach_bundle_at_fixed_cells() -> TestResult {
     }
     // Includes Shard of Corruption from world-monster.xml:190614–190616 and the
     // Crystal 201189f8 Gorga, Clavius, Adlerauge, and Michael the Stalwart points.
-    // Includes the fixed Renegade Orc at (33059, 31299, 7).
-    assert_eq!(checked, 49);
+    // Includes the fixed Renegade Orc at (33059, 31299, 7) and the seven
+    // Inquisition seal bosses.
+    assert_eq!(checked, 56);
     Ok(())
 }
 

@@ -3,6 +3,7 @@ use super::*;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::{overlay::TilePos, view};
+use oteryn_gameplay_durability::durability::world_event::creature_cycle::HORSE_STATION;
 use oteryn_gameplay_quests::quest::capture_pickup::{
     OVERHUNTING_CAPTURE, OVERHUNTING_CREATURE, OVERHUNTING_TRAP,
 };
@@ -39,6 +40,7 @@ enum Reaction {
             >,
         >,
     ),
+    StableReturn,
     Starving,
 }
 
@@ -81,6 +83,13 @@ pub(super) fn prepare_step_in(
                 .companion_policy("oteryn:creature.crystal_wolf")
                 .ok(),
         ))
+    } else if stack
+        .entries
+        .iter()
+        .any(|entry| entry.facts.appearance_id == HORSE_STATION.return_appearance)
+        && runtime.matches_live_creature_identity(actor, HORSE_STATION.return_creature.as_bytes())
+    {
+        Some(Reaction::StableReturn)
     } else {
         // Crystal trap.lua:23-29: protection and stacked jaw traps suppress the callback.
         if stack
@@ -140,6 +149,12 @@ impl PreparedStepIn {
                     ) {
                         let _ = runtime.install_creature_policy(created, &policy.definition_key);
                     }
+                }
+            }
+            Some(Reaction::StableReturn) => {
+                if crate::creature_cycle::commit_return(runtime, HORSE_STATION, self.actor, self.at)
+                {
+                    map.facts.emit_movement_effect(self.position, 3);
                 }
             }
             Some(Reaction::Starving) => {

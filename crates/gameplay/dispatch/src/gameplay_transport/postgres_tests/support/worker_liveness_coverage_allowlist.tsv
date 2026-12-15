@@ -18,7 +18,7 @@ grizzly entry units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss
 grizzly return units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:47	Needs two return attempts and distinct successor placement receipts.
 market projection by	crates/gameplay/durability/src/durability/market/projection.rs:36	Reads a request-scoped market projection. Needs a composed pagination case.
 Platform stream transport	crates/gameplay/social/src/platform_streams.rs:771	Needs a scripted signed Platform stream spanning a refusal and a later page.
-produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:257	Builds a single Forge output plan. No separate queued consumer drives this function.
+produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:541	Builds a single Forge output plan. No separate queued consumer drives this function.
 publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:226	Needs two activity owners and a durable publication observer.
 read bazaar audit	crates/gameplay/durability/src/durability/bazaar/audit.rs:40	Needs two retained audit envelopes and a production acknowledgement consumer.
 read extra sources	crates/gameplay/durability/src/durability/highscore_snapshot.rs:619	Needs eligible and refused supplementary source records in one snapshot cut.
@@ -36,7 +36,7 @@ retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport
 return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:466	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:117	Needs two independently recoverable Characters under the node recovery locator.
 run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:739	Needs scripted clock ticks over two separately acknowledged raid firings.
-run source owner cycles	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:14	Needs mixed queued units with independent tick and progress observations.
+run source owner cycles	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:17	Needs mixed queued units with independent tick and progress observations.
 Store purchase answer recovery	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:365	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:32	Needs a peer that returns distinct terminal answers for two retained receipt publications.
 Store restore reconciliation	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:95	Needs a restored generation with two independently retained decisions.

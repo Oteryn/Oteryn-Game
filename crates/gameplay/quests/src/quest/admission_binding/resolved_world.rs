@@ -192,10 +192,16 @@ mod tests {
         }
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
-        // and train 5's World callbacks, including the Pocaro approach. The q115
-        // integration adds the callbacks of every merged lane on both branches.
+        // and train 5's World callbacks, including the Pocaro approach, plus the four
+        // Podzilla room actions, the four Sea Serpent and sixteen Spirithunters callbacks.
+        // Poacher Caves and the Oramond survey add two callbacks each,
+        // Wrath of the Emperor Payback adds its entrance, exit and lever,
+        // Liquid Black adds the seashell, the east shortcut and three stairs,
+        // the q115 integration 6 batch adds its own callbacks, and the
+        // Q115 Tinder Box Chyllfroest and Pits of Inferno and Dreamer riddle and Spirit Grounds callbacks.
+        // The q115 integration adds the callbacks of every merged lane on both branches.
         // The published registry also includes fourteen Yalahar mechanisms.
-        assert_eq!(base.len(), 1_947);
+        assert_eq!(base.len(), 2_246);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -204,10 +210,13 @@ mod tests {
         ] {
             assert!(base.iter().any(|callback| callback.key == key));
         }
-        // The authored bindings also admit train 9's two Temporal Tides lion statues.
-        assert_eq!(bindings.world_callbacks().count(), 140);
+        // The authored bindings also admit train 9's two Temporal Tides lion statues
+        // and the eleven Podzilla journey callbacks.
+        assert_eq!(bindings.world_callbacks().count(), 148);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 2_087);
+        // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
+        // twelve callbacks; the q115 integration 2 and 6 batches add their own.
+        assert_eq!(callbacks.len(), 2_394);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

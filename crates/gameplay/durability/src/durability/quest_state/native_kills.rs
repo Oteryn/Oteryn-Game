@@ -65,6 +65,7 @@ pub enum NativeDeathSource {
         position: (u16, u16, i8),
         hunt_at: Option<i64>,
         reset_spawn: Option<(u64, (i32, i32, i16))>,
+        spawn_cohort: Option<&'static str>,
     },
     RaidParty {
         party: Arc<crate::foundation::PartySnapshot>,
@@ -76,6 +77,11 @@ pub enum NativeDeathSource {
     PrepareReward(
         Arc<oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal>,
     ),
+    EncounterRoom {
+        source: super::source_deaths::SourceDeathContext,
+        callback: String,
+        death: crate::foundation::CreatureDeathOccurrenceKey,
+    },
     ArbazilothHard {
         source: super::source_deaths::SourceDeathContext,
         death: crate::foundation::CreatureDeathOccurrenceKey,
@@ -167,14 +173,21 @@ impl NativeQuestDeath {
                             && counter.outfit_reward.map(|reward| &reward.outfit) == source.outfit.as_ref()
                     }),
                 NativeDeathSource::InstanceBoss { .. } | NativeDeathSource::Party(_) | NativeDeathSource::PositionedParty { .. } => {
-                    let position = match &self.source {
-                        NativeDeathSource::PositionedParty { position, .. } => Some(*position),
-                        _ => None,
+                    use oteryn_gameplay_quests::quest::world_change_journals;
+                    let (position, spawn_cohort) = match &self.source {
+                        NativeDeathSource::PositionedParty { position, spawn_cohort, .. } => (Some(*position), *spawn_cohort),
+                        _ => (None, None),
                     };
-                    oteryn_gameplay_quests::quest::world_change_journals::admits_position(
-                        &self.transition,
-                        position,
-                    ) && oteryn_gameplay_quests::quest::native_kills::counter_for(
+                    world_change_journals::required_spawn_cohort(&self.transition) == spawn_cohort
+                    && spawn_cohort.is_none_or(|key| {
+                        position.is_some_and(|(x,y,floor)| {
+                            crate::durability::world_event::changes::counters::bindings()
+                                .is_ok_and(|bindings| bindings.cohort_credit(key, &self.creature,
+                                    (i32::from(x), i32::from(y), -i16::from(floor))).is_some())
+                        })
+                    })
+                    && world_change_journals::admits_position(&self.transition, position)
+                    && oteryn_gameplay_quests::quest::native_kills::counter_for(
                         catalogue,
                         &self.transition,
                     )
@@ -226,9 +239,16 @@ impl NativeQuestDeath {
                         && oteryn_gameplay_quests::quest::source_deaths::rule(&self.transition)
                             .is_some_and(|rule| {
                                 rule.matches_creature(&self.creature)
-                            && rule.creature
-                                != oteryn_gameplay_quests::quest::source_deaths::ARBAZILOTH_ENRAGED
+                                    && rule.encounter_source.is_none()
+                                    && rule.creature
+                                        != oteryn_gameplay_quests::quest::source_deaths::ARBAZILOTH_ENRAGED
                             })
+                }
+                NativeDeathSource::EncounterRoom { callback, .. } => {
+                    self.definition_hash.is_none()
+                        && oteryn_gameplay_quests::quest::source_deaths::rule(&self.transition)
+                            .is_some_and(|rule| rule.matches_creature(&self.creature)
+                                && rule.encounter_source.as_deref() == Some(callback.as_str()))
                 }
                 NativeDeathSource::PrepareReward(_) => self
                     .prepare_reward()
@@ -300,6 +320,7 @@ impl NativeQuestDeath {
             | NativeDeathSource::RaidParty { party: source, .. } => Some(source.as_ref()),
             NativeDeathSource::Source(_)
             | NativeDeathSource::PrepareReward(_)
+            | NativeDeathSource::EncounterRoom { .. }
             | NativeDeathSource::Encounter(_)
             | NativeDeathSource::ArbazilothHard { .. } => None,
         }
@@ -363,6 +384,7 @@ impl NativeQuestDeath {
                 position: (x, y, floor),
                 hunt_at,
                 reset_spawn,
+                spawn_cohort,
             } => {
                 super::grizzly::bind_party(binding, source)?;
                 let mut digest = Sha256::new()
@@ -372,6 +394,11 @@ impl NativeQuestDeath {
                     .chain_update(y.to_be_bytes())
                     .chain_update(floor.to_be_bytes());
                 if let Some(at) = hunt_at { digest.update(at.to_be_bytes()); }
+                let digest = if let Some(cohort) = spawn_cohort {
+                    digest.chain_update(cohort.as_bytes())
+                } else {
+                    digest
+                };
                 let digest = if let Some((epoch, (x, y, z))) = reset_spawn {
                     digest.chain_update(b"reset-spawn-v1")
                         .chain_update(epoch.to_be_bytes())
@@ -390,6 +417,15 @@ impl NativeQuestDeath {
                     .chain_update(b"quest-prepare-death-reward-v1")
                     .chain_update(seal.death_key().native_bytes())
                     .chain_update(seal.content_digest())
+                    .finalize();
+                binding[1..].copy_from_slice(&digest);
+            }
+            NativeDeathSource::EncounterRoom { source, callback, death } => {
+                source.bind(binding);
+                let digest = Sha256::new().chain_update(*binding)
+                    .chain_update(b"quest-encounter-room-death-v1")
+                    .chain_update(death.native_bytes())
+                    .chain_update(callback.as_bytes())
                     .finalize();
                 binding[1..].copy_from_slice(&digest);
             }
@@ -466,6 +502,15 @@ impl NativeQuestDeath {
                             && rule.includes(player.source_position)
                     })
                 }));
+        }
+        if let NativeDeathSource::EncounterRoom { source, death, .. } = &self.source {
+            if !self.permits_scope(&fence)
+                || death.runtime_scope() != fence.runtime_scope
+                || death.scope_ownership_generation() != fence.scope_ownership_generation
+            {
+                return Ok(false);
+            }
+            return source.admit(tx, fence, self).await;
         }
         if let NativeDeathSource::Source(source) = &self.source {
             return source.admit(tx, fence, self).await;

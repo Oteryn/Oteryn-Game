@@ -102,7 +102,8 @@ pub(super) async fn prepare_channel(
         .map(|checked| {
             let checked = daily_world_changes::bind_layers(checked, &daily)
                 .map_err(BootError::WorldBundle)?;
-            let checked = daily_world_changes::prepare_map(checked, material.world, &daily);
+            let checked = daily_world_changes::prepare_map(checked, material.world, &daily)
+                .map_err(BootError::WorldBundle)?;
             boot_bundle_world(checked, material.world, material.channel, gameplay)
         })
         .transpose()?;
@@ -380,14 +381,9 @@ pub(super) async fn prepare_channel(
     boot_report::start(Step::Npcs);
     let placed_npcs = bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
     if daily.world_counters {
-        let cycles = oteryn_gameplay_world_change::counter::CounterKind::ALL
-            .into_iter()
-            .map(|kind| {
-                (
-                    kind.key().to_owned(),
-                    daily.counter_generations[kind.index()],
-                )
-            })
+        let cycles = daily
+            .counter_cycles()
+            .map(|(key, generation)| (key.to_owned(), generation))
             .collect();
         channel_runtime
             .install_world_change_cycles(daily.reset_epoch, cycles)
@@ -459,7 +455,14 @@ pub(super) async fn prepare_channel(
     boot_report::start(Step::Spawns);
     boot_report::start(Step::Monsters);
     let (spawned_monsters, spawn_windows) = match &bundle {
-        Some(world) => match realize_bundle_spawns(&mut channel_runtime, world, signalled).await? {
+        Some(world) => match realize_bundle_spawns(
+            &mut channel_runtime,
+            world,
+            daily.thornfire_stage,
+            signalled,
+        )
+        .await?
+        {
             Some(realized) => realized,
             None => {
                 stopped_before_ready();
@@ -483,8 +486,12 @@ pub(super) async fn prepare_channel(
         .await?;
     }
     boot_report::loaded(Step::Monsters, spawned_monsters);
-    crate::node::raid_scheduler::world_changes::project(&mut channel_runtime, &daily)
-        .map_err(|_| BootError::Readiness("world change spawn projection"))?;
+    crate::node::raid_scheduler::world_changes::project(
+        &mut channel_runtime,
+        &daily,
+        Default::default(),
+    )
+    .map_err(|_| BootError::Readiness("world change spawn projection"))?;
     boot_report::loaded(
         Step::WorldChanges,
         [
@@ -540,28 +547,36 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
         reset_epoch: 0,
         encounters: 0,
+        nomads: None,
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",
         nightmare_isles: "nightmare_isle/ankrahmun-north",
+        spirit_grounds: None,
         thawing: false,
         their_masters_voice: false,
         oriental_trader: None,
         grimvale_full_moon: false,
         flower_month: false,
         down_the_drain: None,
+        seasonal_hatch_date: None,
         stampede: false,
         noodles_anchor: None,
         dog_lady: false,
         noodles_state: None,
+        lake_state: Default::default(),
         fire_from_the_earth: false,
         river_flowing: None,
         world_counters: false,
         lumberjack: false,
-        counter_stages: [0; 9],
-        counter_generations: [0; 9],
-        counter_quest_occurrences: [0; 9],
-        counter_progress: [[0; 3]; 9],
+        thornfire_stage: 0,
+        poacher_caves: false,
+        counter_stages: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_generations: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_quest_occurrences: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_progress: [[0; 3]; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         shared_used_sources_mask: 0,
+        lightbearer_active: false,
+        lightbearer_reward_until_ms: 0,
     }
 }
 pub(super) fn timed_npc_spawns(

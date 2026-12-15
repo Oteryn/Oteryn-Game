@@ -50,6 +50,28 @@ impl ChatLimiter {
         self.0.is_muted(now)
     }
 
+    pub fn restore_mute(
+        &mut self,
+        now: SemanticTimeMicros,
+        db_now: u64,
+        offences: Vec<u64>,
+        until: Option<u64>,
+    ) {
+        self.0.restore_mute(now, db_now, offences, until);
+    }
+
+    pub fn mute_deadline(&self) -> Option<u64> {
+        self.0.mute_deadline()
+    }
+
+    pub fn mute_wait_seconds(&self, now: SemanticTimeMicros) -> Option<u32> {
+        self.0.mute_wait_seconds(now)
+    }
+
+    pub fn offence_times(&self) -> impl Iterator<Item = u64> + '_ {
+        self.0.offence_times()
+    }
+
     /// Apply the pure pre-gate before taking the Channel lock.
     pub fn pre_gate(
         &mut self,

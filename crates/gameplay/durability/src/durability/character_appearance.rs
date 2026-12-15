@@ -176,7 +176,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: super::item_transfer::CurrentCharacterItemFence,
         death: oteryn_gameplay_entities::CreatureDeathOccurrenceKey,
-        grant: QuestOutfitGrant,
+        grant: QuestOutfitGrant<'static>,
     ) -> Result<bool, AppearanceWriteError> {
         if death.runtime_scope() != fence.runtime_scope
             || death.scope_ownership_generation() != fence.scope_ownership_generation

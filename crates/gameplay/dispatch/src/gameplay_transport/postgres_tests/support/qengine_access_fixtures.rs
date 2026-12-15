@@ -693,6 +693,9 @@ async fn wardrobe(
         .clone()
         .ok_or("wardrobe outfit")?;
     let seed = RewardCallback {
+        weekday: None,
+        mint_decay: None,
+        fragile_on_drop: false,
         blessing_purchase: None,
         blessing_turn_in: None,
         msg_contains: false,
@@ -713,6 +716,7 @@ async fn wardrobe(
         magic_effects: vec![],
         carried_item: None,
         carried_exchange: false,
+        requires_raid_reset: None,
         requires_completed_quests: vec![],
         carried_target: None,
         peer_requires: None,

@@ -66,11 +66,11 @@ pub enum CrystalDeathApplied {
 #[derive(Clone, Debug)]
 pub struct DeathOutfitGrant {
     death: oteryn_gameplay_entities::CreatureDeathOccurrenceKey,
-    outfit: QuestOutfitGrant,
+    outfit: QuestOutfitGrant<'static>,
     recipients: Vec<(CharacterId, GameSessionId, u64)>,
 }
 
-fn death_outfit(creature: &[u8]) -> Option<QuestOutfitGrant> {
+fn death_outfit(creature: &[u8]) -> Option<QuestOutfitGrant<'static>> {
     match creature {
         b"oteryn:creature.lord_retro" => Some(QuestOutfitGrant::FormalDress),
         _ => None,
@@ -1093,6 +1093,7 @@ mod herald_actual_source_tests {
         let mut copy = QuestStateCopy::default();
         assert!(copy.apply(&CommittedQuestTransition {
             hoard_reward: None,
+            reward_roll: None,
             character_id: character,
             cause: QuestCause::Command(CommandRef::new(session, CommandId::new(1)?)),
             transition_key: start.into(),

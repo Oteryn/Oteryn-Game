@@ -613,6 +613,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.chat_open(session).await
     }
 
+    fn chat_relay_wake(
+        &self,
+        session: GameSessionId,
+    ) -> Option<std::sync::Arc<tokio::sync::Notify>> {
+        self.states.chat.relay_wake(session)
+    }
+
     async fn prepare_snapshot_chat(
         &self,
         actor: ExactActorRef,
@@ -744,7 +751,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Option<oteryn_protocol_oteryn::chat::private_channel::ChatChannelList> {
-        self.private_channel_list(admitted).await
+        // List metadata can be retried on the chat tick if the World lock is busy.
+        self.root
+            .with_periodic_lock_budget(self.private_channel_list(admitted))
+            .await
     }
 
     async fn chat_channel_list_extended_bound(
@@ -757,7 +767,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         )>,
         Vec<oteryn_protocol_oteryn::chat::line_extended::ChannelNotice>,
     ) {
-        self.private_channel_list_extended(admitted).await
+        self.root
+            .with_periodic_lock_budget(self.private_channel_list_extended(admitted))
+            .await
     }
 
     async fn chat_private_echo(
@@ -954,7 +966,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Option<Vec<crate::durability::world_party::MembershipNotice>> {
         let fence = {
-            let Ok(runtime) = self.runtime.try_lock() else {
+            let Ok(runtime) =
+                tokio::time::timeout(Duration::from_millis(100), self.runtime.lock()).await
+            else {
                 return None;
             };
             party_command::party_notice_fence(&admitted, &runtime)
@@ -962,15 +976,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         let Some((fence, house)) = fence else {
             return Some(Vec::new());
         };
-        self.root
-            .with_periodic_lock_budget(self.root.take_party_membership_notices(
-                self.character,
-                self.holder,
-                fence,
-                house,
-            ))
-            .await
-            .ok()
+        let drain = || {
+            self.root
+                .with_periodic_lock_budget(self.root.take_party_membership_notices(
+                    self.character,
+                    self.holder,
+                    fence,
+                    house.clone(),
+                ))
+        };
+        match DurabilityRoot::with_background_holder(drain()).await {
+            // A refused checkout leaves the mailbox intact. Let each waiting peer
+            // take a bounded foreground turn instead of racing the next background tick.
+            Err(error) if error.is_holder_unavailable() => {
+                AdmissionRetryBudget::for_command(self.root)
+                    .retry_durability("party_membership_notices", drain)
+                    .await
+                    .ok()
+            }
+            result => result.ok(),
+        }
     }
 
     fn server_save_countdown(
@@ -1153,6 +1178,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
     ) -> Option<item_view::InventoryItems> {
         item_ref_admission::observe_character_inventory(self, game_session_id).await
+    }
+
+    async fn observe_join_inventory(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        view: &item_view::SessionItemView,
+    ) -> Option<item_view::InventoryItems> {
+        item_ref_admission::observe_join_inventory(self, actor, admitted, view).await
     }
 
     async fn observe_character_equipment(

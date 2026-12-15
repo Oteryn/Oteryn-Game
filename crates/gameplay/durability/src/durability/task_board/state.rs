@@ -132,6 +132,8 @@ pub(super) fn cause_key(cause: QuestCause) -> (&'static str, [u8; 16], u64) {
         QuestCause::CreatureDeath(id) => ("creature_death", *id.as_bytes(), 0),
         QuestCause::SourceThink(id) => ("source_think", *id.as_bytes(), 0),
         QuestCause::SourceStep(id) => ("source_step", *id.as_bytes(), 0),
+        QuestCause::MonsterStep(id) => ("monster_step", *id.as_bytes(), 0),
+        QuestCause::GroundAdd(id) => ("ground_add", id, 0),
         QuestCause::Command(command) => (
             "command",
             *command.game_session_id().as_bytes(),
@@ -427,6 +429,7 @@ pub(super) async fn advance(
         .bind(committed.to_string()).bind(cause.as_slice()).bind(ordinal.to_string()).execute(&mut **tx).await?;
     Ok(CommittedQuestTransition {
         hoard_reward: None,
+        reward_roll: None,
         character_id: fence.character_id,
         cause: quest_cause,
         transition_key: transition_key.to_owned(),

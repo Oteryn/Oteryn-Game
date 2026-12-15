@@ -77,11 +77,17 @@ fn pinned_server_save_calendar_selects_daily_gate_variants_and_keeps_closed_retu
             "epoch {epoch}"
         );
         assert_eq!(changes.exit_layers(), [fury_return], "epoch {epoch}");
-        let active = if fury_open {
+        let mut active = if fury_open {
             vec![fury_return, nightmare]
         } else {
             vec![nightmare]
         };
+        // Spirit Grounds opens one rotating passage on every committed reset.
+        let spirit = changes
+            .spirit_grounds_binding()
+            .map(|(_, gate, _)| gate.layer.as_str());
+        assert!(spirit.is_some(), "epoch {epoch}: spirit grounds passage");
+        active.extend(spirit);
         assert_eq!(changes.layers(), active, "epoch {epoch}");
     }
 }

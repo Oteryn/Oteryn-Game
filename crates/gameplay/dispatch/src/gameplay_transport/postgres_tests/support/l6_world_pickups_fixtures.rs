@@ -13,7 +13,7 @@ mod world;
 
 pub(super) use world::{
     ExpectedTeleport, ExpectedTile, NativeCrop, native_crop, native_scene,
-    native_scene_with_appearances, small_ruby,
+    native_scene_with_appearances, native_scene_with_tile_edit, small_ruby,
 };
 
 #[path = "l6_world_pickups/reset.rs"]

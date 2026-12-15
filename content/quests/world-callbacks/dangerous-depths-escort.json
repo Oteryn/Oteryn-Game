@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "escorts": [
+    {
+      "creature": "oteryn:creature.gnome_pack_crawler",
+      "action": 57242,
+      "appearance": 15047,
+      "positions": [
+        {
+          "x": 33863,
+          "y": 32175,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32176,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32177,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32178,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32179,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32180,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32181,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32182,
+          "floor": -14
+        }
+      ],
+      "transition": "oteryn:quest-transition/quest/u11_50/dangerous_depths/gnomes/crawlers_count/movement_1",
+      "stage_track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+      "stage": 2,
+      "radius": 5,
+      "effect": 3,
+      "notice": "Your escort has end.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3539-3551",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_gnomes_ordnance_end.lua:3-65"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.lost_gnome",
+      "action": 57242,
+      "appearance": 15047,
+      "positions": [
+        {
+          "x": 33863,
+          "y": 32175,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32176,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32177,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32178,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32179,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32180,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32181,
+          "floor": -14
+        },
+        {
+          "x": 33863,
+          "y": 32182,
+          "floor": -14
+        }
+      ],
+      "transition": "oteryn:quest-transition/quest/u11_50/dangerous_depths/gnomes/gnomes_count/movement_1",
+      "stage_track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+      "stage": 2,
+      "radius": 5,
+      "effect": 3,
+      "notice": "Your escort has end.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3539-3551",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_gnomes_ordnance_end.lua:3-65"
+      ]
+    }
+  ]
+}

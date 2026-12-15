@@ -6,6 +6,8 @@ use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::content::{ActiveGeneration, NativeEntryMovementCells};
 use crate::map::boot::{BundleCollisionIndexExt, BundleMap};
 
+const ROOKGAARD_SUBAREA: u32 = 317;
+
 pub(in crate::gameplay_transport) struct AdmittedArea {
     pub digest: [u8; 32],
     pub pool: Vec<Point>,
@@ -95,7 +97,10 @@ fn admit_source(
         .collect();
     let mut pool = Vec::with_capacity(sampling.pool_limit);
     let mut visible = Vec::with_capacity(sampling.generated_count);
-    'candidates: for run in table.runs.iter().filter(|run| run.subarea == subarea) {
+    // Crystal 201189f8 restricts Rookgaard POIs to z=7 and z=8. Bundle floors negate z.
+    'candidates: for run in table.runs.iter().filter(|run| {
+        run.subarea == subarea && (subarea != ROOKGAARD_SUBAREA || matches!(run.floor, -8 | -7))
+    }) {
         for x in run.begin..run.end {
             let point = Point {
                 x: i32::from(x),

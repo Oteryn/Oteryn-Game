@@ -342,17 +342,26 @@ async fn read_definition(
         let Some(pin) = origin_pin else {
             return Ok(None);
         };
-        sqlx::query("SELECT boss_key,boss_creature_key,content_revision,room_template_key,template_revision,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,after_kill_seconds,lever_positions,entry_positions,exit_position,boss_position FROM game_boss_room_publications WHERE world_id=encode($1,'hex')::uuid AND boss_key=$2 AND content_revision=$3 AND origin_frame_digest=$4 AND origin_map_digest=$5 AND server_artifact_digest=$6 AND enabled FOR SHARE")
+        sqlx::query("SELECT boss_key,boss_creature_key,content_revision,room_template_key,template_revision,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,after_kill_seconds,lever_positions,entry_positions,exit_position,boss_position FROM game_boss_room_publication_read_locked(encode($1,'hex')::uuid,$2,$3,$4,$5,$6)")
             .bind(world.as_bytes().as_slice()).bind(key).bind(content_revision)
             .bind(pin.coordinate_frame_digest.as_slice()).bind(pin.map_revision_digest.as_slice())
             .bind(pin.server_artifact_digest.as_slice()).fetch_optional(&mut **tx).await?
     } else {
-        sqlx::query("SELECT boss_key,boss_creature_key,content_revision,room_template_key,template_revision,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,after_kill_seconds,lever_positions,entry_positions,exit_position,boss_position FROM game_boss_room_catalogue c WHERE boss_key=$1 AND enabled AND NOT EXISTS(SELECT 1 FROM game_boss_room_publications p WHERE p.boss_key=c.boss_key) FOR SHARE")
+        sqlx::query("SELECT boss_key,boss_creature_key,content_revision,room_template_key,template_revision,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,after_kill_seconds,lever_positions,entry_positions,exit_position,boss_position FROM game_boss_room_catalogue_read_locked($1,true)")
             .bind(key).fetch_optional(&mut **tx).await?
     };
     let Some(row) = row else {
         return Ok(None);
     };
+    let creature_key: String = row.try_get("boss_creature_key")?;
+    // W16: the generic room row cannot certify the first fight's lever,
+    // cannon and portal bindings or its per-character quest predicate.
+    // Refuse here for both the lever preview and the transactional admission.
+    if key == "oteryn:boss.mimar_haffar"
+        || creature_key == oteryn_gameplay_entities::carrier::mimar::BOSS
+    {
+        return Ok(None);
+    }
     let Some(template_revision) = row.try_get::<Option<String>, _>("template_revision")? else {
         return Ok(None);
     };
@@ -394,7 +403,7 @@ async fn read_definition(
     };
     Ok(Some(BossRoomDefinition {
         boss_key: row.try_get("boss_key")?,
-        boss_creature_key: row.try_get("boss_creature_key")?,
+        boss_creature_key: creature_key,
         content_revision: row.try_get("content_revision")?,
         room_template_key: row.try_get("room_template_key")?,
         template_revision,

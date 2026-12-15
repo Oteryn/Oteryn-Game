@@ -37,8 +37,12 @@ fn source_room_credit_and_damage_map_credit_are_distinct_and_floor_exact() -> Re
             Some(rule.quest.as_str())
         );
         if let Some([x1, y1, x2, y2, z]) = rule.room {
-            assert!(rule.recipient([x1, y1, z], false));
-            assert!(rule.recipient([x2, y2, z], false));
+            let dealt = rule.requires_damage;
+            assert!(rule.recipient([x1, y1, z], dealt));
+            assert!(rule.recipient([x2, y2, z], dealt));
+            if rule.requires_damage {
+                assert!(!rule.recipient([x1, y1, z], false));
+            }
             assert!(!rule.recipient([x1 - 1, y1, z], true));
             assert!(!rule.recipient([x1, y1, z + 1], true));
         } else if rule.top_damage_party {

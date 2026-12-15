@@ -93,6 +93,38 @@ fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
 }
 
 #[test]
+fn character_info_applies_replies_with_unknown_titles() -> Result<(), Error> {
+    let mut panel = Panel::default();
+    panel.fields[2] = "01020304-0506-7008-800a-0b0c0d0e0f01".into();
+    let known = wire::CharacterTitle::AdeptArmorer;
+    let unknown = u8::MAX;
+    for intent in [Intent::Query, Intent::Visible, Intent::Look] {
+        for (selected, name) in [
+            (0, "None"),
+            (known.id(), known.name()),
+            (unknown, "Unknown title"),
+        ] {
+            let command = pend(&mut panel, intent)?;
+            let bytes = reply(
+                [37, 120_500, 4, 6, 12, 3, 1, 0],
+                0,
+                0,
+                &[known.id(), unknown],
+                selected,
+            );
+            apply(&mut panel, &command, &result(CommandStatus::Accepted, &bytes));
+            assert_eq!(panel.feedback, "Character information updated");
+            assert!(panel.summary.contains("Level 37"));
+            assert!(panel.summary.ends_with(&format!("Titles: Adept Armorer\r\nSelected: {name}")));
+        }
+    }
+    let own = panel.own_titles.ok_or("self query title state")?;
+    assert_eq!(own.earned, [known]);
+    assert_eq!(own.selected, None);
+    Ok(())
+}
+
+#[test]
 fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let captured = captured()?;
     let e = captured.expected.as_str();

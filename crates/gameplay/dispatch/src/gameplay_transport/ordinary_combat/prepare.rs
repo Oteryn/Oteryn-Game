@@ -3,12 +3,10 @@ use super::*;
 use oteryn_gameplay_spell_rules::dispatch_plans::cast_legality::reach_refusal;
 
 struct SpatialPhase {
-    position: MovementPositionSnapshot,
+    direction_available: bool,
     caster_position: TilePosition,
     origin: TilePosition,
     facing: Direction,
-    /// WU26-14: the direction comes from the aim, so it is available without a facing.
-    aimed: bool,
     bindings: Vec<LiveActorBinding>,
     chain_creatures: Vec<ChainCreature>,
     sight_origin: TilePosition,
@@ -66,11 +64,8 @@ pub(in crate::gameplay_transport) fn aimed_origin(
     facing: Option<Direction>,
     point: Option<TilePosition>,
 ) -> Result<(TilePosition, Direction), SpellCastDisposition> {
-    let d = point
-        .and_then(|p| plans::aimed_cardinal(plan_position(caster), plan_position(p)))
-        .map(cast_direction)
-        .or(facing)
-        .ok_or(SpellCastDisposition::TargetRequired)?;
+    let aim = point.and_then(|p| plans::aimed_cardinal(plan_position(caster), plan_position(p)));
+    let d = cast_direction(plans::player_spell_direction(aim, facing.map(delta)));
     let (dx, dy) = delta(d);
     Ok((offset(caster, dx, dy)?, d))
 }
@@ -334,6 +329,7 @@ pub(super) async fn prepare_inner(
         actor,
         attack_target,
         &roster,
+        &creatures,
         states,
         now,
         cast_origin_tile,
@@ -395,7 +391,13 @@ pub(super) async fn prepare_inner(
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
-        item_spell_leech: item_spell_augments::leech(owned, spell, &before, now),
+        item_spell_leech: item_spell_augments::leech(
+            owned,
+            spell,
+            &before,
+            now,
+            item_spell_augments::world_event_leech(runtime),
+        ),
         corpse_companion: None,
         direct_companion: None,
         field_policy_revision: None,
@@ -438,6 +440,7 @@ async fn prepare_spatial(
         MovementPositionSnapshot,
         Option<GameSessionId>,
     )],
+    creatures: &[crate::foundation::CompanionSnapshot],
     states: &ChannelSpellStates,
     now: SemanticTimeMicros,
     cast_origin_tile: Option<TileFlags>,
@@ -513,7 +516,7 @@ async fn prepare_spatial(
             let d = position
                 .facing()
                 .map(direction)
-                .ok_or(SpellCastDisposition::TargetRequired)?;
+                .unwrap_or(cast_direction(plans::DEFAULT_PLAYER_SPELL_DIRECTION));
             let (dx, dy) = delta(d);
             offset(caster_position, dx, dy)?
         }
@@ -535,18 +538,41 @@ async fn prepare_spatial(
     } else {
         position.facing().map(direction)
     };
-    let facing = facing.unwrap_or(Direction::North);
+    let direction_available = directional || position.facing().is_some() || aimed.is_some();
+    let facing = facing.unwrap_or(if directional {
+        cast_direction(plans::DEFAULT_PLAYER_SPELL_DIRECTION)
+    } else {
+        Direction::North
+    });
     let mut candidates = BTreeSet::from([caster_position, origin]);
     for a in &profile.dependencies.abilities {
         candidates.extend(geometry(a, origin, facing)?);
     }
+    // A non-chain rune only acts on its authored footprint. An unrelated
+    // creature's tile and sight path cannot qualify or veto this cast.
+    let rune_footprint =
+        matches!(spell.carrier, crate::spell::Carrier::Rune { .. }) && spell.chain.is_none();
+    // A direct cast with no held target can fall back to an occupant of the
+    // caster's front tile, including when its explicit position has no target.
+    let fallback_front = (spell.target_or_direction
+        && !spell.self_target
+        && attack_target_actor.is_none()
+        && profile
+            .dependencies
+            .abilities
+            .iter()
+            .any(|ability| ability.area.is_none()))
+    .then(|| caster_front(caster_position, position.facing()))
+    .transpose()?;
     let mut bindings = Vec::new();
     let mut chain_creatures = Vec::new();
+    let mut chain_tiles = BTreeSet::new();
     for (a, p, _) in roster {
         let p = tile(p.position());
         if p.floor != caster_position.floor
             || p.x.abs_diff(caster_position.x) > MAX_SIGHT_DISTANCE
             || p.y.abs_diff(caster_position.y) > MAX_SIGHT_DISTANCE
+            || (rune_footprint && !candidates.contains(&p) && attack_target_tile != Some(p))
         {
             continue;
         }
@@ -568,15 +594,13 @@ async fn prepare_spatial(
             actor: atom,
             position: p,
         });
-        candidates.insert(p);
-        if spell.chain.is_some() {
-            for dx in -9..=9 {
-                for dy in -9..=9 {
-                    candidates.insert(offset(p, dx, dy)?);
-                }
-            }
+        plans::add_chain_search_tiles(&mut chain_tiles, plan_position(p), spell.chain.is_some())
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        if Some(p) == fallback_front {
+            candidates.insert(p);
         }
     }
+    candidates.extend(chain_tiles.into_iter().map(cast_position));
     if bindings.len() > crate::spell::combat_batch::MAX_EFFECTS {
         return reject();
     }
@@ -600,31 +624,55 @@ async fn prepare_spatial(
         );
         candidates.insert(target);
     }
-    if spell.chain.is_some() {
-        for a in chain_creatures
+    let mut visual_tiles = BTreeSet::new();
+    let explicit_chain_target = match intent.target {
+        SpellTarget::AttackTarget => attack_target_tile,
+        SpellTarget::Position(_) => Some(origin),
+        _ => None,
+    }
+    .filter(|_| spell.takes_target());
+    if let Some(chain) = spell
+        .chain
+        .as_ref()
+        .filter(|_| spell.chains(explicit_chain_target.is_some()))
+    {
+        // Aggressive chains use the same creature admission as the target phase.
+        let eligible = creatures
             .iter()
-            .chain(std::iter::once(&ChainCreature {
-                id: u64::from(actor.actor_local_id()),
-                actor: String::new(),
-                position: caster_position,
-            }))
-        {
-            for c in &chain_creatures {
-                if a.position.x.abs_diff(c.position.x) <= 9
-                    && a.position.y.abs_diff(c.position.y) <= 9
-                {
-                    paths.insert(
-                        (a.position, c.position),
-                        sight_steps(a.position, c.position)?,
-                    );
-                }
-            }
+            .filter(|c| c.health > 0 && c.state.master.is_none() && c.state.policy.flags.attackable)
+            .map(|c| u64::from(c.actor.actor_local_id()))
+            .collect::<BTreeSet<_>>();
+        let caster_id = u64::from(actor.actor_local_id());
+        let possible = chain_creatures
+            .iter()
+            .filter(|c| c.id != caster_id && (!spell.aggressive || eligible.contains(&c.id)))
+            .map(|c| plan_position(c.position))
+            .collect();
+        let explicit = explicit_chain_target.map(|p| {
+            (
+                plan_position(p),
+                spell.range_tiles.unwrap_or(chain.initial_range_tiles),
+            )
+        });
+        let search = plans::ordinary_chain_search(
+            Some(chain),
+            plan_position(caster_position),
+            explicit,
+            possible,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+        candidates.extend(search.tiles.into_iter().map(cast_position));
+        visual_tiles.extend(search.visual_tiles.into_iter().map(cast_position));
+        for (from, to) in search.sight {
+            let (from, to) = (cast_position(from), cast_position(to));
+            paths.insert((from, to), sight_steps(from, to)?);
         }
     }
     for steps in paths.values() {
         candidates.extend(steps.iter().map(|(p, _)| *p));
     }
-    if candidates.len() > MAX_WORLD_TILES {
+    visual_tiles.retain(|position| !candidates.contains(position));
+    if candidates.len() + visual_tiles.len() > MAX_WORLD_TILES {
         return reject();
     }
     #[cfg(test)]
@@ -656,11 +704,10 @@ async fn prepare_spatial(
         })
         .collect::<BTreeSet<_>>();
     Ok(SpatialPhase {
-        position,
+        direction_available,
         caster_position,
         origin,
         facing,
-        aimed: aimed.is_some(),
         bindings,
         chain_creatures,
         sight_origin,
@@ -693,11 +740,10 @@ async fn qualify_targets(
     now: SemanticTimeMicros,
 ) -> Result<TargetPhase, SpellCastDisposition> {
     let SpatialPhase {
-        position,
+        direction_available,
         caster_position,
         origin,
         facing,
-        aimed,
         bindings,
         chain_creatures,
         sight_origin,
@@ -870,7 +916,7 @@ async fn qualify_targets(
         line_of_sight_clear: Some(
             caster_position == origin || sight.contains(&(caster_position, origin)),
         ),
-        direction_available: position.facing().is_some() || aimed,
+        direction_available,
         wheel_unlocked: None,
         in_protection_zone: caster_protection,
         target_tile_solid: tiles.get(&origin).map(|t| t.solid),

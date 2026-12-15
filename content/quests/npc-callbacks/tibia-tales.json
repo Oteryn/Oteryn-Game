@@ -223,6 +223,17 @@
     },
     {
       "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_1/tibia_tales/against_the_spider_cult",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/daniel_steelsoul.lua:67-75,175-182"
+      ]
+    },
+    {
+      "writable": true,
       "key": "oteryn:quest-progress/quest/u8_1/to_outfox_afox_quest/mining_helmet",
       "quest": "oteryn:quest.tibia_tales",
       "initial": 0,
@@ -230,6 +241,116 @@
       "max": 1,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:2582-2589:sha256:7c3ac1280196923e0bf5ca6f2ea932c19065bb9ac22d1559150a184f3cf06df4"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_7/jack_future_quest/furniture01",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/construction_kits.lua:60-114"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_7/jack_future_quest/furniture02",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/construction_kits.lua:60-114"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_7/jack_future_quest/furniture03",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/construction_kits.lua:60-114"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_7/jack_future_quest/furniture04",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/construction_kits.lua:60-114"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_7/jack_future_quest/furniture05",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/construction_kits.lua:60-114"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_7/jack_future_quest/last_mission_state",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jack.lua:103-150"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_7/jack_future_quest/mother",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mother_of_jack.lua:70-94"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:167-194,286-340"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_7/jack_future_quest/sister",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sister_of_jack.lua:70-100"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_7/jack_future_quest/statue",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jack.lua:154-162"
       ]
     }
   ],
@@ -698,6 +819,415 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/tibia-tales/jack-accept",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 29,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/default_start",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "Ask Jack about me and see what he remembers."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:305-313"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "minimum": 10,
+          "maximum": 10
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-family-task",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 32,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "Tell his mother and sister what happened."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:325-332"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-final-no",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "no"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/last_mission_state",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "I appreciate that you told me the truth."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jack.lua:111-126"
+      ],
+      "achievement": "oteryn:achievement/truth_be_told"
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-final-yes",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/last_mission_state",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "I think I will go talk to Spectulus."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jack.lua:137-150"
+      ],
+      "achievement": "oteryn:achievement/you_don_t_know_jack"
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-first-talk",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "I think you have the wrong man."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jack.lua:123-139"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-furniture-talk",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "spectulus"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "I have always lived here with my family. I am staying here."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jack.lua:95-110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-furniture-task",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 31,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "Set up a red chair, globe, telescope, rocking horse and large amphora where Jack lives."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:314-324"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-hobby",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "hobby",
+        "hobbies"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/statue",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "I sculpt statues. That one in the corner is my finest work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jack.lua:154-162"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-hobby-task",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 33,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "Find out what keeps him there. Ask him about his hobbies."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:334-341"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-mother",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.mother_of_jack",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/mother",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "He owes me an explanation about his work at the Academy."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mother_of_jack.lua:69-94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-report",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "I found a letter from my actual assistant. The man you met is someone else. Thank you for your help."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:182-195"
+      ],
+      "experience": 6000
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-sister",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.sister_of_jack",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/sister",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "I am going to tell Mother."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sister_of_jack.lua:70-100"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/mother",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/jack-statue-talk",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "hi",
+        "hello"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "reply": [
+        "You destroyed my sculpture. Fine. Tell Spectulus I will see him."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jack.lua:66-76"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/tibia-tales/outfox-accept",
       "quest": "oteryn:quest.tibia_tales",
       "npc": "oteryn:npc.budrik",
@@ -736,6 +1266,72 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/budrik.lua:99-106:sha256:0bad10f01b039dfb0a8f0460b36a0429c1eb498cb504b378ef4aaba005056aa5"
+      ]
+    },
+    {
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.daniel_steelsoul",
+      "next_topic": 0,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/daniel_steelsoul.lua:67-75,175-182"
+      ],
+      "key": "oteryn:quest-reward/tibia-tales/spider-cult-accept",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "give": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/against_the_spider_cult",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/default_start",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "reply": [
+        "Head to the orc lair southwest of Edron and destroy the spider eggs."
+      ]
+    },
+    {
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.daniel_steelsoul",
+      "next_topic": 0,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/daniel_steelsoul.lua:67-75,175-182"
+      ],
+      "key": "oteryn:quest-reward/tibia-tales/spider-cult-report",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "give": {
+        "item": "oteryn:item.tibia.i814",
+        "count": 1
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/against_the_spider_cult",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "reply": [
+        "You destroyed the eggs. Here is the reward I promised."
       ]
     }
   ]

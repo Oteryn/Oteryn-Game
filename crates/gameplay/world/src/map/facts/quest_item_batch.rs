@@ -12,6 +12,17 @@ pub struct QuestMapItemMove {
     pub appearance: u16,
 }
 
+const SHRINE_UNLIT: u16 = 50242;
+const SHRINE_LIT: u16 = 50244;
+
+impl QuestMapItemMove {
+    fn carries_shrine_action(&self) -> bool {
+        matches!(self.entry.facts.appearance_id, SHRINE_LIT | SHRINE_UNLIT)
+            && matches!(self.arrival_appearance(), Some(SHRINE_LIT | SHRINE_UNLIT))
+            && self.from != self.to
+    }
+}
+
 fn source_key(source: view::EntrySource) -> Option<u64> {
     match source {
         view::EntrySource::Base { placement_key, .. } => Some(placement_key),
@@ -24,6 +35,13 @@ impl QuestMapItemMove {
     fn arrival_appearance(&self) -> Option<u16> {
         use oteryn_gameplay_quests::quest::world_callbacks::{Position, remove_item_transform};
 
+        // Crystal 201189f8, the_way_of_the_monk/monk_shrine_reset.lua:3-10.
+        if self.from != self.to
+            && self.entry.facts.appearance_id == SHRINE_LIT
+            && self.appearance == SHRINE_LIT
+        {
+            return Some(SHRINE_UNLIT);
+        }
         // An explicit script transform runs after the departure callback.
         if self.appearance != self.entry.facts.appearance_id {
             return Some(self.appearance);
@@ -235,9 +253,10 @@ impl BundleFacts {
         let moved_actions = moves
             .iter()
             .filter(|movement| {
-                movement.from != movement.to
-                    && matches!(movement.entry.source, view::EntrySource::Base { placement_key, .. }
-                        if self.scenery_action(&states, placement_key).is_some())
+                movement.carries_shrine_action()
+                    || (movement.from != movement.to
+                        && matches!(movement.entry.source, view::EntrySource::Base { placement_key, .. }
+                            if self.scenery_action(&states, placement_key).is_some()))
             })
             .count();
         if !states.has_capacity(moves.len() * 4 + moved_actions) {

@@ -136,7 +136,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 item_fence,
                 now,
                 self.appearance_context().map(|(_, content)| content),
-                self.bundle_map().map(|map| &map.overlay.base().subareas),
+                self.bundle_map().map(super::cyclopedia::discovery_roster),
             )
             .await;
         // PAR-P12b: badges share the title refresh triggers and use the World clock.
@@ -240,7 +240,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         title,
                         now,
                         self.appearance_context().map(|(_, content)| content),
-                        self.bundle_map().map(|map| &map.overlay.base().subareas),
+                        self.bundle_map().map(super::cyclopedia::discovery_roster),
                     )
                     .await
                 {
@@ -250,7 +250,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             CharacterInfoOperation::Select(title) => match self
                 .root
-                .select_character_title_at(self.character, self.holder, fence, title, now)
+                .select_character_title_at(
+                    self.character, self.holder, fence, title, now,
+                    self.bundle_map().map(super::cyclopedia::discovery_roster),
+                )
                 .await
             {
                 Ok(revision) => {
@@ -307,7 +310,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     now,
                     self.appearance_context().map(|(_, content)| content),
-                    self.bundle_map().map(|map| &map.overlay.base().subareas),
+                    self.bundle_map().map(super::cyclopedia::discovery_roster),
                 )
                 .await
                 .is_err()
@@ -328,7 +331,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(bytes) => bytes,
             Err(error) => return refuse(error),
         };
-        let titles = match self
+        let mut titles = match self
             .root
             .read_and_requalify_character_titles(
                 self.character,
@@ -337,16 +340,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 target,
                 now,
                 self.appearance_context().map(|(_, content)| content),
-                self.bundle_map().map(|map| &map.overlay.base().subareas),
+                self.bundle_map().map(super::cyclopedia::discovery_roster),
             )
             .await
         {
             Ok(titles) => titles,
             Err(error) => return refuse(error),
         };
+        // Capability 97 peers can still have the catalogue that ends at Big Boss.
+        // Project both fields to that catalogue without changing durable ownership.
+        let v1_title = |title: &CharacterTitle| title.id() <= CharacterTitle::BigBoss.id();
+        titles.earned.retain(|(title, _)| v1_title(title));
         bytes.push(u8::try_from(titles.earned.len()).unwrap_or(u8::MAX));
         bytes.extend(titles.earned.into_iter().map(|(title, _)| title.id()));
-        bytes.push(titles.selected.map_or(0, CharacterTitle::id));
+        bytes.push(titles.selected.filter(v1_title).map_or(0, CharacterTitle::id));
         CharacterInfoReply::Payload(bytes)
     }
 }

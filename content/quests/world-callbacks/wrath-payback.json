@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-wrath-payback-entrance",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33072,
+          "y": 31150,
+          "floor": -15
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33072,
+            "y": 31150,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33361,
+        "y": 31397,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission11",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scripted_teleport": true
+      },
+      "sources": [
+        "oteryn-authored:wrath-payback:retained-native-portals",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/awareness_of_the_emperor.lua",
+        "content/world/placements/region-z15-x129-y121.b3:sha256:ef2804713b907257c80bdc6be6019c632d113e72ac01e7317cba5547e6ba0048"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-wrath-payback-exit",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33365,
+          "y": 31415,
+          "floor": -10
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33365,
+            "y": 31415,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33071,
+        "y": 31152,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scripted_teleport": true
+      },
+      "sources": [
+        "oteryn-authored:wrath-payback:retained-native-portals",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/wrath_of_the_emperor/movements_teleports_access.lua",
+        "content/world/placements/region-z10-x130-y122.b3:sha256:10403a1ce14cc536ddd4817d12b48a4fe6c42bd9f4264cad8df65a7a284d054e"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-wrath-payback",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33361,
+          "y": 31410,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 2772,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [],
+          "room_min": {
+            "x": 33349,
+            "y": 31396,
+            "floor": -10
+          },
+          "room_max": {
+            "x": 33369,
+            "y": 31416,
+            "floor": -10
+          },
+          "monsters": [
+            {
+              "position": {
+                "x": 33355,
+                "y": 31403,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.plaguethrower"
+            },
+            {
+              "position": {
+                "x": 33364,
+                "y": 31403,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.plaguethrower"
+            },
+            {
+              "position": {
+                "x": 33355,
+                "y": 31410,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.plaguethrower"
+            },
+            {
+              "position": {
+                "x": 33364,
+                "y": 31410,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.plaguethrower"
+            },
+            {
+              "position": {
+                "x": 33365,
+                "y": 31407,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.snake_god_essence"
+            }
+          ],
+          "group_lease": {
+            "staging_min": {
+              "x": 33357,
+              "y": 31404,
+              "floor": -9
+            },
+            "staging_max": {
+              "x": 33362,
+              "y": 31409,
+              "floor": -9
+            },
+            "arrival": {
+              "x": 33359,
+              "y": 31406,
+              "floor": -10
+            },
+            "duration_ms": 600000,
+            "boss_forms": [
+              "oteryn:creature.snake_god_essence",
+              "oteryn:creature.snake_thing",
+              "oteryn:creature.lizard_abomination",
+              "oteryn:creature.mutated_zalamon"
+            ]
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:wrath-payback:crystal-3198-native-placement",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission11_payback_time_lever.lua:sha256:a6e07c8c4f510342eea75ceb309049d54d7f649a237e3626fb8e5aaacbf40aa3",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/wrath_of_the_emperor/actions_mission11_payback_time_lever.lua:sha256:a6e07c8c4f510342eea75ceb309049d54d7f649a237e3626fb8e5aaacbf40aa3",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/wrath_of_the_emperor/creaturescripts_zalamon_kill.lua",
+        "content/world/placements/region-z09-x130-y122.b3:sha256:6839fc5502f0f1dea407b8f5bf46e83204e28859d5b5bc110ec10504833f3e41"
+      ]
+    }
+  ]
+}

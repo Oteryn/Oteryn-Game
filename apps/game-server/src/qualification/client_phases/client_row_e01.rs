@@ -12,12 +12,7 @@ fn capture(name: &str, bytes: &[u8]) {
     }
 }
 
-pub(super) async fn talk(
-    client: &mut DevClientSession,
-    npc: EntityRef,
-    text: &str,
-    capture_name: Option<&str>,
-) -> TestResult<service::NpcConversation> {
+async fn speak(client: &mut DevClientSession, npc: EntityRef, text: &str) -> TestResult {
     tokio::time::sleep(Duration::from_millis(260)).await;
     let disposition = oteryn_dev_client::client_runtime::npc_shop::talk(
         client.session_mut(),
@@ -30,6 +25,29 @@ pub(super) async fn talk(
     if disposition != service::NpcIntentDisposition::Ok {
         return Err(format!("talk {text} refused: {disposition:?}").into());
     }
+    Ok(())
+}
+
+pub(super) async fn open_trade(
+    client: &mut DevClientSession,
+    npc: EntityRef,
+) -> TestResult<Vec<u8>> {
+    speak(client, npc, "trade").await?;
+    // A trade window may be opened without an accompanying spoken reply.
+    Ok(client
+        .session_mut()
+        .read_gated_delta(service::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
+        .await?
+        .payload)
+}
+
+pub(super) async fn talk(
+    client: &mut DevClientSession,
+    npc: EntityRef,
+    text: &str,
+    capture_name: Option<&str>,
+) -> TestResult<service::NpcConversation> {
+    speak(client, npc, text).await?;
     let delta = client
         .session_mut()
         .read_gated_delta(service::STATE_DOMAIN_NPC_CONVERSATION, 1)
@@ -80,15 +98,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .map(|entity| entity.entity)
         .ok_or("E01 client capture: Sam not visible")?;
     let greeting = talk(&mut client, actor, "hi", Some("e01-conversation.bin")).await?;
-    talk(&mut client, actor, "trade", None).await?;
-    let window_delta = client
-        .session_mut()
-        .read_gated_delta(service::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
+    let window_payload = open_trade(&mut client, actor).await?;
     capture("e01-capabilities.txt", &client_npc_shop::capture_capabilities(client.selected_capabilities()));
-    capture("e01-window.bin", &window_delta.payload);
+    capture("e01-window.bin", &window_payload);
     let window = qualification_npc_trade_window(
-        &window_delta.payload,
+        &window_payload,
         client.selected_capabilities(),
     )
         .map_err(|error| format!("trade window payload: {error:?}"))?;

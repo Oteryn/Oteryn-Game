@@ -273,26 +273,7 @@ async fn open_backpack(client: &mut oteryn_dev_client::DevClientSession) -> Test
         .inventory()
         .and_then(|inventory| inventory.main_backpack)
         .ok_or("E2EF3 backpack missing")?;
-    let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
-        handle: backpack.handle,
-        replace_view: None,
-    })
-    .map_err(|error| format!("container encode: {error:?}"))?;
-    let response = client
-        .session_mut()
-        .gated_command(
-            tree::CAPABILITY_CONTAINER_TREE_V1,
-            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
-            &payload,
-        )
-        .await?;
-    if response.status != CommandStatus::Accepted
-        || tree::decode_container_view_result(&response.payload)
-            .map_err(|error| format!("container outcome: {error:?}"))?
-            != tree::ContainerViewOutcome::Opened
-    {
-        return Err("E2EF3 open starter backpack refused".into());
-    }
+    request_container_open(client, backpack.handle).await?;
     let delta = client
         .session_mut()
         .read_gated_delta(
@@ -319,6 +300,23 @@ async fn open_backpack(client: &mut oteryn_dev_client::DevClientSession) -> Test
     Ok(())
 }
 
+async fn request_container_open(
+    client: &mut oteryn_dev_client::DevClientSession,
+    handle: oteryn_protocol_oteryn::item_view::ItemHandle,
+) -> TestResult<()> {
+    let outcome = client
+        .session_mut()
+        .container_view(tree::ContainerViewIntent::Open {
+            handle,
+            replace_view: None,
+        })
+        .await?;
+    if outcome != Some(tree::ContainerViewOutcome::Opened) {
+        return Err(format!("container open returned {outcome:?}").into());
+    }
+    Ok(())
+}
+
 pub(super) async fn run(
     client: oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
@@ -335,8 +333,8 @@ pub(super) async fn run(
             full_e2ef3_e2ei_d::run(client, clients, primal, covet, seconds).await
         },
         |client| tile(client.world_spatial().actor_position),
-        |from, start| route_avoiding(world, from, |at| at == start, route_available),
-        async |client, path| walk(client, world, path).await,
+        |from, start| core_return_route(world, from, start),
+        async |client, path| town_actions::walk_town_actions(client, world, path).await,
     )
     .await
 }
@@ -372,8 +370,8 @@ async fn run_phase<C>(
     observations: impl Future<Output = TestResult<(C, bool, bool)>>,
     rows: impl AsyncFnOnce(C, bool, bool, f64) -> TestResult<C>,
     position: impl FnOnce(&C) -> TestResult<TilePos>,
-    find: impl FnOnce(TilePos, TilePos) -> Option<Vec<StepDirection>>,
-    return_steps: impl AsyncFnOnce(&mut C, &[StepDirection]) -> TestResult,
+    find: impl FnOnce(TilePos, TilePos) -> Option<Vec<TownAction>>,
+    return_steps: impl AsyncFnOnce(&mut C, &[TownAction]) -> TestResult,
 ) -> TestResult<C> {
     let started = std::time::Instant::now();
     let observations = observations.await;
@@ -405,11 +403,51 @@ fn report_starter(observations: Result<(), &(dyn std::error::Error + 'static)>, 
     }
 }
 
+fn core_return_route(
+    world: &BundleWorld,
+    from: TilePos,
+    start: TilePos,
+) -> Option<Vec<TownAction>> {
+    town_actions::town_action_route_avoiding(world, from, |at| at == start, true, route_available)
+}
+
+#[test]
+fn qualification_e2ef3_returns_from_lubo_after_the_item_rows() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+            let lubo = TilePos {
+                x: 32488,
+                y: 32121,
+                floor: -7,
+            };
+            let path = core_return_route(&world, lubo, TOWN)
+                .ok_or("core return from Lubo must reach the temple")?;
+            assert!(
+                path.iter()
+                    .any(|action| !matches!(action, TownAction::Step(_)))
+            );
+            let landed = path.into_iter().try_fold(lubo, |at, action| match action {
+                TownAction::Step(step) => destination(&world, at, step),
+                TownAction::OpenDoor { key, .. } => {
+                    crate::map::view::placement_of(key).map(|(tile, _)| tile)
+                }
+                TownAction::ChangeFloor { landing, .. } => Some(landing),
+            });
+            assert_eq!(landed, Some(TOWN));
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "E2EF3 return route check panicked")??;
+    Ok(())
+}
+
 fn core_return_path(
     from: TilePos,
     start: TilePos,
-    find: impl FnOnce(TilePos, TilePos) -> Option<Vec<StepDirection>>,
-) -> TestResult<Vec<StepDirection>> {
+    find: impl FnOnce(TilePos, TilePos) -> Option<Vec<TownAction>>,
+) -> TestResult<Vec<TownAction>> {
     if from == start {
         return Ok(Vec::new());
     }
@@ -481,10 +519,10 @@ async fn qualification_e2ef3_returns_displaced_client_before_handoff() -> TestRe
         |at| Ok(*at),
         |from, to| {
             assert_eq!((from, to), (displaced, TOWN));
-            Some(vec![StepDirection::West])
+            Some(vec![TownAction::Step(StepDirection::West)])
         },
         async |at, steps| {
-            assert_eq!(steps, [StepDirection::West]);
+            assert_eq!(steps, [TownAction::Step(StepDirection::West)]);
             *at = TOWN;
             Ok(())
         },

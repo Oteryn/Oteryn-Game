@@ -54,6 +54,21 @@ def check_callback_inventory(root=ROOT):
     if main & phase:
         raise ValueError('QUESTPC7_CALLBACK_OWNER_OVERLAP')
     present = main | phase
+    # q115 Blood Brothers callbacks join the main owner as one exact cohort;
+    # the accepted legacy union below is checked without them.
+    blood_brothers = {
+        'oteryn:quest-callback/blood-brothers-arthei-tear',
+        'oteryn:quest-callback/blood-brothers-blood-crystal',
+        *(f'oteryn:quest-callback/blood-brothers-boreth-plant-{i}-{step}'
+          for i in range(1, 4) for step in ('first', 'second', 'last')),
+        'oteryn:quest-callback/blood-brothers-castle-book',
+        *(f'oteryn:quest-callback/blood-brothers-lersatio-mirror-{i}-{side}'
+          for i in range(1, 4) for side in (0, 1)),
+        'oteryn:quest-callback/blood-brothers-marziel-blood',
+    }
+    if len(blood_brothers) != 19 or not blood_brothers <= main:
+        raise ValueError('QUESTPC7_CALLBACK_BLOOD_BROTHERS')
+    present = present - blood_brothers
     sign_keys = {f'oteryn:quest-callback/questpc7-goblin-sign-{i}' for i in range(1, 4)}
     pond_keys = {'oteryn:quest-callback/questpc7-goblin-pond'} & present
     trunk_keys = {f'oteryn:quest-callback/questpc7-goblin-trunk-{i}{suffix}'
@@ -65,19 +80,26 @@ def check_callback_inventory(root=ROOT):
         *(f'oteryn:quest-callback/authored-smith-cache-reward-{box}{suffix}'
           for box in ('talon','hammer','gold') for suffix in ('','-last')),
     }
-    expected = 106 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
+    # Hero of Rathleton shared machines add 45 main-owner callbacks.
+    expected = 151 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
     if (not sign_keys <= present or not smith_keys <= present
-            or (len(main), len(phase), len(present)) != (118, 2, expected)
-            or expected != 120):
+            or (len(main) - len(blood_brothers), len(phase), len(present)) != (163, 2, expected)
+            or expected != 165):
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_UNION')
     residual = present - sign_keys - pond_keys - trunk_keys - smith_keys
-    if len(residual) != 103:
+    if len(residual) != 148:
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_RESIDUAL')
     # Accepted b7ccd5ad callback identities, independent of the generated split.
     # Sorted UTF-8 keys with a newline after every key retain the complete closed
     # union; replacing a residual key with a foreign key cannot pass by count.
     retired_smith = 'oteryn:quest-callback/authored-smith-cache-reward'
-    baseline = (present - {key for key in smith_keys if key.startswith(retired_smith)}
+    # Hero of Rathleton shared machines are a separately pinned closed keyset.
+    hero = {key for key in present if key.startswith('oteryn:quest-callback/hero-shared-')}
+    hero_bytes = ('\n'.join(sorted(hero)) + '\n').encode('utf-8')
+    if (len(hero) != 45 or hashlib.sha256(hero_bytes).hexdigest()
+            != '4790186f8fa715eeb595e168c7fd02fa991acd46c812beecb67d33d1a9a6dd2c'):
+        raise ValueError('QUESTPC7_CALLBACK_HERO_KEYSET')
+    baseline = (present - hero - {key for key in smith_keys if key.startswith(retired_smith)}
                 - {key for key in trunk_keys if key.endswith('-last')}) | {retired_smith}
     key_bytes = ('\n'.join(sorted(baseline)) + '\n').encode('utf-8')
     if hashlib.sha256(key_bytes).hexdigest() != '11dd258251746bc239c785e36605e8a8eb0a10b5b76d0303239b1195cb38bb9a':
@@ -97,13 +119,13 @@ def check_callback_inventory(root=ROOT):
         'let callbacks = parse(source)?;',
         'let phase_callbacks = parse(include_str!(',
         '"../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"',
-        'assert_eq!((callbacks.len(), phase_callbacks.len()), (118, 2));',
+        'assert_eq!((callbacks.len(), phase_callbacks.len()), (182, 2));',
         'assert!(keys.is_disjoint(&phase_keys));',
-        'assert_eq!(keys.len() + phase_keys.len(), 120);',
+        'assert_eq!(keys.len() + phase_keys.len(), 184);',
     )
     if any(lines.count(guard) != 1 for guard in guards):
         raise ValueError('QUESTPC7_CALLBACK_FIXTURE_GUARD')
-    return len(main), len(phase), len(present), len(residual)
+    return len(main), len(phase), len(present) + len(blood_brothers), len(residual)
 
 
 def main():

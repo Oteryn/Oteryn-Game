@@ -8,6 +8,7 @@ use oteryn_gameplay_durability::durability::world_event::changes::counters::{
     self, SpectatorQualification,
 };
 use oteryn_gameplay_entities::carrier::WorldSpawnProjection;
+use oteryn_gameplay_world_change::counter::ordered_use::{State, mummy};
 use oteryn_gameplay_world_change::counter::{PERSONAL_PHASE_GATES, PersonalPhaseGate};
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
 
@@ -16,18 +17,19 @@ mod escort;
 pub(in crate::node) fn project(
     runtime: &mut ChannelRuntimeV1,
     day: &DailyWorldChanges,
+    ordered: State,
 ) -> Result<(), crate::foundation::CarrierError> {
+    runtime.install_world_event_leech(day.lightbearer_reward_until_ms)?;
     if !day.world_counters {
         return Ok(());
     }
     let bindings = counters::bindings()
         .map_err(|_| crate::foundation::CarrierError::InvalidSpawnDefinition)?;
     let mut profiles = std::collections::BTreeMap::new();
-    for rule in bindings
-        .spawn_rules
-        .iter()
-        .filter(|rule| oteryn_gameplay_world_change::owner::counter_admitted(rule.kind))
-    {
+    for rule in bindings.spawn_rules.iter().filter(|rule| {
+        day.counter_enabled(rule.kind)
+            && oteryn_gameplay_world_change::owner::counter_admitted(rule.kind)
+    }) {
         for key in rule.stages.iter().flatten() {
             let policy = runtime.companion_policy(key)?;
             profiles.insert(
@@ -37,7 +39,8 @@ pub(in crate::node) fn project(
         }
     }
     use oteryn_gameplay_world::terrain_tools;
-    use oteryn_gameplay_world_change::counter::CounterKind;
+    use oteryn_gameplay_world_change::{counter::CounterKind, phase};
+    let thornfire = CounterKind::Thornfire.index();
     let voice = CounterKind::TheirMastersVoice.index();
     let draw = |ordinal: u8| {
         let mut hash = Sha256::new();
@@ -64,7 +67,35 @@ pub(in crate::node) fn project(
             );
         }
     }
+    let mummy = mummy::bindings().ok_or(crate::foundation::CarrierError::InvalidSpawnDefinition)?;
+    let mummy_generation = day
+        .reset_epoch
+        .checked_add(1)
+        .ok_or(crate::foundation::CarrierError::InvalidSpawnDefinition)?;
+    for (home, key) in mummy.homes() {
+        if mummy
+            .death(home, key)
+            .is_some_and(|member| mummy::active_spawn(ordered, member))
+            && !profiles.contains_key(key)
+        {
+            let policy = runtime.companion_policy(key)?;
+            profiles.insert(key, (policy.maximum_health, false));
+        }
+    }
     runtime.project_world_spawn_cohorts(|base, at, cohort| {
+        if cohort.is_some_and(|(key, _)| key == mummy::KEY) {
+            let member = mummy.death((at.x, at.y, at.floor), base)?;
+            let creature = profiles
+                .get(base)
+                .filter(|_| mummy::active_spawn(ordered, member))
+                .map(|&(health, blocked)| (base.to_owned(), health, blocked));
+            return Some(WorldSpawnProjection {
+                change_key: mummy::KEY.to_owned(),
+                generation: mummy_generation,
+                creature,
+            });
+        }
+
         if let Some((key, _)) = cohort.filter(|(key, _)| key.starts_with("their_masters_voice.")) {
             let home = (at.x, at.y, at.floor);
             let target = if key == "their_masters_voice.mage" {
@@ -96,14 +127,22 @@ pub(in crate::node) fn project(
             });
         }
 
-        let rule = bindings.spawn_rules.iter().find(|rule| {
-            let [x0, x1, y0, y1, z0, z1] = rule.area;
-            rule.creature == base
-                && (x0..=x1).contains(&at.x)
-                && (y0..=y1).contains(&at.y)
-                && (z0..=z1).contains(&i32::from(at.floor))
-        })?;
-        if !oteryn_gameplay_world_change::owner::counter_admitted(rule.kind) {
+        if base == phase::OVERSEER
+            && let Some((key, _)) = cohort
+            && let Some(bit) = phase::home_credit(key, base).and_then(phase::home_bit)
+            && day.counter_progress[thornfire][0] & bit != 0
+        {
+            return Some(WorldSpawnProjection {
+                change_key: key.to_owned(),
+                generation: day.counter_generations[thornfire],
+                creature: None,
+            });
+        }
+
+        let rule = bindings.spawn_rule(base, (at.x, at.y, at.floor))?;
+        if !day.counter_enabled(rule.kind)
+            || !oteryn_gameplay_world_change::owner::counter_admitted(rule.kind)
+        {
             return None;
         }
         let target = rule
@@ -123,9 +162,8 @@ pub(in crate::node) fn project(
     })?;
     runtime.install_world_change_cycles(
         day.reset_epoch,
-        counters::CounterKind::ALL
-            .into_iter()
-            .map(|kind| (kind.key().to_owned(), day.counter_generations[kind.index()]))
+        day.counter_cycles()
+            .map(|(key, generation)| (key.to_owned(), generation))
             .collect(),
     )?;
     Ok(())
@@ -244,7 +282,7 @@ pub(super) async fn observe(
                     .map(|player| player.character)
                     .collect())
             },
-            |context, day, qualified| {
+            |context, day, qualified, ordered_use| {
                 let mut runtime = context
                     .0
                     .try_lock()
@@ -264,7 +302,17 @@ pub(super) async fn observe(
                         }
                     }
                 }
-                project(&mut runtime, day).map_err(|_| DurabilityError::Unavailable)?;
+                if let Some(map) = context.1
+                    && !map.facts.project_mummy_objects(
+                        map.overlay.base(),
+                        ordered_use.state,
+                        ordered_use.now_ms,
+                    )
+                {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                project(&mut runtime, day, ordered_use.state)
+                    .map_err(|_| DurabilityError::Unavailable)?;
                 if let Some(map) = context.1 {
                     project_map(map, day)?;
                     if let Some(book) = context.3 {
@@ -299,22 +347,11 @@ pub(in crate::node) fn project_map_parts(
 ) -> Result<(), crate::durability::DurabilityError> {
     use crate::map::view::MapFacts;
     use oteryn_gameplay_quests::quest::{
-        deepling_boss_access, fire_feathered_native as serpent, shared_world_progress as shared,
+        deepling_boss_access, fire_feathered_native as serpent, lightbearer,
+        shared_world_progress as shared,
     };
     use oteryn_gameplay_world_change::{counter::CounterKind as K, owner::counter_admitted};
     let refused = || crate::durability::DurabilityError::InvalidStoredState;
-    if !day.world_counters {
-        return Ok(());
-    }
-    // World decisions cover every Channel, including regional bundles. Only
-    // project physical sources on tiles this Channel actually loaded; a loaded
-    // source still has to satisfy its exact appearance/revision checks.
-    if counter_admitted(K::MagesTower)
-        && base.tile(33143, 31527, -2).is_some()
-        && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
-    {
-        return Err(refused());
-    }
     let install = |position: oteryn_gameplay_quests::quest::world_callbacks::Position,
                    appearance: u16,
                    active: bool| {
@@ -342,6 +379,32 @@ pub(in crate::node) fn project_map_parts(
         }
         Ok(())
     };
+    for callback in lightbearer::callbacks().map_err(|_| refused())? {
+        let active = match lightbearer::action(&callback.key) {
+            Some(lightbearer::Action::Basin(_)) => day.lightbearer_active,
+            Some(lightbearer::Action::Visit) => {
+                day.lightbearer_active || day.lightbearer_reward_until_ms > 0
+            }
+            _ => continue,
+        };
+        install(
+            callback.selector.position.ok_or_else(refused)?,
+            callback.selector.appearance.ok_or_else(refused)?,
+            active,
+        )?;
+    }
+    if !day.world_counters {
+        return Ok(());
+    }
+    // World decisions cover every Channel, including regional bundles. Only
+    // project physical sources on tiles this Channel actually loaded; a loaded
+    // source still has to satisfy its exact appearance/revision checks.
+    if counter_admitted(K::MagesTower)
+        && base.tile(33143, 31527, -2).is_some()
+        && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
+    {
+        return Err(refused());
+    }
     if counter_admitted(K::Nimmersatt) {
         use oteryn_gameplay_quests::quest::nimmersatt;
         let stage = day.counter_stages[K::Nimmersatt.index()];
@@ -413,6 +476,84 @@ fn project_map(
     day: &DailyWorldChanges,
 ) -> Result<(), crate::durability::DurabilityError> {
     project_map_parts(&map.facts, map.overlay.base(), day)
+}
+
+/// The existing Channel spawn owner projects the same world phase in each Channel.
+pub(super) async fn observe_seasonal(
+    scheduler: &RaidScheduler<'_, '_, '_>,
+    generation: ScopeOwnershipGeneration,
+    previous: &mut Vec<crate::durability::world_event::changes::seasonal::Snapshot>,
+) {
+    let Ok(snapshots) = scheduler.root.seasonal_bosses(scheduler.world).await else {
+        return;
+    };
+    if snapshots == *previous {
+        return;
+    }
+    let Ok(mut runtime) = scheduler.runtime.try_lock() else {
+        return;
+    };
+    if runtime.binding().scope_generation() != generation || runtime.owner_fence().is_err() {
+        return;
+    }
+    for snapshot in &snapshots {
+        let season = snapshot.season;
+        let mut projections = Vec::new();
+        for site in &season.sites {
+            let (creature, key) = if let Some(phase) = snapshot.phase
+                && season.phases[phase].bosses.contains(&site.boss)
+            {
+                let creature = snapshot
+                    .available
+                    .contains(&site.boss)
+                    .then_some(site.boss.as_str());
+                (creature, format!("{}@{phase}", season.key))
+            } else {
+                (Some(site.base.as_str()), season.key.clone())
+            };
+            let profile = creature.and_then(|key| {
+                runtime.companion_policy(key).ok().map(|policy| {
+                    (
+                        key.to_owned(),
+                        policy.maximum_health,
+                        policy.blocked_by_nearby_players,
+                    )
+                })
+            });
+            if creature.is_some() && profile.is_none() {
+                continue;
+            }
+            projections.push((
+                site,
+                WorldSpawnProjection {
+                    change_key: key,
+                    generation: snapshot.year,
+                    creature: profile,
+                },
+            ));
+        }
+        if let Err(error) = runtime.project_world_spawn_cohorts(|base, cell, existing| {
+            let (_, projection) = projections.iter().find(|(site, _)| {
+                site.base == base && site.home == [cell.x, cell.y, i32::from(cell.floor)]
+            })?;
+            let ours = |key: &str| {
+                key == season.key
+                    || key
+                        .split_once('@')
+                        .is_some_and(|(prefix, _)| prefix == season.key)
+            };
+            if existing.is_some_and(|(key, _)| !ours(key))
+                || (projection.change_key == season.key && existing.is_none())
+            {
+                return None;
+            }
+            Some(projection.clone())
+        }) {
+            eprintln!("event=seasonal_world_change_projection state=retry error={error}");
+            return;
+        }
+    }
+    *previous = snapshots;
 }
 
 #[cfg(test)]

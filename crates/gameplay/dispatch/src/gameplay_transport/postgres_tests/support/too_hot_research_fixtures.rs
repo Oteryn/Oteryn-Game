@@ -31,7 +31,7 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
     super::source_world_crop::compiled_region(start, start, start, native)
 }
 
-async fn use_object(
+pub(super) async fn use_object(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     callback: &Callback,

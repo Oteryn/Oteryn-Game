@@ -126,6 +126,28 @@ fn nbroute_field_step_busy_holder_postgres() -> TestResult {
 }
 
 #[test]
+fn field_step_recollects_after_a_competing_lane_owner_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::RecollectStep,
+            )
+            .await
+        })
+    })
+}
+
+#[test]
 fn committed_field_step_retains_callbacks_after_lane_resume_failure_postgres() -> TestResult {
     retained_step_case::<false>()
 }
@@ -421,6 +443,7 @@ enum Scenario {
     Ordinary,
     StaticEnergyField,
     HolderBusy,
+    RecollectStep,
     RetainedStep(bool),
     DestroyField,
     DestroyFar,
@@ -3580,6 +3603,37 @@ async fn drive_player_field(
         assert!(result.is_ok(), "released holder must move: {result:?}");
         assert_ne!(turn.as_ref().ok_or("resumed step turn")?.runtime.read_actor_position(target).map_err(debug)?, origin);
         eprintln!("NBROUTE-3 executed persistent rejection and released-holder field STEP");
+        return Ok(());
+    }
+    if scenario == Scenario::RecollectStep {
+        use crate::gameplay_transport::actor_spell::field_step_ingress::FIELD_STEP_READ;
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+
+        let origin = owner.runtime.lock().await.read_actor_position(target).map_err(debug)?;
+        let read = Arc::new(Notify::new());
+        let resume = Arc::new(Notify::new());
+        let step = FIELD_STEP_READ.scope(
+            std::cell::Cell::new(Some((Arc::clone(&read), Arc::clone(&resume)))),
+            owner.ordinary_paced_step(target, session, StepDirection::West, Some(origin), None),
+        );
+        tokio::pin!(step);
+        tokio::select! {
+            () = read.notified() => {},
+            result = &mut step => return Err(format!("STEP finished before detached read: {result:?}").into()),
+        }
+        let predecessor = owner.spell_lane.try_observe_read_fence().ok_or("detached lane")?;
+        drop(owner.spell_lane.try_resume_read(&predecessor).ok_or("intervening lane owner")?);
+        assert_eq!(owner.runtime.lock().await.read_actor_position(target).map_err(debug)?, origin);
+        resume.notify_one();
+
+        let (outcome, _) = step.await;
+        assert_eq!(outcome.disposition, StepDisposition::Moved, "{outcome:?}");
+        let current = owner.runtime.lock().await.read_actor_position(target).map_err(debug)?;
+        assert_eq!(origin.revision().checked_add(1), Some(current.revision()));
+        assert_eq!(origin.position().x.checked_sub(1), Some(current.position().x));
+        assert_eq!(origin.position().y, current.position().y);
+        assert_eq!(origin.position().floor, current.position().floor);
         return Ok(());
     }
     if let Scenario::RetainedStep(spite_fault) = scenario {

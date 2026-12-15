@@ -72,8 +72,9 @@ fn slice_one_reconciled_points_realize_from_world_sources() -> Result<(), Box<dy
     // Includes the fixed Renegade Orc at (33059, 31299, 7).
     // Both authored Drift Watch Warrens and both Quarry Survey Rat spawns are realized.
     // Includes the q115 Pirate lighthouse Spectral Scum source and its five points.
-    assert_eq!((report.sources, report.points), (55_135, 88_894));
-    assert_eq!(report.realized_points, 86_815);
+    assert_eq!((report.sources, report.points), (55_142, 88_901));
+    // Includes the seven Inquisition seal bosses.
+    assert_eq!(report.realized_points, 86_822);
     for (source, cell) in [
         (
             "oteryn:spawn.quarry_survey.x32532_y31026_z10",

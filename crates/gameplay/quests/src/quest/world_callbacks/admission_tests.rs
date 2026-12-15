@@ -83,7 +83,8 @@ fn qm03_entrances_bind_live_guards_to_native_objects_and_personal_progress() -> 
             Some(Admission {
                 premium: true,
                 promotion,
-                regular_blessings: blessings
+                regular_blessings: blessings,
+                head_equipment: None,
             })
         );
         assert_eq!(
@@ -141,7 +142,8 @@ fn qm03_entrances_bind_live_guards_to_native_objects_and_personal_progress_lane_
             Some(Admission {
                 premium: true,
                 promotion,
-                regular_blessings: blessings
+                regular_blessings: blessings,
+                head_equipment: None,
             })
         );
         assert_eq!(

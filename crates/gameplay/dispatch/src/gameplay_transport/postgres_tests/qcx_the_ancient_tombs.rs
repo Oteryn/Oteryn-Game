@@ -11,7 +11,10 @@ use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, loader,
-    world_callbacks::Position,
+    world_callbacks::{
+        Position,
+        ground_add::{self, GroundAdd},
+    },
 };
 use oteryn_gameplay_world::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_spatial::{
@@ -93,8 +96,16 @@ fn dipthrah_boss_forcefield_accepts_pass() -> TestResult {
 fn omruc_boss_forcefield_accepts_earned_pass() -> TestResult {
     super::l6_tomb_native_fixtures::run(
         "l6-tomb-native-present-3953",
-        Position { x: 33195, y: 33002, floor: -14 },
-        Position { x: 33145, y: 32665, floor: -15 },
+        Position {
+            x: 33195,
+            y: 33002,
+            floor: -14,
+        },
+        Position {
+            x: 33145,
+            y: 32665,
+            floor: -15,
+        },
     )
 }
 
@@ -102,9 +113,201 @@ fn omruc_boss_forcefield_accepts_earned_pass() -> TestResult {
 fn vashresamun_boss_forcefield_accepts_earned_pass() -> TestResult {
     super::l6_tomb_native_fixtures::run(
         "l6-tomb-native-present-3956",
-        Position { x: 33116, y: 32656, floor: -15 },
-        Position { x: 33186, y: 33012, floor: -14 },
+        Position {
+            x: 33116,
+            y: 32656,
+            floor: -15,
+        },
+        Position {
+            x: 33186,
+            y: 33012,
+            floor: -14,
+        },
     )
+}
+
+#[test]
+fn coal_basin_credits_and_teleports_the_other_player() -> TestResult {
+    run("coal_basin_other_player", false)
+}
+
+#[test]
+fn coal_basin_burns_with_no_recipient_and_leaves_other_items() -> TestResult {
+    run("coal_basin_empty", false)
+}
+
+const BASIN_MOVER: Position = Position {
+    x: 33072,
+    y: 32589,
+    floor: -13,
+};
+
+fn basin_rule() -> TestResult<&'static GroundAdd> {
+    ground_add::rules()
+        .map_err(debug)?
+        .iter()
+        .find(|rule| rule.key.ends_with("-9035"))
+        .ok_or_else(|| "Dipthrah basin rule".into())
+}
+
+fn basin_world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    let rule = basin_rule()?;
+    native_scene(
+        native,
+        vec![NativeCrop {
+            bytes: region!("13-x129-y127"),
+            region: (13, rule.anchor.x / 256, rule.anchor.y / 256),
+            bounds: (
+                BASIN_MOVER.x,
+                rule.destination.y,
+                rule.destination.x + 1,
+                rule.recipient.y + 1,
+            ),
+            start: (BASIN_MOVER.x, BASIN_MOVER.y),
+            expected: vec![
+                ExpectedTile {
+                    position: (rule.anchor.x, rule.anchor.y),
+                    ids: vec![415, u32::from(rule.appearance)],
+                    counted_entry: None,
+                },
+                ExpectedTile {
+                    position: (rule.recipient.x, rule.recipient.y),
+                    ids: vec![10145, 1959],
+                    counted_entry: None,
+                },
+                ExpectedTile {
+                    position: (rule.destination.x, rule.destination.y),
+                    ids: vec![415],
+                    counted_entry: None,
+                },
+            ],
+        }],
+        &[],
+    )
+}
+
+async fn exercise_basin(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    other_player: bool,
+) -> TestResult {
+    use crate::gameplay_transport::{
+        connection::{FreshAdmissionAuthority, UseCommand},
+        item_move::{LoopMove, LoopMoveResult, LoopTarget},
+        item_view::ItemKey,
+    };
+    use oteryn_protocol_oteryn::item_view::WorldTilePosition;
+    let rule = basin_rule()?;
+    let peer = if other_player {
+        let observer =
+            super::appearance_change_postgres_fixtures::observer_visibility_tests::initialize(
+                deps, owner,
+            )
+            .await?;
+        let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+        let mut peer_admission = AdmittedSession {
+            game_session_id: session,
+            runtime_actor: Some(observer),
+            ..*admitted
+        };
+        owner.admit_progression_session(&mut peer_admission).await;
+        assert_eq!(peer_admission.first_entry, FirstEntryOutcome::Positioned);
+        let map = owner.bundle_map().ok_or("basin map")?;
+        let doors = crate::map::floor::BundleDoors(map.facts.doors());
+        let mut runtime = owner.runtime.lock().await;
+        let at = runtime.read_actor_position(observer).map_err(debug)?;
+        let proof = crate::map::floor::prepare_quest_callback_teleport(
+            &runtime,
+            &owner.movement_cells,
+            observer,
+            session,
+            at,
+            local(rule.recipient),
+            false,
+            &doors,
+        )
+        .map_err(debug)?;
+        runtime.commit_source_step(proof).map_err(debug)?;
+        Some(observer)
+    } else {
+        None
+    };
+    for (command_id, item, count) in [(1, 71, Some(1)), (2, 72, None)] {
+        let request = LoopMove {
+            item: ItemKey::Instance(id(item)),
+            count,
+            slot: None,
+            target: LoopTarget::Ground(WorldTilePosition {
+                x: i32::from(rule.anchor.x),
+                y: i32::from(rule.anchor.y),
+                floor: i16::from(rule.anchor.floor),
+            }),
+        };
+        let command = UseCommand {
+            command_id,
+            game_session_id: admitted.game_session_id,
+            item_fence: admitted.item_fence,
+        };
+        assert_eq!(
+            owner.move_loop_item(deps.actor, command, request).await,
+            LoopMoveResult::Committed
+        );
+        assert_eq!(
+            owner.move_loop_item(deps.actor, command, request).await,
+            LoopMoveResult::Committed
+        );
+    }
+    let stored: (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_quest_ground_add_receipts),
+                (SELECT count(*) FROM game_character_quest_receipts WHERE cause_kind='ground_add'
+                 AND character_id=encode($1,'hex')::uuid),
+                (SELECT count(*) FROM game_character_quest_receipts WHERE cause_kind='ground_add'
+                 AND character_id=encode($2,'hex')::uuid),
+                (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($3,'hex')::uuid),
+                (SELECT count(*) FROM game_item_ground_locations WHERE item_instance_id=encode($4,'hex')::uuid)",
+    ).bind(id(101).as_slice()).bind(id(41).as_slice()).bind(id(71).as_slice()).bind(id(72).as_slice())
+     .fetch_one(&h.pool).await?;
+    assert_eq!(stored, (1, i64::from(other_player), 0, 1, 1));
+    let retirement: (i16, i64, bool) = sqlx::query_as(
+        "SELECT i.lifecycle, i.quantity, r.created_xact_id=m.created_xact_id AND
+                r.created_xact_id=a.created_xact_id
+         FROM game_quest_ground_add_receipts r JOIN game_item_instances i USING(item_instance_id)
+         JOIN game_item_loop_move_receipts m ON m.transaction_id=r.move_transaction_id
+         JOIN game_item_audit_outbox a ON a.transaction_id=r.transaction_id",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(retirement, (2, 0, true));
+    for progress in &rule.progress {
+        let value: Option<i64> = sqlx::query_scalar(
+            "SELECT value FROM game_character_quest_tracks
+              WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+        )
+        .bind(id(101).as_slice())
+        .bind(&progress.track)
+        .fetch_optional(&h.pool)
+        .await?;
+        assert_eq!(value, other_player.then_some(progress.value));
+    }
+    let runtime = owner.runtime.lock().await;
+    assert_eq!(
+        runtime
+            .read_actor_position(deps.actor)
+            .map_err(debug)?
+            .position(),
+        local(BASIN_MOVER)
+    );
+    if let Some(peer) = peer {
+        assert_eq!(
+            runtime.read_actor_position(peer).map_err(debug)?.position(),
+            local(rule.destination)
+        );
+    }
+    Ok(())
 }
 
 fn run(name: &'static str, rewards: bool) -> TestResult {
@@ -113,9 +316,16 @@ fn run(name: &'static str, rewards: bool) -> TestResult {
     }
     let started = std::time::Instant::now();
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+        let basin = name.starts_with("coal_basin");
+        let other_player = name == "coal_basin_other_player";
         let h =
             Harness::create_with_admission_seed(admin, "qcx_ancient_tombs", false, false).await?;
         prepare_current_session(&h).await?;
+        if other_player {
+            h.seed_pvp_target().await?;
+            super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&h)
+                .await?;
+        }
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -130,12 +340,16 @@ fn run(name: &'static str, rewards: bool) -> TestResult {
             )?;
         let generation = controller.active().ok_or("content generation")?;
         let native = generation.native_gameplay().ok_or("native content")?;
-        let origin = if rewards {
+        let origin = if basin {
+            local(BASIN_MOVER)
+        } else if rewards {
             local(approach(SARCOPHAGI[0].0))
         } else {
             local(MORGUTHIS_ENTRY_ORIGIN)
         };
-        let world = if rewards {
+        let world = if basin {
+            basin_world(native)?
+        } else if rewards {
             reward_world(native)?
         } else {
             morguthis_world(native)?
@@ -240,25 +454,37 @@ fn run(name: &'static str, rewards: bool) -> TestResult {
             )
             .await
             .map_err(debug)?;
-        h.root
-            .grant_starter_items(
-                &authority,
-                &h.node,
-                &fence.item_fence(),
-                &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
-                &crate::durability::starter_grant::StarterTemplate {
-                    definition: crate::durability::item_mint::TypedDefinitionRef {
-                        family: "Item".into(),
-                        production_key: "oteryn:item.tibia.i2854".into(),
-                        revision_ref: "definition-r1".into(),
-                    },
-                    ..crate::durability::starter_grant::StarterTemplate::main()
-                },
+        if basin {
+            let rule = basin_rule()?;
+            super::item_look_fixtures::seed_main_backpack(
+                &h,
+                &[(&rule.item, 2), ("oteryn:item.tibia.i3030", 1)],
             )
-            .await
-            .map_err(debug)?;
+            .await?;
+        } else {
+            h.root
+                .grant_starter_items(
+                    &authority,
+                    &h.node,
+                    &fence.item_fence(),
+                    &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+                    &crate::durability::starter_grant::StarterTemplate {
+                        definition: crate::durability::item_mint::TypedDefinitionRef {
+                            family: "Item".into(),
+                            production_key: "oteryn:item.tibia.i2854".into(),
+                            revision_ref: "definition-r1".into(),
+                        },
+                        ..crate::durability::starter_grant::StarterTemplate::main()
+                    },
+                )
+                .await
+                .map_err(debug)?;
+        }
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
+        if basin {
+            return exercise_basin(&owner, &deps, &admitted, &h, other_player).await;
+        }
         if !rewards {
             seed_morguthis_progress(&mut owner, &admitted, &treasure).await?;
         }

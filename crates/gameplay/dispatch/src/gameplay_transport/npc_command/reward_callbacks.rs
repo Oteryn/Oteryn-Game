@@ -65,6 +65,8 @@ pub(super) struct Offer {
     #[serde(default)]
     cooldown: Option<OfferCooldown>,
     next_topic: u16,
+    #[serde(default)]
+    weekday: Option<reward_callbacks::RewardWeekday>,
     // A dialogue alias can select the NPC's existing fenced reward callback.
     #[serde(default)]
     transition: Option<String>,
@@ -406,6 +408,26 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
+    use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, trade_available};
+
+    let scheduled_now = if context.2 == RASHID_NPC_KEY {
+        admission
+            .states
+            .npc_conversations
+            .schedule_now()
+            .filter(|&now| {
+                runtime.visible_entities().npcs.iter().any(|npc| {
+                    npc.actor.placement_identity() == intent.npc_actor.identity
+                        && npc.generation == intent.npc_actor.generation
+                        && trade_available(RASHID_NPC_KEY, npc.position, now)
+                })
+            })
+    } else {
+        None
+    };
+    let available = |weekday: Option<reward_callbacks::RewardWeekday>| {
+        weekday.is_none_or(|day| scheduled_now.is_some_and(|now| day.matches(now)))
+    };
     let placement = twenty_miles_placement(
         &context.2,
         runtime,
@@ -483,6 +505,7 @@ pub(super) fn prepare(
             )
             && offers.clone().any(|offer| {
                 offer.matches_npc(&context.2)
+                    && available(offer.weekday)
                     && !(awaiting_amount && offer.next_topic == 5)
                     && (phase == Phase::Offers || spike_commission || offer.reward_order.is_some())
                     && offer.matches_keyword(requests_offer)
@@ -549,6 +572,7 @@ pub(super) fn prepare(
             });
             let callbacks = callbacks
                 .iter()
+                .filter(|callback| available(callback.weekday))
                 .filter(|callback| {
                     callback.npc_area.as_ref().is_none_or(|area| {
                         super::service_context::npc_in_talk_range(
@@ -590,14 +614,16 @@ pub(super) fn prepare(
                     });
                 }
             }
-            let offers = offers.filter(|offer| {
-                eroth_uses_authored != Some(true)
-                    || !offer.matches_npc(&context.2)
-                    || !offer
-                        .storage
-                        .iter()
-                        .any(|gate| gate.track == EROTH_LEGACY_TRACK)
-            });
+            let offers = offers
+                .filter(|offer| available(offer.weekday))
+                .filter(|offer| {
+                    eroth_uses_authored != Some(true)
+                        || !offer.matches_npc(&context.2)
+                        || !offer
+                            .storage
+                            .iter()
+                            .any(|gate| gate.track == EROTH_LEGACY_TRACK)
+                });
             // The Cyclops keeps each metal quote on refusal. Apply a failure
             // topic where the source changes it, including skirt delivery.
             failure_topic = match (context.2.as_str(), topic.number, text.as_str()) {
@@ -652,6 +678,25 @@ pub(super) fn prepare(
                         .is_some_and(|value| (s.minimum..=s.maximum).contains(&value))
                 })
             };
+            if matches!(phase, Phase::Rewards { .. })
+                && context.2 == "oteryn:npc.minzy"
+                && catalogue
+                    .track(oteryn_gameplay_quests::quest::bewitched::FAVOUR)
+                    .is_some()
+                && matches!(text.as_str(), "favour" | "favor" | "trade")
+            {
+                let balance =
+                    track_value(oteryn_gameplay_quests::quest::bewitched::FAVOUR).unwrap_or(0);
+                return Some(Choice {
+                    transition: None,
+                    next_topic: None,
+                    reply: vec![
+                        format!("You have {balance} Favor."),
+                        "Ask for a potion by name, or for a black, grey, or white raven kit."
+                            .into(),
+                    ],
+                });
+            }
             let account_matches = |offer: &Offer| {
                 offer.requires_premium.is_none_or(|required| {
                     let premium = admission
@@ -1883,4 +1928,62 @@ fn rottin_dialogue(
         next_topic: Some(Topic::from(next_topic)),
         reply,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn firewater_offer_requires_the_lazaran_handoff_and_selects_the_typed_callback()
+-> Result<(), String> {
+    use std::collections::BTreeMap;
+
+    let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callbacks = reward_callbacks::offered_for(catalogue)?;
+    let finale = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/unnatural-selection/firewater-return")
+        .ok_or("Firewater Burn finale")?;
+    let offers = &offers::embedded().ok_or("NPC offer registry")?.offers;
+    let mut tracks = BTreeMap::new();
+    let offers_finale = |tracks: &BTreeMap<String, i64>| {
+        offers.iter().any(|row| {
+            row.next_topic == finale.topic
+                && row.admits(&finale.npc, 0, "mission", catalogue, tracks, None)
+        })
+    };
+    assert!(!offers_finale(&tracks));
+    for (index, name) in ["firewater-handoff", "firewater-start"]
+        .into_iter()
+        .enumerate()
+    {
+        let key = format!("oteryn:quest-reward/unnatural-selection/{name}");
+        let row = callbacks.iter().find(|row| row.key == key).ok_or(&key)?;
+        assert!(matches_reward_keyword(row, "mission"));
+        if index == 0 {
+            for state in &row.storage {
+                tracks.insert(state.track.clone(), state.minimum);
+            }
+        }
+        let transition = catalogue.transition(&key).ok_or(&key)?;
+        for change in catalogue
+            .evaluate(transition, &tracks, 0)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            tracks.insert(change.track, change.after);
+        }
+    }
+    assert!(offers_finale(&tracks));
+    assert!(matches_reward_keyword(finale, "yes"));
+    let transition = catalogue.transition(&finale.key).ok_or("fenced exchange")?;
+    assert!(transition.completes);
+    let changes = catalogue
+        .evaluate(transition, &tracks, 0)
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.track.ends_with("/mission06") && change.after == 3)
+    );
+    Ok(())
 }

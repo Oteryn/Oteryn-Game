@@ -1,5 +1,6 @@
 //! Source scene custody changes reuse the map MINT and durable item-loop owners.
 use super::*;
+mod movement;
 use crate::content::ReferenceItemField;
 use crate::durability::item_loop_move::{
     LoopDestination, LoopGround, LoopMoveRequest, SourceSceneItemMove, SourceSceneReceipt,
@@ -17,12 +18,20 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 type SceneKey = ([u8; 32], u64, u64);
+/// Item, source tile, destination tile and the exact ground definition a
+/// single-item ground move must still find at commit.
+type SceneItem = (
+    ItemKey,
+    TilePos,
+    TilePos,
+    Option<crate::durability::item_mint::TypedDefinitionRef>,
+);
 const SCENE_RESOLUTION_BUDGET: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
 struct SceneReceiptIntent {
     character: crate::domain::CharacterId,
-    original_use: CommandRef,
+    original_use: Option<CommandRef>,
     command: CommandRef,
     request: LoopMoveRequest,
     opening: Option<SceneOpening>,
@@ -66,7 +75,7 @@ impl SceneItemReceipts {
         self.0.lock().map_or(true, |records| {
             records
                 .values()
-                .any(|(intent, _)| intent.original_use.game_session_id() == session)
+                .any(|(intent, _)| intent.command.game_session_id() == session)
         })
     }
 
@@ -101,8 +110,8 @@ impl SceneItemReceipts {
     }
 }
 
-pub(super) struct ScenePublication<'a> {
-    pub(super) map: crate::map::facts::PreparedScene<'a>,
+pub(super) struct ScenePublication {
+    pub(super) map: crate::map::facts::PreparedSceneClose,
     pub(super) expected: MovementPositionSnapshot,
     pub(super) revision: u64,
     pub(super) after: EntryFacts,
@@ -162,10 +171,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(facts) = map.facts.base_entry(position, ordinal, id) else {
             return Err(refusal);
         };
-        let Some(pair) = callback.lever else {
-            return Err(refusal);
-        };
-        let close = facts.appearance_id == pair[1];
+        let close = super::scene::closes_scene(map, callback, facts.appearance_id)?;
         if (close && !scene.relocate_items_close) || (!close && scene.ground_move.is_none()) {
             return Ok(None);
         }
@@ -351,6 +357,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             eprintln!("QUEST_SCENE_ITEMS_REFUSED durable_gates");
             return Err(refusal);
         }
+        self.prepare_scene_item_batch(
+            map,
+            native_state,
+            index,
+            command,
+            key,
+            fence.item_fence(),
+            &context,
+            items,
+            scene.ground_move.is_some(),
+            close,
+        )
+        .await
+        .map(Some)
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "binds the selected roots to the exact map, content and command"
+    )]
+    async fn prepare_scene_item_batch(
+        &self,
+        map: &BundleMap,
+        native_state: &crate::content::native_gameplay::NativeGameplayState,
+        index: &crate::content::item_ref::ItemDefinitionIndex,
+        command: UseCommand,
+        key: u64,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        context: &QuestWorldContext,
+        items: Vec<SceneItem>,
+        checked_drop: bool,
+        close: bool,
+    ) -> Result<PreparedSceneItems, UseDisposition> {
+        let refusal = UseDisposition::Rejected;
         let mut moves = Vec::with_capacity(items.len());
         let mut destinations = Vec::with_capacity(items.len());
         for (item, from, to, exact_ground) in items {
@@ -381,7 +421,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 y: i32::from(to.y),
                 floor: i16::from(to.floor),
             };
-            let drop_cell = if scene.ground_move.is_some() {
+            let drop_cell = if checked_drop {
                 loop_move::checked_source_drop_cell
             } else {
                 loop_move::source_drop_cell
@@ -422,12 +462,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     let mint = self
                         .root
-                        .freeze_map_item_mint(
-                            self.character,
-                            self.holder,
-                            fence.item_fence(),
-                            prepared.mint,
-                        )
+                        .freeze_map_item_mint(self.character, self.holder, fence, prepared.mint)
                         .await
                         .map_err(|_| refusal)?;
                     (*mint.item_instance_id(), Some(mint))
@@ -451,12 +486,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
             destinations.push((ItemKey::Instance(instance), to));
         }
-        Ok(Some(PreparedSceneItems {
-            fence: fence.item_fence(),
+        Ok(PreparedSceneItems {
+            fence,
             moves,
             destinations,
             close,
-        }))
+        })
     }
 
     fn scene_receipt_key(&self, map: &BundleMap, key: u64) -> SceneKey {
@@ -486,7 +521,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let keys = match self.states.quest_callbacks.scene_item_receipts.0.lock() {
             Ok(records) => records
                 .iter()
-                .filter(|(_, (intent, _))| intent.original_use.game_session_id() == session)
+                .filter(|(_, (intent, _))| intent.command.game_session_id() == session)
                 .map(|(&key, _)| key)
                 .collect::<Vec<_>>(),
             Err(_) => return false,
@@ -512,7 +547,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let original = attempt.intent.original_use;
         let ingress = &self.states.command_ingress;
-        if ingress.pending(original) {
+        if original.is_some_and(|original| ingress.pending(original)) {
             return false;
         }
         let disposition = match self.read_scene_item_receipt(&attempt.intent).await {
@@ -528,7 +563,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => return false,
         };
         self.states.loop_ground.invalidate();
-        if ingress.reconcilable(original)
+        if let Some(original) = original
+            && ingress.reconcilable(original)
             && ingress
                 .complete_quest_callback(original, disposition)
                 .is_none()
@@ -623,7 +659,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         original_use: CommandRef,
         optional_pvp: Option<bool>,
         prepared: PreparedSceneItems,
-        publication: ScenePublication<'_>,
+        publication: ScenePublication,
     ) -> UseDisposition {
         let Some(native) = self
             .active_generation
@@ -636,7 +672,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let intent = SceneReceiptIntent {
             character: prepared.fence.character_id,
-            original_use,
+            original_use: Some(original_use),
             command: last.command,
             request: last.request.clone(),
             opening: (!prepared.close).then(|| SceneOpening {

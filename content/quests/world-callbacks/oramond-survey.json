@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/oramond/survey-detector",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": 21192
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/oramond/survey-target",
+          "minimum": 0,
+          "maximum": 68719476736,
+          "set": 0
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/survey-target": 0
+      },
+      "effects": {
+        "survey": {
+          "role": "detector",
+          "item": "oteryn:item.tibia.i21192",
+          "target_track": "oteryn:quest-progress/oramond/survey-target",
+          "radius": 15,
+          "areas": [
+            {
+              "min": {
+                "x": 33612,
+                "y": 31867,
+                "floor": -10
+              },
+              "max": {
+                "x": 33679,
+                "y": 31983,
+                "floor": -10
+              }
+            },
+            {
+              "min": {
+                "x": 33607,
+                "y": 31905,
+                "floor": -11
+              },
+              "max": {
+                "x": 33664,
+                "y": 31953,
+                "floor": -11
+              }
+            }
+          ]
+        }
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/probing/actions_mono_detector_strange_probing_device.lua:37"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/survey-probe",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": 21208
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/oramond/survey-target",
+          "minimum": 0,
+          "maximum": 68719476736,
+          "set": 0
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/survey-target": 0
+      },
+      "effects": {
+        "survey": {
+          "role": "probe",
+          "item": "oteryn:item.tibia.i21208",
+          "target_track": "oteryn:quest-progress/oramond/survey-target",
+          "radius": 15,
+          "areas": [
+            {
+              "min": {
+                "x": 33612,
+                "y": 31867,
+                "floor": -10
+              },
+              "max": {
+                "x": 33679,
+                "y": 31983,
+                "floor": -10
+              }
+            },
+            {
+              "min": {
+                "x": 33607,
+                "y": 31905,
+                "floor": -11
+              },
+              "max": {
+                "x": 33664,
+                "y": 31953,
+                "floor": -11
+              }
+            }
+          ]
+        }
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/probing/actions_mono_detector_strange_probing_device.lua:77"
+      ]
+    }
+  ]
+}

@@ -487,10 +487,17 @@ def source_speed_pin(source, qengine):
         return source
     # Preserve the three prior unknowns. The pinned Item XML gives the
     # Shrunken Head Necklace speed 10 and the Prismatic Armor and Boots 15.
+    # The q115 Podzilla and raid rewards (939, 20047, 20094, 20189, 20190)
+    # carry no sourced speed and stay unknown.
     expected = {
         f"oteryn:item.tibia.i{item}": speed
         for item, speed in {
+            939: None,
             3456: None,
+            # Oramond survey rewards are not equipment and carry no speed.
+            9233: None,
+            9235: None,
+            9251: None,
             # Demon's Lullaby reward dolls are not equipment and carry no speed.
             12178: None,
             12575: None,
@@ -500,6 +507,10 @@ def source_speed_pin(source, qengine):
             16110: 15,
             16112: 15,
             19357: 10,
+            20047: None,
+            20094: None,
+            20189: None,
+            20190: None,
             # Hidden Threats key fragments and keys are not equipment and carry no speed.
             27263: None,
             27264: None,

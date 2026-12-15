@@ -2,6 +2,9 @@
 pub mod civic;
 
 use crate::daily::DailyWorldChanges;
+pub mod creature_cycle;
+pub mod seasonal;
+pub mod timed_hatch;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -17,6 +20,7 @@ pub const CATALOGUE_JSON: &str =
 #[serde(rename_all = "snake_case")]
 pub enum ContributionKind {
     Coal,
+    Corpses,
     Medicine,
     Votes,
 }
@@ -25,6 +29,7 @@ impl ContributionKind {
     pub fn key(self) -> &'static str {
         match self {
             Self::Coal => "coal",
+            Self::Corpses => "corpses",
             Self::Medicine => "medicine",
             Self::Votes => "votes",
         }
@@ -154,12 +159,22 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     if day.reset_epoch == 0 {
         return false;
     }
+    if let Some((key, creature)) = key.split_once("_population_") {
+        return day
+            .spirit_grounds_binding()
+            .is_some_and(|(passage, _, active)| {
+                passage.key == key && active.strip_prefix("oteryn:creature.") == Some(creature)
+            });
+    }
+    if let Some(camp) = key.strip_prefix("nomads/") {
+        return day.nomads.is_some_and(|selected| selected.key() == camp);
+    }
     if let Some((key, stage)) = key.rsplit_once('@') {
         return crate::counter::CounterKind::from_key(key).is_some_and(|kind| {
             counter_admitted(kind)
                 && (kind != crate::counter::CounterKind::TheirMastersVoice
                     || day.their_masters_voice)
-                && day.world_counters
+                && day.counter_enabled(kind)
                 && stage
                     .parse::<u8>()
                     .is_ok_and(|stage| stage > 0 && day.counter_stages[kind.index()] == stage)
@@ -168,12 +183,13 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     if key != "their_masters_voice"
         && let Some(kind) = crate::counter::CounterKind::from_key(key)
     {
-        if !day.world_counters || !counter_admitted(kind) {
+        if !day.counter_enabled(kind) || !counter_admitted(kind) {
             return false;
         }
         return match kind {
             crate::counter::CounterKind::FireEarth => day.counter_stages[kind.index()] == 1,
             crate::counter::CounterKind::FireFeathered => day.counter_stages[kind.index()] == 3,
+            crate::counter::CounterKind::Thornfire => day.thornfire_stage == crate::phase::BURNING,
             crate::counter::CounterKind::Overhunting => day.counter_stages[kind.index()] == 2,
             crate::counter::CounterKind::DemonWars => {
                 (1..=5).contains(&day.counter_stages[kind.index()])
@@ -188,11 +204,16 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         return encounter.is_open(day.encounters);
     }
     match key {
+        "spirit_grounds" => day.spirit_grounds_binding().is_some(),
+        "nomads" => day.nomads.is_some(),
         "thawing" => day.thawing,
         "their_masters_voice" => day.their_masters_voice,
         "oriental_trader" => day.oriental_trader.is_some(),
         "grimvale" => day.grimvale_full_moon,
         "stampede" => day.stampede,
+        // The Mummy's Curse ordered jars run with the shared World counters.
+        "the_mummy_s_curse" => day.world_counters,
+        "twisted_waters" => day.lake_state != crate::contribution::LakeState::Clean,
         crate::escort::NOODLES_CHANGE => day.noodles_anchor.is_some(),
         "river_runs_deep" => day.river_flowing == Some(true),
         "down_the_drain" => day.down_the_drain == Some(true),
@@ -201,6 +222,15 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         key if crate::daily::FURY_LAYERS.contains(&key) => {
             crate::bindings::NativeBindings::compile(day)
                 .is_ok_and(|bindings| bindings.admits_entry_layer(key))
+        }
+        key if timed_hatch::events().iter().any(|event| {
+            event.key == key
+                && day
+                    .seasonal_hatch_date
+                    .is_some_and(|date| event.active(date))
+        }) =>
+        {
+            true
         }
         // Flower Month's waves are still held; the NPC alone is not completion.
         _ => false,
@@ -249,6 +279,39 @@ mod imported_layer_tests {
         assert!(!is_active(&day, "fury_gates/thais"));
     }
 }
+
+#[cfg(test)]
+mod creature_cycle_tests {
+    use super::creature_cycle::{Cycle, HORSE_STATION};
+
+    #[test]
+    fn horse_station_cycle_returns_expire_and_move_between_waves() {
+        let rule = HORSE_STATION;
+        let normal = Cycle::default();
+        let start = 1_000;
+        assert_eq!(normal.paid_start(rule, start, rule.start_roll), normal);
+        let escaped = normal.paid_start(rule, start, rule.start_roll - 1);
+        assert_eq!(escaped.paid_start(rule, start + 1, 0), escaped);
+        assert_eq!(normal.wave(rule, start), None);
+        assert_eq!(escaped.wave(rule, start), Some(0));
+        assert_eq!(escaped.wave(rule, start + rule.wave_ms - 1), Some(0));
+        assert_eq!(escaped.wave(rule, start + rule.wave_ms), Some(1));
+        assert_eq!(escaped.wave(rule, start + rule.duration_ms), None);
+        assert_eq!(escaped.expire(rule, start + rule.duration_ms - 1), escaped);
+        assert_eq!(
+            escaped.expire(rule, start + rule.duration_ms),
+            escaped.close()
+        );
+        assert_eq!(escaped.stable_entry(rule, start, 1), escaped);
+        let restored = escaped.stable_entry(rule, start, 0);
+        assert_eq!(restored.wave(rule, start), None);
+        assert!(restored.generation > escaped.generation);
+        assert_eq!(restored.stable_entry(rule, start, 0), restored);
+    }
+}
+#[cfg(test)]
+#[path = "owner/seasonal_tests.rs"]
+mod seasonal_tests;
 
 #[cfg(test)]
 #[test]

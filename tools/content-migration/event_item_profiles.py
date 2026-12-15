@@ -74,9 +74,13 @@ def world_layers(root):
     if any(layer['source'] != 'content/encounters/world-changes/down-the-drain-source.json'
            for layer in drain):
         raise ValueError('EVENT_WORLD_DRAIN_LAYER_SOURCE')
+    # Spirit Grounds passage layers are authored and carry no donor source.
+    spirit = [layer for layer in layers if layer['key'].startswith('spirit_grounds/')]
+    if any('source' in layer or 'blob' in layer for layer in spirit):
+        raise ValueError('EVENT_WORLD_SPIRIT_LAYER_SOURCE')
     authored = [layer for layer in layers
                 if layer['key'] not in WORLD_LAYER_BLOBS and layer not in river
-                and layer not in drain]
+                and layer not in drain and layer not in spirit]
     encounter = recipe(root)
     if document.get('encounters') != [encounter] or authored != project_layers(encounter):
         raise ValueError('EVENT_WORLD_ENCOUNTER_LAYER_DRIFT')
@@ -84,10 +88,11 @@ def world_layers(root):
             or document.get('source_revision') != WORLD_LAYER_REVISION
             or len(donor) != len(WORLD_LAYER_BLOBS)
             or {layer['key'] for layer in donor} != WORLD_LAYER_BLOBS.keys()
-            or any(layer['source'] != WORLD_LAYER_PREFIX + layer['key'] + '.otbm'
-                   or layer['blob'] != WORLD_LAYER_BLOBS[layer['key']] for layer in donor)):
+            or len({layer['key'] for layer in layers}) != len(layers)
+            or any(layer.get('source') != WORLD_LAYER_PREFIX + layer['key'] + '.otbm'
+                   or layer.get('blob') != WORLD_LAYER_BLOBS[layer['key']] for layer in donor)):
         raise ValueError('EVENT_WORLD_LAYER_SOURCE_DRIFT')
-    for layer in layers:
+    for layer in donor:
         for tile in layer['tiles']:
             for entry in tile['entries']:
                 if len(entry) != 3 or type(entry[0]) is not int or not 0 < entry[0] <= 65535:

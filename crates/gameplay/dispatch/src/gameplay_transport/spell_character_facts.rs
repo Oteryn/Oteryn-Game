@@ -1,9 +1,9 @@
 //! Character-owned cast inputs for first admission (SPELL-D4, A13 §4.1).
 //!
 //! These are reads of the existing durable Character owners, not an initializer or a client
-//! profile. The root revision brackets the separate owner reads: every Character mutation
-//! serializes on that root and advances its revision, so a changed bracket refuses a mixed
-//! snapshot. This proves data consistency only. The caller must independently refresh the
+//! profile. The root revision brackets the owner reads in one holder pass. Every Character
+//! mutation serializes on that root and advances its revision, so a changed bracket refuses a
+//! mixed snapshot. The caller must independently refresh the
 //! admitted GameSession and its Character guard before installing a runtime actor's state.
 
 use oteryn_protocol_oteryn::actor_spell::{MAX_SOUL, MAX_VITAL_POOL};
@@ -51,28 +51,16 @@ pub(super) async fn read_character_cast_facts(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     character_id: CharacterId,
 ) -> Result<CastFactsLoad, String> {
-    let before = root
-        .read_current_character(authority, character_id)
+    let snapshot = root
+        .read_character_cast_inputs(authority, character_id)
         .await
-        .map_err(|error| format!("character_before:{error:?}"))?;
-    let build = root
-        .read_character_build_state(authority, character_id)
-        .await
-        .map_err(|error| format!("build:{error:?}"))?;
-    let progression = root
-        .read_character_progression(authority, character_id)
-        .await
-        .map_err(|error| format!("progression:{error:?}"))?;
-    let after = root
-        .read_current_character(authority, character_id)
-        .await
-        .map_err(|error| format!("character_after:{error:?}"))?;
+        .map_err(|error| format!("cast_inputs:{error:?}"))?;
     Ok(facts_from_owned_state(
         character_id,
-        &before,
-        &after,
-        &build,
-        progression.as_ref(),
+        &snapshot.before,
+        &snapshot.after,
+        &snapshot.build,
+        snapshot.progression.as_ref(),
     ))
 }
 

@@ -136,3 +136,21 @@ migration = "apps/game-server/migrations/3709_charm_reset_price.sql"
 sql = "game_character_charm_reset_proven"
 rust = "crates/gameplay/domain/src/domain/charm.rs::reset_all_fee"
 parity = "apps/game-server/tests/support/authority_cases/charm_reset_prices.rs::charm_reset_price_commits_at_every_level_for_free_and_expansion"
+
+[[formula]]
+migration = "apps/game-server/migrations/3915_gold_pouch_inbox_mint.sql"
+sql = "game_reward_claim_inbox_mint_reserve"
+rust = "crates/gameplay/durability/src/durability/character_inbox/reward_claim/mint.rs::mint_spec"
+parity = "apps/game-server/tests/support/mail_postgres_cases.rs::native_inbox_mints_empty_gold_pouch_and_sql_refuses_other_containers"
+
+[[formula]]
+migration = "apps/game-server/migrations/3916_forge_exaltation_chest.sql"
+sql = "game_forge_complete"
+rust = "crates/gameplay/durability/src/durability/item_forge_live/inventory.rs::chest_output"
+parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/forge_exaltation_chest.rs::forge_receipt_guards_reject_extra_mints_and_substituted_results"
+
+[[formula]]
+migration = "apps/game-server/migrations/3916_forge_exaltation_chest.sql"
+sql = "game_forge_operation_admit"
+rust = "crates/gameplay/durability/src/durability/item_forge_live/inventory.rs::carried_capacity_check"
+parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/forge_exaltation_chest.rs::forge_full_inventory_refuses_chest_and_preserves_value"

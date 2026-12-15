@@ -48,6 +48,7 @@ mod boss_activity_scope_tests;
 #[path = "carrier/area_heal_batch_native_tests.rs"]
 mod area_heal_batch_native_tests;
 
+mod activity_boss_forms;
 mod activity_boss_spawn;
 mod boss_spawns;
 pub use boss_spawns::BossSpawn;
@@ -117,6 +118,7 @@ pub mod house_custody;
 pub mod arbaziloth;
 #[path = "carrier/encounter_access.rs"]
 pub mod encounter_access;
+mod encounter_wards;
 
 mod elemental_boss_spawns;
 
@@ -128,6 +130,7 @@ mod fixtures;
 mod forge_creature;
 mod hazard;
 
+pub mod mimar;
 #[path = "carrier/monster_summon_admission.rs"]
 mod monster_summon_admission;
 
@@ -272,7 +275,8 @@ pub use native_summon::NativeSummonMovementOutcome;
 pub use native_summon::NativeSummonOrigin;
 use native_summon::copy_native_summon_key;
 pub use raid_spawn::{
-    NativeRaidSpawnSpec, RaidCreatureStatus, RaidSpawnIdentity, RaidSpawnOutcome, RaidSpawnReceipt,
+    CreatureCycleCursor, NativeRaidSpawnSpec, RaidCreatureStatus, RaidSpawnIdentity,
+    RaidSpawnOutcome, RaidSpawnReceipt,
 };
 pub use spawn_realization::AI01_PENDING_RESPAWN_TIMERS_PER_DEAD_ACTOR;
 pub use spawn_realization::ActivationSpawnFacts;
@@ -1222,11 +1226,14 @@ pub struct ScopeRuntimeV1 {
     /// SPAWN-1a: the pending respawn occurrences of the realized spawn sources (§6.3).
     spawn_schedule: spawn::RespawnSchedule,
     boss_spawns: Vec<BossSpawn>,
+    activity_form_actor: Option<ExactActorRef>,
     protected_boss: Option<activity_boss_spawn::ProtectedBoss>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
+    world_event_leech_until_ms: i64,
     seasonal_respawn_multiplier: u8,
     seasonal_regeneration_multiplier: u8,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
+    creature_cycles: std::collections::BTreeMap<&'static str, raid_spawn::CreatureCycleCursor>,
     competitive_respawn: Option<(u32, std::time::Instant)>,
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
     echo_wardens: echo_warden::EchoRuntime,
@@ -1390,11 +1397,14 @@ impl ChannelRuntimeV1 {
                 ),
             spawn_schedule: spawn::RespawnSchedule::default(),
             boss_spawns: Vec::new(),
+            activity_form_actor: None,
             protected_boss: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
             seasonal_respawn_multiplier: 1,
             seasonal_regeneration_multiplier: 1,
             world_change_cycles: None,
+            world_event_leech_until_ms: 0,
+            creature_cycles: Default::default(),
             competitive_respawn: None,
             daily_boost: None,
             echo_wardens: echo_warden::EchoRuntime::default(),

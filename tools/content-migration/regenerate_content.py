@@ -80,6 +80,9 @@ REGISTRY = (
 )
 # Written by the authoring tools but not listed in the content manifest.
 EXTRA_DERIVED = (
+    "content/dialogues/quest-rules-supplemental/q115-kilmaresh-investigation.json",
+    "content/encounters/bosses/kilmaresh-urmahlullu.json",
+    "content/encounters/world-changes/nomads-camps.json",
     "content/world/placements/index.json",
     "content/world/spawns/held-bosses.json",
     "content/world/spawns/index.json",
@@ -166,10 +169,14 @@ AUTHORING_TOOLS = (
     "tools/content-schema/charm-authoring/charm_authoring.py",
     "tools/content-schema/proficiency-authoring/proficiency_authoring.py",
     "tools/content-schema/reward-claim-authoring/reward_claim_authoring.py",
+    "tools/content-schema/encounters/kilmaresh_activity.py",
+    "tools/content-schema/quest-authoring/kilmaresh_investigation.py",
     "tools/content-schema/quest-authoring/first_dragon_activity.py",
     "tools/content-schema/starter-kit-authoring/starter_kit_authoring.py",
     "tools/content-migration/qengine_equipment_audit.py",
 )
+
+NOMADS_CAMPS_GENERATOR = "tools/content-schema/world-authoring/build_nomads_camps.py"
 
 CHECKS = (
     ["python3", "tools/content-schema/world-object-authoring/activity_static.py", "--check"],
@@ -177,6 +184,7 @@ CHECKS = (
     ["python3", "tools/content-schema/world-authoring/quest_door_bindings.py", "--apply", "--check"],
     ["python3", "tools/content-migration/build_floor_catalogue.py", "--check"],
     ["python3", "tools/content-migration/build_ladder_catalogue.py", "--check"],
+    ["python3", NOMADS_CAMPS_GENERATOR, "--check"],
     ["python3", "tools/content-migration/regional_npc_prices.py", "--check"],
     [
         "python3",
@@ -235,11 +243,14 @@ CHECKS = (
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
     ["python3", "tools/content-schema/world-object-authoring/crystal_npc_ground.py", "--check"],
     ["python3", "tools/world-bundle-compiler/convert_spawns.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/inquisition_wards.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/targuna_arrival.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/too_hot_finale.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/cartography_101.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_rewards.py", "--check"],
     [
         "python3",
@@ -1174,6 +1185,7 @@ def main() -> int:
             ]
         )
         run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
+        run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
         run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
         refresh_quest_callback_proof()
         run(["python3", "tools/content-migration/register_spell_families.py"])
@@ -1190,6 +1202,8 @@ def main() -> int:
                 "content",
             ]
         )
+        run(["python3", "tools/content-schema/encounters/kilmaresh_activity.py"])
+        run(["python3", "tools/content-schema/quest-authoring/kilmaresh_investigation.py"])
         run(["python3", "tools/content-migration/raid_catalogue.py", "content"])
         run(["python3", "tools/content-migration/refresh_season_creature_inventory.py"])
         for census in ("equipment", "audit_sites", "room_sites"):
@@ -1242,6 +1256,7 @@ def main() -> int:
     bootstrap_item_index()
     refresh_starter_attack_profiles(defer_item_tree=True)
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
+    run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-authoring/classic_quest_placements.py"])
     run(
@@ -1266,8 +1281,10 @@ def main() -> int:
         ]
     )
     run(["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py"])
+    run(["python3", "tools/content-schema/quest-authoring/inquisition_wards.py"])
     run(["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py"])
     run(["python3", "tools/content-schema/quest-authoring/targuna_arrival.py"])
+    run(["python3", "tools/content-schema/quest-authoring/q115_tibia_tales.py"])
     run(
         [
             "python3",
@@ -1275,6 +1292,7 @@ def main() -> int:
             "--available",
         ]
     )
+    run(["python3", NOMADS_CAMPS_GENERATOR])
     refresh_quest_callback_proof()
     # Source-backed field regeneration uses the same explicit source root as its tests.
     # Without local donor checkouts the committed, pinned source catalogue is retained.
@@ -1396,6 +1414,7 @@ def main() -> int:
     # These standalone compilers consume the final Quest and placement inputs;
     # native qualification and its censuses must see their registered bindings.
     run(["python3", "tools/content-schema/quest-authoring/qengine_access.py"])
+    run(["python3", "tools/content-schema/quest-authoring/too_hot_finale.py"])
     # M24 pins the candidate's bytes, and the completion matrix reads its receipt.
     run(["python3", "tools/content-schema/quest-authoring/quest_completion_import.py"])
     run(["python3", "tools/content-schema/quest-authoring/qmech_m24_kill_bindings.py"])

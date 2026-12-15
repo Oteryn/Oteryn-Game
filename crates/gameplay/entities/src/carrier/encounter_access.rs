@@ -409,6 +409,14 @@ pub trait EncounterHooks: std::fmt::Debug + Send + Sync + std::any::Any {
     fn as_any(&self) -> &dyn std::any::Any;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
     fn contains(&self, actor: ExactActorRef) -> bool;
+    /// Hooks that require a custom commit refuse staged and periodic paths by default.
+    fn blocks_staged_damage(&self, actor: ExactActorRef, _now_ms: Option<u64>) -> bool {
+        self.contains(actor)
+    }
+    /// Applied after replay lookup so the receipt retains the original requested hit.
+    fn minimum_health(&self, _actor: ExactActorRef) -> i64 {
+        0
+    }
     /// Hooks installed by the current phase owner may handle a melee or staged spell
     /// commit whose carrier has already checked its caller and target generations.
     fn supports_local_damage(&self, _: ExactActorRef) -> bool {
@@ -777,6 +785,31 @@ impl ChannelRuntimeV1 {
         Ok(())
     }
 
+    /// Clear stale room creatures in the same carrier transaction as a new admission.
+    pub fn with_cleared_encounter_room<T, E>(
+        &mut self,
+        creatures: &[ExactActorRef],
+        admit: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<Result<T, E>, CarrierError> {
+        self.owner_fence()?;
+        let before = self.carrier.clone();
+        for &actor in creatures {
+            if !self.contains_live_creature(actor) {
+                self.carrier = before;
+                return Err(CarrierError::PlanConflict);
+            }
+            if let Err(error) = self.remove_encounter_actor(actor) {
+                self.carrier = before;
+                return Err(error);
+            }
+        }
+        let result = admit(self);
+        if result.is_err() {
+            self.carrier = before;
+        }
+        Ok(result)
+    }
+
     /// One source lever publishes all relocations, native monsters and its map
     /// projection together. Failed admission or projection restores the carrier.
     pub fn commit_quest_encounter_entry<P: SourceStepCommitProof>(
@@ -861,12 +894,57 @@ impl ChannelRuntimeV1 {
         monsters: &[(&str, i64, MovementLocalPosition)],
         bind: impl FnOnce(&mut Self, &[ExactActorRef]) -> Result<T, CarrierError>,
     ) -> Result<StagedQuestEncounter<'_, T>, CarrierError> {
+        if players.is_empty() {
+            return Err(CarrierError::PlanConflict);
+        }
         self.stage_quest_entry(
             players,
             monsters,
             |runtime, actors, _| bind(runtime, actors),
             true,
+            16,
         )
+    }
+
+    /// Stage a native wave for a source that leaves its admitted players in place.
+    pub fn stage_quest_encounter_in_place<P: SourceStepCommitProof, T>(
+        &mut self,
+        players: Vec<P>,
+        monsters: &[(&str, i64, MovementLocalPosition)],
+        bind: impl FnOnce(&mut Self, &[ExactActorRef]) -> Result<T, CarrierError>,
+    ) -> Result<StagedQuestEncounter<'_, T>, CarrierError> {
+        if !players.is_empty() || monsters.is_empty() || monsters.len() > 8 {
+            return Err(CarrierError::PlanConflict);
+        }
+        self.stage_quest_entry(
+            players,
+            monsters,
+            |runtime, actors, _| bind(runtime, actors),
+            true,
+            16,
+        )
+    }
+
+    /// Admit a rectangular group's entire owner census instead of a fixed station list.
+    pub fn commit_quest_group_encounter<P: SourceStepCommitProof, T>(
+        &mut self,
+        players: Vec<P>,
+        monsters: &[(&str, i64, MovementLocalPosition)],
+        bind: impl FnOnce(&mut Self, &[ExactActorRef]) -> Result<T, CarrierError>,
+        project: impl FnOnce() -> bool,
+    ) -> Result<(Vec<MovementPositionSnapshot>, T), CarrierError> {
+        let capacity = self.actor_slot_capacity();
+        let staged = self.stage_quest_entry(
+            players,
+            monsters,
+            |runtime, actors, _| bind(runtime, actors),
+            false,
+            capacity,
+        )?;
+        if !project() {
+            return Err(CarrierError::PlanConflict);
+        }
+        Ok(staged.publish().1)
     }
 
     /// Build the participant-bound defender owner before the map CAS; every failure rolls back.
@@ -947,7 +1025,10 @@ impl ChannelRuntimeV1 {
         publish: bool,
         deferred_spawns: bool,
     ) -> Result<(Vec<MovementPositionSnapshot>, T), CarrierError> {
-        let staged = self.stage_quest_entry(players, monsters, bind, deferred_spawns)?;
+        if players.is_empty() {
+            return Err(CarrierError::PlanConflict);
+        }
+        let staged = self.stage_quest_entry(players, monsters, bind, deferred_spawns, 16)?;
         if !project() {
             return Err(CarrierError::PlanConflict);
         }
@@ -968,10 +1049,12 @@ impl ChannelRuntimeV1 {
             &[MovementPositionSnapshot],
         ) -> Result<T, CarrierError>,
         deferred_spawns: bool,
+        maximum_players: usize,
     ) -> Result<StagedQuestEncounter<'_, T>, CarrierError> {
         self.carrier.reclaim_abandoned_encounter_slots();
-        if players.is_empty()
-            || players.len() > 16
+        if (players.is_empty() && !deferred_spawns)
+            || (players.is_empty() && monsters.is_empty())
+            || players.len() > maximum_players
             || (!deferred_spawns && monsters.is_empty())
             || monsters.len() > 16
         {

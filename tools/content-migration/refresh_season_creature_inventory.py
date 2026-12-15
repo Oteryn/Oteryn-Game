@@ -427,9 +427,11 @@ def generated(root):
     )
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
     if (
-        # q115: the Chakoya Iceberg mini world change adds one active Port Hope raid.
-        len(raids) != 239 + 1 + 1
-        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1
+        # q115: the Chakoya Iceberg mini world change adds one active Port Hope raid;
+        # Gaz'haragoth's prison raid and its Dreamcatcher Hill opening;
+        # Spring Into Life adds two active timed-hatch nest raids.
+        len(raids) != 239 + 1 + 1 + 1 + 1 + 2
+        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 1 + 2 + 2
         or len(crystal_admissions) != 19
         or not crystal_admissions <= active_keys
         or hare not in active_keys

@@ -19,6 +19,7 @@ fn row(status: Status) -> Result<VipPresenceRow, Box<dyn std::error::Error>> {
         notify: true,
         visible: status != Status::Unconfirmed,
         status,
+        online_session: None,
     })
 }
 fn read(
@@ -40,20 +41,20 @@ fn vip_presence_hint_requires_truth_and_real_transition_before_announcement() ->
     let runtime = VipPresenceRuntime::default();
     let now = Instant::now();
     assert!(!read(&runtime, now, Status::Offline)?.entries[0].announce);
-    runtime.hint(row(Status::Online)?.target, true);
+    runtime.hint(row(Status::Online)?.target, true, None);
     let online = read(&runtime, now, Status::Online)?;
     assert!(online.entries[0].announce);
     assert_eq!(online.entries[0].confirmed_for_ms, 10_000);
-    runtime.hint(row(Status::Online)?.target, true);
+    runtime.hint(row(Status::Online)?.target, true, None);
     // Duplicate/replayed login hint produces no duplicate notice.
     assert!(!read(&runtime, now, Status::Online)?.entries[0].announce);
-    runtime.hint(row(Status::Online)?.target, true);
+    runtime.hint(row(Status::Online)?.target, true, None);
     // A delayed login after an actual logout corrects truth without a stale login notice.
     let offline = read(&runtime, now, Status::Offline)?;
     assert!(!offline.entries[0].announce);
-    runtime.hint(row(Status::Online)?.target, true);
+    runtime.hint(row(Status::Online)?.target, true, None);
     read(&runtime, now, Status::Online)?;
-    runtime.hint(row(Status::Offline)?.target, false);
+    runtime.hint(row(Status::Offline)?.target, false, None);
     assert!(read(&runtime, now, Status::Offline)?.entries[0].announce);
     Ok(())
 }
@@ -85,7 +86,7 @@ fn vip_presence_periodic_reconcile_privacy_and_listener_loss_do_not_announce() -
     assert!(wire::encode(&lost).is_ok());
     assert_eq!(lost.entries[0].confirmed_for_ms, 0);
     assert!(!lost.entries[0].announce);
-    runtime.hint(row(Status::Online)?.target, true);
+    runtime.hint(row(Status::Online)?.target, true, None);
     assert!(!read(&runtime, now + CONFIRM, Status::Online)?.entries[0].announce);
     runtime.invalidate();
     let revoked = read(&runtime, now + CONFIRM, Status::Unconfirmed)?;
@@ -125,7 +126,7 @@ fn vip_presence_failed_read_unconfirms_and_unwatched_hints_allocate_nothing() ->
     read(&runtime, now, Status::Online)?;
     let other = CharacterId::decode(&id(3)).map_err(|error| format!("{error:?}"))?;
     for _ in 0..1000 {
-        runtime.hint(other, true);
+        runtime.hint(other, true, None);
     }
     assert!(runtime.begin(session()?, 1, true, now).is_none());
     runtime.invalidate();

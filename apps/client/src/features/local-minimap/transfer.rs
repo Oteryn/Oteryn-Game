@@ -197,9 +197,7 @@ impl Saved {
                     || !(0..=65535).contains(&m.y)
                     || !(0..=15).contains(&m.floor)
                     || usize::from(m.color) >= Marker::ICONS.len()
-                    || m.label.trim().is_empty()
-                    || m.label.len() > 128
-                    || m.label.chars().any(char::is_control)
+                    || !super::valid_marker_description(&m.label)
             })
         {
             return Err(io::Error::other(tr!("Invalid minimap file")));

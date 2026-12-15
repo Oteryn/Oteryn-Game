@@ -287,4 +287,96 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         snapshot
     }
+
+    pub(super) async fn commit_callback_portal(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+        (pos, to): (TilePos, TilePos),
+        still_admitted: impl FnOnce() -> bool + Send,
+    ) -> MovementPositionSnapshot {
+        let Some(map) = self.bundle_map() else {
+            return entered;
+        };
+        let optional_pvp = match self.special_movement_policy(permit, actor, session).await {
+            Ok(policy) => policy,
+            Err(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                return entered;
+            }
+        };
+        let locks = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let runtime = self.runtime.lock().await;
+                if let Ok(states) = self.states.spell_states.try_lock() {
+                    break (runtime, states);
+                }
+                // Keep the established runtime -> spell-state lock order, but
+                // wait for a busy state owner without holding the runtime.
+                drop(runtime);
+                drop(self.states.spell_states.lock().await);
+            }
+        })
+        .await;
+        let Ok((mut runtime, mut states)) = locks else {
+            return entered;
+        };
+        if runtime.read_actor_position(actor) != Ok(entered)
+            || states.is_dead(actor)
+            || !states.spell_idle(&runtime, actor, session)
+            || !self.states.player_trades.physical(session, None)
+        {
+            return entered;
+        }
+        if !still_admitted() {
+            return entered;
+        }
+        let closed = crate::map::floor::BundleDoors(&map.facts);
+        let blocked = super::super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
+        let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
+            &runtime,
+            &self.movement_cells,
+            actor,
+            session,
+            entered,
+            local(Position {
+                x: to.x,
+                y: to.y,
+                floor: to.floor,
+            }),
+            blocked,
+            &closed,
+        ) else {
+            return entered;
+        };
+        let Ok(snapshot) = runtime.commit_source_step(proof) else {
+            return entered;
+        };
+        if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
+            && to == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::DESTINATION)
+        {
+            map.facts.emit_movement_effect(to, 11);
+        }
+        states.stage_special_movement_step(
+            &runtime,
+            map,
+            actor,
+            session,
+            self.owner_now().get(),
+            Some(entered.position()),
+            snapshot.position(),
+            optional_pvp,
+        );
+        states.stage_underwater_step(
+            &runtime,
+            actor,
+            session,
+            self.owner_now().get(),
+            underwater(map, entered.position()),
+            underwater(map, snapshot.position()),
+        );
+        snapshot
+    }
 }

@@ -93,11 +93,7 @@ impl PlayView {
         if oteryn_client_ui::minimap::create_mark_key(events) {
             let own = (self.own.x, self.own.y, self.floor);
             let mut map = super::state::lock(&self.minimap);
-            match map.create_mark_at(own) {
-                Ok(false) => map.pending_edit = Some(own),
-                Ok(true) => {}
-                Err(error) => map.feedback = error.to_string(),
-            }
+            map.request_marker_edit(own);
             return true;
         }
         oteryn_client_ui::minimap::editor_key(events)

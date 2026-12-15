@@ -876,6 +876,17 @@ SQL
 secret_to() { # owner source destination
   install_owned "$1" -m 0600 "$2" "$3"
 }
+stage_chat_relay_keys() { # node secrets directory
+  { printf '1 0 '; openssl rand -base64 32; } |
+    secret_to "$SERVICE_UID" /dev/stdin "$1/chat-relay.keys"
+}
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  # The runtime login pins logging off on its relay connections (migration 0122).
+  psql_admin oteryn_node_boot <<'SQL'
+GRANT SET ON PARAMETER log_parameter_max_length, log_statement, log_min_duration_statement TO nb_runtime;
+SQL
+  stage_chat_relay_keys "$BASE/node/secrets"
+fi
 printf '%s\n' "$CONTROL_PASSWORD" > "$WORK/control-password"
 printf '%s\n' "$RUNTIME_PASSWORD" > "$WORK/runtime-password"
 secret_to root "$WORK/control-password" "$BASE/ops/pg-password"
@@ -998,6 +1009,10 @@ TOML
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     python3 "$GAME_SOURCE/tools/qualification/node_boot/world_config.py" \
       "$PIN" "$BASE/world/world.otbundle" 32369 32238 7 >> "$WORK/node.toml"
+    cat >> "$WORK/node.toml" <<TOML
+[chat_relay]
+keys_file = "$BASE/node/secrets/chat-relay.keys"
+TOML
   fi
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     game_platform_config "$WORK/node.toml"
@@ -1597,8 +1612,8 @@ node_complete_assignment() {
   assignment_report_args
   ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
-  local ready_deadline=$((SECONDS + 60))
-  await_log "event=readiness .*ready=true" 60 || return 1
+  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
+  await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   if [[ -n "$w19a" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
@@ -1877,8 +1892,8 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   ops assignment replace --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   # A new incarnation starts with no active Content and reactivates only the current issuance.
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
-  local ready_deadline=$((SECONDS + 60))
-  await_log "event=readiness .*ready=true" 60 || return 1
+  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
+  await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   node_signal -TERM "$NODE_PID"
   for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
@@ -1925,8 +1940,11 @@ pvp_world_ready() {
   install_owned root:root -d -m 0755 "$PVP_BASE" "$PVP_BASE/state" "$PVP_BASE/fence-parent" "$PVP_BASE/node"
   install_owned root:root -d -m 0700 "$PVP_BASE/ops"
   install_owned "$SERVICE_UID" -d -m 0700 "$PVP_BASE/fence-parent/fence" "$PVP_BASE/run"
+  install_owned "$SERVICE_UID" -d -m 0700 "$PVP_BASE/node/secrets"
+  stage_chat_relay_keys "$PVP_BASE/node/secrets"
   sed -e "s|^state_directory = .*|state_directory = \"$PVP_BASE/state\"|" \
     -e "s|^database = .*|database = \"$PVP_DATABASE\"|" \
+    -e "s|^keys_file = \"$BASE/node/secrets/chat-relay.keys\"$|keys_file = \"$PVP_BASE/node/secrets/chat-relay.keys\"|" \
     -e "s|^fence_directory = .*|fence_directory = \"$PVP_BASE/fence-parent/fence\"|" \
     "$WORK/ops.toml" > "$WORK/pvp-ops.toml"
   install_owned root -m 0600 "$WORK/pvp-ops.toml" "$PVP_BASE/ops/ops.toml"
@@ -1974,8 +1992,8 @@ SQL
   pvp_ops content activate --request content-1.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --sequence 1 --previous empty
   pvp_ops assignment assign --request assign-pvp.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --node-id "$node" --revision "$revision"
   pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
-  local ready_deadline=$((SECONDS + 60))
-  pvp_await_log "event=readiness .*ready=true" 60 || return 1
+  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
+  pvp_await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   assert_ready_activation "$WORK/pvp-node.log" "$PVP_DATABASE" "$PVP_WORLD_ID" "$PVP_CHANNEL_ID" "$ready_deadline" || return 1
   local bound_address
   bound_address="$(sed -nE 's/.* event=listener_bound (trace=[^ ]+ )?detail="address=([^"]+)"$/\2/p' "$WORK/pvp-node.log" | tail -n 1)"
