@@ -39,7 +39,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .bind(serde_json::json!([cell(p.source_position.cell)])).bind(&request.template_revision)
         .bind(serde_json::json!([cell(p.destination_cell)])).bind(cell(p.exit_position.cell))
         .bind(cell(p.destination_cell)).execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'boosted-cooldown-fixture',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM') FROM generate_series(0,1) AS epoch")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'boosted-cooldown-fixture',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM') FROM generate_series(0,1) AS epoch")
         .bind(world).bind(pin.server_artifact_digest.as_slice())
         .bind([0x44_u8;32].as_slice()).bind(pin.coordinate_frame_digest.as_slice()).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")

@@ -104,7 +104,7 @@ async fn exercise(h: &Harness, after_midnight: bool) -> TestResult {
         active_layers: Vec::new(),
     };
     let (previous_save, halloween_save, midnight, next_save): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT (extract(epoch FROM TIMESTAMPTZ '2026-10-30 06:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-10-31 06:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-11-01 00:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-11-01 06:00 Europe/Berlin')*1000)::bigint",
+        "SELECT (extract(epoch FROM TIMESTAMPTZ '2026-10-30 10:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-10-31 10:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-11-01 00:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-11-01 10:00 Europe/Berlin')*1000)::bigint",
     )
     .fetch_one(&h.pool)
     .await?;

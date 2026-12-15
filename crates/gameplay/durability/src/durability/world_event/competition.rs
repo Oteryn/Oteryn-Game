@@ -48,9 +48,9 @@ async fn colours_window(
                   CASE WHEN extract(month FROM instant) < 7 THEN 3 ELSE 9 END AS m
            FROM local_day
          )
-         SELECT (extract(epoch FROM (make_timestamp(y,m,15,6,0,0) AT TIME ZONE 'Europe/Berlin')) * 1000)::bigint,
-                (extract(epoch FROM (make_timestamp(y,m,23,6,0,0) AT TIME ZONE 'Europe/Berlin')) * 1000)::bigint,
-                (extract(epoch FROM ((make_timestamp(y,m,23,6,0,0) + interval '7 days') AT TIME ZONE 'Europe/Berlin')) * 1000)::bigint
+         SELECT (extract(epoch FROM (make_timestamp(y,m,15,10,0,0) AT TIME ZONE 'Europe/Berlin')) * 1000)::bigint,
+                (extract(epoch FROM (make_timestamp(y,m,23,10,0,0) AT TIME ZONE 'Europe/Berlin')) * 1000)::bigint,
+                (extract(epoch FROM ((make_timestamp(y,m,23,10,0,0) + interval '7 days') AT TIME ZONE 'Europe/Berlin')) * 1000)::bigint
          FROM season",
     )
     .bind(now)

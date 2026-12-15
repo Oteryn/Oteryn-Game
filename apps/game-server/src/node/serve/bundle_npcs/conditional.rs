@@ -401,11 +401,11 @@ mod tests {
                         assert_eq!(absent, None, "an uninitialized World has no committed date");
                         for (epoch, activated, month, expected) in [
                             (1, "2026-12-22 05:59:59 Europe/Berlin", "2026-12", (12, 21)),
-                            (2, "2026-12-22 06:00:00 Europe/Berlin", "2026-12", (12, 22)),
+                            (2, "2026-12-22 10:00:00 Europe/Berlin", "2026-12", (12, 22)),
                             (3, "2027-01-10 05:59:59 Europe/Berlin", "2027-01", (1, 9)),
-                            (4, "2027-01-10 06:00:00 Europe/Berlin", "2027-01", (1, 10)),
+                            (4, "2027-01-10 10:00:00 Europe/Berlin", "2027-01", (1, 10)),
                             (5, "2027-07-01 05:59:59 Europe/Berlin", "2027-06", (6, 30)),
-                            (0, "2026-12-22 06:00:00 Europe/Berlin", "2026-12", (12, 22)),
+                            (0, "2026-12-22 10:00:00 Europe/Berlin", "2026-12", (12, 22)),
                         ] {
                             let world = if epoch == 0 { bootstrap_world } else { world };
                             let digest = [7u8; 32];
