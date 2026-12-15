@@ -687,6 +687,11 @@ impl RewardCallback {
             {
                 true
             }
+            (Some(source), None) if self.temporary_creature.is_some() => {
+                self.take.is_empty()
+                    && matches!(self.present.as_slice(), [tool]
+                        if tool.item == *source && tool.count == 1 && tool.fluid_subtype.is_none())
+            }
             (Some(source), None) if self.retains_carried_source() => {
                 self.give.is_none()
                     && self.present.len() == 1

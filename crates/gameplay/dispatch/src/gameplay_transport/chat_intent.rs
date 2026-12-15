@@ -1248,7 +1248,9 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
         && prior != Some(reply.id)
         && let Some(speaking) = sessions.get(&session)
         && speaking.engaged == Some(reply.id)
-        && super::npc_command::reward_callbacks::owns_local_source_greeting(runtime.npc_key(reply.id))
+        && super::npc_command::reward_callbacks::owns_local_source_greeting(
+            runtime.npc_key(reply.id),
+        )
     {
         *source_greeting = Some(SourceGreeting {
             joined: speaking.joined,

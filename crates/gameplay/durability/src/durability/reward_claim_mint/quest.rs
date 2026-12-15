@@ -781,6 +781,19 @@ pub(crate) async fn apply(
             serde_json::to_value(selected).map_err(|_| DurabilityError::InvalidStoredState)?;
         plan["reward_percentile"] = percentile.into();
     }
+    if callback.temporary_creature.is_some() {
+        let Some(use_) = admission.carried_use else {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        };
+        let intent_sha256: String = Sha256::digest(&use_.intent)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        plan["temporary_creature_use"] = serde_json::json!({
+            "source": use_.source,
+            "intent_sha256": intent_sha256,
+        });
+    }
     let retained = admission
         .carried_use
         .filter(|_| callback.retains_carried_source());

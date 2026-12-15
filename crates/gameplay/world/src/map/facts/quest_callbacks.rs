@@ -584,8 +584,10 @@ impl CallbackStates {
             } => {
                 if close
                     || others.iter().any(|(key, _, _)| *key == owner)
-                    || !self
-                        .readset_matches(others.iter().map(|(key, revision, _)| (*key, *revision)))
+                    || !self.readset_matches(
+                        others.iter().map(|(key, revision, _)| (*key, *revision)),
+                        8,
+                    )
                 {
                     return false;
                 }

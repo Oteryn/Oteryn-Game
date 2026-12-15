@@ -1,12 +1,12 @@
 use super::fixture::debug;
-use super::quest_world_callbacks_fixtures::{input_item, npc_scenario};
+use super::quest_world_callbacks_fixtures::npc_scenario;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::QuestStateCatalogue;
 use oteryn_gameplay_quests::quest::authored_bindings::Bindings;
-use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 use std::sync::Arc;
 
@@ -95,25 +95,32 @@ async fn exercise(
             .map_err(debug)?;
         runtime.current_live_creature_census().map_err(debug)?
     };
-    let offered = Offering {
-        position: ORIGIN,
-        item: ITEM.into(),
-        count: 1,
-    };
-    input_item(owner, fence.item_fence(), &offered, 76, true).await?;
-    let inventory = owner
-        .root
-        .read_item_use_inventory(owner.character, owner.holder, fence.item_fence())
-        .await
-        .map_err(debug)?;
-    let carried_item = inventory
-        .backpack
-        .iter()
-        .flat_map(|bag| &bag.entries)
-        .find(|entry| entry.item.definition.production_key == ITEM)
-        .ok_or("carried quest item")?
-        .item
-        .item_instance_id;
+    // The map basket is fixed. Seed its exact definition in carried custody
+    // to exercise the donor's carried-USE effect without changing pickup rules.
+    let carried_item = super::fixture::id(76);
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let inserted = sqlx::query(
+        "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
+            definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+         SELECT encode($1,'hex')::uuid,world_id,'Item',$2,'definition-r1',1,1,game_character_uuid_v7()
+         FROM game_item_container_slots WHERE character_id=encode($3,'hex')::uuid",
+    ).bind(carried_item.as_slice()).bind(ITEM).bind(fence.character_id.as_bytes().as_slice())
+        .execute(&mut *tx).await?;
+    assert_eq!(inserted.rows_affected(), 1);
+    let placed = sqlx::query(
+        "INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,
+            item_instance_id,placement_ordinal,placed_transaction_id)
+         SELECT s.character_id,s.world_id,s.item_instance_id,encode($1,'hex')::uuid,
+            coalesce((SELECT max(e.placement_ordinal) FROM game_item_container_entries e
+                      WHERE e.parent_item_instance_id=s.item_instance_id),0)+1,game_character_uuid_v7()
+         FROM game_item_container_slots s WHERE s.character_id=encode($2,'hex')::uuid",
+    ).bind(carried_item.as_slice()).bind(fence.character_id.as_bytes().as_slice())
+        .execute(&mut *tx).await?;
+    assert_eq!(placed.rows_affected(), 1);
+    tx.commit().await?;
 
     let intent = UseIntent {
         target: UseTarget::Item(std::num::NonZeroU64::MIN),
