@@ -124,7 +124,7 @@ fn pick_exchange_fixed_recipe_and_audit_refuse_other_sources() {
         runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
         scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1).unwrap(),
     };
-    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default()));
+    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default(), None));
     assert_eq!(super::super::npc_trade_audit::check_npc_trade(&message), Ok(()));
     let mut wrong_source = message.clone();
     wrong_source.lines[0].before.as_mut().unwrap().definition.as_mut().unwrap().production_key = "oteryn:item.tibia.i3264".into();
@@ -171,7 +171,7 @@ fn present_exchange_exact_recipe_empty_container_and_closed_audit() {
         runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
         scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1).unwrap(),
     };
-    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default()));
+    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default(), None));
     assert_eq!(
         super::super::npc_trade_audit::check_npc_trade(&message),
         Ok(())
@@ -238,7 +238,7 @@ fn obsidian_knife_two_inputs_partial_steel_and_closed_audit() {
         runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
         scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1).unwrap(),
     };
-    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default()));
+    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default(), None));
     assert_eq!(super::super::npc_trade_audit::check_npc_trade(&message), Ok(()));
     let mut wrong_lance = message;
     wrong_lance.lines[1].before.as_mut().unwrap().definition.as_mut().unwrap().production_key = "oteryn:item.tibia.i5889".into();
@@ -309,7 +309,7 @@ fn a_sell_all_audits_every_burned_stack_and_its_units() {
         &id(4),
         &value,
         (units, total, true),
-        (&plan, None, &Default::default()),
+        (&plan, None, &Default::default(), None),
     );
     assert!(message.sell_all);
     assert_eq!(message.quantity, 207);
@@ -450,7 +450,7 @@ fn bundled_buy_and_sell_plans_encode_purchase_quantity_and_actual_item_units() {
                 &id(4),
                 &value,
                 (quantity, total, false),
-                (&plan, None, &Default::default()),
+                (&plan, None, &Default::default(), None),
             );
             assert_eq!(
                 (

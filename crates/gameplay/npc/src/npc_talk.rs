@@ -514,7 +514,7 @@ fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
     let mut sums = HashMap::<_, (u128, u128)>::new();
     for service in model.services().values() {
         for offer in &service.offers {
-            if offer.direction != BuyFromPlayer || offer.unit_price == 0 {
+            if offer.direction != BuyFromPlayer || offer.unit_price == 0 || offer.currency.is_some() {
                 continue;
             }
             let (sum, samples) = sums
@@ -594,7 +594,7 @@ impl NpcTalkBook {
         let journal_npcs = world_change_journals::npc_keys(source).unwrap_or_default();
         let mut book = Self {
             catalogue_revision: revision_of(&format!(
-                "npc-trade-3:v2|npc-marriage-1|oriental-trader-v1|al-dee-exchange-v1|uzgod-knife-v1|seymour-present-v1|sinatuki-fish-v1|c16-shops-v1|valentina-focus-v1\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
+                "npc-trade-3:v2|item-currency-v1|npc-marriage-1|oriental-trader-v1|al-dee-exchange-v1|uzgod-knife-v1|seymour-present-v1|sinatuki-fish-v1|c16-shops-v1|valentina-focus-v1\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
                 crate::content::npc_catalogue::quest_access::book_digest(
                     &crate::content::npc_catalogue::quest_shops::book_digest(
                         &crate::content::npc_catalogue::grizzly_shop::book_digest(
