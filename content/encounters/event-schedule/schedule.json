@@ -9,6 +9,14 @@
       }
     },
     {
+      "name": "Fast Exercise",
+      "startdate": "11/12/2024",
+      "enddate": "11/17/2024",
+      "ingame": {
+        "fastexercise": true
+      }
+    },
+    {
       "name": "Exaltation Overload",
       "startdate": "04/03/2026",
       "enddate": "04/06/2026",

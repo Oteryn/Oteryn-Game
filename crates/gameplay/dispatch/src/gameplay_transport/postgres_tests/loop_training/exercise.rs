@@ -514,11 +514,20 @@ async fn exercise_published_statue(
 #[derive(Clone, Copy)]
 enum ExerciseCase {
     AtomicStop,
+    FastExercise,
     LegacyMana,
     NodeBoot,
     SecondStart,
     SplitBoundary,
     TerminalReadback,
+}
+
+#[test]
+fn fast_exercise_catchup_uses_each_ticks_utc_window() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(ExerciseCase::FastExercise, Some(admin))
 }
 
 fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
@@ -554,6 +563,7 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let terminal_readback = matches!(case, ExerciseCase::TerminalReadback);
         let second_start = matches!(case, ExerciseCase::SecondStart);
         let tag = match case {
+            ExerciseCase::FastExercise => "fast_exercise",
             ExerciseCase::LegacyMana => "exercise_legacy_mana",
             ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
             ExerciseCase::SecondStart => "exercise_second_start",
@@ -996,6 +1006,24 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             return h.cleanup().await;
         }
         drop(exercise_clock);
+        if matches!(case, ExerciseCase::FastExercise) {
+            // The event starts three seconds into the run. Charges fall at 2, 4 and 5s.
+            let _clock = test_clock::set(schedule.clone(), 1_731_369_600 + 2);
+            owner.states.test_owner_time.fetch_add(5_000_000, std::sync::atomic::Ordering::Relaxed);
+            let stopped = boxed_training_command(
+                &owner, admitted, UseCommand { command_id: 2, ..command },
+                COMMAND_TYPE_EXERCISE_TRAINING, &[8, 3], Some(&items),
+            ).await.ok_or("fast exercise stop")?;
+            assert_eq!((stopped.disposition, stopped.charges), (2, 497));
+            let paid: (i32, i64) = sqlx::query_as(
+                "SELECT charges_before - charges_after, gain FROM game_character_exercise_receipts",
+            ).fetch_one(&h.pool).await?;
+            assert_eq!(paid, (3, 21));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if matches!(case, ExerciseCase::SplitBoundary) {
             let edge = boundary.ok_or("opening boundary")?;
             let _clock = test_clock::set(schedule.clone(), edge + 1);

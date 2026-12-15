@@ -261,11 +261,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 build.skills()[run.family - 1].0
             };
-            // At most one 60-second checkpoint interval is materialized in one cadence.
+            // Catch up at most 30 charges, using the UTC event window of each due tick.
             while *ticks_left > 0 && now >= run.next_tick && run.spent < run.durable.charges {
                 let elapsed = i64::try_from(now - run.next_tick).ok()?;
                 let tick_unix_seconds = unix_now.saturating_sub(elapsed).div_euclid(1_000_000);
-                let rate = rates_at(tick_unix_seconds).skill;
+                let rates = rates_at(tick_unix_seconds);
+                let rate = rates.skill;
                 if run.spent > 0 && run.earned_rate != rate {
                     // Durable receipts record one gain per charge. Bank the earlier
                     // charges before earning the first charge at the new rate.
@@ -278,7 +279,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 run.earned_rate = rate;
                 run.spent += 1;
                 *ticks_left -= 1;
-                run.next_tick = run.next_tick.checked_add(2_000_000)?;
+                run.next_tick = run
+                    .next_tick
+                    .checked_add(rates.exercise_interval_micros())?;
                 let gain = scale_gain(run.base_gain, rate).checked_mul(u64::from(run.spent))?;
                 let next = oteryn_gameplay_progression::loop_training::add_gain(
                     &build,

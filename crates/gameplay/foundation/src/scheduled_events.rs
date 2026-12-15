@@ -39,7 +39,19 @@ pub struct EventRates {
     pub boss_loot: u32,
     pub spawn: u32,
     pub skill: u32,
+    pub fast_exercise: bool,
     pub exaltation_overload: bool,
+}
+
+impl EventRates {
+    /// Crystal exercise_training_weapons.lua:133-142 halves the delay after a charge.
+    pub fn exercise_interval_micros(self) -> u64 {
+        if self.fast_exercise {
+            1_000_000
+        } else {
+            2_000_000
+        }
+    }
 }
 
 impl Default for EventRates {
@@ -50,6 +62,7 @@ impl Default for EventRates {
             boss_loot: NEUTRAL_RATE,
             spawn: NEUTRAL_RATE,
             skill: NEUTRAL_RATE,
+            fast_exercise: false,
             exaltation_overload: false,
         }
     }
@@ -123,6 +136,8 @@ struct SourceRates {
     bosslootrate: Option<u32>,
     spawnrate: Option<u32>,
     skillrate: Option<u32>,
+    #[serde(default)]
+    fastexercise: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,6 +202,7 @@ impl Schedule {
                     boss_loot: rate(event.ingame.bosslootrate),
                     spawn: rate(event.ingame.spawnrate),
                     skill: rate(event.ingame.skillrate),
+                    fast_exercise: event.ingame.fastexercise,
                     exaltation_overload: event.name == EXALTATION_OVERLOAD,
                 },
             });
@@ -259,6 +275,7 @@ impl Schedule {
                 boss_loot: compound(active.boss_loot, event.rates.boss_loot),
                 spawn: compound(active.spawn, event.rates.spawn),
                 skill: compound(active.skill, event.rates.skill),
+                fast_exercise: active.fast_exercise || event.rates.fast_exercise,
                 exaltation_overload: active.exaltation_overload || event.rates.exaltation_overload,
             })
     }
@@ -611,7 +628,7 @@ mod tests {
     fn w05d_content_schedule_parses_and_is_neutral_outside_events() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
-        assert_eq!(schedule.events.len(), 6);
+        assert_eq!(schedule.events.len(), 7);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());
         let _clock = test_clock::set(schedule, outside_events);
@@ -645,6 +662,24 @@ mod tests {
     }
 
     #[test]
+    fn fast_exercise_uses_the_due_ticks_utc_window() -> Result<(), ScheduleError> {
+        let schedule = Schedule::parse(SCHEDULE)?;
+        let start = utc_instant("11/12/2024", "00:00").expect("donor start");
+        let end = utc_instant("11/17/2024", "23:59:59").expect("donor end");
+        for (tick, delay) in [
+            (start - 1, 2_000_000),
+            (start, 1_000_000),
+            (end, 1_000_000),
+            (end + 1, 2_000_000),
+        ] {
+            let rates = schedule.rates_at(tick);
+            assert_eq!(rates.exercise_interval_micros(), delay);
+            assert_eq!(rates.skill, NEUTRAL_RATE);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn crystal_double_loot_window_loads_the_donor_rate() -> Result<(), ScheduleError> {
         let schedule = Schedule::parse(SCHEDULE)?;
         let start = utc_instant("11/12/2024", "00:00").expect("donor start");
@@ -652,6 +687,7 @@ mod tests {
         assert_eq!(schedule.rates_at(start - 1), EventRates::default());
         let expected = EventRates {
             loot: 200,
+            fast_exercise: true,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(start), expected);
