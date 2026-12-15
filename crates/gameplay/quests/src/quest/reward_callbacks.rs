@@ -813,7 +813,7 @@ impl RewardCallback {
             "key": self.key, "quest": self.quest, "npc": self.npc, "keywords": self.keywords,
             "topic": self.topic, "next_topic": self.next_topic, "storage": self.storage,
             "requires": self.requires, "requires_premium": self.requires_premium,
-            "take": [], "give": null, "outfit": null, "achievement": null,
+            "present": self.present, "take": [], "give": null, "outfit": null, "achievement": null,
             "reply": self.reply, "failure_reply": self.failure_reply, "sources": self.sources
         }));
         dialogue.is_ok_and(|callback| callback == *self)

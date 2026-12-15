@@ -1017,6 +1017,26 @@ pub(super) fn step_command(
         .map(|id| CommandRef::new(session, id))
 }
 
+const SARINA_VASE: &str = "oteryn:quest-callback/the-thieves-guild/lift-vase";
+const SARINA_PICK_BREAK: &str = "oteryn:quest-callback/the-thieves-guild/break-lock-pick";
+
+fn sarina_lock_pick_opens(command: UseCommand) -> bool {
+    use sha2::{Digest, Sha256};
+    // Crystal 201189f8 data-global/scripts/actions/tools/lock_pick.lua:8:
+    // the retained pick opens the vase chest on 30 of 100 equally likely rolls.
+    let mut entropy = Sha256::new()
+        .chain_update(b"oteryn.thieves-guild.sarina-lock-pick.v1")
+        .chain_update(command.game_session_id.as_bytes())
+        .chain_update(command.command_id.to_be_bytes())
+        .finalize();
+    loop {
+        if let Some(roll) = entropy.iter().copied().find(|&byte| byte < 200) {
+            return roll % 100 < 30;
+        }
+        entropy = Sha256::digest(entropy);
+    }
+}
+
 impl PendingCallbacks {
     pub(super) fn forget_ground_use(&self, session: GameSessionId) {
         if let Ok(mut uses) = self.ground_uses.lock() {
@@ -2019,6 +2039,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_some_and(|tool| tool.selected_instance)
                 == selected_tool.is_some()
         });
+        if selected
+            .iter()
+            .any(|callback| callback.key == SARINA_PICK_BREAK)
+        {
+            // The same command always selects the same durable transition,
+            // including when a committed reply must be reconciled after EOF.
+            let discarded = if sarina_lock_pick_opens(command) {
+                SARINA_PICK_BREAK
+            } else {
+                SARINA_VASE
+            };
+            selected.retain(|callback| callback.key != discarded);
+        }
         // A ready tool-only source owns the bare action and refuses the missing tool.
         // A transformed source can still match its original placement after use.
         if selected_tool.is_none() && selected.is_empty() && !other_input.is_empty() {

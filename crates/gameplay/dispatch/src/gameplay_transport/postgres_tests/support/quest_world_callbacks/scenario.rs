@@ -77,6 +77,7 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    let thieves = name == super::super::thieves_guild_journey::NAME;
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
     let spirithunters = name == super::super::spirithunters_fixtures::NAME;
@@ -793,6 +794,8 @@ fn scenario_case(
             name.strip_suffix("-level49").unwrap_or(name)
         } else if name == "giant-smithhammer-asymmetric" {
             "giant-smithhammer"
+        } else if thieves {
+            "fish-napping-key"
         } else if name.starts_with("authored-trader") {
             "authored-trader-package"
         } else if elemental_pin
@@ -1007,6 +1010,8 @@ fn scenario_case(
         world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
     } else if hunter_hymn {
         super::super::quest_hunter_hymn_fixtures::world()?
+    } else if thieves {
+        super::super::thieves_guild_journey::world()?
     } else if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::world()?
     } else if name == "nx6-wayfarer" {
@@ -2277,7 +2282,7 @@ fn scenario_case(
                 6
             } else if name == "authored-magic-sword" {
                 9
-            } else if name.starts_with("authored-trader") {
+            } else if thieves || name.starts_with("authored-trader") {
                 7
             } else if name == "authored-treasure-island" || curos {
                 3
@@ -2705,6 +2710,7 @@ fn scenario_case(
             || koshei
             || paradox_source_probe
             || paradox_journey
+            || thieves
             || name == "nx6-wayfarer"
             || qm03
             || m07_too_hot
@@ -4032,6 +4038,10 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if thieves {
+            pin_scenario_future!(super::super::thieves_guild_journey::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if name.starts_with("authored-trader") {
             pin_scenario_future!(super::super::questpc8_trader::exercise(
                 &mut owner,
