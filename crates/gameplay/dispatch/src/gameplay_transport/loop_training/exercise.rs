@@ -795,7 +795,7 @@ mod nbrel2_tests {
     #[test]
     fn busy_checkpoint_keeps_stop_retryable() {
         for error in [
-            DurabilityError::RootUnavailable,
+            DurabilityError::RootNotReady,
             DurabilityError::RootPassDeadlineExceeded,
         ] {
             assert_eq!(

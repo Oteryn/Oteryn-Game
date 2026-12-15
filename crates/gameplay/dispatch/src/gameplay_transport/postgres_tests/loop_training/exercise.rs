@@ -572,7 +572,7 @@ async fn with_busy_commit<F: std::future::Future>(
         result = tokio::time::timeout(Duration::from_secs(15), barrier.reached.notified()) => result?,
         _ = work.as_mut() => return Err(format!("exercise ended before batch {batch}").into()),
     }
-    let held = root.try_issue_semantic_pass()?;
+    let held = root.issue_ready_semantic_pass().await?;
     barrier.resume.notify_one();
     if release_before_reply {
         // Let the holder become available before the release tries its next write.
