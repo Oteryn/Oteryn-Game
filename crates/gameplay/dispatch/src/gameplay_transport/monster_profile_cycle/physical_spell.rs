@@ -401,10 +401,17 @@ pub(super) async fn execute_proposals(
                 continue;
             }
         };
-        if source.chain.is_some() {
-            let prepared =
-                timers::prepare_chain_map(runtime, map, &reader, proposal, stamp, attack, now)
-                    .await;
+        if let Some(chain) = &source.chain {
+            let prepared = timers::prepare_chain_map(
+                runtime,
+                map,
+                &reader,
+                chain.chain_asset_binding.is_some(),
+                stamp,
+                attack,
+                now,
+            )
+            .await;
             let mut facts = match prepared {
                 Ok(facts) => facts,
                 Err(PreparationError::Unavailable) => return Err(()),
@@ -514,6 +521,9 @@ fn apply_damage_spell(
                 .any(|(target, hit)| *target == proposal.target && hit.is_ok())
         {
             facts.emit_creature_visual(runtime, cue);
+        }
+        if activity_time.is_some_and(|accepted| accepted.get() == now) {
+            let _ = runtime.drome_role_attack_started(proposal.issuer, now);
         }
         if ghulosh_beam {
             states.native_callbacks.commit_ghulosh_beam(
@@ -1345,6 +1355,9 @@ fn current_registered_player_combat_facts(
     SpellCombatFacts,
     crate::gameplay_transport::soul_war_callbacks::QualifiedThirdTaintPolicy,
 )> {
+    if !runtime.tibiadrome_combat_compatible(issuer, target) {
+        return None;
+    }
     let from = runtime.read_actor_position(issuer).ok()?.position();
     let to = runtime.read_actor_position(target).ok()?.position();
     let tile = |position: MovementLocalPosition| {
