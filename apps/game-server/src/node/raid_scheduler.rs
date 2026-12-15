@@ -242,7 +242,7 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
             );
             pass.finish(world_changes::observe(&scheduler, generation).await.is_ok());
         }
-        if scheduler.reset_epoch != 0 && now_ms >= next_check {
+        if now_ms >= next_check {
             {
                 let runtime = scheduler.runtime.lock().await;
                 if runtime.binding().scope_generation() != generation
