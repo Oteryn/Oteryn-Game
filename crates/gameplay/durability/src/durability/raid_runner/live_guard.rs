@@ -22,8 +22,7 @@ pub async fn raid_effect_pending_in_transaction(
     bundle_digest: [u8; 32],
 ) -> Result<bool, DurabilityError> {
     let id = step.identity;
-    if reset_epoch == 0
-        || bundle_digest == [0; 32]
+    if bundle_digest == [0; 32]
         || !matches!(
             step.action,
             CommittedRaidAction::Announcement { .. } | CommittedRaidAction::Wave { .. }

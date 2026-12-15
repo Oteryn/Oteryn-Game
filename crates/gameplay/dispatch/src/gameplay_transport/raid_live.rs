@@ -741,7 +741,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         shutdown: &CancellationToken,
         clock: &(dyn Fn() -> Option<i64> + Sync),
     ) -> RespawnExit {
-        let Some(seed) = self.raid_bundle_digest().filter(|_| self.reset_epoch > 0) else {
+        let Some(seed) = self.raid_bundle_digest() else {
             shutdown.cancelled().await;
             return RespawnExit::Shutdown;
         };
