@@ -182,7 +182,7 @@ async fn journey(h: &Harness) -> TestResult {
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             &offered,
-            &[3, 4, 6, 11, 12, 13, 14, 15, 16, 17, 18, 25],
+            &[3, 4, 6, 11, 12, 13, 14, 15, 16, 17, 18],
         )
         .ok_or("TBI journey capabilities")?;
     position(&owner, &admitted, start).await?;
