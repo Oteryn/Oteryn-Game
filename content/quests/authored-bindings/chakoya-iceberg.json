@@ -1,0 +1,191 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "recipe_sha256": "1292eb6eb032def850823918443d7ee61b9948e2bad3ea2346d9023d23848d93",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
+        "content/quests/definitions/quests-00200-00299.json#/records/92/definition/recipe"
+      ],
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s2",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s3",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s4",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "s2-toolshaper",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/iceberg/toolshaper",
+              "creature": "oteryn:creature.chakoya_toolshaper",
+              "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s2",
+              "gate": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s1",
+              "gate_value": 1,
+              "maximum": 3,
+              "death_area": {
+                "minimum": [
+                  32606,
+                  32546,
+                  5
+                ],
+                "maximum": [
+                  32643,
+                  32574,
+                  7
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "s2-tribewarden",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/iceberg/tribewarden",
+              "creature": "oteryn:creature.chakoya_tribewarden",
+              "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s2",
+              "gate": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s1",
+              "gate_value": 1,
+              "maximum": 3,
+              "death_area": {
+                "minimum": [
+                  32606,
+                  32546,
+                  5
+                ],
+                "maximum": [
+                  32643,
+                  32574,
+                  7
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "s2-windcaller",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/iceberg/windcaller",
+              "creature": "oteryn:creature.chakoya_windcaller",
+              "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s2",
+              "gate": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s1",
+              "gate_value": 1,
+              "maximum": 3,
+              "death_area": {
+                "minimum": [
+                  32606,
+                  32546,
+                  5
+                ],
+                "maximum": [
+                  32643,
+                  32574,
+                  7
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "s4",
+          "completes": true,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/iceberg/patrol-report",
+              "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32620,
+                  "y": 32554,
+                  "floor": -6
+                },
+                "appearance": 7163,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32620,
+                    "y": 32554,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 7163
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s3",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s4",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "requires_world_admission": true,
+              "admission": {
+                "premium": true
+              },
+              "completes": true,
+              "experience": 500,
+              "success_message": "You record the completed iceberg patrol.",
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
+                "content/quests/definitions/quests-00200-00299.json#/records/92/definition/recipe",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:1292eb6eb032def850823918443d7ee61b9948e2bad3ea2346d9023d23848d93"
+              ]
+            }
+          }
+        }
+      ],
+      "admission": {
+        "minimum_level": 0,
+        "premium": true
+      }
+    }
+  ]
+}

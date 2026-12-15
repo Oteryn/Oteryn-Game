@@ -8,6 +8,28 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         super::super::super::loader::load_embedded_quest_state("content-1").expect("state");
     let loaded = load_embedded_quest_log(&lowered).expect("real journal catalogue");
     assert!(loaded.content.active().quests().len() > 80);
+    for (title, final_track) in [
+        ("Bewitched", "bewitched/favour"),
+        (
+            "Chakoya Iceberg",
+            "authored/chakoya_iceberg_mini_world_change/s4",
+        ),
+        ("Asura Palace", "engenc/asura/orchid/ruby"),
+    ] {
+        let journal = loaded
+            .content
+            .active()
+            .quests()
+            .iter()
+            .find(|entry| entry.title == title)
+            .expect("expedition journal");
+        assert!(
+            journal
+                .missions
+                .iter()
+                .any(|mission| mission.track.ends_with(final_track))
+        );
+    }
     assert!(
         loaded
             .exclusions

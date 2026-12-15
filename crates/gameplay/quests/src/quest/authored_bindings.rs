@@ -517,8 +517,11 @@ impl Bindings {
             // The first Threatened Dreams bindings extend the published NPC
             // route. Shared-track and transition validation above preserves its
             // original state and defaults, including in-progress characters.
-            if quest.quest == "oteryn:quest.threatened_dreams_quest"
-                && let Some(hash) = base.definition_hash(&quest.quest)
+            if matches!(
+                quest.quest.as_str(),
+                "oteryn:quest.threatened_dreams_quest"
+                    | "oteryn:quest.authored.chakoya_iceberg_mini_world_change"
+            ) && let Some(hash) = base.definition_hash(&quest.quest)
             {
                 catalogue.predecessors.insert(
                     quest.quest.clone(),

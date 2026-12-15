@@ -2,6 +2,8 @@
 //! Unsupported source bindings are recorded explicitly, never approximated.
 
 use serde::Deserialize;
+#[path = "expeditions.rs"]
+mod expeditions;
 
 use super::super::loader::LoweredQuestState;
 use super::journal_source::{Journal, track};
@@ -349,6 +351,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
+    expeditions::append(lowered.catalogue(), &mut entries);
     for journal in super::playable_journals::entries() {
         if let Some(entry) = entries.iter_mut().find(|entry| entry.key == journal.key) {
             *entry = journal;
