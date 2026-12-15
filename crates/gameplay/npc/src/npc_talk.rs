@@ -763,6 +763,7 @@ impl NpcTalkBook {
                     | "oteryn:npc.carlos"
                     | "oteryn:npc.dixi"
                     | "oteryn:npc.frodo"
+                    | "oteryn:npc.galuna"
                     | "oteryn:npc.hyacinth"
                     | "oteryn:npc.lily"
                     | MORDECAI

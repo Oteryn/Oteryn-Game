@@ -74,7 +74,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     capture("w05c-capabilities.txt", &client_npc_shop::capture_capabilities(client.selected_capabilities()));
-    let window = qualification_npc_trade_window(&window_bytes, client.selected_capabilities())
+    let window = super::full_row_w05c::rashid_window(client.selected_capabilities(), &window_bytes, actor)
         .map_err(|error| format!("trade window payload: {error:?}"))?;
     if window.open.map(|open| open.0) != Some(actor) || window.offers.is_empty() {
         return Err("W05c client capture: Rashid trade window empty".into());
