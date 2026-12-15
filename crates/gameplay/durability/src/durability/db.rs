@@ -1567,9 +1567,20 @@ impl Drop for BootPassDeadline {
 
 tokio::task_local! {
     static PERIODIC_LOCK_BUDGET: ();
+    static SEMANTIC_PASS_CUTOFF: TokioInstant;
 }
 
 impl DurabilityRoot {
+    /// Share an absolute deadline across the semantic passes of one operation.
+    pub fn with_semantic_pass_cutoff<F: Future>(
+        cutoff: TokioInstant,
+        future: F,
+    ) -> impl Future<Output = F::Output> {
+        let cutoff = SEMANTIC_PASS_CUTOFF.try_with(|existing| (*existing).min(cutoff))
+            .unwrap_or(cutoff);
+        SEMANTIC_PASS_CUTOFF.scope(cutoff, Box::pin(future))
+    }
+
     /// Cap each PostgreSQL lock wait while periodic equipment maintenance owns the spell lane.
     pub fn with_periodic_lock_budget<F: Future>(
         &self,
@@ -2615,7 +2626,8 @@ impl DurabilityRoot {
         })
     }
     fn semantic_deadline(&self) -> Result<TokioInstant, DurabilityError> {
-        Ok(TokioInstant::now() + self.pass_deadline())
+        let deadline = TokioInstant::now() + self.pass_deadline();
+        Ok(SEMANTIC_PASS_CUTOFF.try_with(|limit| deadline.min(*limit)).unwrap_or(deadline))
     }
 }
 

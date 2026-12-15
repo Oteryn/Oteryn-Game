@@ -312,10 +312,10 @@ fn scenario(case: Case) -> TestResult {
                 let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
                     .fetch_one(&mut *lock)
                     .await?;
-                let mut settling = std::pin::pin!(worker.house_settlement(
+                let mut settling = std::pin::pin!(gate.settle_house_auction(&worker,
                     &worker_authority,
                     &h.node,
-                    &gate,
+                    None,
                     settlement.clone()
                 ));
                 tokio::select! {
@@ -410,8 +410,7 @@ fn scenario(case: Case) -> TestResult {
                 .bind(HOUSE).execute(&h.pool).await?;
             if matches!(case, Case::Funded) {
                 assert_eq!(
-                    h.root
-                        .house_settlement(&authority, &h.node, &gate, settlement.clone())
+                    gate.settle_house_auction(&h.root, &authority, &h.node, None, settlement.clone())
                         .await
                         .map_err(debug)?,
                     HouseOwnershipOutcome::Applied
@@ -420,8 +419,7 @@ fn scenario(case: Case) -> TestResult {
                 assert_eq!(title(h).await?, expected);
                 assert_eq!(money(h).await?, (80, 0, 3));
                 assert_eq!(
-                    h.root
-                        .house_settlement(&authority, &h.node, &gate, settlement)
+                    gate.settle_house_auction(&h.root, &authority, &h.node, None, settlement)
                         .await
                         .map_err(debug)?,
                     HouseOwnershipOutcome::Replayed
@@ -476,8 +474,7 @@ fn scenario(case: Case) -> TestResult {
                 // bidder on an equal maximum. The earlier Account sorts later by UUID.
                 // https://tibia.fandom.com/wiki/House#Auction
                 assert_eq!(
-                    h.root
-                        .house_settlement(&authority, &h.node, &gate, settlement.clone())
+                    gate.settle_house_auction(&h.root, &authority, &h.node, None, settlement.clone())
                         .await
                         .map_err(debug)?,
                     HouseOwnershipOutcome::Applied
@@ -492,11 +489,7 @@ fn scenario(case: Case) -> TestResult {
                 .await?;
                 assert_eq!(winner, (70, 20, 10));
                 assert_eq!(
-                    h.root
-                        .house_settlement(
-                            &authority,
-                            &h.node,
-                            &gate,
+                    gate.settle_house_auction(&h.root, &authority, &h.node, None,
                             HouseSettlementRequest {
                                 step: 1,
                                 ..settlement
