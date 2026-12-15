@@ -21,6 +21,12 @@ pub(super) fn projection_refusal(
     }
 }
 
+fn record_activity_scope_refusal(stage: &'static str, kind: &'static str) {
+    super::operator_event(&format!(
+        "event=activity_scope_projection_refused stage={stage} kind={kind}"
+    ));
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn note_activity_input(
         &self,
@@ -85,7 +91,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let handoffs = ActivityHandoffOwner::new(self.root.clone());
         let retry =
             super::AdmissionRetryBudget::for_foreground_root(&admitted.game_session_id, self.root)
-                .map_err(|_| ())?;
+                .map_err(|_| record_activity_scope_refusal("foreground", "unavailable"))?;
         let Some(candidate) = retry
             .retry_unavailable(async || {
                 self.root.await_ready().await.map_err(projection_refusal)?;
@@ -95,7 +101,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(projection_refusal)
             })
             .await
-            .map_err(|_| ())?
+            .map_err(|reason| {
+                let deadline_elapsed = crate::durability::holder_deadline()
+                    .is_some_and(|deadline| tokio::time::Instant::now() >= deadline);
+                let kind = if deadline_elapsed {
+                    "join_deadline_elapsed"
+                } else if reason == super::connection::AdmissionRefusal::Unavailable {
+                    "holder_unavailable"
+                } else {
+                    "rejected"
+                };
+                record_activity_scope_refusal("transfer_recovery", kind);
+            })?
         else {
             // Destination and return bindings are only inserted on new GameSession IDs.
             return Ok(ActivityScopeProjection::Ordinary);

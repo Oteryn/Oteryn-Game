@@ -202,7 +202,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // peer's bounded callback-recovery read.
         let entry = match retry_grizzly_lookup(
             self.root,
-            async || self.optional_spell_lane_permit().await,
+            async || match self.spell_lane_permit().await {
+                Ok(permit) => Some(permit),
+                Err(error) => {
+                    let event = match error {
+                        crate::durability::DurabilityError::HolderBusy(_) => {
+                            "event=grizzly_recovery_failed phase=lane kind=holder_busy"
+                        }
+                        _ => "event=grizzly_recovery_failed phase=lane kind=unavailable",
+                    };
+                    crate::gameplay_transport::operator_event(event);
+                    None
+                }
+            },
             async || {
                 self.root
                     .pending_grizzly_boss_entry_for_session(self.character, session)
@@ -212,7 +224,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
         {
             Ok(entry) => entry,
-            Err(_) => return false,
+            Err(_) => {
+                crate::gameplay_transport::operator_event(
+                    "event=grizzly_recovery_failed phase=cold_reconciliation",
+                );
+                return false;
+            }
         };
         if let Some(mut entry) = entry {
             let (actor, binding) = {

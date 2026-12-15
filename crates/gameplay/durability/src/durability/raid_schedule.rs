@@ -120,6 +120,15 @@ async fn lock(
 ) -> Result<(), RaidStoreError> {
     assert_recovery_fence(tx, recovery).await?;
     lock_admission_relations(tx).await?;
+    lock_key(tx, world, key).await
+}
+
+/// The same transaction must already hold its recovery and admission relation locks.
+async fn lock_key(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    key: &ProductionKey,
+) -> Result<(), RaidStoreError> {
     // UUID is fixed width; the remaining key is bounded by ProductionKey.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:raid:' || encode($1,'hex') || ':' || $2,0))")
         .bind(world.as_bytes().as_slice()).bind(key.as_str()).execute(&mut **tx).await?;

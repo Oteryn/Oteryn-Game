@@ -1559,9 +1559,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Before further player input, reconcile an interrupted commit with its original cause.
     /// The Channel's existing input gate closes a connection if a result is still unknown.
     pub(super) async fn reconcile_quest_callbacks(&self, session: GameSessionId) -> bool {
-        if !self.reconcile_source_boss(Some(session)).await
-            || !self.reconcile_grizzly_boss(session).await
-        {
+        if !self.reconcile_source_boss(Some(session)).await {
+            crate::gameplay_transport::operator_event(
+                "event=quest_callback_reconcile_refused stage=source_boss",
+            );
+            return false;
+        }
+        if !self.reconcile_grizzly_boss(session).await {
+            crate::gameplay_transport::operator_event(
+                "event=quest_callback_reconcile_refused stage=grizzly_boss",
+            );
             return false;
         }
         let session = match self.states.quest_callbacks.records.lock() {
@@ -1574,6 +1581,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return false,
         };
         if !self.reconcile_quest_callback_receipts(session).await {
+            crate::gameplay_transport::operator_event(
+                "event=quest_callback_reconcile_refused stage=callback_receipts",
+            );
             return false;
         }
         let pending = match self.states.quest_callbacks.records.lock() {

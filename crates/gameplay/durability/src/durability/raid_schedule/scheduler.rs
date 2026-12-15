@@ -184,7 +184,7 @@ impl DurabilityRoot {
                         .map_err(|_| DurabilityError::InvalidStoredState)? { continue; }
                     Some(save_slot)
                 } else { None };
-                super::lock(&mut tx, &recovery, request.world, &candidate.key).await
+                super::lock_key(&mut tx, request.world, &candidate.key).await
                     .map_err(|_| DurabilityError::Unavailable)?;
                 let mut before = match storage::load(&mut tx, request.world, &candidate.key).await
                     .map_err(|_| DurabilityError::InvalidStoredState)? {
