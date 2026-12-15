@@ -2438,6 +2438,7 @@ pub(super) fn select_swing(
         .as_ref()
         .filter(|facts| {
             facts.content_digest == digest
+                && facts.matches_level(Some(player.character_facts().level))
                 && now
                     .elapsed_since(facts.read_at)
                     .is_ok_and(|age| age <= constants.attack_interval_micros())

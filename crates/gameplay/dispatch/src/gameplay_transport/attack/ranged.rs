@@ -242,6 +242,7 @@ pub(super) struct RangedLoadout {
     pub(super) range: u8,
     consumption: Consumption,
     pub(super) projectile_min_level: u16,
+    pub(super) ammunition_selection_level: Option<u32>,
     pub(super) damage: RangedDamage,
 }
 
@@ -429,6 +430,9 @@ pub(super) fn loadout(
                 weapon: weapon.clone(),
                 projectile,
                 projectile_min_level,
+                ammunition_selection_level: (!quiver_entries.is_empty()
+                    && matches!(profile, ProjectV2RangedWeapon::Distance { .. }))
+                .then_some(level),
                 range,
                 consumption: match profile {
                     ProjectV2RangedWeapon::Distance { .. } => Consumption::Always,
