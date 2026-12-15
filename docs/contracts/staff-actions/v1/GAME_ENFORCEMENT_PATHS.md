@@ -80,7 +80,6 @@ Platform never resends an operation ID. The Game result journal must replay the
 retained signed result under its original delivery binding. Dry runs keep a
 null result.
 
-The current Game deciding owner refuses JAIL with `UNSUPPORTED`. The fresh
-stream regression checks that refusal, immutable replay, and the absence of a
-restriction. The `adm-mj` lane owns the Game-defined confinement area and its
-runtime enforcement.
+JAIL requires a configured World policy. The current Channel verifies the
+destination, applies confinement and reconciles release. See the
+[MUTE and JAIL runtime contract](../../OTERYN_GAME_ENFORCEMENT_TRANSPORT_V1.md#mute-and-jail-runtime).

@@ -124,3 +124,43 @@ account security revocation stream. This amendment applies to test,
 pre-production and staging. Production needs a separate owner decision.
 [Accepted GPO-3 contract](admin-control/v1/gpo-3.md#1-acceptance-and-authority) ·
 [Enforcement session rule](https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/docs/contracts/OTERYN_V2_GAME_ENFORCEMENT_COMMAND_CONTRACT.md#active-sessions-and-admission)
+
+## MUTE and JAIL runtime
+
+MUTE uses the character-scoped player-chat gate for local speech, direct
+messages, public rooms, guild and party chat, and player-owned channels. It
+uses Game time and the current session's character, account and world binding.
+
+A future MUTE apply or replace commits `ACCEPTED_PENDING / PENDING_RUNTIME`
+and the stream high-water together. A replacement preserves any currently
+effective mute on that stream until the replacement starts or the old window
+ends, whichever comes first. The gate switches windows at the effective time.
+The publisher rechecks due pending commands and commits their terminal receipt
+through the same decision transaction. A stale revision cannot lift the
+retained window. A current revoke lifts both windows on that stream.
+
+`ONLINE_APPLIED` for an effective MUTE or an active MUTE's revoke requires a
+live connection at the fenced decision. The next player-chat check uses the
+committed decision. An effective MUTE without a live connection reports
+`ON_NEXT_ADMISSION`. A revoke or an already-expired window reports `NONE`
+when it makes no change to a live session. Receipt replay preserves the exact
+stored bytes.
+
+JAIL uses a Game-configured jail and temple cell for each enabled World.
+Provision the World row before starting its Channels. Empty configuration
+leaves JAIL disabled. The live Channel qualifies each landing against its
+pinned map. A blocked landing keeps the operation pending.
+
+The Game Enforcement store is authoritative for jail at login. An active
+restriction places the Character at the jail cell before the join snapshot.
+The Channel owner confines the actor to that cell until expiry or revocation.
+Revoke and expiry move the Character to the temple once the last active JAIL
+ends. Game time drives expiry release. An `EXPIRE` receipt is tied to its
+existing stream command. An occupied House or Activity Instance returns
+`LIFECYCLE_CONFLICT`.
+
+Live effects begin with a pending receipt. After the fenced actor owner
+places the character, the terminal receipt commits with the durable position
+and enters the existing outbox. An effective offline restriction reports
+`ON_NEXT_ADMISSION`. Pausing Platform delivery preserves current jail
+obligations.
