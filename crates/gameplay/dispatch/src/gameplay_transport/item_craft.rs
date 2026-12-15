@@ -827,8 +827,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     return fish_refusal(RefusalDetail::FishingMissingBait);
                 };
-                let now =
-                    u64::try_from(self.clock_origin.elapsed().as_micros()).unwrap_or(u64::MAX);
+                let now = self.owner_now().get();
                 let skill = {
                     let runtime = self.runtime.lock().await;
                     let states = self.states.spell_states.lock().await;
