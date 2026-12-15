@@ -101,9 +101,23 @@ fn scenario(refuse_first_read: bool) -> TestResult {
             }
             let killed = ledger(&h).await?;
             assert_eq!(killed.corpse_mints, 1);
-            let result =
-                use_published_corpse(&owner, admitted, usize::try_from(killed.corpse_entries)?, refuse_first_read)
-                    .await;
+            let custody = || {
+                sqlx::query_as::<_, (String, String)>(
+                    "SELECT item_instance_id::text, placement_ordinal::text
+                       FROM game_item_corpse_container_entries
+                      ORDER BY parent_item_instance_id, placement_ordinal",
+                )
+                .fetch_all(&h.pool)
+            };
+            let before = custody().await?;
+            let result = use_published_corpse(
+                &owner,
+                admitted,
+                usize::try_from(killed.corpse_entries)?,
+                refuse_first_read,
+            )
+            .await;
+            assert_eq!(custody().await?, before);
             drop(owner);
             drop(authority);
             drop(seal);
