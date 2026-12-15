@@ -338,7 +338,14 @@ BEGIN
     THEN RAISE EXCEPTION 'corpse fishing requires an exact owned elemental corpse' USING ERRCODE='23514'; END IF;
     $arm$ FROM regexp_instr(body,E'\\mBEGIN\\M',1,1,0,'i') FOR 5);
 
-    FOREACH fn IN ARRAY ARRAY['game_item_instance_guard()', 'game_item_instance_change_proven()',
+    -- A rod can advance only the elemental remains to their existing scheduled successor.
+    body := pg_get_functiondef('game_corpse_skinning_rule(text,text,text)'::regprocedure);
+    anchor := 'SELECT 1 FROM (VALUES';
+    IF strpos(body,anchor)=0 THEN RAISE EXCEPTION 'missing timed corpse transition list'; END IF;
+    EXECUTE replace(body,anchor,anchor || ' (3483,9583,ARRAY[9582]), (9306,9583,ARRAY[9582]),');
+
+    FOREACH fn IN ARRAY ARRAY['game_ordinary_corpse_skinning_reached(uuid,integer,text,text,numeric,uuid)',
+                           'game_spell_field_temporal_capture()', 'game_item_instance_guard()', 'game_item_instance_change_proven()',
                            'game_item_craft_complete(uuid)', 'game_corpse_skinning_complete()']
     LOOP
         body := pg_get_functiondef(fn::regprocedure);

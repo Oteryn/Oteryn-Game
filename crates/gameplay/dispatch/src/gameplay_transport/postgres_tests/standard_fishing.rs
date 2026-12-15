@@ -2190,6 +2190,12 @@ async fn fish_corpse(
     ).bind(corpse.as_slice()).fetch_one(&harness.pool).await?;
     assert_eq!(key, "oteryn:item.tibia.i9583");
     assert_eq!(revision, "2");
+    let reached: bool = sqlx::query_scalar(
+        "SELECT game_ordinary_corpse_skinning_reached(item_instance_id,1,definition_production_key,
+            definition_revision_ref,state_revision,last_transaction_id)
+         FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+    ).bind(corpse.as_slice()).fetch_one(&harness.pool).await?;
+    assert!(reached, "spent remains must retain the original decay chain");
     let craft_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM game_item_craft_records WHERE NOT consume_source")
             .fetch_one(&harness.pool)
