@@ -56,7 +56,8 @@ def policies(root=ROOT, *, creatures=None):
         if corpse['family'] != 'Item' or corpse['revision'] != 'definition-r1' or not corpse['key'].startswith('oteryn:item.tibia.i'):
             raise ValueError('NATIVE_GOAL_CORPSE_IDENTITY')
         roots.add(int(corpse['key'].rsplit('.i', 1)[1]))
-    if not 1 <= len(roots) <= 16:
+    # Nightmare Isles adds four distinct source corpses to the existing thirteen.
+    if not 1 <= len(roots) <= 17:
         raise ValueError('NATIVE_GOAL_CORPSE_BOUND')
     source = module('encounter_corpse_items', root)
     result = source.source_policies(root, tuple(sorted(roots)), explicit_weights=True)
