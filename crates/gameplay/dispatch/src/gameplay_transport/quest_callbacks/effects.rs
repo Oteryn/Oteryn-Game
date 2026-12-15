@@ -168,6 +168,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one portal step binds the exact actor, session, entry and arrival effect"
+    )]
     pub(super) async fn commit_callback_portal(
         &self,
         permit: &SpellLanePermit,

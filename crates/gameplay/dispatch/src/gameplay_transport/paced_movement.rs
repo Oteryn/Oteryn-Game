@@ -576,6 +576,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         if position.is_some_and(|at| self.make_believe_awaits_arrival(session, at.position())) {
+            operator_event("event=step_rejected_make_believe");
             return (StepOutcome::rejected(), None);
         }
         let source_refusal: Option<std::borrow::Cow<'_, str>> = if !source_map_initialized {
@@ -1677,8 +1678,9 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     assert!(park_step.contains("park_command(busy);"));
     assert!(park_step.contains("(StepOutcome::rejected(), None)"));
     assert!(!park_step.contains("operator_event("));
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 21);
-    assert_eq!(body.matches("operator_event(").count(), 21);
+    // q115 train 2 adds the Make-Believe arrival wait as a terminal step rejection.
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 22);
+    assert_eq!(body.matches("operator_event(").count(), 22);
 
     // A parked attempt carries a rejection-shaped placeholder. The command owner
     // consumes the park and retries it, so only terminal exits emit a rejection.
@@ -1743,6 +1745,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             ("drome", 1),
             ("field_pass_return", 1),
             ("lane", 2),
+            ("make_believe", 1),
             ("movement", 4),
             ("operation_deadline", 1),
             ("pending_publication", 1),

@@ -117,6 +117,14 @@ def apply(root, document, order):
         if row is None:
             row = profile(definition, binding, facts)
             records[key] = row
+        if facts.get('equipment_slot'):
+            # An equipment fact qualifies speed too: Crystal 201189f8 items.xml declares
+            # no speed for these Items (asuri talisman 38844, items.xml:71449-71452) and
+            # Canary's Abilities constructor defaults speed to zero when XML omits it.
+            speed = facts.get('speed', 0)
+            if row['attributes'].get('speed_bonus') not in (None, speed):
+                raise ValueError(f'CRYSTAL_ORDINARY_ITEM_SPEED:{key}')
+            row['attributes']['speed_bonus'] = speed
         if facts.get('door'):
             row['semantics']['classification'] = known({
                 'item_type': known('DOOR'), 'capabilities': UNKNOWN,

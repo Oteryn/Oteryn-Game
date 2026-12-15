@@ -311,6 +311,24 @@ def encode(value):
     ).encode()
 
 
+def item_bound_identities(root=ROOT):
+    """Source id -> Item identity for every EXACT binding to a published Item record."""
+    item_keys = {
+        row["definition"]["identity"]["key"]
+        for shard in json.loads((root / "content/items/index.json").read_bytes())[
+            "shards"
+        ]
+        for row in json.loads((root / shard).read_bytes())["records"]
+    }
+    return {
+        int(binding["external_id"]): binding["target"]
+        for binding in json.loads(
+            (root / "imports/crystalserver/bindings/items.json").read_bytes()
+        )["bindings"]
+        if binding["disposition"] == "EXACT" and binding["target"]["key"] in item_keys
+    }
+
+
 def compose_placement_palette(placement, activity_registry, soulpit_rows, root=ROOT):
     """Retain private Activity identities and canonical public palette precedence."""
     soulpit = {row["provenance"]["source_item_id"]: row for row in soulpit_rows}
@@ -350,18 +368,7 @@ def compose_placement_palette(placement, activity_registry, soulpit_rows, root=R
     by_id.update(
         {row["provenance"]["source_item_id"]: row["identity"] for row in soulpit_rows}
     )
-    item_keys = {
-        row["definition"]["identity"]["key"]
-        for shard in json.loads((root / "content/items/index.json").read_bytes())[
-            "shards"
-        ]
-        for row in json.loads((root / shard).read_bytes())["records"]
-    }
-    for binding in json.loads(
-        (root / "imports/crystalserver/bindings/items.json").read_bytes()
-    )["bindings"]:
-        if binding["disposition"] == "EXACT" and binding["target"]["key"] in item_keys:
-            by_id[int(binding["external_id"])] = binding["target"]
+    by_id.update(item_bound_identities(root))
     selected = [
         row["source_item_id"]
         for row in placement["palette"]
@@ -814,8 +821,13 @@ def outputs(root=ROOT):
         for row in quest_objects
         if row["source_item_id"] in KUSUMA_APPEARANCES
     }
+    # ruling162 Q1b keeps Item precedence on the public palette: a quest Terrain or
+    # WorldObject names only a source id that has no published Item record.
+    item_bound = item_bound_identities(root)
     for row in placement["palette"]:
         identifier = row["source_item_id"]
+        if identifier in item_bound:
+            continue
         exact = (
             ground_keys.get(identifier)
             or citadel_world_objects.get(identifier)

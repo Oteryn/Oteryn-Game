@@ -2097,8 +2097,10 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
     }
     assert_eq!(d44_wiki_bindings, 1);
     assert_eq!(thaian_wiki_bindings, 1);
-    assert_eq!(ctgap_wiki_pages.len(), 244);
-    assert_eq!(ctgap_wiki_creatures.len(), 244);
+    // q115 train 2 recount: the ctgap TibiaWiki revision binds 246 distinct
+    // page ids to 246 distinct creatures (two creatures joined by the train).
+    assert_eq!(ctgap_wiki_pages.len(), 246);
+    assert_eq!(ctgap_wiki_creatures.len(), 246);
     assert!(ctgap_wiki_creatures.contains("oteryn:creature.chayenne"));
     assert!(spawn_monsters.is_empty());
     assert!(crystal_spawn_bindings.is_empty());

@@ -1806,6 +1806,8 @@ fn cr1_cael_send_trade() {
         NpcTradeSide::Buy,
     );
 }
+// q115 train 2 recount: Crystal 201189f8 sells no exercise wraps 50293-50295 at
+// Battlemart (w4_content.py CRYSTAL_ABSENT_OFFERS), so the fixture lists 128 offers.
 #[test]
 fn cr1_battlemart_send_trade() {
     assert_cr1_shop(
