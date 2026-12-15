@@ -320,8 +320,19 @@ async fn capture_journey(
                 }
             }
             if has_corpse {
-                owner.drain_source_item_deadlines().await;
-                owner.drain_corpse_deadlines().await;
+                // A projected corpse can still have a queued durable kill.
+                // Settle before scheduling its item clock, as the node does.
+                owner.root.maintain_ready_once().await.map_err(debug)?;
+                if owner.drain_kill_rewards(admitted.game_session_id).await
+                    != crate::gameplay_transport::kill_reward::DrainOutcome::Drained
+                {
+                    continue;
+                }
+                crate::durability::DurabilityRoot::with_background_holder(async {
+                    owner.drain_source_item_deadlines().await;
+                    owner.drain_corpse_deadlines().await;
+                })
+                .await;
             }
             if owner.root.has_ready_demand() {
                 owner.root.maintain_ready_once().await.map_err(debug)?;
@@ -329,7 +340,7 @@ async fn capture_journey(
         }
     };
     let drive = async {
-        tokio::select! { result = drive => result, result = maintain => result }
+        tokio::select! { result = drive => result, result = crate::durability::DurabilityRoot::with_holder_owner(maintain) => result }
     };
     let (end, result) =
         tokio::time::timeout(Duration::from_secs(100), join_two(serve, drive)).await?;
