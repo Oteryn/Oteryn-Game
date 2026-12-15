@@ -546,7 +546,6 @@ def reconcile_global(record: dict, observed: dict) -> None:
     # retained as evidence; they never become fabricated exact spawn entries.
     conflicts = {
         "raid:venore.hunters": "global_creatures_conflict:10_bears_15_hunters_vs_donor_15_hunters_only",
-        "raid:darashia.thepalecount": "global_access_end_rule_unbound:15_minute_room_exit_and_access_gate",
     }
     if record["key"] in conflicts:
         record["inactive_reasons"].append(conflicts[record["key"]])
@@ -981,6 +980,29 @@ def build_records(
             )
         for identity in identities:
             reconcile_global(record, wiki[identity])
+        if key == "raid:darashia.thepalecount":
+            # Northern Darama Raids: two boss floors, access four minutes after
+            # the warning and ejection fifteen minutes after it. The retained
+            # z14/z15 x128-y126 sectors bound the lair's connected floor tiles.
+            # Its two source stairs are at x33001/x33002 on z12. Use the
+            # adjacent unoccupied ground immediately north as the common exit.
+            record["pale_count_lair"] = {
+                "from": {"x": 32940, "y": 32406, "floor": 14},
+                "to": {"x": 32982, "y": 32429, "floor": 15},
+                "entrance": [
+                    {"x": 33001, "y": 32432, "floor": 12},
+                    {"x": 33002, "y": 32432, "floor": 12},
+                ],
+                "exit": {"x": 33001, "y": 32431, "floor": 12},
+            }
+            first = min(message["delay_ms"] for message in variant["announcements"])
+            last_wave = max(wave["delay_ms"] for wave in variant["waves"])
+            record["end"] = {
+                "kind": "despawn_after", "despawn_after_ms": first + 900_000 - last_wave,
+            }
+            record["end_source"] = (
+                "https://tibia.fandom.com/wiki/Northern_Darama_Raids#The_Pale_Count"
+            )
         if key in CRYSTAL_COMPATIBILITY_RAIDS:
             record["compatibility_decision"] = (
                 "g2-raida: Crystal XML program and registry clock selected; Global observations retained"

@@ -22596,14 +22596,15 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "The Pale Count"
       ],
       "end": {
-        "despawn_after_ms": null,
-        "kind": "until_reset"
+        "despawn_after_ms": 899000,
+        "kind": "despawn_after"
       },
+      "end_source": "https://tibia.fandom.com/wiki/Northern_Darama_Raids#The_Pale_Count",
       "global_observations": [
         {
           "facts": {
@@ -22703,12 +22704,39 @@
           "key": "oteryn:raid.northern_darama_raids.the_pale_count"
         }
       ],
-      "inactive_reasons": [
-        "global_access_end_rule_unbound:15_minute_room_exit_and_access_gate"
-      ],
+      "inactive_reasons": [],
       "key": "raid:darashia.thepalecount",
       "kind": "boss",
       "name": "The Pale Count",
+      "pale_count_lair": {
+        "entrance": [
+          {
+            "floor": 12,
+            "x": 33001,
+            "y": 32432
+          },
+          {
+            "floor": 12,
+            "x": 33002,
+            "y": 32432
+          }
+        ],
+        "exit": {
+          "floor": 12,
+          "x": 33001,
+          "y": 32431
+        },
+        "from": {
+          "floor": 14,
+          "x": 32940,
+          "y": 32406
+        },
+        "to": {
+          "floor": 15,
+          "x": 32982,
+          "y": 32429
+        }
+      },
       "schedule": {
         "interval_s": 86400,
         "kind": "legacy_xml",
@@ -51343,7 +51371,7 @@
       "total": 100
     },
     "boss": {
-      "active": 75,
+      "active": 76,
       "total": 89
     },
     "calendar": {
