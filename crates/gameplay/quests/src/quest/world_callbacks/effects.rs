@@ -306,6 +306,13 @@ impl RewardChance {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    /// Draw one item after proving which mount pool the character can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount_filtered_rewards: Option<super::super::reward_callbacks::MountFilteredRewards>,
+    /// Live appearance on the exact native placement, which can differ from its base shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_appearance: Option<u16>,
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup_transform: Option<StartupTransform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1380,6 +1387,47 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .as_ref()
         .is_some_and(|scene| !super::scene::valid_scene(callback, scene))
     {
+        return false;
+    }
+    if effects.source_appearance.is_some_and(|appearance| {
+        appearance == 0
+            || callback.trigger != Trigger::Use
+            || !callback.requires_world_admission
+            || callback.selector.native.is_none()
+            || callback.selector.position.is_some()
+            || callback.selector.action.is_some()
+            || callback.selector.unique.is_some()
+            || callback.lever.is_some()
+            || callback.teleport.is_some()
+            || callback.remote_teleport.is_some()
+            || !callback.passages.is_empty()
+            || effects
+                .transform
+                .is_none_or(|replacement| replacement == appearance)
+            || effects.reset_after_ms.is_some()
+            || effects.target_transform.is_some()
+            || effects.encounter.is_some()
+            || effects.scene.is_some()
+            || effects.item_presence.is_some()
+            || effects.portals.is_some()
+            || effects.item_cycle.is_some()
+    }) || effects.mount_filtered_rewards.as_ref().is_some_and(|pool| {
+        callback.trigger != Trigger::Use
+            || !callback.requires_world_admission
+            || effects.source_appearance.is_none()
+            || effects.item_reward_cycle.is_some()
+            || effects.item_reward_per_use
+            || callback.reversible
+            || callback.lever.is_some()
+            || !callback
+                .state_operations
+                .iter()
+                .any(|operation| callback.clock_reward_epoch(&operation.track))
+            || effects
+                .item_reward
+                .as_ref()
+                .is_none_or(|reward| !pool.valid(reward))
+    }) {
         return false;
     }
     let paid_craft = effects

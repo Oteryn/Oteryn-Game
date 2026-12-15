@@ -203,6 +203,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Rejected;
         }
         if (may_debit(callback)
+            || callback.effects.source_appearance.is_some()
             || callback.key == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY)
             && !self.paid_callback_can_start(session, session, |pending| {
                 pending.cause == cause && pending.callback == callback.key
@@ -409,7 +410,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 optional_pvp,
             );
         }
-        if !source_is_ready(callback, after.appearance_id) {
+        if callback
+            .effects
+            .source_appearance
+            .is_some_and(|id| id != after.appearance_id)
+            || !source_is_ready(callback, after.appearance_id)
+        {
             return UseDisposition::NothingToUse;
         }
         if callback.effects.shared_latch.is_some() {
@@ -1021,6 +1027,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(QuestCallbackProjection::Scene { .. })
         ) && callback.lever.is_some())
             || super::amphoras::is_strike(callback)
+            || callback.effects.source_appearance.is_some()
             || callback.effects.weapon_destruction.is_some()
             || (callback.effects.direct_use_area.is_some() && callback.effects.place_item.is_some())
             || callback.effects.random_outcome.is_some()
@@ -1961,6 +1968,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let coffin = VampireCoffinKind::for_callback(&callback.key);
         let mut recover_ordinary_coffin = false;
+        let source_transform = if callback.effects.source_appearance.is_some() {
+            if !durable
+                || close
+                || projection.is_some()
+                || !passages.is_empty()
+                || !replacements.is_empty()
+                || scene_moves.is_some()
+            {
+                return UseDisposition::Rejected;
+            }
+            let Some(reserved) = map
+                .facts
+                .reserve_source_boss_lever(key, expected_revision, after)
+            else {
+                return UseDisposition::Rejected;
+            };
+            Some(reserved)
+        } else {
+            None
+        };
         let paid_scene = if callback.key == super::paid_projection::DREAD_LORD_SCROLL {
             let (QuestCause::Use(payment), Some(projection), Some(delay)) =
                 (cause, projection.as_mut(), callback.effects.reset_after_ms)
@@ -2901,6 +2928,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             if let Some(staged) = direct_placement {
                 staged.publish();
+            } else if let Some(transform) = source_transform {
+                transform.publish();
             } else if let Some((scene, delay)) = paid_scene {
                 scene.publish(self.owner_now().get().saturating_add(delay));
             } else if let Some(proof) = scene_moves {

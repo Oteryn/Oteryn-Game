@@ -1589,7 +1589,13 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                 let separate_mounds = spike_mound::chances(peer)
                     .zip(spike_mound::chances(callback))
                     .is_some_and(|(a, b)| a.end() < b.start() || b.end() < a.start());
+                let distinct_live_appearances = peer
+                    .effects
+                    .source_appearance
+                    .zip(callback.effects.source_appearance)
+                    .is_some_and(|(first, second)| first != second);
                 !coffin_pair
+                    && !distinct_live_appearances
                     && !separate_mounds
                     && !random_outcome::paired(peer, callback)
                     && !phase::exclusive(peer, callback)

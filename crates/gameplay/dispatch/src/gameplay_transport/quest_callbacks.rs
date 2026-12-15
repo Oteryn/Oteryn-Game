@@ -1342,10 +1342,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     fn callback_needs_end_path_settlement(&self, pending: &Pending) -> bool {
         pending.tomb.is_some()
-            || self
-                .callback_content()
-                .iter()
-                .any(|callback| callback.key == pending.callback && may_debit(callback))
+            || self.callback_content().iter().any(|callback| {
+                callback.key == pending.callback
+                    && (may_debit(callback) || callback.effects.source_appearance.is_some())
+            })
     }
 
     /// Both a paid occurrence and tomb entry need their original actors for settlement.
@@ -1989,6 +1989,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             })))
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
                     && matches(map, c, resolved.placement_key)
+                    && c.effects.source_appearance.is_none_or(|id| {
+                        callback_source_entry(map, c, resolved.placement_key)
+                            .is_some_and(|(_, entry)| entry.appearance_id == id)
+                    })
                     && c.activation.as_ref().is_none_or(|activation| {
                         self.states
                             .quest_sessions
@@ -2601,7 +2605,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(items) => items,
                 Err(disposition) => return disposition,
             };
-            if scene_items.is_some()
+            if scene_items.is_some() || callback.effects.source_appearance.is_some()
                 || callback.effects.weapon_destruction.is_some()
                 || (callback.effects.direct_use_area.is_some()
                     && callback.effects.place_item.is_some())

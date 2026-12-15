@@ -1382,6 +1382,8 @@ const TIBIA_TALES_TRAIN_SUCCESSOR: DefinitionHash =
 const TIBIA_TALES_WITHOUT_ARITO_REFERRAL: DefinitionHash =
     hash(b"3e47096ea96ec29008c3666724672aeea3489bcd8e02ce3131c5be0a2837f05f");
 // Captured from the production loader after adding Spider Cult and Jack on Lion's Rock.
+const TIBIA_TALES_WITH_FOUNTAIN: DefinitionHash =
+    hash(b"8fbf3930ca19ee35fa2370c86d813cca0c1846ee0a95551d0d213309d7d04798");
 const TIBIA_TALES_WITH_PHYSICAL_JOURNEYS: DefinitionHash =
     hash(b"7ec129cef0ae11103d4a1f10606771fba84890f6b9b68ced98457323083b3738");
 
@@ -1628,6 +1630,16 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
         TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
     ),
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
+        TIBIA_TALES_WITH_FOUNTAIN,
+    ),
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
+        TIBIA_TALES_WITH_FOUNTAIN,
+    ),
     // The merged loader retains the old quest identities across these extensions.
     (
         "oteryn:quest.forgotten_knowledge_quest",
@@ -1667,6 +1679,7 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
             && (active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                 || active == Some(TIBIA_TALES_WITH_LIONS_ROCK)
                 || active == Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
+                || active == Some(TIBIA_TALES_WITH_FOUNTAIN)
                 || (current != TIBIA_TALES_WITHOUT_ARITO_REFERRAL
                     && active == Some(TIBIA_TALES_TRAIN_SUCCESSOR))))
         || is_content_train_successor(quest, current, active)
@@ -2233,8 +2246,13 @@ mod tests {
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
             catalogue.definition_hash(quest),
-            Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
+            Some(TIBIA_TALES_WITH_FOUNTAIN)
         );
+        assert!(
+            npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
+                .is_some()
+        );
+        assert!(npc_rules::legacy_defaults(&catalogue, quest, &main).is_some());
         assert!(
             npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                 .is_some()
