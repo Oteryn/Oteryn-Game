@@ -14,6 +14,7 @@ pub const CATALOGUE_JSON: &str =
 /// transaction; a tally alone never grants transport, rewards or activation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContributionKind {
+    AwashCoal,
     Coal,
     Corpses,
     Medicine,
@@ -23,6 +24,7 @@ pub enum ContributionKind {
 impl ContributionKind {
     pub fn key(self) -> &'static str {
         match self {
+            Self::AwashCoal => "awash_coal",
             Self::Coal => "coal",
             Self::Corpses => "corpses",
             Self::Medicine => "medicine",

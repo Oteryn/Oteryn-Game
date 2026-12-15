@@ -16,6 +16,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()
             || callback.key == TOP_OF_THE_CITY_DIG
+            || oteryn_gameplay_quests::quest::world_contributions::pump_coal(callback).is_some()
             || oteryn_gameplay_quests::quest::bewitched::contribution(&callback.key)
             || (callback
                 .item_on_target

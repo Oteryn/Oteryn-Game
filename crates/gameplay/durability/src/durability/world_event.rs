@@ -570,6 +570,9 @@ pub(super) async fn change_active(
     world: WorldId,
     key: &str,
 ) -> Result<bool, DurabilityError> {
+    if let Some(active) = changes::contributions::gate(tx, world, key).await? {
+        return Ok(active);
+    }
     lock_admission_relations(tx).await?;
     if key == creature_cycle::HORSE_STATION.key || key == creature_cycle::HORSE_STATION_STABLED {
         return creature_cycle::station_active(tx, world, key).await;

@@ -992,7 +992,12 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        let awash_pump = context.is_some() && world_callbacks.iter().any(|callback| {
+            callback.key == request.transition_key
+                && oteryn_gameplay_quests::quest::world_contributions::pump_coal(callback).is_some()
+        });
         if reward_callback.is_none()
+            && !awash_pump
             && world_handover.is_none()
             && !shared_entrance
             && catalogue
@@ -2356,6 +2361,13 @@ impl DurabilityRoot {
                         }
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(reason)));
+                    }
+                    if !super::super::world_event::changes::contributions::credit_quest(
+                        &mut tx, &recovery, fence, request.cause, reward_callback.as_ref(),
+                        callback.as_ref().zip(context.as_ref().map(|(_, context, _)| context.reset_epoch)),
+                    ).await? {
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
                     // Draw after the locked stage and authority checks. The same receipt
                     // records a miss, so replay never gets another roll for this cause.
