@@ -115,7 +115,7 @@ async fn leave_party(pool: &sqlx::PgPool) -> TestResult {
 }
 
 async fn summon_protection(
-    client: &mut DuplexStream,
+    client: &mut LiveClient,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     pool: &sqlx::PgPool,
     victim: ExactActorRef,
