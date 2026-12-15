@@ -34,3 +34,20 @@ def append(quests, records):
                            'basis': 'OTERYN_STANDALONE_ONCE_CLAIM_COMPLETION',
                            'claim': 'oteryn:reward-claim.' + marker.replace('/', '.')}}],
         })
+
+
+    quest = 'oteryn:quest.berserker_treasure_quest'
+    if quest not in definitions or quest in existing:
+        raise ValueError('Berserker Treasure state ownership changed')
+    kills = 'oteryn:quest-progress/berserker-treasure/kills'
+    recipe = definitions[quest]['oteryn_recipe']['payload']['recipe']
+    stage = next(s for s in recipe['stages'] if s['key'] == 's2')
+    if (stage['kind'], stage['count'], stage['targets']) != ('kill', 6, ['Orc Berserker']):
+        raise ValueError('Berserker Treasure kill objective changed')
+    quests.append({
+        'quest': quest, 'source_quest': definitions[quest]['identity'],
+        'completion': 'native_kills_and_source_claim',
+        'tracks': [{'key': kills, 'quest': quest, 'initial': 0, 'min': 0, 'max': stage['count'],
+                    'bounds_basis': 'chosen_kill_objective', 'source_key': kills}],
+        'transitions': [],
+    })

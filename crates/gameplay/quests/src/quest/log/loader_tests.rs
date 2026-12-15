@@ -88,6 +88,12 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "oteryn:quest-progress/to-blind-the-enemy/mission"
             );
             vec!["To Blind the Enemy"]
+        } else if key == "oteryn:quest.berserker_treasure_quest" {
+            vec!["Orc Berserkers"]
+        } else if key == "oteryn:quest.black_knight_quest" {
+            vec!["Black Knight Villa", "Black Knight"]
+        } else if key == "oteryn:quest.hidden_threats_quest" {
+            vec!["Concealed Corym Chamber"]
         } else if key == "oteryn:quest.within_the_tides_quest" {
             assert!(admitted.shown_in_quest_log);
             assert!(admitted.start.is_some());
