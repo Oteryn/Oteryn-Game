@@ -3,6 +3,9 @@ use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
 use super::quest_world_callbacks_fixtures::wire;
 use super::questpc8_authored_programmes_fixtures::object_target;
+use super::thais_lighthouse_journey_fixtures::{
+    assert_completed_session_quest, assert_script_only_log, relog,
+};
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, FirstEntryOutcome, TestResult};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -17,12 +20,15 @@ use crate::gameplay_transport::connection::{
     ControlLossResult, ControllerBinding, FreshAdmissionAuthority, ResumeAttempt,
 };
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+use crate::gameplay_transport::last_position::AdmissionPosition;
+use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::map::{overlay::TilePos, view::MapFacts};
 use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
 };
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
+use oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1;
 use oteryn_protocol_oteryn::world_object::{
     CAPABILITY_ITEM_USE_V1, UseDisposition, WorldObjectTarget,
 };
@@ -45,6 +51,7 @@ const CAPABILITIES: &[u32] = &[
     CAPABILITY_WORLD_SPATIAL_ENTITIES,
     CAPABILITY_PACED_MOVEMENT_V1,
     CAPABILITY_ITEM_USE_V1,
+    CAPABILITY_QUEST_LOG_V1,
 ];
 
 const fn tile(x: u16, y: u16, z: i8) -> TilePos {
@@ -97,14 +104,18 @@ async fn journey(h: &Harness) -> TestResult {
     );
     let log = load_embedded_quest_log(&loaded)?;
     assert!(
-        log.content
-            .catalogues()
-            .all(|catalogue| catalogue
-                .quests()
-                .iter()
-                .all(|quest| quest.key != QUEST || !quest.shown_in_quest_log)),
+        log.content.catalogues().all(|catalogue| catalogue
+            .quests()
+            .iter()
+            .all(|quest| quest.key != QUEST || !quest.shown_in_quest_log)),
         "this script-only quest remains absent from the quest log"
     );
+    let journal_index = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .position(|quest| quest.key == QUEST);
     let catalogue = Arc::new(loaded.catalogue().clone());
     let recovery = RecoverySource::start(h).await?;
     let fresh = prepare_owned_session_request(h).await?;
@@ -189,6 +200,7 @@ async fn journey(h: &Harness) -> TestResult {
     owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(catalogue);
+    owner.quest_log_content = Some(QuestLogLines::new(log.content).ok_or("Lighthouse journal")?);
     let mut player = deps.admitted;
     let fence =
         super::death_ml_loss_composed_fixtures::current_fence(&owner, player.game_session_id)
@@ -249,7 +261,13 @@ async fn journey(h: &Harness) -> TestResult {
     owner.admit_progression_session(&mut player).await;
     owner.admit_quest_session(&player).await;
     deps.initialize(&owner).await;
-    assert_state(&owner, &player, 0, &[]).await?;
+    assert!(owner.track_restored(
+        player.game_session_id,
+        deps.actor,
+        &AdmissionPosition::FirstLogin,
+        fence,
+    ));
+    assert_checkpoint(&owner, &mut player, journal_index, 0, &[]).await?;
 
     let hammer = object_target(&owner, tile(32225, 32265, 10), 1)?;
     let shield = object_target(&owner, tile(32226, 32265, 10), 1)?;
@@ -260,13 +278,13 @@ async fn journey(h: &Harness) -> TestResult {
     )
     .await?;
     assert_at(&owner, &player, tile(32224, 32275, 8)).await?;
-    assert_state(&owner, &player, 1, &[]).await?;
+    assert_checkpoint(&owner, &mut player, journal_index, 1, &[]).await?;
 
     walk(&mut owner, &mut player, &[East, South]).await?;
     assert_at(&owner, &player, tile(32225, 32276, 8)).await?;
     let (_, disposition) = use_object(&mut owner, &mut player, &hammer).await?;
     assert_eq!(disposition, UseDisposition::TooFar);
-    assert_state(&owner, &player, 1, &[]).await?;
+    assert_checkpoint(&owner, &mut player, journal_index, 1, &[]).await?;
 
     walk(&mut owner, &mut player, &[East, East, South]).await?;
     let ladder_lever = object_target(&owner, tile(32227, 32278, 8), 1)?;
@@ -274,14 +292,14 @@ async fn journey(h: &Harness) -> TestResult {
         use_object(&mut owner, &mut player, &ladder_lever).await?.1,
         UseDisposition::Committed
     );
-    assert_state(&owner, &player, 1, &[]).await?;
+    assert_checkpoint(&owner, &mut player, journal_index, 1, &[]).await?;
     walk(&mut owner, &mut player, &[West, West, North]).await?;
     assert_at(&owner, &player, tile(32225, 32276, 9)).await?;
-    assert_state(&owner, &player, 2, &[]).await?;
+    assert_checkpoint(&owner, &mut player, journal_index, 2, &[]).await?;
 
     walk(&mut owner, &mut player, &[South; 6]).await?;
     assert_at(&owner, &player, tile(32225, 32282, 9)).await?;
-    assert_state(&owner, &player, 2, &[]).await?;
+    assert_checkpoint(&owner, &mut player, journal_index, 2, &[]).await?;
     walk(&mut owner, &mut player, &[North]).await?;
     let mut helper = plate_helper(h, &deps, &owner, &player).await?;
     walk(&mut owner, &mut helper, &[North]).await?;
@@ -292,39 +310,43 @@ async fn journey(h: &Harness) -> TestResult {
         (tile(32225, 32282, 9), 429, 7767),
     ] {
         assert_eq!(
-            map.facts.base_entry(position, 0, original).map(|entry| entry.appearance_id),
+            map.facts
+                .base_entry(position, 0, original)
+                .map(|entry| entry.appearance_id),
             Some(pressed),
             "the held plate must transform the source ground at {position:?}",
         );
     }
-    assert_state(&owner, &player, 2, &[]).await?;
+    assert_checkpoint(&owner, &mut player, journal_index, 2, &[]).await?;
 
     walk(&mut owner, &mut player, &[South, South]).await?;
     assert_at(&owner, &player, tile(32225, 32284, 10)).await?;
-    assert_state(&owner, &player, 2, &[]).await?;
+    assert_checkpoint(&owner, &mut player, journal_index, 2, &[]).await?;
     let portal_lever = object_target(&owner, tile(32225, 32285, 10), 1)?;
     assert_eq!(
         use_object(&mut owner, &mut player, &portal_lever).await?.1,
         UseDisposition::Committed
     );
-    assert_state(&owner, &player, 2, &[]).await?;
+    assert_checkpoint(&owner, &mut player, journal_index, 2, &[]).await?;
     walk(&mut owner, &mut player, &[North; 7]).await?;
     assert_at(&owner, &player, tile(32225, 32276, 9)).await?;
     walk(&mut owner, &mut player, &[East; 7]).await?;
     assert_at(&owner, &player, tile(32225, 32274, 10)).await?;
-    assert_state(&owner, &player, 3, &[]).await?;
+    assert_checkpoint(&owner, &mut player, journal_index, 3, &[]).await?;
     walk(&mut owner, &mut player, &[North; 8]).await?;
 
     assert_eq!(
         use_object(&mut owner, &mut player, &hammer).await?,
         (CommandStatus::Accepted, UseDisposition::Committed)
     );
-    assert_state(&owner, &player, 3, &[HAMMER]).await?;
+    assert_checkpoint(&owner, &mut player, journal_index, 3, &[HAMMER]).await?;
     let terminal = player.continuity.next_command_id;
     assert_eq!(
         use_object(&mut owner, &mut player, &shield).await?,
         (CommandStatus::Accepted, UseDisposition::Committed)
     );
+    // Keep the shield USE as the last command before transport loss, so the
+    // retained replay still addresses that command after RESUME.
     let inventory = assert_state(&owner, &player, 3, &[HAMMER, SHIELD]).await?;
 
     assert_eq!(
@@ -356,23 +378,50 @@ async fn journey(h: &Harness) -> TestResult {
         [(CommandStatus::DuplicateReplay, UseDisposition::Committed)]
     );
     assert_eq!(
-        assert_state(&owner, &resumed, 3, &[HAMMER, SHIELD]).await?,
+        assert_checkpoint(&owner, &mut resumed, journal_index, 3, &[HAMMER, SHIELD]).await?,
+        inventory
+    );
+    let mut successor = relog(&owner, &deps, resumed, h).await?;
+    assert_completed_session_quest(&owner, &successor, QUEST).await?;
+    assert_at(&owner, &successor, tile(32225, 32266, 10)).await?;
+    assert_eq!(
+        assert_checkpoint(&owner, &mut successor, journal_index, 3, &[HAMMER, SHIELD]).await?,
         inventory
     );
     for chest in [&shield, &hammer] {
         assert_eq!(
-            use_object(&mut owner, &mut resumed, chest).await?.1,
+            use_object(&mut owner, &mut successor, chest).await?.1,
             UseDisposition::NothingToUse
         );
         assert_eq!(
-            assert_state(&owner, &resumed, 3, &[HAMMER, SHIELD]).await?,
+            assert_checkpoint(&owner, &mut successor, journal_index, 3, &[HAMMER, SHIELD]).await?,
             inventory
         );
     }
-    let receipts: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_reward_claim_mint_receipts WHERE claim_production_key IN ('oteryn:reward-claim.kv.lighthouse1', 'oteryn:reward-claim.kv.lighthouse2')",
-    ).fetch_one(&h.pool).await?;
-    assert_eq!(receipts, 2);
+    let claims: Vec<(Option<String>, Vec<u8>)> = sqlx::query_as(
+        "SELECT c.claim_production_key, uuid_send(r.item_instance_id)
+           FROM game_reward_claim_mint_receipts r LEFT JOIN game_reward_claims c
+             ON c.claimed_transaction_id = r.transaction_id
+          WHERE r.character_id = encode($1, 'hex')::uuid
+          ORDER BY r.claim_production_key
+          LIMIT 3",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        claims,
+        [
+            (
+                Some("oteryn:reward-claim.kv.lighthouse1".into()),
+                inventory[0].to_vec()
+            ),
+            (
+                Some("oteryn:reward-claim.kv.lighthouse2".into()),
+                inventory[1].to_vec()
+            ),
+        ]
+    );
     Ok(())
 }
 
@@ -499,6 +548,18 @@ async fn assert_at(
     Ok(())
 }
 
+async fn assert_checkpoint(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    player: &mut AdmittedSession,
+    journal_index: Option<usize>,
+    stage: i64,
+    expected_items: &[&str],
+) -> TestResult<Vec<[u8; 16]>> {
+    let inventory = assert_state(owner, player, stage, expected_items).await?;
+    assert_script_only_log(owner, player, journal_index).await?;
+    Ok(inventory)
+}
+
 async fn assert_state(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     player: &AdmittedSession,
@@ -548,6 +609,9 @@ async fn assert_state(
     actual.sort_unstable();
     let mut expected = expected_items.to_vec();
     expected.sort_unstable();
-    assert_eq!(actual.iter().map(|(key, _)| *key).collect::<Vec<_>>(), expected);
+    assert_eq!(
+        actual.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
+        expected
+    );
     Ok(actual.into_iter().map(|(_, instance)| instance).collect())
 }
