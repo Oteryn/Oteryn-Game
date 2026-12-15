@@ -331,6 +331,9 @@ impl RewardChance {
 
 pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave: Option<super::Wave>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_item: Option<GroundAddItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offering_fluid_subtype: Option<u8>,
@@ -505,6 +508,9 @@ pub struct CallbackEffects {
     /// Create one volatile trap at the selected world target after its item debit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place_item: Option<u16>,
+    /// Display an immovable item at the selected target after its paid transition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed_item_placement: Option<TimedItemPlacement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merchant_entrance: Option<Position>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -549,6 +555,13 @@ impl ActorRelativeSpawn {
             floor: actor.floor,
         })
     }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TimedItemPlacement {
+    pub appearance: u16,
+    pub lifetime_ms: u32,
 }
 
 /// The original wire shapes retain distinct owners: a child quest or the current quest.
@@ -1368,6 +1381,37 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if let Some(placement) = effects.timed_item_placement
+        && (placement.appearance == 0
+            || !(1..=3_600_000).contains(&placement.lifetime_ms)
+            || callback.trigger != Trigger::Use
+            || callback.actor_kind != ActorKind::Player
+            || !callback.requires_world_admission
+            || !callback.has_state_writes()
+            || callback.reversible
+            || callback.opening_only
+            || callback.lever.is_some()
+            || callback.teleport.is_some()
+            || callback.remote_teleport.is_some()
+            || callback.world_change.is_some()
+            || callback.native_rule.is_some()
+            || !callback.passages.is_empty()
+            || callback.item_on_target.as_ref().is_none_or(|item| {
+                !item.selected_instance
+                    || item.reusable
+                    || item.on_step
+                    || item.target_remove
+                    || item.target_replacement.is_some()
+            })
+            || effects.shared
+                != (CallbackEffects {
+                    timed_item_placement: Some(placement),
+                    ..CallbackEffects::default()
+                }))
+    {
+        return false;
+    }
+
     if effects.paired_transform.is_some_and(|pair| {
         callback.trigger != Trigger::Use
             || callback.lever.is_none()
@@ -1805,6 +1849,13 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }
     if let Some(chance) = &effects.reward_chance
         && !valid_reward_chance(callback, chance)
+    {
+        return false;
+    }
+    if effects
+        .wave
+        .as_ref()
+        .is_some_and(|wave| !wave.valid(callback))
     {
         return false;
     }
@@ -3668,6 +3719,48 @@ mod hidden_threats_tests {
                 .iter()
                 .all(|room| room.personal_room_entry().is_some())
         );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod timed_item_placement_tests {
+    use super::*;
+
+    #[test]
+    fn timed_item_placement_requires_selected_payment_and_journal_write() -> Result<(), String> {
+        let source = super::super::load()?
+            .into_iter()
+            .find(|row| row.key.ends_with("thieves-guild-cathedral-note"))
+            .ok_or("Cathedral note")?;
+        let placement = source
+            .effects
+            .timed_item_placement
+            .ok_or("wall note placement")?;
+        assert_eq!(
+            (placement.appearance, placement.lifetime_ms),
+            (7872, 300_000)
+        );
+        assert!(valid(&source));
+
+        let mut invalid = source.clone();
+        invalid
+            .item_on_target
+            .as_mut()
+            .ok_or("note payment")?
+            .selected_instance = false;
+        assert!(!valid(&invalid));
+
+        let mut invalid = source.clone();
+        invalid.storage.clear();
+        assert!(!valid(&invalid));
+
+        let mut invalid = source;
+        invalid.effects.shared.timed_item_placement = Some(TimedItemPlacement {
+            lifetime_ms: 0,
+            ..placement
+        });
+        assert!(!valid(&invalid));
         Ok(())
     }
 }

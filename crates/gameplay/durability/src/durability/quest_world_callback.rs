@@ -121,6 +121,7 @@ impl super::DurabilityRoot {
         catalogue: std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>,
         permit: &SpellLanePermit,
         context: QuestWorldContext,
+        native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
     ) -> Result<bool, super::character_progression::CharacterProgressionError> {
         self.check_character_world_callback_gate(
             authority,
@@ -129,6 +130,7 @@ impl super::DurabilityRoot {
             callback_key,
             catalogue,
             permit,
+            native,
             context,
         )
         .await
@@ -147,6 +149,7 @@ impl super::DurabilityRoot {
         callback_key: &str,
         catalogue: std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>,
         permit: &SpellLanePermit,
+        native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
         context: QuestWorldContext,
     ) -> Result<WorldCallbackGate, super::character_progression::CharacterProgressionError> {
         use super::character_authority::assert_recovery_fence;
@@ -166,8 +169,8 @@ impl super::DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        let mut context = (permit, context);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, (permit, context)| {
+        let mut context = (permit, context, native);
+        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, (permit, context, native)| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -274,6 +277,15 @@ impl super::DurabilityRoot {
                         return Ok(Ok(WorldCallbackGate::StateRefused));
                     }
                 }
+                if let Some(requirement) = callback.character_requirements.as_ref()
+                    .and_then(|requirements| requirements.outfit_addon.as_ref())
+                    && !character_requirements::outfit_addon_satisfied(
+                        &mut tx, fence.character_id, *native, requirement,
+                    ).await?
+                {
+                    return Ok(Ok(WorldCallbackGate::StateRefused));
+                }
+
                 let gate = if let Some(head) = callback.head_equipment() {
                     let equipped: bool = sqlx::query_scalar(
                         "SELECT EXISTS(SELECT 1 FROM game_character_equipment_slots s
@@ -1310,8 +1322,12 @@ async fn consume_inputs(
         let mut spatial = i32::from(x).to_be_bytes().to_vec();
         spatial.extend_from_slice(&i32::from(y).to_be_bytes());
         spatial.extend_from_slice(&i16::from(floor).to_be_bytes());
-        let row = sqlx::query(
-            "SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item, \
+        // The conversion already owns the Ground readset. Refuse a busy
+        // offering instead of waiting behind a mover waiting for that owner.
+        macro_rules! offering_query {
+            ($lock:literal) => {
+                concat!(
+                    "SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item, \
              to_jsonb(g) AS before_ground,i.quantity FROM game_item_ground_locations g \
              JOIN game_item_instances i USING(item_instance_id,world_id) \
              WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid \
@@ -1325,7 +1341,20 @@ async fn consume_inputs(
                  AND f.fluid_subtype=$11))) \
              AND ($10::bytea IS NULL OR (i.item_instance_id=encode($10,'hex')::uuid AND i.quantity=1)) \
              ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
-        )
+                    $lock
+                )
+            };
+        }
+        let ground_conversion = callback
+            .effects
+            .scene
+            .as_ref()
+            .is_some_and(|s| s.ground_conversion);
+        let row = sqlx::query(if ground_conversion {
+            offering_query!(" NOWAIT")
+        } else {
+            offering_query!("")
+        })
         .bind(world_id.as_bytes().as_slice())
         .bind(channel_id.as_bytes().as_slice())
         .bind(spatial)
@@ -1335,7 +1364,12 @@ async fn consume_inputs(
         .bind(fence.scope_ownership_generation.get().to_string())
         .bind(&offering.item)
         .bind(i64::from(offering.count))
-        .bind(context.survey.as_ref().map(|survey| survey.source.as_slice()))
+        .bind(
+            context
+                .survey
+                .as_ref()
+                .map(|survey| survey.source.as_slice()),
+        )
         .bind(callback.effects.offering_fluid_subtype.map(i16::from))
         .fetch_optional(&mut **tx)
         .await?;
@@ -1370,7 +1404,10 @@ async fn consume_inputs(
             return Ok(false);
         };
         let item: String = row.try_get("item")?;
-        if inputs.iter().any(|input| input.item == item) {
+        let quantity: i64 = row.try_get("quantity")?;
+        if (ground_conversion && quantity != i64::from(offering.count))
+            || inputs.iter().any(|input| input.item == item)
+        {
             return Ok(false);
         }
         // Ground's runtime grant permits deleting custody. The item lock
@@ -1390,9 +1427,8 @@ async fn consume_inputs(
             before: row.try_get("before_item")?,
             location,
             kind: "ground".into(),
-            quantity: row.try_get("quantity")?,
+            quantity,
             count: if callback.effects.party_transfer.is_some() {
-                let quantity: i64 = row.try_get("quantity")?;
                 let Ok(count) = u16::try_from(quantity) else {
                     return Ok(false);
                 };

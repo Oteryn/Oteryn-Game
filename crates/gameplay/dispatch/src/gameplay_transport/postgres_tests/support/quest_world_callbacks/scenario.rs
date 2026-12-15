@@ -15,6 +15,9 @@ macro_rules! pin_scenario_future {
 #[path = "seasonal_hatch.rs"]
 mod seasonal_hatch;
 
+#[path = "demon_oak.rs"]
+mod demon_oak;
+
 async fn latch_premium(
     root: &crate::durability::DurabilityRoot,
     activation_id: &str,
@@ -80,6 +83,10 @@ fn scenario_case(
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
     let spirithunters = name == super::super::spirithunters_fixtures::NAME;
+    use super::super::{calassa_comb_door_fixtures as calassa_comb_door,demon_helmet_access_fixtures as demon_helmet};
+    let calassa=name.starts_with(calassa_comb_door::PREFIX);
+    let demon_access=demon_helmet::matches(name);
+    let demon_oak=matches!(name,demon_oak::NAME|demon_oak::REWARD);
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
@@ -304,6 +311,7 @@ fn scenario_case(
         || elemental_pin
         || m07_machinery
         || m07_realm
+        || demon_oak
         || m07_lion
         || lion_trial
         || m07_dreamer
@@ -337,10 +345,10 @@ fn scenario_case(
         || diprath_room
         || native_story
         || native_upper
-        || paradox_journey;
+        || paradox_journey || demon_access;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
     let yakchal=name==super::super::ice_islands_ritual_fixtures::NAME;
-    let start = if cursed_crystal_vortex {trigger} else if yakchal {Position{y:trigger.y-1,..trigger}}else if erayo {
+    let start = if calassa { Position{y:trigger.y-1,..trigger} } else if demon_access {demon_helmet::start(name)?} else if cursed_crystal_vortex {trigger} else if yakchal {Position{y:trigger.y-1,..trigger}}else if erayo {
         Position { x: trigger.x + 1, ..trigger }
     } else if inquisition_ward {
         Position {
@@ -439,6 +447,8 @@ fn scenario_case(
         super::super::m07_machinery_repairs_fixtures::start()
     } else if m07_machinery {
         super::super::m07_machinery_burn_fixtures::start(name)
+    } else if demon_oak {
+        demon_oak::start(trigger)
     } else if m07_realm {
         super::super::m07_realm_trials_fixtures::start()
     } else if lion_trial {
@@ -680,7 +690,7 @@ fn scenario_case(
     let sewer = name.starts_with("devil-helmet-sewer");
     let failure_landing = name.starts_with("conditional-failure-");
     let draconia_escape = name.starts_with("draconia-escape-");
-    let mut callback = if classic_native.is_some() {
+    let mut callback = if calassa {callback("calassa-comb-door")?} else if classic_native.is_some() {
         callback("draconia-lever-30006")?
     } else if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
@@ -1359,6 +1369,7 @@ fn scenario_case(
             || shared_rewards
             || name.starts_with("spring_into_life/")
             || qengine_reward
+            || demon_oak
             || outfit_world
             || liquid_black
             || matches!(
@@ -1465,7 +1476,7 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if inquisition_ward {
+        let world = if calassa { calassa_comb_door::world(generation.native_gameplay().ok_or("Calassa native policies")?, &callback,start)? }else if demon_access {demon_helmet::world(generation.native_gameplay().ok_or("Demon Helmet native content")?,name)?} else if inquisition_ward {
             use crate::map::overlay::TilePos;
             let landing = callback.teleport.ok_or("ward landing")?;
             let retreat = callback.failure_teleport.ok_or("ward retreat")?;
@@ -1870,6 +1881,8 @@ fn scenario_case(
                 generation.native_gameplay().ok_or("Machinery policies")?,
                 name,
             )?
+        } else if demon_oak {
+            demon_oak::world(generation.native_gameplay().ok_or("Oak policies")?, trigger)?
         } else if m07_realm {
             super::super::m07_realm_trials_fixtures::world(
                 generation.native_gameplay().ok_or("Realm policies")?,
@@ -2085,7 +2098,7 @@ fn scenario_case(
             world
         };
 
-        let initial_level: Option<u32> = match name {
+        let initial_level: Option<u32> = match name { demon_oak::NAME =>Some(120),
             "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
                 callback.effects.encounter.as_ref().map(|room| room.minimum_level)
             }
@@ -2326,7 +2339,7 @@ fn scenario_case(
             "runtime-scope-assignment:1",
             if spirithunters {
                 16
-            } else if explorer {
+            } else if explorer || demon_oak {
                 8 // Player, society contacts, captain and butterfly.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
@@ -3077,6 +3090,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if name == demon_oak::REWARD {
+            Box::pin(demon_oak::reward(&mut owner, &mut admitted, &h, fence, &callback)).await?;
+        } else if demon_oak {
+            Box::pin(demon_oak::exercise(&mut owner, &mut admitted, &h, fence, &callback)).await?;
         } else if m07_realm {
             pin_scenario_future!(super::super::m07_realm_trials_fixtures::exercise(
                 &mut owner,
@@ -4084,6 +4101,8 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if calassa {
+            Box::pin(calassa_comb_door::exercise(&mut owner, &mut admitted, &h, &callback, start, name)).await?;
         } else if qengine_reward || shared_rewards {
             pin_scenario_future!(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,
@@ -4214,6 +4233,8 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if demon_access {
+            Box::pin(demon_helmet::exercise(&mut owner, &mut admitted, name)).await?;
         } else if name == "authored-life-ring-bridge" {
             pin_scenario_future!(super::super::questpc8_life_ring_bridge_fixtures::exercise(
                 &mut owner,

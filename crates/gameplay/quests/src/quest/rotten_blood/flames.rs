@@ -63,6 +63,7 @@ pub fn by_inactive(id: u16) -> Option<&'static FlameSource> {
 
 pub(crate) fn callbacks() -> Vec<Callback> {
     FLAMES.iter().map(|source| Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         remote_teleport: None,

@@ -1342,6 +1342,7 @@ async fn apply_loop_move<C: ItemLoopContent>(
         search,
         house,
         false,
+        None,
         &[],
         None,
     )
@@ -1367,6 +1368,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     search: Option<i16>,
     house: Option<&house::HouseLoopContext>,
     source_scene: bool,
+    exact_ground:Option<&TypedDefinitionRef>,
     hops: &[Vec<u8>],
     equipped_slot: Option<u8>,
 ) -> LoopResult<LoopMoveReceipt> {
@@ -1578,6 +1580,12 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         {
             return refuse(LoopMoveRefusal::NotSupported);
         }
+        if let Some(expected) = exact_ground
+            && (*expected != definition
+                || row.try_get::<String, _>("ground_generation")? != fence.scope_ownership_generation.get().to_string())
+        {
+            return refuse(LoopMoveRefusal::Stale);
+        }
         let source_plain_corpse: bool = row.try_get("source_plain_corpse")?;
         // Current authority is already fenced above. A plain corpse keeps its
         // original Ground generation as part of the lethal MINT proof.
@@ -1627,6 +1635,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             // The scene requalifies their exact definition against current Content,
             // and this move writes the destination under the current pins.
             let retained_drop = source_scene
+                && exact_ground.is_none()
                 && !native_corpse
                 && !source_plain_corpse
                 && !source_corpse_drag
@@ -2573,7 +2582,7 @@ impl DurabilityRoot {
                             None,
                             None,
                             false,
-                            hops,
+                            None, hops,
                             None,
                         )
                         .await
@@ -2836,7 +2845,7 @@ impl DurabilityRoot {
                             }
                             let receipt = apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, content,
-                                &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot,
+                                &request, &intent, depot, None, None, house.as_ref(), false, None, hops, equipped_slot,
                             )
                             .await?;
                             if let Some((slot, access)) = slot.zip(depot) {

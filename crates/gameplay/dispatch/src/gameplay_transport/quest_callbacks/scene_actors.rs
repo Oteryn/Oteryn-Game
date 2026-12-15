@@ -56,6 +56,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(proof) = prepare_scene_move_proof(
             runtime,
             &self.movement_cells,
+            Some(map),
             map.facts.doors(),
             |position| map.facts.house_tile(position),
             callback,
@@ -78,6 +79,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 fn prepare_scene_move_proof<'a>(
     runtime: &ChannelRuntimeV1,
     cells: &'a NativeEntryMovementCells,
+    map: Option<&BundleMap>,
     doors: &'a dyn CellBlocker,
     house_tile: impl Fn(TilePos) -> bool,
     callback: &Callback,
@@ -106,16 +108,35 @@ fn prepare_scene_move_proof<'a>(
     } else {
         &scene.evacuate_open
     };
-    sources.extend(evacuations.iter().map(|m| SceneEvacuation {
-        from: local(m.from),
-        players_to: local(m.players_to),
-        creatures_to: local(m.creatures_to),
-        occupants: if m.all {
-            SceneOccupants::All
-        } else {
-            SceneOccupants::Single
-        },
-    }));
+    sources.extend(
+        evacuations
+            .iter()
+            .filter(|m| {
+                callback.trigger != Trigger::StepOut
+                    || !scene.close.iter().any(|edit| {
+                        edit.position == m.from
+                            && edit.create.is_some_and(|appearance| {
+                                map.is_some_and(|map| {
+                                    super::scene::visible_scene_placement(
+                                        map,
+                                        tile(m.from),
+                                        appearance,
+                                    )
+                                })
+                            })
+                    })
+            })
+            .map(|m| SceneEvacuation {
+                from: local(m.from),
+                players_to: local(m.players_to),
+                creatures_to: local(m.creatures_to),
+                occupants: if m.all {
+                    SceneOccupants::All
+                } else {
+                    SceneOccupants::Single
+                },
+            }),
+    );
     if sources.is_empty() {
         return Ok(None);
     }
@@ -225,6 +246,7 @@ mod tests {
             prepare_scene_move_proof(
                 &runtime,
                 &cells,
+                None,
                 &doors,
                 |position| Some(position) == house,
                 &callback,

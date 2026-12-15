@@ -65,7 +65,7 @@ pub(super) async fn exercise(
                         fence,
                         &key,
                         catalogue,
-                        permit,
+                        permit,None,
                         context,
                     )
                     .await

@@ -155,6 +155,7 @@ fn scenario_with_outfit(qualify_outfit: bool) -> TestResult {
         };
         let world = super::quest_world_callbacks_fixtures::world(
             &Callback {
+                step_requirements: None,
                 track_initials: Default::default(),
                 character_requirements: None,
                 required_completed_quests: Vec::new(),

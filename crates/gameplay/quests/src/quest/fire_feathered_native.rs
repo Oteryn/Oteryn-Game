@@ -41,6 +41,7 @@ pub const SOURCES: [OrbSource; 3] = [
 pub const GUARDIAN_NATIVE_POSITION: (u16, u16, i8) = (33553, 31624, -14);
 pub fn callbacks() -> Vec<Callback> {
     SOURCES.iter().enumerate().map(|(index,(key,pos,appearance,input,consume))|Callback{
+        step_requirements: None,
         remote_teleport: None,
         state_operations: Vec::new(),
         failure_teleport: None,

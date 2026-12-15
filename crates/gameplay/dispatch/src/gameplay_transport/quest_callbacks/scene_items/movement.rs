@@ -228,6 +228,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         std::sync::Arc::clone(self.quest_catalogue.as_ref()?),
                         permit,
                         context.clone(),
+                        self.active_generation.and_then(|g| g.native_gameplay()),
                     )
                     .await,
                 Ok(true)
@@ -247,7 +248,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     key,
                     fence.item_fence(),
                     &context,
-                    items,
+                    true,
+                    items
+                        .into_iter()
+                        .map(|(item, from, to)| (item, from, to, None))
+                        .collect(),
                 )
                 .await
                 .ok()?;
@@ -330,6 +335,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         };
         let intent = SceneReceiptIntent {
+            opening: None,
             character: prepared.fence.character_id,
             original_use: None,
             command: last.command,

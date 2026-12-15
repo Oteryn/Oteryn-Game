@@ -2,7 +2,11 @@
 //! Evidence: content/quests/definitions/quests-00200-00299.json:1, record 67,
 //! requirements. Promotion uses the permanent purchase owner, not a session vocation.
 use crate::{domain::CharacterId, durability::DurabilityError};
-use oteryn_gameplay_quests::quest::world_callbacks::CharacterRequirements;
+use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
+use oteryn_gameplay_quests::quest::world_callbacks::{
+    CharacterRequirements, OutfitAddonRequirement,
+};
+
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, durable_slot};
 
 pub(super) async fn satisfied(
@@ -47,6 +51,40 @@ pub(super) async fn equipped_head_matches(
     .bind(&keys)
     .fetch_one(&mut **tx)
     .await?)
+}
+
+pub(super) async fn outfit_addon_satisfied(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    native: Option<&NativeGameplayState>,
+    requirement: &OutfitAddonRequirement,
+) -> Result<bool, DurabilityError> {
+    use crate::domain::appearance::{AppearanceContent, EarnedCosmetic};
+    use crate::durability::character_appearance;
+
+    let Some(content) = native.and_then(|native| {
+        native
+            .cosmetics()
+            .filter(|content| content.source_digest() == native.source_digest())
+    }) else {
+        return Ok(false);
+    };
+    if !content
+        .outfit_addon_count(&requirement.outfit)
+        .is_some_and(|count| (1..=count).contains(&requirement.addon))
+    {
+        return Ok(false);
+    }
+    let sex = character_appearance::item_action_sex(tx, character).await?;
+    let owned = character_appearance::cosmetic_owned_for_sex(
+        tx,
+        character,
+        content,
+        EarnedCosmetic::Addon(&requirement.outfit, requirement.addon),
+        Some(sex),
+    )
+    .await?;
+    Ok(owned == requirement.owned)
 }
 
 /// The existing Premium owner evaluates its native account fence inside this transaction.
@@ -144,7 +182,7 @@ mod tests {
                 // The production quest writer already owns this root before consume().
                 sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
                     .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                let mut requirements = CharacterRequirements { premium: false, promoted: true, blessings: vec![], step_any: None, equipped_head_any_of: None };
+                let mut requirements = CharacterRequirements { premium: false, promoted: true, blessings: vec![], step_any: None, equipped_head_any_of: None, outfit_addon:None };
                 assert!(!satisfied(&mut tx, character, &requirements).await?);
                 // A deferred purchase FK is deliberately never committed: this fixture
                 // tests observation, not the independent promotion purchase owner.

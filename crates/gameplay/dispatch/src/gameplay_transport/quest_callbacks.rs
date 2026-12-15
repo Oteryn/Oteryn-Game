@@ -9,6 +9,7 @@ mod amphoras;
 mod conditional_cells;
 mod corpse_rewards;
 pub(super) mod temporary_portal;
+mod wave;
 use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
@@ -639,6 +640,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if callback.effects.startup_transform.is_some() {
         return startup_transforms::matches_active(map, callback, key);
     }
+    if callback.opens_quest_door() && map.facts.doors().opening_requirement(key).is_none() {
+        return false;
+    }
     // Crystal actions_trap.lua bounds the encounter and its cleanup to this clearing.
     if callback.effects.place_item == Some(12187)
         && (ordinal != 0
@@ -768,6 +772,13 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                                     id,
                                     binding.appearance,
                                 )
+
+                        // The grave retains its epitaph as a sparse map attribute.
+                        || (callback.key == "oteryn:quest-callback/demon-oak-reward-grave"
+                            && !map.facts.base_hidden(key)
+                            && !map.facts.quest_callback_source_bound(key)
+                            && map.facts.quest_callback_matches(key, None, None, Some(binding.appearance)))
+
                                 || matches_legacy_chest_uid(map, callback, key, binding.appearance)
                         }
                     }
@@ -1425,6 +1436,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return callbacks;
         }
         callbacks()
+    }
+
+    async fn step_requirements_met(
+        &self,
+        callback: &Callback,
+        origin: MovementPositionSnapshot,
+        session: GameSessionId,
+    ) -> bool {
+        use super::equipment_move::{
+            equipment_effects_owner::canonical_slot, read_current_equipment,
+        };
+        use oteryn_gameplay_domain::domain::death::EquipmentSlot;
+        use world_callbacks::StepEquipmentSlot;
+
+        let Some(guard) = &callback.step_requirements else {
+            return true;
+        };
+        let previous = native(origin.position()).map(|at| Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        });
+        if !guard.matches_previous(previous) {
+            return false;
+        }
+        let Some(required) = &guard.equipped else {
+            return true;
+        };
+        // The caller holds the same lane permit as equipment moves. Read the
+        // fenced equipment owner before locking the Channel for the callback.
+        read_current_equipment(self, session)
+            .await
+            .is_some_and(|equipment| {
+                equipment.items.iter().any(|item| {
+                    let Some((slot, _)) = canonical_slot(item.slot) else {
+                        return false;
+                    };
+                    let slot = match slot {
+                        EquipmentSlot::Head => StepEquipmentSlot::Head,
+                        EquipmentSlot::Necklace => StepEquipmentSlot::Necklace,
+                        EquipmentSlot::Container => StepEquipmentSlot::Container,
+                        EquipmentSlot::Armor => StepEquipmentSlot::Armor,
+                        EquipmentSlot::RightHand => StepEquipmentSlot::RightHand,
+                        EquipmentSlot::LeftHand => StepEquipmentSlot::LeftHand,
+                        EquipmentSlot::Legs => StepEquipmentSlot::Legs,
+                        EquipmentSlot::Feet => StepEquipmentSlot::Feet,
+                        EquipmentSlot::Ring => StepEquipmentSlot::Ring,
+                        EquipmentSlot::Ammo => StepEquipmentSlot::Ammo,
+                    };
+                    required.matches(slot, &item.definition.production_key)
+                })
+            })
     }
 
     #[allow(
@@ -2555,6 +2618,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let allowed = self.root.check_character_world_callback(
                     self.character, self.holder, fence, &callback.key,
                     std::sync::Arc::clone(catalogue), &permit, context,
+                    self.active_generation.and_then(|generation| generation.native_gameplay()),
                 ).await;
                 if !matches!(allowed, Ok(true)) {
                     if let Some(message) = &callback.failure_message {
@@ -2619,7 +2683,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(items) => items,
                 Err(disposition) => return disposition,
             };
-            if scene_items.is_some() || callback.shared_encounter_offering().is_some() || callback.effects.source_appearance.is_some()
+            if scene_items.is_some() || callback.effects.scene.as_ref().is_some_and(|s|s.ground_conversion) || callback.shared_encounter_offering().is_some() || callback.effects.source_appearance.is_some()
                 || callback.effects.weapon_destruction.is_some()
                 || (callback.effects.direct_use_area.is_some()
                     && callback.effects.place_item.is_some())
@@ -3286,6 +3350,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callback.requires_live_premium() {
             let _ = self.session_premium_gate(session).await;
         }
+        let mut guarded_write_started = false;
         let operation = async {
             let fence = if character_fence_required(callback) || callback.step_any().is_some() {
                 self.current_quest_fence(session).await.ok().flatten()
@@ -3297,6 +3362,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None => None,
             };
             use crate::durability::quest_world_callback::WorldCallbackGate;
+            let step_allowed = self.step_requirements_met(callback, origin, session).await;
             let step_gate = callback.step_any();
             let carries_item = if let (Some(gate), Some(fence)) = (step_gate, fence) {
                 self.root
@@ -3356,6 +3422,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 &callback.key,
                                 std::sync::Arc::clone(catalogue),
                                 permit,
+                                self.active_generation.and_then(|g| g.native_gameplay()),
                                 context,
                             )
                             .await
@@ -3461,11 +3528,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true
             };
             let result = match observation {
-                Ok(_) if !gate_passed => UseDisposition::Rejected,
+                Ok(_) if !gate_passed || !step_allowed => UseDisposition::Rejected,
                 Ok(_) if callback.effects.return_home && callback.teleport.is_none() => {
                     UseDisposition::NotPossible
                 }
                 Ok(observation) => {
+                    guarded_write_started =
+                        callback.step_requirements.is_some() && callback.requires_durable_commit();
                     Box::pin(self.execute_quest_callback(
                         permit,
                         &mut guards,
@@ -3552,6 +3621,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) if binding.is_some() => entered,
             Err(_)
                 if callback.is_read_only()
+                    || (callback.step_requirements.is_some() && !guarded_write_started)
                     || callback.step_any().is_some()
                     || (callback.minimum_level.is_some()
                         && !callback.requires_durable_commit()) =>

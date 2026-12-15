@@ -11,8 +11,19 @@ pub struct SceneEdit {
     pub create: Option<u16>,
     /// Collision of the resulting replacement or created immovable object.
     pub passable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<Position>,
     #[serde(default)]
     pub allow_missing: bool,
+}
+
+/// Move one matching portable Ground root on scene opening.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SceneGroundMove {
+    pub from: Position,
+    pub to: Position,
+    pub appearance: u16,
 }
 
 /// Bounded source occupants transported to one safe, shared landing.
@@ -51,6 +62,10 @@ pub struct SceneEvacuation {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SceneEdits {
+    /// Each distinct position must be occupied by a live player when stepping in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub player_pads: Vec<Position>,
+
     /// Multiple unchanged controls can toggle the same scene by its physical object.
     #[serde(default, skip_serializing_if = "is_false")]
     pub toggle_by_presence: bool,
@@ -70,6 +85,11 @@ pub struct SceneEdits {
     /// Move movable ground custody through the existing item-loop/MINT owners on close.
     #[serde(default, skip_serializing_if = "is_false")]
     pub relocate_items_close: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_move: Option<SceneGroundMove>,
+    /// Consume one Ground item and publish its immovable scene replacement.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ground_conversion: bool,
 }
 
 impl Callback {
@@ -100,6 +120,14 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             && edits.iter().all(|edit| {
                 (-15..=0).contains(&edit.position.floor)
                     && (fenced || callback.selector.position != Some(edit.position))
+                    && edit.destination.is_none_or(|destination| {
+                        edit.create.is_some()
+                            && edit.remove.is_none()
+                            && edit.passable == Some(true)
+                            && !scene.relocate_items_close
+                            && (-15..=0).contains(&destination.floor)
+                            && destination != edit.position
+                    })
                     && (edit.remove.is_some() || edit.create.is_some())
                     && edit.remove != Some(0)
                     && edit.create != Some(0)
@@ -142,6 +170,68 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         });
     // A one-shot offering can create one passable ground object on the offering tile.
     // Keep its visual and reset tied to the same authored lever.
+    let ground_conversion = scene.ground_conversion
+        && matches!(callback.offerings.as_slice(), [offering] if offering.count == 1
+            && scene.open.iter().any(|edit| edit.position == offering.position
+                && edit.remove.is_none() && edit.passable == Some(true)))
+        && callback.requires_world_admission
+        && callback.has_personal_state()
+        && callback.actor_kind == ActorKind::Player
+        && callback
+            .world_requirements
+            .iter()
+            .any(|requirement| requirement.ground_stack.is_some())
+        && callback.offerings.iter().all(|offering| {
+            callback
+                .world_requirements
+                .iter()
+                .all(|requirement| requirement.position != offering.position)
+        })
+        && !callback.reversible
+        && scene.close.is_empty()
+        && scene.relocations.is_empty()
+        && scene.evacuate_open.is_empty()
+        && !scene.remove_self;
+    let movement_scene = callback.actor_kind == ActorKind::Player
+        && callback.selector.position.is_some()
+        && callback.selector.ordinal == Some(0)
+        && callback.lever.is_none()
+        && !callback.reversible
+        && !callback.has_state()
+        && !callback.return_on_failure
+        && !scene.remove_self
+        && !scene.relocate_items_close
+        && scene.relocations.is_empty()
+        && match callback.trigger {
+            Trigger::StepIn => {
+                !scene.open.is_empty()
+                    && scene.close.is_empty()
+                    && scene.open.iter().all(|edit| edit.create.is_none())
+            }
+            Trigger::StepOut => {
+                scene.open.is_empty()
+                    && !scene.close.is_empty()
+                    && scene
+                        .close
+                        .iter()
+                        .all(|edit| edit.remove.is_none() && edit.destination.is_none())
+            }
+            Trigger::Use | Trigger::AddItem => false,
+        };
+    let pads = &scene.player_pads;
+    let pads_valid = pads.is_empty()
+        || (movement_scene
+            && callback.trigger == Trigger::StepIn
+            && (2..=8).contains(&pads.len())
+            && pads.iter().collect::<BTreeSet<_>>().len() == pads.len()
+            && pads.iter().all(|pad| (-15..=0).contains(&pad.floor))
+            && callback
+                .selector
+                .position
+                .iter()
+                .chain(&callback.selector.position_aliases)
+                .all(|position| pads.contains(position)));
+
     let offering_scene = matches!(
         (callback.offerings.as_slice(), scene.open.as_slice(), &callback.effects.magic),
         ([offering], [edit], Some(magic)) if offering.position == edit.position
@@ -182,11 +272,27 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             && callback.selector.native.is_some()
             && scene.relocations.is_empty()
             && scene.evacuate_open.is_empty()))
-        && callback.trigger == Trigger::Use
-        && valid_control
+        && ((callback.trigger == Trigger::Use && valid_control) || movement_scene)
+        && pads_valid
         && callback.passages.is_empty()
         && (fenced || callback.teleport.is_none())
-        && (callback.offerings.is_empty() || offering_scene)
+        && (!scene.ground_conversion || ground_conversion)
+        && scene.ground_move.as_ref().is_none_or(|movement| {
+            (-15..=0).contains(&movement.from.floor)
+                && (-15..=0).contains(&movement.to.floor)
+                && movement.from != movement.to
+                && movement.appearance != 0
+                && !edited.contains(&movement.from)
+                && !edited.contains(&movement.to)
+                && callback.actor_kind == ActorKind::Player
+                && !scene.ground_conversion
+                && !callback.has_personal_state()
+                && !scene.relocate_items_close
+                && scene.relocations.is_empty()
+                && scene.evacuate_open.is_empty()
+                && !scene.remove_self
+        })
+        && (callback.offerings.is_empty() || offering_scene || ground_conversion)
         && callback.item_on_target.as_ref().is_none_or(|tool| {
             fenced && tool.selected_instance && tool.reusable && !tool.target_remove
         })
@@ -202,6 +308,7 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && !callback.completes
         && !callback.premium_required
         && (!scene.open.is_empty()
+            || movement_scene
             || scene.remove_self
             || (fenced
                 && callback

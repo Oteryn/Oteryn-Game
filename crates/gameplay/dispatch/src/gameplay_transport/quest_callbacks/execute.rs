@@ -604,6 +604,76 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return UseDisposition::Rejected;
         }
+        if callback.opens_quest_door() {
+            let Ok(expected) = runtime.read_actor_position(actor) else {
+                return UseDisposition::Rejected;
+            };
+            if !read_only_gate.is_some_and(|gate| {
+                gate.actor == actor
+                    && gate.session == session
+                    && gate.callback == callback.key
+                    && expected == gate.expected
+            }) || !matches(map, callback, key)
+                || !callback
+                    .effects
+                    .transform
+                    .is_some_and(|appearance| map.facts.doors().opens_as(key, appearance))
+                || !matches!(
+                    map.facts.doors().opening_requirement(key),
+                    Some(crate::map::door::DoorEntryRequirement::Storage(_))
+                )
+                || after.appearance_id != callback.selector.appearance.unwrap_or_default()
+            {
+                return UseDisposition::Rejected;
+            }
+            let Some(origin) = native(expected.position()) else {
+                return UseDisposition::Rejected;
+            };
+            let mut placement = map.overlay.base().digest().to_vec();
+            placement.extend_from_slice(&key.to_be_bytes());
+            let used = super::super::map_door::use_owned_door(
+                map,
+                self.movement_cells(),
+                runtime,
+                actor,
+                session,
+                expected,
+                origin,
+                states,
+                true,
+                self.owner_now(),
+                &WorldObjectTarget {
+                    placement,
+                    expected_revision,
+                },
+                || true,
+            );
+            if used.disposition == UseDisposition::Committed {
+                let Ok(snapshot) = runtime.read_actor_position(actor) else {
+                    return used.disposition;
+                };
+                states.stage_special_movement_step(
+                    runtime,
+                    map,
+                    actor,
+                    session,
+                    self.owner_now().get(),
+                    Some(expected.position()),
+                    snapshot.position(),
+                    optional_pvp,
+                );
+                states.stage_underwater_step(
+                    runtime,
+                    actor,
+                    session,
+                    self.owner_now().get(),
+                    underwater(map, expected.position()),
+                    underwater(map, snapshot.position()),
+                );
+                self.states.chat.close_out_of_range(runtime, session);
+            }
+            return used.disposition;
+        }
         if close && callback.lever.is_some() && !callback.reversible {
             return UseDisposition::NothingToUse;
         }
@@ -674,6 +744,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return UseDisposition::Rejected;
             }
+        }
+        if !super::scene::player_pads_occupied(runtime, states, callback) {
+            return UseDisposition::NothingToUse;
         }
         let before = after;
         if let Some(pair) = callback.lever {
@@ -1910,6 +1983,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let durable = callback.requires_durable_commit()
             && !callback.is_read_only()
             && !(close && callback.opening_only);
+        let wave = match self.prepare_callback_wave(runtime, map, actor, session, callback, cause) {
+            Ok(wave) => wave,
+            Err(disposition) => return disposition,
+        };
+        let timed_placement = if let Some(placement) = callback.effects.timed_item_placement {
+            if !durable
+                || close
+                || projection.is_some()
+                || !passages.is_empty()
+                || !replacements.is_empty()
+            {
+                return UseDisposition::Rejected;
+            }
+            let Some(staged) = map.facts.stage_timed_item_placement(
+                key,
+                expected_revision,
+                after,
+                placement.appearance,
+            ) else {
+                return UseDisposition::Rejected;
+            };
+            Some((staged, u64::from(placement.lifetime_ms) * 1_000))
+        } else {
+            None
+        };
+        let ground_conversion = if !close
+            && callback
+                .effects
+                .scene
+                .as_ref()
+                .is_some_and(|scene| scene.ground_conversion)
+        {
+            let Some(scene) = map.facts.stage_scene(
+                key,
+                expected_revision,
+                after,
+                &passages,
+                &replacements,
+                close,
+                projection.as_ref(),
+            ) else {
+                return UseDisposition::Rejected;
+            };
+            Some(scene)
+        } else {
+            None
+        };
         let mut fresh_effects = !durable;
         let mut committed_effect = None;
         let mut success_message = if !durable {
@@ -3086,37 +3206,46 @@ if shared_offering {
                 transform.publish();
             } else if let Some((scene, delay)) = paid_scene {
                 scene.publish(self.owner_now().get().saturating_add(delay));
-            } else if let Some(proof) = scene_moves {
-                if let Some(publication) = scene_publication {
-                    // This stage validates the original census without storing
-                    // a runtime guard or taking a stale carrier across custody I/O.
-                    if !close || runtime.stage_source_scene_relocations(proof).is_err() {
-                        return UseDisposition::Rejected;
-                    }
-                    let Some(scene) = map.facts.stage_scene_close(
-                        key,
-                        expected_revision,
-                        after,
-                        &passages,
-                        &replacements,
-                        projection.as_ref(),
-                    ) else {
-                        return UseDisposition::Rejected;
-                    };
-                    let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                        return UseDisposition::Rejected;
-                    };
-                    // Any Character transition is already settled. The item
-                    // batch now owns reconciliation of this scene close.
-                    records.remove(&session);
-                    *publication = Some(super::scene_items::ScenePublication {
-                        map: scene,
-                        expected,
-                        fresh_effects,
-                        success_message,
-                    });
-                    return UseDisposition::Committed;
+            } else if let Some((placement, delay)) = timed_placement {
+                placement.publish(self.owner_now().get().saturating_add(delay));
+                states.owner_wake.notify_one();
+            } else if let Some(scene) = ground_conversion {
+                scene.publish();
+            } else if let Some(publication) = scene_publication {
+                // This stage validates the original census without storing
+                // a runtime guard or taking a stale carrier across custody I/O.
+                if let Some(proof) = scene_moves
+                    && runtime.stage_source_scene_relocations(proof).is_err()
+                {
+                    return UseDisposition::Rejected;
                 }
+                let Some(scene) = map.facts.stage_scene(
+                    key,
+                    expected_revision,
+                    after,
+                    &passages,
+                    &replacements,
+                    close,
+                    projection.as_ref(),
+                ) else {
+                    return UseDisposition::Rejected;
+                };
+                let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
+                    return UseDisposition::Rejected;
+                };
+                // Any Character transition is already settled. The item
+                // batch now owns reconciliation of the staged scene.
+                records.remove(&session);
+                *publication = Some(super::scene_items::ScenePublication {
+                    map: scene,
+                    expected,
+                    revision: expected_revision,
+                    after,
+                    fresh_effects,
+                    success_message,
+                });
+                return UseDisposition::Committed;
+            } else if let Some(proof) = scene_moves {
                 let committed = match runtime.commit_source_scene_relocations(proof, apply_scene) {
                     Ok(committed) => committed,
                     Err(error) => {
@@ -3163,11 +3292,32 @@ if shared_offering {
                         return UseDisposition::Rejected;
                     };
                     committed_teleport = Some(snapshot);
-                } else if !apply_scene() {
+                } else if !(if wave.monsters.is_empty() {
+                    apply_scene()
+                } else {
+                    runtime
+                        .commit_quest_creature_spawn_with_projection(&wave.monsters, apply_scene)
+                        .is_ok()
+                }) {
                     return UseDisposition::Rejected;
                 }
             }
         }
+        if let Some(effect) = callback
+            .effects
+            .wave
+            .as_ref()
+            .and_then(|wave| wave.hit_effect)
+        {
+            map.facts.emit_movement_effect(pos, effect);
+        }
+        wave.hit(
+            runtime,
+            states,
+            actor,
+            session,
+            crate::foundation::owner_timer::SemanticTimeMicros::from_micros(self.owner_now().get()),
+        );
         if let Some(spawn) = &callback.effects.weapon_destruction {
             self.attempt_weapon_destruction_spawn(runtime, map, spawn);
         }

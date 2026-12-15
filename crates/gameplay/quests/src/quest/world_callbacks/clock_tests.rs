@@ -496,3 +496,75 @@ fn q115_banshee_blood_offering_checks_the_fluid() -> Result<(), String> {
     assert_eq!(effects["offering_accepts_splash"], true);
     Ok(())
 }
+#[test]
+fn q115_cb2_timed_item_placement() -> Result<(), String> {
+    let rows = load()?;
+    let row = rows
+        .iter()
+        .find(|c| c.key.ends_with("/thieves-guild-cathedral-note"))
+        .ok_or("thieves-guild-cathedral-note")?;
+    assert!(
+        serde_json::to_string(row)
+            .unwrap()
+            .contains("timed_item_placement")
+    );
+    Ok(())
+}
+#[test]
+fn q115_cb2_ground_conversion() -> Result<(), String> {
+    let rows = load()?;
+    let row = rows
+        .iter()
+        .find(|c| c.key.ends_with("/outlaw-camp-power-burn"))
+        .ok_or("outlaw-camp-power-burn")?;
+    assert!(
+        serde_json::to_string(row)
+            .unwrap()
+            .contains("ground_conversion")
+    );
+    Ok(())
+}
+#[test]
+fn q115_cb2_step_requirements() -> Result<(), String> {
+    let rows = load()?;
+    let row = rows
+        .iter()
+        .find(|c| c.key.ends_with("/troll-sabotage/jump-north"))
+        .ok_or("troll-sabotage/jump-north")?;
+    assert!(
+        serde_json::to_string(row)
+            .unwrap()
+            .contains("step_requirements")
+    );
+    Ok(())
+}
+#[test]
+fn q115_cb2_wave() -> Result<(), String> {
+    let rows = load()?;
+    let row = rows
+        .iter()
+        .find(|c| c.key.ends_with("/demon-oak/begin-cut/bird"))
+        .ok_or("demon-oak/begin-cut/bird")?;
+    assert!(serde_json::to_string(row).unwrap().contains("wave"));
+    Ok(())
+}
+#[test]
+fn q115_cb2_destination() -> Result<(), String> {
+    let rows = load()?;
+    let row = rows
+        .iter()
+        .find(|c| c.key.ends_with("/demon-helmet-lever"))
+        .ok_or("demon-helmet-lever")?;
+    assert!(serde_json::to_string(row).unwrap().contains("destination"));
+    Ok(())
+}
+#[test]
+fn q115_cb2_outfit_addon() -> Result<(), String> {
+    let rows = load()?;
+    let row = rows
+        .iter()
+        .find(|c| c.key.ends_with("/calassa-comb-door"))
+        .ok_or("calassa-comb-door")?;
+    assert!(serde_json::to_string(row).unwrap().contains("outfit_addon"));
+    Ok(())
+}

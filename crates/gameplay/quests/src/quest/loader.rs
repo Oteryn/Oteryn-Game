@@ -1434,6 +1434,7 @@ mod tests {
             include_str!(
                 "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
             ),
+            include_str!("../../../../../content/quests/world-callbacks/demon-oak.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/gnome-dailies.json"),
@@ -1495,6 +1496,7 @@ mod tests {
             include_str!("../../../../../content/quests/authored-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),
             include_str!("../../../../../content/quests/world-callbacks/quarry-survey.json"),
+            include_str!("../../../../../content/quests/world-callbacks/troll-sabotage.json"),
             include_str!("../../../../../content/quests/world-callbacks/windward-survey.json"),
             include_str!("../../../../../content/quests/world-callbacks/courtyard-sightline.json"),
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),

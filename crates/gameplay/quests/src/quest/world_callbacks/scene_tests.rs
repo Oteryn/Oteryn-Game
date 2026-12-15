@@ -256,6 +256,85 @@ fn authored_scene_progress_and_evacuation_keep_other_effect_guards() -> Result<(
 }
 
 #[test]
+fn demon_helmet_scene_loads_all_access_callbacks() -> Result<(), String> {
+    let callbacks = load()?;
+    let callbacks: Vec<_> = callbacks
+        .iter()
+        .filter(|row| row.key.starts_with("oteryn:quest-callback/demon-helmet-"))
+        .collect();
+    assert_eq!(callbacks.len(), 3);
+    let mut opening = callbacks
+        .iter()
+        .copied()
+        .find(|row| row.trigger == Trigger::StepIn)
+        .ok_or("wall opening")?
+        .clone();
+    let scene = opening.effects.scene.as_mut().ok_or("wall scene")?;
+    assert_eq!(scene.player_pads.len(), 2);
+    scene.player_pads[1] = scene.player_pads[0];
+    assert!(validate_callbacks(&[opening]).is_err());
+
+    let lever = callbacks
+        .iter()
+        .find(|row| row.trigger == Trigger::Use)
+        .ok_or("lever")?;
+    assert_eq!(lever.selector.unique, Some(30007));
+    assert!(lever.selector.native.is_some());
+    assert!(
+        lever
+            .effects
+            .scene
+            .as_ref()
+            .ok_or("lever scene")?
+            .open
+            .iter()
+            .any(|edit| edit.destination.is_some())
+    );
+    Ok(())
+}
+
+#[test]
+fn outlaw_camp_power_scenes_require_distinct_cells_and_a_guarded_conversion() -> Result<(), String>
+{
+    let callbacks = load()?;
+    let find = |name: &str| {
+        callbacks
+            .iter()
+            .find(|callback| callback.key.ends_with(name))
+            .ok_or_else(|| format!("missing Outlaw Camp {name}"))
+    };
+    let transfer = find("/outlaw-camp-power-switch")?;
+    let mut scene = transfer
+        .effects
+        .scene
+        .clone()
+        .ok_or("missing transfer scene")?;
+    let movement = scene.ground_move.as_mut().ok_or("missing ring movement")?;
+    assert_ne!(movement.from.floor, movement.to.floor);
+    let landing = movement.to;
+    movement.to = movement.from;
+    assert!(!super::scene::valid_scene(transfer, &scene));
+
+    let burn = find("/outlaw-camp-power-burn")?;
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(loaded.catalogue().transition(&burn.key).is_some());
+    let scene = burn.effects.scene.as_ref().ok_or("missing burn scene")?;
+    assert!(scene.ground_conversion);
+    assert_eq!(burn.offerings[0].position, landing);
+    assert!(
+        scene
+            .open
+            .iter()
+            .any(|edit| edit.position == landing && edit.create == Some(2118))
+    );
+    let mut unguarded = burn.clone();
+    unguarded.world_requirements.clear();
+    assert!(!super::scene::valid_scene(&unguarded, scene));
+    Ok(())
+}
+
+#[test]
 fn beregar_fenced_scenes_load_with_material_debits_and_exact_native_selectors() -> Result<(), String>
 {
     let callbacks = load()?;

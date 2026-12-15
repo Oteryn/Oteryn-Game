@@ -108,6 +108,7 @@ fn callback(
     destination: Position,
 ) -> Callback {
     Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         remote_teleport: None,
