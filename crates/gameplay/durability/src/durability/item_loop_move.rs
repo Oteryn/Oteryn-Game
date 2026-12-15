@@ -223,8 +223,8 @@ pub enum LoopMoveReplay {
     Conflicting,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LoopMoveReceipt {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoopMoveReceipt {pub ground_fluid:Option<(String,u8)>,
     pub transaction_id: [u8; 16],
     pub event_id: [u8; 16],
     /// 1 move, 2 merge, 3 split, 4 drop, 5 pickup.
@@ -609,7 +609,7 @@ async fn committed_loop_move_in_scope(
         {
             return Ok(Some(Err(LoopMoveRefusal::Rejected)));
         }
-        return Ok(Some(Ok(LoopMoveReceipt {
+        return Ok(Some(Ok(LoopMoveReceipt {ground_fluid:None,
             transaction_id: uuid_text(row.try_get("transaction_id")?)?,
             event_id: uuid_text(row.try_get("event_id")?)?,
             operation: row.try_get("operation")?,
@@ -2201,7 +2201,22 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     })
     .execute(&mut **tx)
     .await?;
-    Ok(LoopMoveReceipt {
+    let ground_fluid = if let LoopDestination::Ground(destination) = &request.destination
+        && request.pickup_cell.as_ref() != Some(&destination.spatial_position)
+        && quantity == 1
+    {
+        sqlx::query_scalar::<_, i16>(
+            "SELECT fluid_subtype FROM game_item_fluid_states WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(request.item.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?
+        .and_then(|subtype| u8::try_from(subtype).ok())
+        .map(|subtype| (definition.production_key.clone(), subtype))
+    } else {
+        None
+    };
+    Ok(LoopMoveReceipt {ground_fluid,
         transaction_id,
         event_id,
         operation,

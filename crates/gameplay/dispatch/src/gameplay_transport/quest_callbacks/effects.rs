@@ -313,7 +313,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(snapshot) = runtime.commit_source_step(proof) else {
             return entered;
         };
-        if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
+        if let Some(effect) = map
+            .facts
+            .quest_portal_step(pos, self.owner_now().get())
+            .filter(|p| Some(p.destination) == dynamic_to)
+            .and_then(|p| p.arrival_effect)
+            && let Some(destination) = native(to)
+        {
+            map.facts.emit_movement_effect(destination, effect);
+        } else if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
             && dynamic_to
                 == Some(tile(
                     oteryn_gameplay_quests::quest::dreamer_fire_bug::DESTINATION,

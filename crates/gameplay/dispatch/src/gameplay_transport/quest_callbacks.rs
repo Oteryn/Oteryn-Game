@@ -7,6 +7,8 @@ use super::{
 mod admission;
 mod amphoras;
 mod conditional_cells;
+mod corpse_rewards;
+pub(super) mod temporary_portal;
 use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
@@ -1988,6 +1990,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .is_some_and(|item| item.item == definition)
                             })))
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
+                    && (tool_definition.is_some()
+                        || !c.key.starts_with("oteryn:quest-callback/hidden-threats/")
+                        || c.item_on_target.is_none())
+                    && tool_definition.is_none_or(|key| {
+                        c.item_on_target.as_ref().is_some_and(|tool| {
+                            tool.item == key
+                                || tool
+                                    .alternatives
+                                    .iter()
+                                    .any(|alternative| alternative == key)
+                        })
+                    })
                     && matches(map, c, resolved.placement_key)
                     && c.effects.source_appearance.is_none_or(|id| {
                         callback_source_entry(map, c, resolved.placement_key)
@@ -2747,6 +2761,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// The ordinary step already holds the spell lane. Release its runtime guard before
     /// acquiring the quest revision slot, then compare the movement snapshot on re-entry.
+    pub(super) fn publish_quest_ground_add(
+        &self,
+        map: &BundleMap,
+        at: TilePos,
+        item: Option<&str>,
+        subtype: u8,
+    ) {
+        let Some(key) = placement_key(at, 0) else {
+            return;
+        };
+        if map.facts.base_hidden(key) {
+            return;
+        }
+        for callback in self.callback_content() {
+            if callback.trigger == Trigger::AddItem
+                && let Some(add) = &callback.effects.add_item
+                && item.map_or(add.accepts_splash, |item| add.item == item)
+                && add.fluid_subtype == subtype
+                && matches(map, callback, key)
+            {
+                for cue in &add.magic {
+                    map.facts
+                        .emit_movement_effect(tile(cue.position), cue.effect);
+                }
+            }
+        }
+    }
+
     pub(super) async fn step_quest_callback(
         &self,
         permit: &SpellLanePermit,
@@ -3647,10 +3689,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, snapshot.position()),
             );
             self.punish_carrot_refusal(runtime, states, actor, session, entered, snapshot);
-            if let Some(effect) = callback.effects.teleport_effect.or_else(|| {
-                oteryn_gameplay_quests::quest::shared_switches::gate(&callback.key)
-                    .map(|gate| gate.effect)
-            }) && let Some(at) = native(snapshot.position())
+            if let Some(effect) = callback
+                .effects
+                .failure_teleport_effect
+                .or(callback.effects.teleport_effect)
+                .or_else(|| {
+                    oteryn_gameplay_quests::quest::shared_switches::gate(&callback.key)
+                        .map(|gate| gate.effect)
+                })
+                && let Some(at) = native(snapshot.position())
             {
                 let _ = map.facts.emit_movement_effect(at, effect);
             }

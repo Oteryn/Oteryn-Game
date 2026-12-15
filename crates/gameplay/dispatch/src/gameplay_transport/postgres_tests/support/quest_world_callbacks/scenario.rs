@@ -249,6 +249,7 @@ fn scenario_case(
         name, "qengine-rewards-tibia-tales-spider-cult" | "qengine-rewards-tibia-tales-jack"
     );
     let ghost_cliff = name == "waterfall-cliff" && variant == "ghost";
+    let cursed_crystal_vortex = name == "cursed-crystal-vortex";
     let cursed_crystal_stairs = name.starts_with("crystal-stairs-");
     let eroth_mirror = matches!(
         name,
@@ -280,6 +281,7 @@ fn scenario_case(
         || eroth_mirror
         || sarina_vine
         || cursed_crystal_stairs
+        || cursed_crystal_vortex
         || tibia_tales_hallowed
         || tibia_tales_physical
         || explorer
@@ -338,7 +340,7 @@ fn scenario_case(
         || paradox_journey;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
     let yakchal=name==super::super::ice_islands_ritual_fixtures::NAME;
-    let start = if yakchal {Position{y:trigger.y-1,..trigger}}else if erayo {
+    let start = if cursed_crystal_vortex {trigger} else if yakchal {Position{y:trigger.y-1,..trigger}}else if erayo {
         Position { x: trigger.x + 1, ..trigger }
     } else if inquisition_ward {
         Position {
@@ -682,6 +684,8 @@ fn scenario_case(
         callback("draconia-lever-30006")?
     } else if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
+    } else if cursed_crystal_vortex {
+        callback("crystal-stairs-29")?
     } else if alawars_vault {
         callback("alawars-vault-entrance")?
     } else if explorer {
@@ -764,6 +768,8 @@ fn scenario_case(
         callback("qc-twenty-miles-pile-1")?
     } else if name == super::super::qengine_rewards_fixtures::cq29_quest_contacts::THIEVES {
         callback("thieves-guild-sarina-vase")?
+    } else if name.starts_with("banshees-fourth-seal") {
+        callback("banshees-fourth-seal")?
     } else if classic_npc || classic_access.is_some() {
         callback("behemoth")?
     } else if rotten_purchase {
@@ -1020,7 +1026,22 @@ fn scenario_case(
     if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
-    let world = if yakchal {
+    let world = if name.starts_with("banshees-fourth-seal") {
+            let [offering] = callback.offerings.as_slice() else { return Err("fourth-seal offering".into()) };
+            super::super::qc_pinned_world::crop(
+                generation.native_gameplay().ok_or("native fourth-seal policies")?,
+                start,
+                &[trigger, offering.position, callback.teleport.ok_or("fourth-seal landing")?],
+            )?
+        } else if cursed_crystal_vortex {
+            use crate::map::overlay::TilePos;
+            let at = TilePos { x: start.x, y: start.y, floor: start.floor };
+            let landing = crate::gameplay_transport::quest_callbacks::temporary_portal::CARRIED_PORTALS[0].portal.destination;
+            super::super::source_world_crop::compiled_step_passage(
+                [at, TilePos { x: at.x - 1, ..at }, landing],
+                generation.native_gameplay().ok_or("Cursed Crystal policies")?,
+            )?
+} else if yakchal {
         let source = callback.selector.native.as_ref().ok_or("sarcophagus")?;
         let ritual = callback.effects.shared_ritual.as_ref().ok_or("ritual")?;
         let area: Vec<_> = (ritual.area_min.x..=ritual.area_max.x)
@@ -3704,6 +3725,10 @@ fn scenario_case(
                 ),
             )
             .await?;
+        } else if cursed_crystal_vortex {
+            Box::pin(super::vortex::exercise(
+                &owner, &mut admitted, &h, trigger,
+            )).await?;
         } else if yakchal {
             Box::pin(super::super::ice_islands_ritual_fixtures::exercise(
                 &mut owner, &mut admitted, &h, &callback,
@@ -4747,6 +4772,10 @@ fn scenario_case(
                 &authority,
             ))
             .await?;
+        } else if name.starts_with("banshees-fourth-seal") {
+            Box::pin(super::super::banshees_fourth_seal::exercise(
+                &owner, &mut admitted, &h, &callback, origin, name.ends_with("-splash"),
+            )).await?;
         } else if matches!(
             name,
             "outlaw-camp-entrance"

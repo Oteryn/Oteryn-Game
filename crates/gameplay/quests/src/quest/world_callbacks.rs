@@ -46,10 +46,12 @@ pub enum Trigger {
     Use,
     StepIn,
     StepOut,
+    AddItem,
 }
 
 #[cfg(test)]
 mod admission_tests;
+pub use effects::{CarriedTargetTransform, TargetDecay};
 mod arbaziloth;
 mod asura_authored;
 mod character_requirements;
@@ -824,10 +826,16 @@ impl Callback {
     /// A pure quest-state predicate, with no Quest mutation or receipt.
     #[must_use]
     pub fn is_read_only(&self) -> bool {
-        !self.storage.is_empty()
+        (!self.storage.is_empty() || self.has_equipped_head_requirement())
             && self.operation_count() == 0
             && (self.storage.iter().all(|storage| storage.read_only)
                 || self.legacy_phantom_army_passage())
+    }
+
+    pub fn has_equipped_head_requirement(&self) -> bool {
+        self.character_requirements
+            .as_ref()
+            .is_some_and(CharacterRequirements::has_equipped_head)
     }
 
     // Crystal movements_teleport.lua:8-25 only reads the access flag. Main-era
@@ -1624,6 +1632,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     && !random_outcome::paired(peer, callback)
                     && !phase::exclusive(peer, callback)
                     && !civic_alternatives(peer, callback)
+                    && !effects::disjoint_operands(peer, callback)
                     && !phase::disjoint(peer, callback)
                     && !phase::hoard_reentry_pair(peer, callback)
                     && !guarded_routes::disjoint(callback, peer)
@@ -1796,7 +1805,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             !callback.item_on_target.as_ref().is_some_and(|tool| tool.selected_instance)
                 || !callback.storage.iter().any(|guard| guard.track == refusal.track)
                 || refusal.message.is_empty() || refusal.message.len() > 256
-        }) || !completed_quests::valid(callback)
+        }) || !effects::valid_ground_item_triggers(callback)
+|| !completed_quests::valid(callback)
             || (callback.key == super::dreamer_fire_bug::IGNITE
                 && !super::dreamer_fire_bug::callbacks().contains(callback))
             || (matches!(
@@ -1852,7 +1862,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && selector.native.is_none()
                 && selector.target_definition.is_none()
                 && callback.effects.place_item.is_none()
-                && !callback.effects.loot_merchant
+                && callback.effects.carried_target_transform.is_none()
+&& !callback.effects.loot_merchant
                 && callback.effects.survey.is_none()
                 && callback.effects.reward_draw.is_none())
             || selector.target_definition.as_ref().is_some_and(|definition| {
@@ -1906,7 +1917,14 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .any(|r| r.ground.is_some())
                 && !callback.has_personal_state())
             || callback.effects.combat_gate.as_ref().is_some_and(|gate| !gate.valid_for(callback))
-            || !effects::valid(callback)
+                        || callback.effects.failure_teleport_effect.is_some_and(|effect| {
+                !(1..=255).contains(&effect)
+                    || callback.trigger != Trigger::StepIn
+                    || !callback.return_on_failure
+                    || callback.teleport.is_none()
+            })
+
+|| !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
             || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))
@@ -2070,7 +2088,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         })
                 })
             })
-            || ((callback.legacy_phantom_army_passage()
+            || ((callback.has_equipped_head_requirement()
+                || callback.legacy_phantom_army_passage()
                 || callback.storage.iter().any(|storage| storage.read_only))
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
@@ -2190,8 +2209,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .character_requirements
                 .as_ref()
                 .is_some_and(|requirements| {
-                    !requirements.valid()
-                        || if requirements.step_any.is_some() {
+                    if requirements.has_equipped_head(){!requirements.admits(callback)}else if !requirements.valid(){true}else if requirements.step_any.is_some() {
                             !character_requirements::step_any_admitted(callback)
                         } else {
                             !callback.requires_world_admission
@@ -2804,6 +2822,8 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
     Ok(Some(Sha256::digest(bytes).into()))
 }
 
+#[cfg(test)]
+mod ground_item_trigger_tests;
 #[cfg(test)]
 mod ground_requirement_tests;
 

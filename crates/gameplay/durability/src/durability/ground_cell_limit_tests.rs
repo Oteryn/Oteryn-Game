@@ -1539,6 +1539,7 @@ mod postgres {
                         transaction_id: id(198),
                         event_id: id(197),
                         operation: 4,
+                        ground_fluid: None,
                         replayed: false,
                         floor_effect: None,
                         teleport_landing: None,

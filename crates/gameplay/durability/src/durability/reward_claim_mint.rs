@@ -127,6 +127,7 @@ pub(in crate::durability) mod fathers_burden;
 mod fluid;
 mod grizzly;
 mod monk;
+pub mod corpse_use;
 pub(crate) mod quest;
 mod quest_actor_conditions;
 mod quest_corpse;

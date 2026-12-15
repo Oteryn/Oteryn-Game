@@ -133,7 +133,9 @@ impl DurabilityRoot {
                         ((s.plan ? 'carried_item' OR s.plan ? 'recipe_source')
                           AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source'))
                         OR (c.location_kind<>'ground'
-                          AND convert_from(c.proof,'UTF8')::jsonb #>> '{callback,item_on_target,selected_instance}'='true')
+                          AND convert_from(c.proof,'UTF8')::jsonb #>> '{callback,item_on_target,selected_instance}'='true' AND (convert_from(c.proof,'UTF8')::jsonb #> '{context,selected_tool,recipe_target}' IS NULL
+OR convert_from(c.proof,'UTF8')::jsonb #> '{context,selected_tool,source}'=to_jsonb(ARRAY(
+ SELECT get_byte(uuid_send(c.item_instance_id),n) FROM generate_series(0,15) bytes(n) ORDER BY n))))
                         OR (c.location_kind='ground'
                           AND convert_from(c.proof,'UTF8')::jsonb #>> '{callback,effects,survey,role}'='probe'))
                    UNION ALL

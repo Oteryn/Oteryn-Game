@@ -55,8 +55,9 @@ pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};
 use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
     ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
-    PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestSceneMutation,
-    QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
+    PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestPortalStep,
+    QuestSceneMutation, QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
+    TemporaryQuestPortal,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;
@@ -455,6 +456,7 @@ impl BundleFacts {
             12189, 12369, 12506, 12511, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064,
             14074, 14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680, 17939, 19212, 19213,
             19379, 21804, 21805, 21812, 22059, 22074, 26077, 26087, 26100, 39949, 42075, 49362,
+            50244,
         ]
         .into_iter()
         .chain(6594..=6608)

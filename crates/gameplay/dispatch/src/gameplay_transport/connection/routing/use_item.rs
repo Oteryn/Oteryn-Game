@@ -329,6 +329,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             let timeout=std::time::Duration::from_secs(10);
             if matches!(key, ItemKey::Instance(_)) && let Some(outcome)=tokio::time::timeout(timeout,authority.use_quest_corpse_item(actor,use_command,key,intent)).await.map_err(|_|issued_unknown)?.map_err(|()|issued_unknown)? {
                 Some(outcome)
+            } else if let Some(target)=item_view.as_ref().and_then(|view| view.table().resolve_ground_use(*handle))
+                && let Some(outcome)=tokio::time::timeout(timeout,authority.use_quest_corpse(actor,use_command,target)).await.map_err(|_|issued_unknown)?.map_err(|()|issued_unknown)? {
+                Some(outcome)
             } else {
                 tokio::time::timeout(timeout,authority.use_map_item(actor,*admitted,use_command,key)).await.map_err(|_|issued_unknown)?
             }

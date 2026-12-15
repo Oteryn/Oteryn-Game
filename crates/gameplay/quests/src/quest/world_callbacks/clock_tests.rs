@@ -454,3 +454,45 @@ fn q115_pilgrimage_binds_blessing_purchases() -> Result<(), String> {
     assert!(text.contains("blessing_turn_in"));
     Ok(())
 }
+
+#[test]
+fn q115_key_forge_requires_selected_carried_targets() -> Result<(), String> {
+    let rows = load()?;
+    let transforms = rows
+        .iter()
+        .filter(|c| {
+            c.key.contains("/hidden-threats/")
+                && serde_json::to_value(&c.effects)
+                    .is_ok_and(|v| v.get("carried_target_transform").is_some())
+        })
+        .collect::<Vec<_>>();
+    assert!(!transforms.is_empty());
+    assert!(transforms.iter().all(|c| {
+        c.item_on_target
+            .as_ref()
+            .is_some_and(|i| i.selected_instance)
+    }));
+    Ok(())
+}
+#[test]
+fn q115_calassa_dive_rejects_unequipped_players() -> Result<(), String> {
+    let rows = load()?;
+    let dive = rows
+        .iter()
+        .find(|c| c.key.ends_with("/explorer-society-calassa-dive"))
+        .ok_or("Calassa dive")?;
+    assert!(dive.return_on_failure && dive.character_requirements.is_some());
+    Ok(())
+}
+#[test]
+fn q115_banshee_blood_offering_checks_the_fluid() -> Result<(), String> {
+    let rows = load()?;
+    let fourth = rows
+        .iter()
+        .find(|c| c.key.ends_with("/banshees-fourth-seal"))
+        .ok_or("fourth seal")?;
+    let effects = serde_json::to_value(&fourth.effects).map_err(|e| e.to_string())?;
+    assert!(effects["offering_fluid_subtype"].is_number());
+    assert_eq!(effects["offering_accepts_splash"], true);
+    Ok(())
+}

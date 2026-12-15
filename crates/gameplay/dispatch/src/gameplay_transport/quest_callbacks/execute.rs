@@ -786,6 +786,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
         }
+        if let Some(decay) = &callback.effects.target_decay {
+            projection =
+                match super::source_transforms::prepare_decay(map, key, pos, after, decay.to) {
+                    Ok(projection) => Some(projection),
+                    Err(disposition) => return disposition,
+                };
+        }
         if super::amphoras::is_strike(callback) {
             projection = match super::amphoras::prepare(
                 self.callback_content(),
@@ -3004,7 +3011,11 @@ if shared_offering {
                 };
                 *due = deadline;
                 if let Some((source_due, _)) = source_timer {
-                    let Some(delay) = callback.effects.reset_after_ms else {
+                    let Some(delay) = callback
+                        .effects
+                        .reset_after_ms
+                        .or_else(|| callback.effects.target_decay.as_ref().map(|d| d.after_ms))
+                    else {
                         return UseDisposition::Rejected;
                     };
                     let Some(deadline) = published.checked_add(u64::from(delay) * 1_000) else {

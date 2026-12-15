@@ -923,6 +923,7 @@ fn crystal_plain_body_id(key: &str) -> Option<u32> {
 // These reward bosses mint a verified plain Ground body. Their loot is separate.
 const PRIVATE_REWARD_PLAIN_CORPSES: &[(&str, &str)] = &[
     ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589"),
+    ("oteryn:creature.heoni", "oteryn:item.tibia.i11590"),
     ("oteryn:creature.the_collector", "oteryn:item.tibia.i9695"),
 ];
 
