@@ -547,7 +547,7 @@
           "return_on_failure": false,
           "reversible": false,
           "selector": {
-            "action": null,
+            "action": 9715,
             "appearance": 776,
             "position": {
               "floor": -13,
