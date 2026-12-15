@@ -867,6 +867,7 @@ mod postgres {
                     MapItemMintRequest {
                         flat_crate: None,
                         key_number: None,
+                        seal_text: None,
                         command: CommandRef::new(
                             GameSessionId::decode(&id(harness::SESSION)).map_err(debug)?,
                             CommandId::new(900).map_err(debug)?,
@@ -1259,6 +1260,7 @@ mod postgres {
                 Ok(MapItemMintRequest {
                     flat_crate: None,
                     key_number: None,
+                    seal_text: None,
                     command: command(number)?,
                     base_bundle_digest: digest,
                     placement_key: oteryn_world_bundle::bundle::placement_key(-7, 120, 5, ordinal)

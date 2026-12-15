@@ -564,6 +564,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             item: generation_ground_item_facts(native, &definition).ok()?,
             quantity: 1,
             key_number: None,
+            seal_text: None,
             flat_crate: None,
             content_revision: crate::durability::map_item_mint_audit::map_revision_of(
                 &native.source_digest(),

@@ -375,6 +375,11 @@ pub(super) async fn move_map_item(
                     .lock()
                     .await
                     .forget_weapon(actor, command.game_session_id);
+                if candidate.request().seal_text.is_some()
+                    && !parchment::publish(admission, fence, candidate.request().command).await
+                {
+                    return LoopMoveResult::Unknown;
+                }
                 #[cfg(test)]
                 if matches!(source_origin, Some(SourceItemOrigin::Door { .. }))
                     && let Ok(Some(barrier)) =
@@ -614,6 +619,12 @@ pub(super) async fn move_map_item(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
+    if candidate.request().seal_text.is_some()
+        && matches!(&result, Ok(Ok(_)))
+        && !parchment::publish(admission, fence, candidate.request().command).await
+    {
+        return LoopMoveResult::Unknown;
+    }
     match result {
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(reason)) => refused(reason),
@@ -763,6 +774,9 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         return Err(stale);
     };
     let mint = MapItemMintRequest {
+        seal_text: (placement_key == oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT)
+            .then(|| map.facts.base_text(placement_key).map(str::to_owned))
+            .flatten(),
         key_number,
         flat_crate: FlatMapCrateProof::qualify(&item, bundle_digest, placement_key, tile.depths()),
         command,

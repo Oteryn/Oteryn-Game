@@ -606,6 +606,7 @@ fn scenario(mode: Scenario) -> TestResult {
                 };
                 let request = MapItemMintRequest {
                     key_number: None,
+                    seal_text: None,
                     flat_crate: proof,
                     command: crate::foundation::CommandRef::new(
                         admitted.game_session_id,

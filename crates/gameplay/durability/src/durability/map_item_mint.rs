@@ -146,6 +146,8 @@ pub struct MapItemMintRequest {
     pub flat_crate: Option<FlatMapCrateProof>,
     /// Captured key action number; committed with its original source identity.
     pub key_number: Option<u16>,
+    /// Inscription of the exact retained Parchment Room seal.
+    pub seal_text: Option<String>,
     /// The actual FND-02 CommandRef of the player's pickup.
     pub command: CommandRef,
     /// The digest of the World's pinned base bundle.
@@ -718,16 +720,54 @@ impl DurabilityRoot {
         reset_epoch: u64,
         max_entries: usize,
     ) -> Result<Vec<(u64, bool)>> {
+        self.read_map_item_mint_projection(world_id, channel_id, base_bundle_digest, reset_epoch, max_entries)
+            .await.map(|(placements, _)| placements)
+    }
+
+    /// Read visible custody and when the retained seal may reappear.
+    pub async fn read_map_item_mint_projection(
+        &self, world_id: WorldId, channel_id: ChannelId, base_bundle_digest: [u8; 32],
+        reset_epoch: u64, max_entries: usize,
+    ) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
         Self::read_placement_states(
-            self.try_issue_semantic_pass()?,
-            world_id,
-            channel_id,
-            base_bundle_digest,
-            reset_epoch,
-            max_entries,
-            false,
-        )
-        .await
+            self.try_issue_semantic_pass()?, world_id, channel_id, base_bundle_digest,
+            reset_epoch, max_entries, false,
+        ).await
+    }
+
+    /// Read the current Channel's committed removal for this item-move command.
+    pub async fn read_parchment_removal(
+        &self,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        map_digest: [u8; 32],
+        epoch: u64,
+    ) -> Result<Option<[u8; 16]>> {
+        let (world, channel) = scope_of(&fence).map_err(|_| MapItemMintError::AuthorityRejected)?;
+        let removed = self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                let removed: Option<String> = sqlx::query_scalar(
+                    "SELECT p.move_transaction_id::text FROM game_parchment_removals p \
+                     JOIN game_item_loop_move_receipts r ON r.transaction_id=p.move_transaction_id \
+                     JOIN game_map_item_mint_receipts m ON m.transaction_id=p.mint_transaction_id \
+                     WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric \
+                     AND r.character_id=encode($3,'hex')::uuid AND r.world_id=encode($4,'hex')::uuid \
+                     AND r.channel_id=encode($5,'hex')::uuid AND r.scope_generation=$6::text::numeric \
+                     AND m.base_bundle_digest=$7 AND m.reset_epoch=$8::text::numeric \
+                     AND p.reset_at>statement_timestamp()",
+                ).bind(command.game_session_id().as_bytes().as_slice())
+                  .bind(command.command_id().get().to_string())
+                  .bind(fence.character_id.as_bytes().as_slice())
+                  .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
+                  .bind(fence.scope_ownership_generation.get().to_string())
+                  .bind(map_digest.as_slice()).bind(epoch.to_string())
+                  .fetch_optional(&mut *tx).await?;
+                commit_semantic_read(tx, deadline).await?;
+                Ok(removed)
+            })
+        }).await?;
+        Ok(removed.as_deref().map(uuid_text).transpose()?)
     }
 
     /// Read only the placements whose authored blocker has been retired.
@@ -759,7 +799,7 @@ impl DurabilityRoot {
         )
         .await;
         CheckoutResult::from_outcome(match placements {
-            Ok(placements) => CheckoutOutcome::Acquired(
+            Ok((placements, _)) => CheckoutOutcome::Acquired(
                 placements.into_iter().map(|(key, _)| key).collect(),
             ),
             Err(error) => CheckoutOutcome::Failed(error),
@@ -774,22 +814,25 @@ impl DurabilityRoot {
         reset_epoch: u64,
         max_entries: usize,
         only_retired_casks: bool,
-    ) -> Result<Vec<(u64, bool)>> {
+    ) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
         let limit = i64::try_from(max_entries.saturating_add(1)).unwrap_or(i64::MAX);
         let keys = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let keys: Vec<(String, bool)> = sqlx::query_as(
-                        "SELECT placement_key::text, retired_cask FROM (
+                    let keys: Vec<(String, bool, Option<i64>)> = sqlx::query_as(
+                        "SELECT placement_key::text, retired_cask, reset_ms FROM (
                            SELECT m.placement_key, m.definition_production_key=$6 AND EXISTS (
                               SELECT 1 FROM game_item_instances i WHERE i.item_instance_id=m.item_instance_id
-                                AND i.world_id=m.world_id AND i.lifecycle=2) AS retired_cask
+                                AND i.world_id=m.world_id AND i.lifecycle=2) AS retired_cask,
+                              ceil(extract(epoch FROM (r.reset_at-statement_timestamp()))*1000)::bigint AS reset_ms
                            FROM game_map_item_mint_receipts m
-                           WHERE world_id = encode($1,'hex')::uuid
+                           LEFT JOIN game_parchment_removals r ON r.mint_transaction_id=m.transaction_id
+                           WHERE m.world_id = encode($1,'hex')::uuid
                              AND channel_id = encode($2,'hex')::uuid
                              AND base_bundle_digest = $3
                              AND reset_epoch = $4::text::numeric(20,0)
+                             AND (r.reset_at IS NULL OR r.reset_at>statement_timestamp())
                          ) placements WHERE NOT $7 OR retired_cask
                          ORDER BY placement_key LIMIT $5",
                     )
@@ -810,13 +853,18 @@ impl DurabilityRoot {
         if keys.len() > max_entries {
             return Err(MapItemMintError::CapacityExceeded);
         }
-        keys.iter()
-            .map(|(key, retired_cask)| {
-                key.parse::<u64>()
-                    .map(|key| (key, *retired_cask))
-                    .map_err(|_| DurabilityError::InvalidStoredState.into())
-            })
-            .collect()
+        let mut placements = Vec::with_capacity(keys.len());
+        let mut rearm = None;
+        for (key, retired_cask, reset_ms) in keys {
+            let key = key.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+            placements.push((key, retired_cask));
+            if let Some(ms) = reset_ms {
+                let ms = u64::try_from(ms).map_err(|_| DurabilityError::InvalidStoredState)?;
+                let delay = std::time::Duration::from_millis(ms);
+                rearm = Some(rearm.map_or(delay, |current: std::time::Duration| current.min(delay)));
+            }
+        }
+        Ok((placements, rearm))
     }
 }
 
@@ -986,12 +1034,12 @@ async fn admit(
         )));
     }
     let already_taken: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_map_item_mint_receipts \
-                         WHERE world_id = encode($1,'hex')::uuid \
-                           AND channel_id = encode($2,'hex')::uuid \
-                           AND base_bundle_digest = $3 \
-                           AND placement_key = $4::text::numeric(20,0) \
-                           AND reset_epoch = $5::text::numeric(20,0))",
+        "SELECT EXISTS (SELECT 1 FROM game_map_item_mint_receipts m \
+                          LEFT JOIN game_parchment_removals r ON r.mint_transaction_id=m.transaction_id \
+                         WHERE m.world_id=encode($1,'hex')::uuid AND m.channel_id=encode($2,'hex')::uuid \
+                           AND m.base_bundle_digest=$3 AND m.placement_key=$4::text::numeric(20,0) \
+                           AND m.reset_epoch=$5::text::numeric(20,0) \
+                           AND (r.reset_at IS NULL OR r.reset_at>statement_timestamp()))",
     )
     .bind(reservation.world_id.as_slice())
     .bind(reservation.channel_id.as_slice())
@@ -1104,6 +1152,12 @@ async fn apply_mint(
     .bind(tx_id)
     .execute(&mut **tx)
     .await?;
+    if let Some(text) = &request.seal_text {
+        sqlx::query("INSERT INTO game_item_text_revisions VALUES (encode($1,'hex')::uuid,1)")
+            .bind(item_id).execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO game_item_texts(item_instance_id,text,written_at,text_revision) VALUES (encode($1,'hex')::uuid,$2,statement_timestamp(),1)")
+            .bind(item_id).bind(text).execute(&mut **tx).await?;
+    }
     if let Some(number) = request.key_number {
         sqlx::query("INSERT INTO game_item_keys(item_instance_id,key_number,minted_transaction_id) VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)")
             .bind(item_id).bind(i32::from(number)).bind(tx_id).execute(&mut **tx).await?;
@@ -1418,6 +1472,14 @@ fn validate_request(request: &MapItemMintRequest) -> Result<()> {
     {
         return Err(MapItemMintError::InvalidInput);
     }
+    use oteryn_gameplay_items::map_pickup::{PARCHMENT_SEAL_ITEM, PARCHMENT_SEAL_PLACEMENT};
+    let seal = request.placement_key == PARCHMENT_SEAL_PLACEMENT
+        && request.item.definition.production_key == PARCHMENT_SEAL_ITEM;
+    if seal != request.seal_text.is_some()
+        || request.seal_text.as_ref().is_some_and(|text| text.is_empty() || text.len() > 7996)
+    {
+        return Err(MapItemMintError::InvalidInput);
+    }
     if request.key_number.is_some_and(|number| {
         number == 0
             || request.quantity != 1
@@ -1473,6 +1535,10 @@ fn intent_binding(
         canonical.extend_from_slice(b"captured-map-key-v1");
         canonical.extend_from_slice(&number.to_be_bytes());
     }
+    if let Some(text) = &request.seal_text {
+        canonical.extend_from_slice(b"parchment-seal-text-v1");
+        push_text(&mut canonical, text.as_bytes()).map_err(from_transfer_input)?;
+    }
     let mut out = [0_u8; 33];
     out[0] = INTENT_BINDING_VERSION;
     out[1..].copy_from_slice(&Sha256::digest(&canonical));
@@ -1519,6 +1585,7 @@ mod tests {
         MapItemMintRequest {
             flat_crate: None,
             key_number: None,
+            seal_text: None,
             command: CommandRef::new(
                 GameSessionId::decode(&id(50)).expect("session"),
                 CommandId::new(7).expect("command"),

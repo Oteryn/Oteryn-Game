@@ -832,6 +832,7 @@ fn pickup(command: CommandRef, key: u64, epoch: u64, quantity: u32) -> MapItemMi
     MapItemMintRequest {
         flat_crate: None,
         key_number: None,
+        seal_text: None,
         command,
         base_bundle_digest: DIGEST,
         placement_key: key,

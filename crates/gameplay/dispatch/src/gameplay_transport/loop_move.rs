@@ -25,6 +25,7 @@ pub(super) use house_container::{HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault};
 #[path = "loop_map_pickup.rs"]
 pub(super) mod map_pickup;
 mod map_sources;
+mod parchment;
 mod seed_drop;
 
 use super::ComposedFreshAdmission;
@@ -303,6 +304,7 @@ pub struct LoopGroundOverlay {
     player_corpses: HashSet<[u8; 16]>,
     field_pin: ([u8; 32], [u8; 32], u64),
     taken_sources: std::collections::BTreeSet<u64>,
+    parchment_rearm_at: Option<tokio::time::Instant>,
     ground_push_definition: Option<NonZeroU32>,
 }
 
@@ -532,6 +534,7 @@ impl LoopGroundOverlay {
             player_corpses,
             field_pin,
             taken_sources: Default::default(),
+            parchment_rearm_at: None,
             ground_push_definition,
         }
     }
@@ -659,6 +662,7 @@ impl<F: MapFacts> MapFacts for LoopGroundFacts<'_, F> {
 
 #[derive(Debug, Default)]
 struct CacheState {
+    published_parchment_removal: Option<[u8; 16]>,
     synchronize_sculpture: bool,
     epoch: u64,
     current: Option<Arc<LoopGroundOverlay>>,
@@ -779,7 +783,11 @@ impl LoopGroundCache {
             .map(|state| {
                 (
                     state.epoch,
-                    state.current.clone(),
+                    state.current.clone().filter(|current| {
+                        current
+                            .parchment_rearm_at
+                            .is_none_or(|at| tokio::time::Instant::now() < at)
+                    }),
                     state.synchronize_sculpture,
                 )
             })
@@ -1017,14 +1025,15 @@ async fn loop_ground_with_policy(
         |error| retry_busy(super::checkout_outcome(error)),
     )
     .await?;
-    let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
+    let read_at = tokio::time::Instant::now();
+    let (taken, parchment_rearm) = if let crate::foundation::RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
     } = scope
     {
         projection_read(
             || {
-                admission.root.read_map_item_mint_placement_states(
+                admission.root.read_map_item_mint_projection(
                     world_id,
                     channel_id,
                     base.digest(),
@@ -1043,7 +1052,7 @@ async fn loop_ground_with_policy(
         )
         .await?
     } else {
-        Vec::new()
+        (Vec::new(), None)
     };
     let mut built = LoopGroundOverlay::build_with_native(
         base.clone(),
@@ -1055,6 +1064,7 @@ async fn loop_ground_with_policy(
             .active_generation
             .and_then(|generation| generation.native_gameplay()),
     );
+    built.parchment_rearm_at = parchment_rearm.and_then(|delay| read_at.checked_add(delay));
     let valid_source = |key| {
         map_sources::is_top_level(base, key)
             || admission
@@ -1188,6 +1198,11 @@ pub(super) async fn probe_loop_move_receipt(
                 crate::gameplay_transport::ReceiptReadFailure::Unavailable,
             ),
         );
+    }
+    if replay == LoopMoveReplay::Moved && !parchment::publish(admission, fence, command).await {
+        return Ok(super::ReceiptOutcome::ReceiptReadFailed(
+            super::ReceiptReadFailure::Unavailable,
+        ));
     }
     if let Some(item) = corpse {
         match retry_corpse_custody_publication(admission, &budget, fence, item).await {
@@ -2186,6 +2201,12 @@ async fn move_loop_item_attempt(
         && !admission
             .bundle_map()
             .is_some_and(|map| dreamer_ring::publish(map, prepared))
+    {
+        return LoopMoveResult::Unknown;
+    }
+    if matches!(&committed, Ok(Ok(_)))
+        && pickup == Some((33063, 31624, -15))
+        && !parchment::publish(admission, fence, command_ref).await
     {
         return LoopMoveResult::Unknown;
     }
@@ -3200,6 +3221,7 @@ mod tests {
                 runtime.binding().scope_generation().get(),
             ),
             taken_sources: Default::default(),
+            parchment_rearm_at: None,
             ground_push_definition: None,
         });
         cache.store(cache.epoch().ok_or("cache epoch")?, &projection);

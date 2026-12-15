@@ -1530,6 +1530,7 @@ async fn pick_origin(
     let request = MapItemMintRequest {
         flat_crate: None,
         key_number: None,
+        seal_text: None,
         command: crate::foundation::CommandRef::new(
             admitted.game_session_id,
             crate::foundation::CommandId::new(901).map_err(debug)?,
