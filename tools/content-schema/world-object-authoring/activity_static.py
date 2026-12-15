@@ -283,13 +283,19 @@ COOK_NOTE = " Additionally eleven 20 Years a Cook WorldObject records."
 QUEST_OBJECT_SHARD = "content/world/objects/objects-13126-13141.json"
 QUEST_GROUND_SHARD = "content/world/terrain/terrain-08887-08887.json"
 QUEST_GROUND_NOTE = " Additionally the Marapur seal plate is qualified as Terrain."
-THALASSARA_GROUND_NOTE = " Additionally the Thalassara trial floor is qualified as Terrain."
-OLD_QUEST_OBJECT_NOTE = " Additionally eight Marapur quest WorldObjects and one Venore storehouse web."
+THALASSARA_GROUND_NOTE = (
+    " Additionally the Thalassara trial floor is qualified as Terrain."
+)
+OLD_QUEST_OBJECT_NOTE = (
+    " Additionally eight Marapur quest WorldObjects and one Venore storehouse web."
+)
 QUEST_OBJECT_NOTE = " Additionally twelve Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
 PRE_TIDES_QUEST_OBJECT_NOTE = QUEST_OBJECT_NOTE
 PRE_LOVERS_QUEST_OBJECT_NOTE = " Additionally fourteen Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
 QUEST_OBJECT_NOTE = " Additionally fifteen Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
-PRE_GONG_QUEST_OBJECT_NOTE = " Additionally twelve Marapur quest WorldObjects and one Venore storehouse web."
+PRE_GONG_QUEST_OBJECT_NOTE = (
+    " Additionally twelve Marapur quest WorldObjects and one Venore storehouse web."
+)
 KUSUMA_OBJECT_NOTE = " Additionally six walkable Kusuma chamber WorldObjects."
 KUSUMA_APPEARANCES = {
     28952: "Kusuma chamber arrival decoration",
@@ -691,7 +697,8 @@ def outputs(root=ROOT):
         "the Thalassara trial floor",
         100,
         *official,
-        shards_static.SOURCE | {
+        shards_static.SOURCE
+        | {
             "profile": "OTERYN_MAKE_BELIEVE_THALASSARA_APPEARANCES/v1",
             "evidence": "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
         },
@@ -703,46 +710,84 @@ def outputs(root=ROOT):
     registry.extend(quest_grounds)
     terrain_keys.update(row["identity"]["key"] for row in quest_grounds)
     web = shards_static.fixed_record(
-        WAREHOUSE_WEB, "Venore storehouse web", *official,
-        shards_static.SOURCE | {
+        WAREHOUSE_WEB,
+        "Venore storehouse web",
+        *official,
+        shards_static.SOURCE
+        | {
             "profile": "OTERYN_MAKE_BELIEVE_STOREHOUSE_APPEARANCES/v1",
             "evidence": "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
         },
     )
     if web["policy"]["block_solid"]:
         raise ValueError("the Venore warehouse web must be walkable")
-    quest_objects.extend([
-        web,
-        shards_static.fixed_record(
-            53781, "Recifar gong", *official,
-            shards_static.SOURCE | {
-                "profile": "OTERYN_MAKE_BELIEVE_RECIFAR_APPEARANCES/v1",
-                "evidence": "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Infiltrate_the_cult",
-            },
-        ),
-    ])
+    quest_objects.extend(
+        [
+            web,
+            shards_static.fixed_record(
+                53781,
+                "Recifar gong",
+                *official,
+                shards_static.SOURCE
+                | {
+                    "profile": "OTERYN_MAKE_BELIEVE_RECIFAR_APPEARANCES/v1",
+                    "evidence": "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Infiltrate_the_cult",
+                },
+            ),
+        ]
+    )
     for source_id, name, reference in (
-        (34366, "Silvertides mortar", "https://www.tibiawiki.com.br/wiki/Arquivo:Within_the_Tides_Quest_Coastal_Concerns_1-5.gif"),
-        (35500, "Marapur magic portal", "https://www.tibiawiki.com.br/wiki/Portal_(Marapur)"),
-        (39143, "Pile of Dry Wood", "https://www.tibiawiki.com.br/wiki/Pile_of_Dry_Wood"),
-        (39390, "Timira trial chest", "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Timira_the_Many-Headed"),
-        (53682, "Sanctified Draining Rift", "https://www.tibiawiki.com.br/wiki/Sanctified_Draining_Rift"),
-        (54636, "Phosphorus shimmering field", "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Phosphorus"),
+        (
+            34366,
+            "Silvertides mortar",
+            "https://www.tibiawiki.com.br/wiki/Arquivo:Within_the_Tides_Quest_Coastal_Concerns_1-5.gif",
+        ),
+        (
+            35500,
+            "Marapur magic portal",
+            "https://www.tibiawiki.com.br/wiki/Portal_(Marapur)",
+        ),
+        (
+            39143,
+            "Pile of Dry Wood",
+            "https://www.tibiawiki.com.br/wiki/Pile_of_Dry_Wood",
+        ),
+        (
+            39390,
+            "Timira trial chest",
+            "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Timira_the_Many-Headed",
+        ),
+        (
+            53682,
+            "Sanctified Draining Rift",
+            "https://www.tibiawiki.com.br/wiki/Sanctified_Draining_Rift",
+        ),
+        (
+            54636,
+            "Phosphorus shimmering field",
+            "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Phosphorus",
+        ),
     ):
-        quest_objects.append(shards_static.fixed_record(
-            source_id, name, *official,
-            shards_static.SOURCE | {
-                "profile": "OTERYN_WITHIN_THE_TIDES_APPEARANCES/v1",
-                "evidence": reference,
-            },
-        ))
+        quest_objects.append(
+            shards_static.fixed_record(
+                source_id,
+                name,
+                *official,
+                shards_static.SOURCE
+                | {
+                    "profile": "OTERYN_WITHIN_THE_TIDES_APPEARANCES/v1",
+                    "evidence": reference,
+                },
+            )
+        )
     quest_objects.extend(cook_static.records(*official, cook_static.CONTROLLER_IDS))
     for source_id, role in KUSUMA_APPEARANCES.items():
         record = shards_static.fixed_record(
             source_id,
             role,
             *official,
-            shards_static.SOURCE | {
+            shards_static.SOURCE
+            | {
                 "profile": "OTERYN_WITHIN_THE_TIDES_APPEARANCES/v1",
                 "evidence": "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Kusuma",
             },
@@ -759,7 +804,9 @@ def outputs(root=ROOT):
     registry.extend(quest_objects)
     registry.extend(existing_quest_objects)
     terrain_keys.update(row["identity"]["key"] for row in cook)
-    terrain_keys.update(row["identity"]["key"] for row in quest_objects + existing_quest_objects)
+    terrain_keys.update(
+        row["identity"]["key"] for row in quest_objects + existing_quest_objects
+    )
     registry.sort(key=lambda row: row["source_item_id"])
     terrain_keys.update(row["identity"]["key"] for row in traversal["Terrain"])
     terrain_keys.update(row["identity"]["key"] for row in traversal_static)
@@ -804,7 +851,9 @@ def outputs(root=ROOT):
             "path": path,
             "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest(),
         }
-    placement["authored_props"] = [authored_props[path] for path in sorted(authored_props)]
+    placement["authored_props"] = [
+        authored_props[path] for path in sorted(authored_props)
+    ]
     compose_placement_palette(placement, registry, soulpit_rows, root)
     ground_keys = {
         row["provenance"]["source_item_id"]: row["identity"]["key"]
@@ -852,7 +901,14 @@ def outputs(root=ROOT):
                     r" Additionally SRX-3 pinned activity static geometry: [0-9]+ Terrain and [0-9]+ WorldObject records; no Item aliases\.",
                     "",
                     marker["notes"],
-                ).replace(note, "").replace(COOK_NOTE, "").replace(QUEST_OBJECT_NOTE, "").replace(OLD_QUEST_OBJECT_NOTE, "").replace(PRE_GONG_QUEST_OBJECT_NOTE, "").replace(PRE_TIDES_QUEST_OBJECT_NOTE, "").replace(PRE_LOVERS_QUEST_OBJECT_NOTE, "")
+                )
+                .replace(note, "")
+                .replace(COOK_NOTE, "")
+                .replace(QUEST_OBJECT_NOTE, "")
+                .replace(OLD_QUEST_OBJECT_NOTE, "")
+                .replace(PRE_GONG_QUEST_OBJECT_NOTE, "")
+                .replace(PRE_TIDES_QUEST_OBJECT_NOTE, "")
+                .replace(PRE_LOVERS_QUEST_OBJECT_NOTE, "")
                 .replace(" Additionally two Marapur research WorldObject records.", "")
                 .replace(" Additionally three Marapur quest WorldObject records.", "")
                 .replace(KUSUMA_OBJECT_NOTE, "")
@@ -935,14 +991,54 @@ def main():
         for legacy, expected in (
             ("objects-13126-13127.json", [53532, 53542]),
             ("objects-13126-13128.json", [53380, 53532, 53542]),
-            ("objects-13126-13134.json", [12747, 53380, 53532, 53542, 53747, 54481, 54613, 54626, 54627]),
-            ("objects-13126-13138.json", [12747, 53380, 53532, 53542, 53747, 54481, 54572, 54573, 54574, 54575, 54613, 54626, 54627]),
-            ("objects-13126-13139.json", [12747, 53380, 53532, 53542, 53747, 53781, 54481, 54572, 54573, 54574, 54575, 54613, 54626, 54627]),
+            (
+                "objects-13126-13134.json",
+                [12747, 53380, 53532, 53542, 53747, 54481, 54613, 54626, 54627],
+            ),
+            (
+                "objects-13126-13138.json",
+                [
+                    12747,
+                    53380,
+                    53532,
+                    53542,
+                    53747,
+                    54481,
+                    54572,
+                    54573,
+                    54574,
+                    54575,
+                    54613,
+                    54626,
+                    54627,
+                ],
+            ),
+            (
+                "objects-13126-13139.json",
+                [
+                    12747,
+                    53380,
+                    53532,
+                    53542,
+                    53747,
+                    53781,
+                    54481,
+                    54572,
+                    54573,
+                    54574,
+                    54575,
+                    54613,
+                    54626,
+                    54627,
+                ],
+            ),
         ):
             previous_objects = ROOT / "content/world/objects" / legacy
             if previous_objects.exists():
                 old = json.loads(previous_objects.read_bytes())
-                if [row["provenance"]["source_item_id"] for row in old["records"]] != expected:
+                if [
+                    row["provenance"]["source_item_id"] for row in old["records"]
+                ] != expected:
                     raise ValueError("refusing to replace unrelated Marapur geometry")
                 previous_objects.unlink()
     for name, raw in planned.items():

@@ -10,7 +10,7 @@ pub const ITEM_HIT_MAGIC_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-hit-magic-promotion-v1.json"
 );
 pub const ITEM_HIT_MAGIC_PACKET_SHA256: &str =
-    "f0814671d2e2dfc0c4df537dfd2c3ea0ff3ddcdb4cef47d14c983826a5f573fd";
+    "7556d440d77b29ac689cdf722660b2a6f163c81b4263f8b8fac3f43b1409976d";
 #[derive(Deserialize)]
 struct Packet {
     schema: String,

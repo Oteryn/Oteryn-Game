@@ -14,7 +14,7 @@ IDS = frozenset({23229, 23230, 23231, 23232, 23295, 23299, 23335, 23339})
 PROOF = "docs/agents/evidence/OTV2-20261002-item-stack-default-successor8-source-qualification-v4.json"
 PROOF_SHA = "f9465526c2c133f436a414bd9702df23aeb3739b0d9023f718407108bec163b7"
 RECEIPT = "docs/agents/evidence/OTV2-20261003-item-stack-default-successor8-current-parent-receipt-v29.json"
-RECEIPT_SHA = "2f644dcb2d9374332f156bdeae9bb517625facd752beb1b7b7bc538a82e9f5f8"
+RECEIPT_SHA = "7dfcf9d0b3475f963c0f5ea7b9e5272c028cc3b3ac872e7377479fd8289cf8b2"
 OUTPUT = (
     "docs/agents/evidence/OTV2-20261002-item-stack-default-successor8-promotion-v1.json"
 )

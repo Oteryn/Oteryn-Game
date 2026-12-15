@@ -10,6 +10,17 @@ SCHEMA = 'OTERYN_NATIVE_EXACT_ITEM_CUSTODY_FACTS/v1'
 FACTS_SHA256 = 'b69c31cd133434098f77a8c1b8829e20c7a22465ed3f548c31e8230c1eb71f1e'
 
 
+def writable_carried_keys(root):
+    # The later writable carried stage (register_spell_families.py) owns these, e.g.
+    # Crystal 201189f8 8747 -> 8748: it admits them with their Crystal text facts and
+    # no Crystal speed attribute, so the custody record must not claim them first.
+    import writable_item_profiles as writing
+
+    stages = {'CRYSTAL_CARRIED_REWRITE', 'CRYSTAL_CARRIED_WRITE_ONCE', 'CRYSTAL_FIXED_TARGET'}
+    profiles = json.loads(writing.outputs(root)[writing.PATH])['records']
+    return {row['item']['key'] for row in profiles if row['qualification'] in stages}
+
+
 def admit(root, items, order):
     raw = (root / FACTS).read_bytes()
     if hashlib.sha256(raw).hexdigest() != FACTS_SHA256:
@@ -29,6 +40,7 @@ def admit(root, items, order):
         for row in json.loads(path.read_bytes())['records']
     }
     active = {row['production_definition']['production_key'] for row in items['records']}
+    writable = writable_carried_keys(root)
     reviewed = set()
     added = []
     for profile in packet['records']:
@@ -41,7 +53,7 @@ def admit(root, items, order):
                 or identity['revision_ref'] != reference['revision']):
             raise ValueError(f'ITEM_CUSTODY_EXACT_IDENTITY:{key}')
         reviewed.add(key)
-        if key in active:
+        if key in active or key in writable:
             continue
         # Existing canonical semantics retain their authored values. Source appearance
         # custody and the closed set of exposed destinations stay coupled.

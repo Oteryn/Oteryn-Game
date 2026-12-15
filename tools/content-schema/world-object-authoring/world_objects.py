@@ -527,6 +527,7 @@ def validate_record(record):
             else ["static activity geometry differs from its qualified source"]
         )
     import cook_static
+
     if record["provenance"]["source"].get("profile") == cook_static.SOURCE["profile"]:
         return (
             []
@@ -538,12 +539,15 @@ def validate_record(record):
         )
 
     import shards_static
+
     if record["provenance"]["source"].get("profile") == shards_static.SOURCE["profile"]:
         return (
             []
             if any(
                 record == row["catalogue_record"]
-                for row in shards_static.records(*activity_static.official_appearances())
+                for row in shards_static.records(
+                    *activity_static.official_appearances()
+                )
             )
             else ["Marapur research scenery differs from its qualified appearance"]
         )

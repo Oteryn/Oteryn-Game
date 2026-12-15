@@ -1285,6 +1285,7 @@ pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback
     callbacks.retain(|callback| {
         catalogue.transition(&callback.key).is_some()
             && !phantom_army_source_only(&callback.key)
+            && !sealed_nomads_cave_offer(&callback.key)
             && super::authored_bindings::personal_event_offered(callback)
     });
     retain_offered_callbacks(&mut callbacks);
@@ -1293,6 +1294,13 @@ pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback
         callbacks.retain(|callback| callback.quest != election.quest);
     }
     Ok(callbacks)
+}
+
+// Arito's donor accept (Crystal 201189f8 data-global/npc/arito.lua:74-99) stays bound so
+// its transition and receipts resolve, but no NPC offers it while the Nomads cave is
+// sealed: the cave blocks the task's ritual (tests/nomads_land_assignment.rs, #3497).
+fn sealed_nomads_cave_offer(key: &str) -> bool {
+    key == "oteryn:quest-reward/aritos-task/accept"
 }
 
 // Battlefield settlement is still held. The chosen saved-state report is the

@@ -9,9 +9,22 @@ SOURCE = {
 }
 # The rope and basket are the leftmost and southeast components of the
 # Fields of Glory catapult. The dust is projected only while Ratha sheds it.
-EARLY_IDS = (44410, 44411, 44412, 44413, 44415, 44416, 44422, 44425, 44562, 44563, 44598)
+EARLY_IDS = (
+    44410,
+    44411,
+    44412,
+    44413,
+    44415,
+    44416,
+    44422,
+    44425,
+    44562,
+    44563,
+    44598,
+)
 
 CONTROLLER_IDS = (44719, 44720)
+
 
 def records(appearances, members, identifiers=EARLY_IDS + CONTROLLER_IDS):
     for identifier in identifiers:
@@ -20,10 +33,16 @@ def records(appearances, members, identifiers=EARLY_IDS + CONTROLLER_IDS):
         appearance = appearances[identifier]
         flags = appearance["flags"]
         if not flags.get("flags.unmove") or flags.get("flags.bank"):
-            raise ValueError(f"Cook fixture is not a static object {identifier} {flags}")
+            raise ValueError(
+                f"Cook fixture is not a static object {identifier} {flags}"
+            )
         built = world_objects.build_world_object(
-            identifier, f"oteryn:item.tibia.i{identifier}", "object",
-            {"attrs": {}}, appearance, SOURCE,
+            identifier,
+            f"oteryn:item.tibia.i{identifier}",
+            "object",
+            {"attrs": {}},
+            appearance,
+            SOURCE,
         )
         del built["provenance"]["item_pointer"]
         built["provenance"]["source"]["evidence"] = (
@@ -37,8 +56,12 @@ def records(appearances, members, identifiers=EARLY_IDS + CONTROLLER_IDS):
             "source_item_id": identifier,
             "identity": built["identity"],
             "policy": {
-                "ground": False, "ground_speed": 0, "block_solid": bool(flags.get("flags.unpass")),
-                "block_projectile": projectile, "movable": False, "pickupable": False,
+                "ground": False,
+                "ground_speed": 0,
+                "block_solid": bool(flags.get("flags.unpass")),
+                "block_projectile": projectile,
+                "movable": False,
+                "pickupable": False,
                 "dynamic_kind": None,
             },
             "catalogue_record": built,

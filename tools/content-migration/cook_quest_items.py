@@ -38,7 +38,8 @@ def build(root, clean_definitions):
                 or not all(flags.get("flags."+f) for f in ("take","usable","multiuse"))
                 or any(flags.get("flags."+f) for f in ("unmove","cumulative","container","wearout"))):
             raise ValueError(f"Cook tool client facts differ for {key}")
-        observations = [row for row in wiki["records"][str(identity)]["observations"]
+        # The Cook tools' wiki records carry canonical keys (source_relocations.WIKI_REKEYS).
+        observations = [row for row in wiki["records"][key]["observations"]
                         if row["wiki_title"]==wiki_title and row["revision_id"]==revision]
         if len(observations)!=1:
             raise ValueError(f"Expected exactly one Cook wiki physical observation for {key}")

@@ -55,13 +55,17 @@ class RewardGreetingOwnership(unittest.TestCase):
         offers = json.loads(
             (ROOT / "content/quests/npc-offers/nomads-land.json").read_bytes()
         )["offers"]
-        # q115 train 2 (pt-s06) binds Arito's Tibia Tales task. The Nomads cave
-        # stays sealed (crates/gameplay/quests/tests/nomads_land_assignment.rs), so
-        # his Crystal accept (arito.lua:73-96) is not published: the acquitted
-        # callback is the only Arito row, and he offers nothing.
+        # q115 train 2 (pt-s06) binds Arito's Tibia Tales task with his Crystal
+        # accept (arito.lua:74-99) and acquittal. The Nomads cave stays sealed
+        # (crates/gameplay/quests/tests/nomads_land_assignment.rs, #3497), so the
+        # runtime never offers the accept (reward_callbacks.rs offered_for) and he
+        # has no offer row.
         self.assertEqual(
             sorted(row["key"] for row in callbacks if row["npc"] == "oteryn:npc.arito"),
-            ["oteryn:quest-reward/aritos-task/acquitted"],
+            [
+                "oteryn:quest-reward/aritos-task/accept",
+                "oteryn:quest-reward/aritos-task/acquitted",
+            ],
         )
         self.assertNotIn("oteryn:npc.arito", [row["npc"] for row in offers])
         (greeting,) = [

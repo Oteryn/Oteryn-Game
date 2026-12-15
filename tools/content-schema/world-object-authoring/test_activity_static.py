@@ -157,7 +157,9 @@ class ActivityStaticTests(unittest.TestCase):
             self.assertFalse(row["policy"]["movable"])
             self.assertIsNone(row["policy"]["dynamic_kind"])
 
-    def test_marapur_research_scenery_keeps_qualified_appearances_and_no_item_aliases(self):
+    def test_marapur_research_scenery_keeps_qualified_appearances_and_no_item_aliases(
+        self,
+    ):
         import shards_static
 
         rows = list(shards_static.records(*activity_static.official_appearances()))

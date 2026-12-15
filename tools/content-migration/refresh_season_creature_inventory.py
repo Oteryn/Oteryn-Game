@@ -53,7 +53,9 @@ def ctgap_inventory(root, rows, native):
             authoring, profiles[cake.identity(definition["presentation"])]["data"], key in linked_illusions
         )
         behavior = profiles[cake.identity(definition["behavior"])]
-        attack_profiles = profiles
+        # The coverage test pinned below reads the World tree, which keeps the authored
+        # Wiki attacks; the Tibiadrome kits live only in the native Creature provider.
+        world_attacks = behavior["data"]["profile"].get("attacks", [])
         species = key[1].removeprefix("oteryn:creature.")
         if species in shared_bodies:
             # The variant shares its ordinary form's native body: the stronger Asuri
@@ -75,10 +77,6 @@ def ctgap_inventory(root, rows, native):
                 raise ValueError(f"Drome native attack closure drift: {key}")
             native_profile = cake.source_profile(expected["profile"])["data"]
             behavior = expected["behavior"]
-            attack_profiles = {
-                cake.identity(row["target"]): row
-                for row in expected["attack_definitions"]["profiles"]
-            }
         if (
             row["definition"] != definition
             or cake.source_profile({"target": definition["identity"], "data": row["authoring"]})["data"]
@@ -90,8 +88,8 @@ def ctgap_inventory(root, rows, native):
         creatures += 1
         schedule = behavior["data"]["profile"]
         schedules += sum(len(schedule.get(group, [])) for group in ("attacks", "defenses"))
-        for attack in schedule.get("attacks", []):
-            details = attack_profiles[cake.identity(attack["ability"])]["data"]["profile"]["details"]
+        for attack in world_attacks:
+            details = profiles[cake.identity(attack["ability"])]["data"]["profile"]["details"]
             operations = [
                 effect["effect"]["operation"]
                 for effect in details.get("effects", [])

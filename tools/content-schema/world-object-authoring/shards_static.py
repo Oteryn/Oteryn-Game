@@ -1,7 +1,7 @@
 """Qualify fixed Marapur quest targets from the official appearance asset."""
 
-from copy import deepcopy
 import json
+from copy import deepcopy
 
 import world_objects
 
@@ -59,7 +59,11 @@ def fixed_appearance(identifier, role, appearances, members):
         raise ValueError(f"missing Shards appearance {identifier} for {role}")
     appearance = appearances[identifier]
     flags = appearance["flags"]
-    if not flags.get("flags.unmove") or flags.get("flags.bank") or flags.get("flags.take"):
+    if (
+        not flags.get("flags.unmove")
+        or flags.get("flags.bank")
+        or flags.get("flags.take")
+    ):
         raise ValueError(f"Shards source {role} must be a fixed world object")
     return appearance
 
@@ -92,7 +96,8 @@ def published_records(root, appearances, members):
             if (
                 definition["identity"]["family"] != "WorldObject"
                 or definition["provenance"]["source_item_id"] != identifier
-                or definition["client_projection"]["value"]["appearance_id"] != identifier
+                or definition["client_projection"]["value"]["appearance_id"]
+                != identifier
                 or definition["movable"] != world_objects.known(False)
                 or definition["collision"]["blocks_movement"]
                 != world_objects.known(bool(appearance["flags"].get("flags.unpass")))
@@ -104,20 +109,25 @@ def published_records(root, appearances, members):
 def fixed_record(identifier, role, appearances, members, source):
     appearance = fixed_appearance(identifier, role, appearances, members)
     definition = world_objects.build_world_object(
-        identifier, f"oteryn:item.tibia.i{identifier}", "object",
-        {"attrs": {}}, appearance, deepcopy(source),
+        identifier,
+        f"oteryn:item.tibia.i{identifier}",
+        "object",
+        {"attrs": {}},
+        appearance,
+        deepcopy(source),
     )
     del definition["provenance"]["item_pointer"]
     projectile = bool(appearance["flags"].get("flags.unsight"))
     definition["collision"]["blocks_projectile"] = world_objects.known(projectile)
-    definition["provenance"]["fields"]["collision.blocks_projectile"] = ["appearance:flags.unsight"]
+    definition["provenance"]["fields"]["collision.blocks_projectile"] = [
+        "appearance:flags.unsight"
+    ]
     return static_record(identifier, appearance, definition)
 
 
 def records(appearances, members):
     for identifier, role in (FIXED_OBJECTS | SEAL_RUNES).items():
         yield fixed_record(identifier, role, appearances, members, SOURCE)
-
 
 
 def fixed_ground(identifier, role, speed, appearances, members, source):
@@ -132,16 +142,26 @@ def fixed_ground(identifier, role, speed, appearances, members, source):
     ):
         raise ValueError(f"{role} must be walkable fixed ground at speed {speed}")
     definition = world_objects.build_terrain(
-        identifier, f"oteryn:item.tibia.i{identifier}", "ground",
-        {"attrs": {}}, appearances[identifier], deepcopy(source),
+        identifier,
+        f"oteryn:item.tibia.i{identifier}",
+        "ground",
+        {"attrs": {}},
+        appearances[identifier],
+        deepcopy(source),
     )
     del definition["provenance"]["item_pointer"]
-    definition["blocks_projectile"] = world_objects.known(bool(flags.get("flags.unsight")))
-    definition["provenance"]["fields"]["blocks_projectile"] = ["appearance:flags.unsight"]
+    definition["blocks_projectile"] = world_objects.known(
+        bool(flags.get("flags.unsight"))
+    )
+    definition["provenance"]["fields"]["blocks_projectile"] = [
+        "appearance:flags.unsight"
+    ]
     record = static_record(identifier, appearances[identifier], definition)
     record["policy"].update(ground=True, ground_speed=speed)
     return record
 
 
 def seal_plate(appearances, members):
-    return fixed_ground(SEAL_PLATE, "the Citadel seal plate", 150, appearances, members, SOURCE)
+    return fixed_ground(
+        SEAL_PLATE, "the Citadel seal plate", 150, appearances, members, SOURCE
+    )

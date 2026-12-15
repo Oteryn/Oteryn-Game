@@ -432,7 +432,7 @@ def validate_item_authoring_targets(legacy_authoring, staged_items):
     ).read_bytes()
     require(
         hashlib.sha256(raw).hexdigest()
-        == "f0814671d2e2dfc0c4df537dfd2c3ea0ff3ddcdb4cef47d14c983826a5f573fd",
+        == "7556d440d77b29ac689cdf722660b2a6f163c81b4263f8b8fac3f43b1409976d",
         "HIT_MAGIC_PACKET_DIGEST",
     )
     magic = {
@@ -464,7 +464,7 @@ def validate_item_authoring_targets(legacy_authoring, staged_items):
     ).read_bytes()
     require(
         hashlib.sha256(raw).hexdigest()
-        == "01a6d4156771d61a61facad8256d5292bcf4eba75e82da9149b5696a5b1a3c4e",
+        == "ba91eae5dc8e6d9ffdf7070ca242f6beaf6b74e52b185862bc142a67660052d0",
         "USE_OBSERVATION_PACKET_DIGEST",
     )
     packet = json.loads(raw)
@@ -550,7 +550,7 @@ def use_relation_targets():
     ).read_bytes()
     require(
         hashlib.sha256(raw).hexdigest()
-        == "01a6d4156771d61a61facad8256d5292bcf4eba75e82da9149b5696a5b1a3c4e",
+        == "ba91eae5dc8e6d9ffdf7070ca242f6beaf6b74e52b185862bc142a67660052d0",
         "USE_OBSERVATION_PACKET_DIGEST",
     )
     return {target_id(p["target"]) for p in json.loads(raw)["promotions"]}

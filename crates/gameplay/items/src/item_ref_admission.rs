@@ -212,9 +212,12 @@ mod tests {
         for (id, portable) in [
             (836, true),
             (860, true),
-            (3994, true),
-            (3995, true),
-            (3996, true),
+            // The dead rat stages keep their published Ground-only custody: the active
+            // corpse owner holds them (ordinary_corpse_profiles.py PUBLISHED_GROUND_PICKUP)
+            // and exact custody never replaces an active owner.
+            (3994, false),
+            (3995, false),
+            (3996, false),
             (5678, true),
             (5949, true),
             (5964, false),

@@ -2,6 +2,51 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-reward/aritos-task/accept",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.arito",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/default_start",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i7533",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Thank you thousand times! I was one of them before I opened this tavern.",
+        "Go north to the cave in the mountains. Stand in front of the rock, place a scimitar to your left and pour water on the floor to your right.",
+        "Tell their leader that I will not spoil their secret. Now hurry up before they get here!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arito.lua:73-96:sha256:72036db5c28bae5fabb54a43657cb83f57a550665def3fc01b33357a652d79f1"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/aritos-task/acquitted",
       "quest": "oteryn:quest.tibia_tales",
       "npc": "oteryn:npc.arito",

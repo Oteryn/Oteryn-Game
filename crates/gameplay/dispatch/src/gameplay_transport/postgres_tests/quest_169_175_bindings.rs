@@ -214,7 +214,7 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
                 .ok_or("essence item key")?.parse()?;
             let mut ordinal = 800;
             super::qengine_voucher_stories_fixtures::mint(
-                &owner, &admitted, item, u16::try_from(essence.count)?, &mut ordinal,
+                &owner, &admitted, item, essence.count, &mut ordinal,
             ).await?;
             assert_eq!(
                 super::qengine_rewards_fixtures::wire_reward(

@@ -18,6 +18,15 @@ def extend_records(records, root):
     records.append(old_paper_definition(root))
     galthen(records)
 
+    # The tree projection extends the same identities (world_project_v2_to_tree.py).
+    from cook_quest_items import extend_references as cook
+    from magnolia_torch import extend_references as magnolia
+    from w4_content import extend_corpses as w4_corpses
+
+    cook(records, root)
+    magnolia(records, root)
+    w4_corpses(root, records)
+
     from fourth_quarter_corpses import extend_item_references as fourth_quarter
     from ordinary_corpse_cohort import extend_item_references as third_quarter
     from ordinary_corpse_profiles import extend_definitions as crystal_corpses
