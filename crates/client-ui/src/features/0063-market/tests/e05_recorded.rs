@@ -121,6 +121,7 @@ fn field<T>(
 fn open_panel(definition: u32) -> MarketPanel {
     MarketPanel {
         selected: true,
+        open: true,
         sell: false,
         definition,
         amount: AMOUNT,
@@ -287,6 +288,24 @@ pub(super) fn replay(data: &Capture<'_>) -> Result<(), Error> {
         read(data, &mut seller, Intent::Browse, "book-live", 2)?,
         [row(settled, definition, 1)]
     );
+    let stock = details::request(
+        &mut seller,
+        details::Query::Catalogue {
+            filter: details::Filter {
+                depot_only: true,
+                ..Default::default()
+            },
+            page: 0,
+        },
+    )
+    .ok_or("seller stock query")?;
+    assert!(details::apply(
+        &mut seller,
+        &stock,
+        CommandStatus::Accepted,
+        &data.payload("seller-stock")?
+    ));
+    assert_eq!(seller.sale_limit(definition, u32::MAX), AMOUNT);
     seller.selected_offer = Some(settled);
     let command = request(&mut seller, Intent::AcceptOffer)
         .ok_or("accept offer")?

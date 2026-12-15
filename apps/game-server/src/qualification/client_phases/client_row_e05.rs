@@ -377,6 +377,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
             == [row(settled, definition.get(), 1)],
         "seller did not see the exact buy offer",
     )?;
+    use oteryn_protocol_oteryn::market_details as details;
+    let stock_query = details::encode_query(&details::Query::Catalogue {
+        filter: details::Filter { depot_only: true, ..Default::default() },
+        page: 0,
+    }).map_err(|error| format!("seller stock query: {error:?}"))?;
+    let stock = exchange(&mut seller, wire::CAPABILITY_MARKET_V1, details::COMMAND_TYPE_MARKET_DETAILS, &stock_query).await?;
+    capture.save("seller-stock", &stock)?;
     let accept = MarketRequest {
         offer: settled,
         amount: AMOUNT,

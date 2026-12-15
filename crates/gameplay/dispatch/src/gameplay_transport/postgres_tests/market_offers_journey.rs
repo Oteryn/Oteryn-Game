@@ -375,6 +375,13 @@ async fn journey(h: &Harness) -> TestResult {
             .rows,
         [offer_row(offer, definition.get(), 1)]
     );
+    use oteryn_protocol_oteryn::market_details as details;
+    let stock_query = details::encode_query(&details::Query::Catalogue {
+        filter: details::Filter { depot_only: true, ..Default::default() },
+        page: 0,
+    }).map_err(|error| format!("seller stock query: {error:?}"))?;
+    let stock = exchange(&owner, &mut seller, details::COMMAND_TYPE_MARKET_DETAILS, stock_query).await?;
+    capture.save("seller-stock", &stock)?;
     let accepted = market_command(
         &capture,
         "accept",
