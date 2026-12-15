@@ -661,6 +661,8 @@ async fn protective_charges(h: &Harness) -> TestResult<Vec<(i16, i32, bool)>> {
 
 pub(super) const RETRO_OPEN_CASE: i16 = 24;
 pub(super) const RETRO_HARDCORE_CASE: i16 = 25;
+// Secure mode protects unmarked targets on Open PvP. Retro Hardcore bypasses it.
+pub(super) const CHANGE_IMPACT_MODES: i16 = 27;
 
 pub(super) fn scenario(mode: i16) -> TestResult {
     // One mechanic uses one database bootstrap at a time on the owner's shared cluster.
@@ -679,7 +681,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             18 => Some(SplashCase::BusyHolder),
             20 => Some(SplashCase::FullLedger),
             21 => Some(SplashCase::FullAggression),
-            25 => Some(SplashCase::ChangeImpactModes),
+            CHANGE_IMPACT_MODES => Some(SplashCase::ChangeImpactModes),
             _ => None,
         };
         if splash.is_some() {
@@ -984,7 +986,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 observer::initialize_peer(&deps, &owner, SPLASH_SECOND_SHOOTER, SPLASH_SECOND_SESSION)
                     .await?;
             let second_session = GameSessionId::decode(&id(SPLASH_SECOND_SESSION)).map_err(debug)?;
-            if matches!(mode, 18 | 25) {
+            if matches!(case, SplashCase::BusyHolder | SplashCase::ChangeImpactModes) {
                 seed_protective_charges(&h, native).await?;
             }
             paid_splash(

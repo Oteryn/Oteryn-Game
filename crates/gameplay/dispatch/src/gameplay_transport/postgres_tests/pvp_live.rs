@@ -1,5 +1,5 @@
 //! Existing admitted-session transport -> PvP rules -> PostgreSQL -> result bytes and reload.
-use super::pvp_live_fixtures::{scenario};
+use super::pvp_live_fixtures::{CHANGE_IMPACT_MODES, scenario};
 
 use super::TestResult;
 
@@ -95,5 +95,5 @@ fn pvp_queued_impact_rechecks_modes_after_payment() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::item_look_fixtures::large_stack(|| scenario(25))
+    super::item_look_fixtures::large_stack(|| scenario(CHANGE_IMPACT_MODES))
 }
