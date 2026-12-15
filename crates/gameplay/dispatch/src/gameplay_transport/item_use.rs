@@ -424,7 +424,10 @@ pub(super) fn hireling_refusal(
 /// What a known commit applies.
 #[derive(Clone)]
 pub(super) enum Effect {
-    Food { seconds: u16, speech: Option<&'static str> },
+    Food {
+        seconds: u16,
+        speech: Option<&'static str>,
+    },
     Potion {
         restores: Vec<ReferencePotionRestore>,
         percent: u64,
@@ -451,7 +454,6 @@ fn crystal_food(definition: &TypedDefinitionRef) -> Option<Effect> {
         speech: Some(if units == 0 { "Phew!" } else { "Yum." }),
     })
 }
-
 
 #[derive(Debug, Clone)]
 pub(super) struct DrinkEffect {
@@ -1581,10 +1583,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.owner_ms(),
                 );
             }
-            if let Some(Effect::Food { speech: Some(speech), .. }) = effect
+            if let Some(Effect::Food {
+                speech: Some(speech),
+                ..
+            }) = effect
                 && !states.is_dead(actor)
             {
-                self.states.chat.publish_quest_speech(&runtime, actor, session, speech);
+                self.states
+                    .chat
+                    .publish_quest_speech(&runtime, actor, session, speech);
             }
             if kind == ItemUseKind::PromotionScroll {
                 self.states.chat.push_quest_feedback(

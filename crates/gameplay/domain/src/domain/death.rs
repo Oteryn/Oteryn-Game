@@ -279,8 +279,8 @@ fn experience_loss(
     if let Some(experience) = total_experience.filter(|_| level < 24) {
         // Crystal 201189f8 player.cpp:7291–7314, 4076–4086 and 4113–4119.
         // Preserve the order of the double operations before rounding up.
-        let mut reduction = f64::from(regular_blessings) * (blessing_basis_points as f64 / 100.0)
-            / 100.0;
+        let mut reduction =
+            f64::from(regular_blessings) * (blessing_basis_points as f64 / 100.0) / 100.0;
         if reduction >= 0.4 {
             reduction = 0.5;
         }
