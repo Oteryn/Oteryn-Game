@@ -385,8 +385,7 @@ fn logout_release_witness<'a>(
     result_server_sequence: u64,
 ) -> TestResult<&'a str> {
     let mut witnesses = log.lines().filter(|line| {
-        let mut fields = line.split_whitespace();
-        fields.any(|field| field == "event=qualification_logout_release")
+        log_field(line, "event") == Some("qualification_logout_release")
             && log_field(line, "session") == Some(session)
             && log_field(line, "command_id").and_then(|value| value.parse().ok()) == Some(command_id)
     });
