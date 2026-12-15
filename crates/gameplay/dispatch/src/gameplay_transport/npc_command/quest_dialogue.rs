@@ -492,11 +492,14 @@ fn known_refusal(
     failure_topic: Option<u16>,
     failure_reply: Vec<String>,
 ) -> (Completion, Vec<String>) {
-    // The locked writer reports missing payment as StageMismatch. The donor's
-    // refusal branch changes topic only for that predicate, not for a stale
+    // Crystal changes the topic for missing payment or a stage mismatch.
+    // Other failures keep the topic, including a stale
     // definition or another rejected write (Crystal a_sweaty_cyclops.lua:196–247,
     // cael.lua:108–133, chavis.lua:83–101).
-    if reason == Some(QuestRefusal::StageMismatch) {
+    if matches!(
+        reason,
+        Some(QuestRefusal::StageMismatch | QuestRefusal::SourceOfferingMissing)
+    ) {
         let completion = if transition.starts_with("oteryn:quest-reward/vampire-hunter-rank-") {
             // Crystal storkus.lua:142–197 closes the rank offer on refusal.
             Completion::ClearTopic
@@ -505,6 +508,12 @@ fn known_refusal(
                 Completion::RefusedAt(Topic::from(topic))
             })
         };
+        if reason == Some(QuestRefusal::SourceOfferingMissing) && failure_reply.is_empty() {
+            return (
+                completion,
+                vec!["You don't have the required items.".into()],
+            );
+        }
         return (completion, failure_reply);
     }
     if matches!(
@@ -1012,7 +1021,10 @@ pub(super) async fn apply(
                 &step.context,
                 rendered,
             );
-            if reason == Some(QuestRefusal::StageMismatch) {
+            if matches!(
+                reason,
+                Some(QuestRefusal::StageMismatch | QuestRefusal::SourceOfferingMissing)
+            ) {
                 close_delivered_parcel(
                     &admission.states.chat,
                     command.game_session_id,
@@ -1246,6 +1258,27 @@ mod tests {
             state.topic(&(7, 9, "oteryn:npc.bozo".into())),
             Topic::default()
         );
+    }
+
+    #[test]
+    fn missing_carried_inputs_preserve_scripted_refusals_and_supply_a_fallback() {
+        use super::{Completion, QuestRefusal, known_refusal};
+        let missing = Some(QuestRefusal::SourceOfferingMissing);
+        let (_, lines) = known_refusal(
+            missing,
+            "oteryn:quest-reward/qc-friends-melt-gold",
+            None,
+            Vec::new(),
+        );
+        assert_eq!(lines, ["You don't have the required items."]);
+        let (completion, lines) = known_refusal(
+            missing,
+            "oteryn:quest-reward/l2-cael-tome-1",
+            Some(0),
+            vec!["You dont have one!".into()],
+        );
+        assert!(matches!(completion, Completion::RefusedAt(topic) if topic == Topic::default()));
+        assert_eq!(lines, ["You dont have one!"]);
     }
 
     #[test]
