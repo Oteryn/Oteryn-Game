@@ -1,7 +1,39 @@
 //! LOGOUT-WIRE-1 (ARCH-KILL-REWARD-LOGOUT-1 §1.6): the `LOGOUT_INTENT` handler, its terminal
 //! release, and the reconciliation of a logout whose commit was not acknowledged.
 
+use crate::durability::HolderCheckoutRefusal;
+use std::fmt::Write as _;
 use std::time::Duration;
+fn log_release_busy(stage: &str, refusal: Option<HolderCheckoutRefusal>) {
+    let mut line = format!("event=logout_busy stage={stage}");
+    if let Some(refusal) = refusal {
+        let _ = write!(line, " waiter={}", refusal.waiter);
+        if let Some(owner) = refusal.owner {
+            let _ = write!(
+                line,
+                " caller={} held_ms={}",
+                owner.caller,
+                owner.held.as_millis(),
+            );
+            if let Some(trace) = owner.trace {
+                let _ = write!(
+                    line,
+                    " holder_trace={}",
+                    super::format_connection_trace(trace)
+                );
+            }
+            if let Some(generation) = owner.connection_generation {
+                let _ = write!(line, " holder_connection_generation={generation}");
+            }
+            if let Some(generation) = owner.lease_generation {
+                let _ = write!(line, " holder_lease_generation={generation}");
+            }
+        } else {
+            line.push_str(" caller=none");
+        }
+    }
+    operator_event(&line);
+}
 
 use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_protocol_oteryn::logout::{LogoutResult, MAX_LOGOUT_RETRY_AFTER_MS};
@@ -444,15 +476,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             pause_durability_retry("before_logout_release").await;
             // The release future contains the full sequence of actor-end saves.
             // Keep it out of the enclosing logout future's stack frame.
-            let step = Box::pin(self.release_attempt(
-                &admitted,
-                &store,
-                release,
-                &mut acknowledgement.hold,
-                &mut settled_death,
-                &mut kills,
-            ))
-            .await;
+            let (step, refusal) =
+                crate::durability::observe_holder_checkout_refusal(Box::pin(self.release_attempt(
+                    &admitted,
+                    &store,
+                    release,
+                    &mut acknowledgement.hold,
+                    &mut settled_death,
+                    &mut kills,
+                )))
+                .await;
             let reply = match step {
                 ReleaseAttempt::Done(GraceExpiryResult::Released) => {
                     LogoutReply::Result(LogoutResult::Accepted)
@@ -479,7 +512,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } {
                     // Retry only with this attempt's write fence lifted.
                     UnendedSettle::Lifted => {
-                        retry_stage = Some(stage);
+                        retry_stage = Some((stage, refusal));
                         acknowledgement.finished = true;
                         drop(acknowledgement);
                         let remaining = budget
@@ -531,8 +564,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             started.elapsed().as_millis(),
             super::COMMAND_HOLDER_WINDOW.as_millis(),
         ));
-        if let Some(stage) = retry_stage {
-            operator_event(&format!("event=logout_busy stage={stage}"));
+        if let Some((stage, refusal)) = retry_stage {
+            log_release_busy(stage, refusal);
         }
         Ok(LogoutReply::Result(LogoutResult::Busy))
     }

@@ -63,6 +63,7 @@ const SLOW_PASS_REPORT: Duration = Duration::from_millis(1_000);
 /// Diagnostic identity of one checkout, including maintenance and pool cleanup.
 #[derive(Clone, Copy)]
 struct HolderOwner {
+    generations: (Option<u64>, Option<u64>),
     id: u64,
     key: holder_queue::OwnerKey,
     site: Site,
@@ -103,7 +104,9 @@ type Site = &'static std::panic::Location<'static>;
 tokio::task_local! {
     /// The connection trace of the task issuing semantic passes, when a connection set one
     /// (LOGDBG-C). Diagnostics only: nothing decides on it.
-    static HOLDER_TRACE: [u8; 16];
+    static HOLDER_TRACE: [u8;16];
+    static HOLDER_GENERATIONS: std::cell::Cell<(Option<u64>,Option<u64>)>;
+    static CHECKOUT_REFUSAL: std::cell::Cell<Option<HolderCheckoutRefusal>>;
     // The outer option records a refusal even if no owner was available.
     static REFUSED_CHECKOUT_OWNER: std::cell::Cell<Option<Option<Site>>>;
 }
@@ -248,6 +251,47 @@ pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Optio
         .await
 }
 
+/// The most recent refused semantic checkout observed in one operation.
+#[derive(Clone, Copy)]
+pub struct HolderCheckoutRefusal {
+    pub waiter: Site,
+    pub owner: Option<HolderCheckoutOwner>,
+}
+
+/// Evidence sampled at refusal, before later reconciliation can return the holder.
+#[derive(Clone, Copy)]
+pub struct HolderCheckoutOwner {
+    pub caller: Site,
+    pub held: Duration,
+    pub trace: Option<[u8; 16]>,
+    pub connection_generation: Option<u64>,
+    pub lease_generation: Option<u64>,
+}
+
+
+pub async fn with_holder_session<F: Future>(future: F) -> F::Output {
+    HOLDER_GENERATIONS
+        .scope(std::cell::Cell::new((None, None)), future)
+        .await
+}
+pub fn set_holder_session_generations(connection: u64, lease: Option<u64>) {
+    let _ = HOLDER_GENERATIONS.try_with(|g| g.set((Some(connection), lease)));
+}
+fn holder_generations() -> (Option<u64>, Option<u64>) {
+    HOLDER_GENERATIONS
+        .try_with(std::cell::Cell::get)
+        .unwrap_or_default()
+}
+pub async fn observe_holder_checkout_refusal<F: Future>(
+    future: F,
+) -> (F::Output, Option<HolderCheckoutRefusal>) {
+    CHECKOUT_REFUSAL
+        .scope(std::cell::Cell::new(None), async {
+            let result = future.await;
+            (result, CHECKOUT_REFUSAL.with(std::cell::Cell::get))
+        })
+        .await
+}
 fn holder_trace() -> Option<[u8; 16]> {
     HOLDER_TRACE.try_with(|trace| *trace).ok()
 }
@@ -401,10 +445,20 @@ fn holder_stuck_line(owner: Option<(Site, Duration)>) -> oteryn_error_codes::Lin
 
 /// Records a refused checkout of `waiter` against the pass that holds the holder (LOGDBG-C).
 fn record_refused_checkout(slot: &StdMutex<Option<HolderOwner>>, waiter: Site) {
-    let owner = slot
-        .lock()
-        .ok()
-        .and_then(|owner| owner.map(|owner| owner.site));
+    let snapshot = slot.lock().ok().and_then(|slot| *slot);
+    let _ = CHECKOUT_REFUSAL.try_with(|observed| {
+        observed.set(Some(HolderCheckoutRefusal {
+            waiter,
+            owner: snapshot.map(|o| HolderCheckoutOwner {
+                caller: o.site,
+                held: o.since.elapsed(),
+                trace: o.trace,
+                connection_generation: o.generations.0,
+                lease_generation: o.generations.1,
+            }),
+        }))
+    });
+    let owner = snapshot.map(|o| o.site);
     let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
     record_holder_use(Some(waiter), None, Some(owner));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
@@ -1909,6 +1963,7 @@ impl DurabilityRoot {
         F::Output: Send + 'static,
     {
         // A root task issues its passes for the task that spawned it (LOGDBG-C).
+        let future = HOLDER_GENERATIONS.scope(std::cell::Cell::new(holder_generations()), future);
         match holder_trace() {
             Some(trace) => self.spawn_untraced(HOLDER_TRACE.scope(trace, future)),
             None => self.spawn_untraced(future),
@@ -2083,6 +2138,7 @@ impl DurabilityRoot {
         let mut connection = connection?;
         static NEXT_CHECKOUT: AtomicU64 = AtomicU64::new(0);
         let owner = HolderOwner {
+            generations: holder_generations(),
             id: NEXT_CHECKOUT.fetch_add(1, Ordering::Relaxed),
             key: holder_queue::current_owner(),
             site,

@@ -158,3 +158,41 @@ fn retired_pass_schedules_bounded_root_recovery() {
     assert!(recovery.contains("tokio::time::sleep(delay)"));
     assert!(recovery.contains("state.validated.store(generation, Ordering::Release)"));
 }
+
+#[test]
+fn checkout_refusal_retains_the_other_owners_generations_after_the_pass_drops()
+-> Result<(), Box<dyn std::error::Error>> {
+    current_thread()?.block_on(with_holder_session(async {
+        let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
+        set_holder_session_generations(7, Some(11));
+        let generations = root.spawn_task(async { holder_generations() }).await?;
+        assert_eq!(generations, (Some(7), Some(11)));
+        let caller = site();
+        let waiter = site();
+        let slot = StdMutex::new(Some(HolderOwner {
+            id: 1,
+            key: holder_queue::current_owner(),
+            site: caller,
+            since: Instant::now() - Duration::from_secs(3),
+            trace: Some(TRACE),
+            generations,
+        }));
+        set_holder_session_generations(22, Some(33));
+        let ((), refusal) = observe_holder_checkout_refusal(async {
+            record_refused_checkout(&slot, waiter);
+            if let Ok(mut slot) = slot.lock() {
+                *slot = None;
+            }
+        })
+        .await;
+        let refusal = refusal.ok_or("missing refusal")?;
+        let owner = refusal.owner.ok_or("missing holder")?;
+        assert_eq!(refusal.waiter, waiter);
+        assert_eq!(owner.caller, caller);
+        assert!(owner.held >= Duration::from_secs(3));
+        assert_eq!(owner.trace, Some(TRACE));
+        assert_eq!(owner.connection_generation, Some(7));
+        assert_eq!(owner.lease_generation, Some(11));
+        Ok(())
+    }))
+}
