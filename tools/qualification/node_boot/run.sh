@@ -729,6 +729,22 @@ echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 [[ "$(echo 'SHOW ssl' | psql_admin oteryn_node_boot)" == on ]] || fail "postgres_tls"
 ADMIN_URL="postgresql://oteryn_node_boot_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_node_boot"
 
+capture_s16a() {
+  [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]] || return 0
+  local selected capture_dir="${E2E_ALL_CAPTURE_DIR:-}"
+  selected="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" S16a.client)" || return 1
+  [[ "$selected" == 1 ]] || return 0
+  if [[ -z "$capture_dir" ]]; then
+    capture_dir="$(mktemp -d "$WORK/s16a-captures.XXXXXX")" || return 1
+  fi
+  if ! E2E_ALL_CAPTURE_DIR="$capture_dir" OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" \
+    bash "$GAME_SOURCE/tools/qualification/node_boot/s16a_capture.sh"; then
+    printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=S16a.client status=FAIL seconds=0 cause=assertion root=S16a.client/capture-or-replay'
+    return 1
+  fi
+}
+capture_s16a
+
 # Use the merged native producer for every shard; the PHP producer is retired.
 if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   npm_config_cache="${npm_config_cache:-$WORK/npm-cache}" game_platform_start
