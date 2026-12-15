@@ -16,6 +16,7 @@ import grizzly_shop_profiles as grizzly
 import quest_reward_item_semantics as reward
 
 INTENT = 'tools/content-schema/native-gameplay/authored-static-item-constructors.json'
+COOK_INTENT = 'tools/content-schema/native-gameplay/cook-quest-item-constructors.json'
 ADMISSIONS = 'content/items/authored-static-admissions.json'
 SOURCE = 'oteryn:source.oteryn_authored'
 NAMESPACE = 'oteryn/static_item_constructor'
@@ -169,6 +170,13 @@ def matches_admission(profile, admissions):
 
 def admit(root, generated, profile_path, manifest_path, order, encode):
     profiles, admissions = prepare(root, json.loads((root / INTENT).read_bytes()))
+    cook_profiles, cook_admissions = prepare(root, json.loads((root / COOK_INTENT).read_bytes()))
+    profiles.extend(cook_profiles)
+    admissions["records"].extend(cook_admissions["records"])
+    admissions["records"].sort(key=lambda row: row["binding"]["target"]["key"])
+    keys = {row["production_definition"]["production_key"] for row in profiles}
+    if len(keys) != len(profiles):
+        raise ValueError("AUTHORED_STATIC_DUPLICATE_PROFILE")
     document = json.loads(generated[profile_path])
     present = {row['production_definition']['production_key'] for row in document['records']}
     if present & {row['production_definition']['production_key'] for row in profiles}:

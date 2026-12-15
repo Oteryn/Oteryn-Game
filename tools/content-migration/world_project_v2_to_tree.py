@@ -525,6 +525,9 @@ def materialize_item_tree(
     from qready1_cradle_item_profiles import extend_records as extend_cradle_references
 
     extend_cradle_references(item_records, ROOT)
+    from cook_quest_items import extend_references as extend_cook_references
+
+    extend_cook_references(item_records, ROOT)
     from cake_bridge_reference import extend_records as extend_cake_bridge_reference
 
     extend_cake_bridge_reference(item_records, ROOT)

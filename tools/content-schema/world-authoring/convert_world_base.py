@@ -1275,6 +1275,9 @@ def build(
         authored_teleport_placements.overlay_outputs(out, ROOT)
         banner_survey_room.overlay_outputs(out, ROOT)
         drift_watch_quarry.overlay_outputs(out, ROOT)
+        import draccoon_rescue_fixtures
+
+        draccoon_rescue_fixtures.overlay_outputs(out)
     return out
 
 
@@ -1364,6 +1367,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(summary.get("source", {}).get("quest_chests", {}), "wiki_items_added")
         - count(fathers_burden, "items_added")
         - count(survey_room, "items_added")
+        - count(summary.get("source", {}).get("draccoon_rescue_fixtures", {}), "items_added")
         - count(summary.get("source", {}).get("authored_teleports", {}), "items_added")
         - count(drafted, "replaced_items_added")
         + count(replace, "items_removed")
