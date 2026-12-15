@@ -133,9 +133,6 @@ pub(super) async fn exercise(
         for (task, name, boss) in [(1, "crocodiles", 1), (4, "carniphilas", 3)] {
             say(owner, admitted, npc, &mut command, &["hi", name, "yes"]).await?;
             let source = quest::task(u8::try_from(task)?).ok_or("native task")?;
-            if part == Part::Journey && repetition == 0 {
-                journal_at(owner, admitted, journal, if task == 1 { 2 } else { 5 }).await?;
-            }
             if verify {
                 assert_eq!(
                     value(owner, authority, quest::QUEST_STORAGE_BASE + task).await?,
@@ -179,6 +176,9 @@ pub(super) async fn exercise(
                     }
                 }
                 journal_count(owner, admitted, journal, &source.name, source.required).await?;
+                if part == Part::Journey && repetition == 0 {
+                    journal_at(owner, admitted, journal, if task == 1 { 2 } else { 5 }).await?;
+                }
                 let before_xp = experience(h).await?;
                 say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
                 assert_eq!(
