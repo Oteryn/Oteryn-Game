@@ -2089,6 +2089,11 @@ async fn fish_corpse(
     )
     .with_corpse_race(race)
     .map_err(debug)?;
+    let (map_digest, content_digest, frame_digest) = {
+        let runtime = owner.runtime.lock().await;
+        let pin = runtime.content_pin();
+        (pin.map_revision_digest(), pin.server_artifact_digest(), pin.frame_binding_digest())
+    };
     let mut candidate = owner
         .root
         .freeze_item_mint(
@@ -2100,11 +2105,11 @@ async fn fish_corpse(
                 quantity: 1,
                 ground: GroundPlacement {
                     spatial_position:
-                        crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, -7),
+                        crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, 7),
                     corpse_ref: vec![5; 16],
-                    map_revision: "map-1".into(),
-                    content_revision: "content-1".into(),
-                    native_room_placement_context: vec![6; 16],
+                    map_revision: crate::durability::map_item_mint_audit::map_revision_of(&map_digest),
+                    content_revision: crate::durability::map_item_mint_audit::map_revision_of(&content_digest),
+                    native_room_placement_context: frame_digest.to_vec(),
                 },
                 content_revision: "content-1".into(),
                 ruleset_revision: "ruleset-1".into(),

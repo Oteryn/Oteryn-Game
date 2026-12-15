@@ -14,7 +14,6 @@
 //! - **Containers (capability 14).** [`observe_container`] reads carried containers and proven
 //!   Ground container trees within one tile on the actor's floor, under the Channel lane.
 
-mod coal_basin;
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
@@ -1224,9 +1223,7 @@ pub(super) async fn probe_loop_move_receipt(
                 super::ReceiptReadFailure::Unavailable,
             ));
         };
-        if !parchment::publish(admission, fence).await
-            || !coal_basin::publish(admission, fence, command, false).await
-        {
+        if !parchment::publish(admission, fence).await {
             return Ok(super::ReceiptOutcome::ReceiptReadFailed(
                 super::ReceiptReadFailure::Unavailable,
             ));
@@ -1807,8 +1804,7 @@ async fn move_loop_item_attempt(
     let mut teleport_hops = None;
     // Terrain transforms share the lane. Resolve every destination mechanic
     // against the live map after reacquiring it.
-    let (mailbox, ring_target, seed_target, assembly_target, basin_target) = if equipped_slot
-        .is_none()
+    let (mailbox, ring_target, seed_target, assembly_target) = if equipped_slot.is_none()
         && let (LoopTarget::Ground(to), Some(index), Some(map), Some((.., digest))) =
             (request.target, index, admission.bundle_map(), &pins)
         && let (Ok(x), Ok(y), Ok(floor)) = (
@@ -1821,17 +1817,10 @@ async fn move_loop_item_attempt(
             dreamer_ring::target(map, to, *digest, admission.reset_epoch),
             seed_drop::target(map, ground.as_deref(), to, *digest, admission.reset_epoch),
             floor_assembly::target(map, to, *digest, admission.reset_epoch),
-            coal_basin::target(
-                map,
-                &*admission.runtime.lock().await,
-                to,
-                admission.reset_epoch,
-            ),
         )
     } else {
-        (None, None, None, None, None)
+        (None, None, None, None)
     };
-    let basin_target = basin_target.filter(|_| teleport_hops.is_none());
     let command_ref = CommandRef::new(command.game_session_id, command_id);
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
@@ -2016,25 +2005,8 @@ async fn move_loop_item_attempt(
         };
     let ordinary_move = arrival_result.is_none();
     let mut ring_opened = false;
-    let mut basin_offered = false;
-    let offering_result = match (
-        arrival_result.is_none(),
-        basin_target.as_ref(),
-        ring_target.as_ref(),
-    ) {
-        (true, Some(target), _) => {
-            coal_basin::commit_drop(
-                admission,
-                &permit,
-                fence,
-                command_ref,
-                &NativeItemWeights(native).for_admission(admission),
-                loop_request.clone(),
-                target.clone(),
-            )
-            .await
-        }
-        (true, None, Some(prepared)) => {
+    let ring_result = match (arrival_result.is_none(), ring_target.as_ref()) {
+        (true, Some(prepared)) => {
             admission
                 .root
                 .commit_item_loop_dreamer_ring(
@@ -2053,10 +2025,9 @@ async fn move_loop_item_attempt(
     };
     let seed_result = match arrival_result {
         Some(result) => result.map(Some),
-        None => match offering_result {
+        None => match ring_result {
             Ok(Some(Ok((receipt, opened)))) => {
-                ring_opened = opened && basin_target.is_none();
-                basin_offered = opened && basin_target.is_some();
+                ring_opened = opened;
                 Ok(Some(Ok(receipt)))
             }
             Ok(Some(Err(refusal))) => Ok(Some(Err(refusal))),
@@ -2312,20 +2283,6 @@ async fn move_loop_item_attempt(
     let parchment_removed = matches!(committed, Ok(Ok(_))) && pickup == Some((33063, 31624, -15));
     if touches_ground && !matches!(committed, Ok(Err(_))) {
         admission.states.loop_ground.invalidate();
-    }
-    if let Some(target) = basin_target
-        && let Ok(Ok(receipt)) = &committed
-        && !coal_basin::finish_drop(
-            admission,
-            fence,
-            command_ref,
-            &target,
-            receipt,
-            basin_offered,
-        )
-        .await
-    {
-        return LoopMoveResult::Unknown;
     }
     if parchment_removed && !parchment::publish(admission, fence).await {
         return LoopMoveResult::Unknown;
@@ -2854,7 +2811,7 @@ async fn relocate_source_item_attempt(
     let Ok(command_id) = CommandId::new(command.command_id) else {
         return LoopMoveResult::Refused(LoopMoveRefusal::Rejected);
     };
-    let (native, ground, proof, basin) = {
+    let (native, ground, proof) = {
         let (mut runtime, states) = ground_teleport::move_guards(admission).await;
         match runtime.player_control_facts(actor, command.game_session_id) {
             Ok(facts) if facts.control_loss.is_some() => {
@@ -2900,9 +2857,6 @@ async fn relocate_source_item_attempt(
                 bundle: map.overlay.base().digest(),
                 frame,
             },
-            (from != to)
-                .then(|| coal_basin::target(map, &runtime, destination, admission.reset_epoch))
-                .flatten(),
         )
     };
     let Some(native) = native else {
@@ -2920,30 +2874,23 @@ async fn relocate_source_item_attempt(
     };
     let reference = CommandRef::new(command.game_session_id, command_id);
     let weights = NativeItemWeights(native).for_admission(admission);
-    let offering = match basin.as_ref() {
-        Some(target) => {
-            coal_basin::commit_drop(
-                admission,
-                permit,
-                fence,
-                reference,
-                &weights,
-                request.clone(),
-                target.clone(),
-            )
-            .await
-        }
-        None => Ok(None),
+    let offering = if from != to {
+        ground_add::commit(
+            admission,
+            permit,
+            fence,
+            reference,
+            &weights,
+            &request,
+            destination,
+        )
+        .await
+    } else {
+        None
     };
-    let mut offered = false;
     let result = match offering {
-        Ok(Some(Ok((receipt, consumed)))) => {
-            offered = consumed;
-            Ok(Ok(receipt))
-        }
-        Ok(Some(Err(reason))) => Ok(Err(reason)),
-        Err(error) => Err(error),
-        Ok(None) => {
+        Some(receipt) => receipt,
+        None => {
             admission
                 .root
                 .commit_item_loop_teleport(
@@ -2963,12 +2910,6 @@ async fn relocate_source_item_attempt(
     };
     if !matches!(result, Ok(Err(_))) {
         admission.states.loop_ground.invalidate();
-    }
-    if let Some(target) = basin
-        && let Ok(Ok(receipt)) = &result
-        && !coal_basin::finish_drop(admission, fence, reference, &target, receipt, offered).await
-    {
-        return LoopMoveResult::Unknown;
     }
     if (from.x, from.y, from.floor) == (33063, 31624, -15)
         && matches!(result, Ok(Ok(_)))

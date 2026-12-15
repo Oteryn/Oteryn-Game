@@ -721,7 +721,7 @@ async fn exercise_basin(
         let result = owner.move_loop_item(deps.actor, command, request).await;
         let (quantity, offerings, progress): (i64, i64, i64) = sqlx::query_as(
             "SELECT quantity,
-             (SELECT count(*) FROM game_dreamer_ring_offerings WHERE basin_uid=9033),
+             (SELECT count(*) FROM game_quest_ground_add_receipts WHERE transition_key='oteryn:quest-transition/ground-add/ancient-tombs-9033'),
              (SELECT count(*) FROM game_character_quest_tracks
               WHERE track_key='oteryn:quest-progress/quest/u7_4/the_ancient_tombs/default_start' AND value>0)
              FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
@@ -763,10 +763,10 @@ async fn exercise_basin(
     ).fetch_one(&h.pool).await?;
     assert_eq!(ground_coins, 0);
     let (exact_tx, has_player, quantity, remains, ground): (bool, bool, i64, i64, i64) = sqlx::query_as(
-        "SELECT o.created_xact_id=r.created_xact_id,o.basin_recipient IS NOT NULL, (o.before_item->>'quantity')::bigint, \
+        "SELECT o.created_xact_id=r.created_xact_id,o.recipient IS NOT NULL, (o.input_before->'item'->>'quantity')::bigint, \
          (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid), \
          (SELECT count(*) FROM game_item_ground_locations WHERE item_instance_id=o.item_instance_id) \
-         FROM game_dreamer_ring_offerings o JOIN game_item_loop_move_receipts r ON r.transaction_id=o.move_transaction_id WHERE o.basin_uid=9033",
+         FROM game_quest_ground_add_receipts o JOIN game_item_loop_move_receipts r ON r.transaction_id=o.move_transaction_id WHERE o.transition_key='oteryn:quest-transition/ground-add/ancient-tombs-9033'",
     ).bind(item.as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(
         (exact_tx, has_player, quantity, remains, ground),
@@ -805,7 +805,7 @@ async fn exercise_basin(
         };
         sqlx::query("CREATE FUNCTION reject_test_coal_basin() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture rejects debit' USING ERRCODE='23514'; END $$")
             .execute(&h.pool).await?;
-        sqlx::query("CREATE TRIGGER reject_test_coal_basin BEFORE INSERT ON game_dreamer_ring_offerings FOR EACH ROW WHEN (NEW.basin_uid=9033) EXECUTE FUNCTION reject_test_coal_basin()")
+        sqlx::query("CREATE TRIGGER reject_test_coal_basin BEFORE INSERT ON game_quest_ground_add_receipts FOR EACH ROW WHEN (NEW.transition_key='oteryn:quest-transition/ground-add/ancient-tombs-9033') EXECUTE FUNCTION reject_test_coal_basin()")
             .execute(&h.pool).await?;
         assert_eq!(
             owner
@@ -821,7 +821,7 @@ async fn exercise_basin(
             LoopMoveResult::Refused(LoopMoveRefusal::Rejected)
         );
         let (carried, receipts): (i64, i64) = sqlx::query_as(
-            "SELECT (SELECT i.quantity FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid), (SELECT count(*) FROM game_dreamer_ring_offerings WHERE basin_uid=9033)",
+            "SELECT (SELECT i.quantity FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid), (SELECT count(*) FROM game_quest_ground_add_receipts WHERE transition_key='oteryn:quest-transition/ground-add/ancient-tombs-9033')",
         ).bind(item.as_slice()).fetch_one(&h.pool).await?;
         assert_eq!((carried, receipts), (1, 1));
         let position = deps
@@ -832,7 +832,7 @@ async fn exercise_basin(
             .map_err(debug)?
             .position();
         assert_eq!((position.x, position.y, position.floor), (33097, 32816, 13));
-        sqlx::query("DROP TRIGGER reject_test_coal_basin ON game_dreamer_ring_offerings")
+        sqlx::query("DROP TRIGGER reject_test_coal_basin ON game_quest_ground_add_receipts")
             .execute(&h.pool)
             .await?;
     } else {

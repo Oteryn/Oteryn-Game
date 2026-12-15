@@ -296,8 +296,7 @@ pub(super) async fn move_map_item(
                 && (to.x, to.y, to.floor)
                     != (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)) =>
         {
-            let runtime = admission.runtime.lock().await;
-            coal_basin::target(at.map, &runtime, to, admission.reset_epoch)
+            ground_add::rule_at(to).map(|_| to)
         }
         _ => None,
     };
@@ -602,30 +601,15 @@ pub(super) async fn move_map_item(
     };
     // Capability 510: the picked-up entry takes the requested container slot.
     let command_ref = candidate.request().command;
-    let mut offered = false;
-    let offering = match basin_target.as_ref() {
-        Some(target) => {
-            coal_basin::commit_drop(
-                admission,
-                permit,
-                fence,
-                command_ref,
-                &weights,
-                pickup.clone(),
-                target.clone(),
-            )
-            .await
+    let offering = match basin_target {
+        Some(to) => {
+            ground_add::commit(admission, permit, fence, command_ref, &weights, &pickup, to).await
         }
-        None => Ok(None),
+        None => None,
     };
     let result = match offering {
-        Ok(Some(Ok((receipt, consumed)))) => {
-            offered = consumed;
-            Ok(Ok(receipt))
-        }
-        Ok(Some(Err(reason))) => Ok(Err(reason)),
-        Err(error) => Err(error),
-        Ok(None) => match request.slot {
+        Some(receipt) => receipt,
+        None => match request.slot {
             Some(slot) => {
                 admission
                     .root
@@ -667,12 +651,6 @@ pub(super) async fn move_map_item(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
-    if let Some(target) = basin_target
-        && let Ok(Ok(receipt)) = &result
-        && !coal_basin::finish_drop(admission, fence, command_ref, &target, receipt, offered).await
-    {
-        return LoopMoveResult::Unknown;
-    }
     if seal_text.is_some()
         && matches!(result, Ok(Ok(_)))
         && !parchment::publish(admission, fence).await

@@ -19,7 +19,7 @@
 //! A refusal writes nothing; an unknown outcome is answered by [`DurabilityRoot::read_item_loop_move_receipt`].
 
 mod dreamer_ring;
-pub use dreamer_ring::{CoalBasinArrival, CoalBasinRecipient, CoalBasinTarget, DreamerRingTarget};
+pub use dreamer_ring::DreamerRingTarget;
 mod altar_arrival;
 pub use altar_arrival::{
     AltarArrivalReceipt, AltarArrivalTarget, AltarFieldRead, PendingAltarBoss,
@@ -2971,8 +2971,7 @@ impl DurabilityRoot {
                         "SELECT r.character_id::text,
                             (EXISTS(SELECT 1 FROM game_parchment_removals p
                                     WHERE p.move_transaction_id=r.transaction_id AND p.reset_at>statement_timestamp())
-                            OR EXISTS(SELECT 1 FROM game_dreamer_ring_offerings o
-                                      WHERE o.move_transaction_id=r.transaction_id AND o.basin_uid IS NOT NULL)) AS map_trigger,
+                            ) AS map_trigger,
                             CASE WHEN r.scope_kind=2
                                 THEN convert_from(r.intent, 'UTF8')::jsonb ? 'house'
                                 ELSE false
