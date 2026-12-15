@@ -83,6 +83,28 @@ pub(crate) async fn grant_content_outfit_targets(
     {
         return Err(DurabilityError::InvalidStoredState);
     }
+    grant_validated_targets(tx, character, occurrence, reward, include_base).await
+}
+
+pub(crate) async fn grant_validated_content_outfit(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    occurrence: &[u8],
+    reward: &oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward,
+) -> Result<Vec<String>, DurabilityError> {
+    grant_validated_targets(tx, character, occurrence, reward, true).await
+}
+
+async fn grant_validated_targets(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    occurrence: &[u8],
+    reward: &oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward,
+    include_base: bool,
+) -> Result<Vec<String>, DurabilityError> {
+    if occurrence.is_empty() || occurrence.len() > 4096 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
     let account: sqlx::types::Uuid = sqlx::query_scalar(
         "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
     )

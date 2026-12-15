@@ -43,6 +43,7 @@ use crate::durability::account_achievement::{
     BossDeathAchievementRecipient, BossDeathAchievementWork, BossDeathAchievements,
 };
 use crate::durability::bestiary_progress::{BestiaryKillOutcome, BestiaryProgressError};
+use crate::durability::boss_encounter::reward_chest::{BossOutfit, BossOutfitRecipient};
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::cyclopedia_tracker::TrackerKind;
 use crate::durability::item_mint::ItemMintError;
@@ -57,6 +58,8 @@ use {
 use super::attack::ChannelAttackStates;
 use super::{ComposedFreshAdmission, operator_event};
 
+#[path = "kill_reward/boss_outfits.rs"]
+mod boss_outfits;
 #[path = "boss_reward_contribution.rs"]
 mod boss_reward_contribution;
 #[path = "boss_reward_settlement.rs"]
@@ -180,6 +183,7 @@ pub struct PendingKillSettlement {
     talisman: Arc<OnceLock<crate::durability::bestiary_progress::CapturedBountyTalismanKill>>,
     /// W03: complete contribution census and original loot pin captured on the lethal turn.
     pub(super) boss_reward: Option<boss_reward_contribution::FrozenBossDeath>,
+    pub(super) boss_outfit: Option<(BossOutfit, Vec<BossOutfitRecipient>)>,
     /// Nonreward Instance death metadata captured before releasing the lethal turn.
     pub(super) activity_death: Option<CapturedActivityDeath>,
     pub(super) grizzly: Option<Arc<super::grizzly_kills::FrozenGrizzlyDeath>>,
@@ -346,6 +350,7 @@ impl PendingKillSettlement {
             task_board_recipients: Arc::default(),
             talisman: Arc::default(),
             boss_reward: None,
+            boss_outfit: None,
             activity_death: None,
             grizzly: None,
             objectives: None,
@@ -1135,6 +1140,11 @@ impl KillSettlementQueue {
                             .iter()
                             .any(|participant| participant.session == session)
                     })
+                    || entry.boss_outfit.as_ref().is_some_and(|(_, recipients)| {
+                        recipients
+                            .iter()
+                            .any(|recipient| recipient.session == session)
+                    })
                     || entry
                         .damage_shares
                         .iter()
@@ -1757,12 +1767,14 @@ impl KillSettlementQueue {
             entry.facts.death,
             principal_of(&entry),
             entry.target,
-            entry.echo.as_ref().map_or_else(Vec::new, |echo| {
-                echo.recipients
-                    .iter()
-                    .map(|recipient| recipient.session)
-                    .collect()
-            }),
+            entry
+                .echo
+                .iter()
+                .flat_map(|echo| echo.recipients.iter().map(|recipient| recipient.session))
+                .chain(entry.boss_outfit.iter().flat_map(|(_, recipients)| {
+                    recipients.iter().map(|recipient| recipient.session)
+                }))
+                .collect(),
         ));
         TakeOutcome::Taken(Box::new(TakenKillSettlement {
             queue: self.clone(),
@@ -2552,6 +2564,7 @@ fn record_quest_encounter_kill(
                             task_board_recipients: Arc::default(),
                             talisman: Arc::default(),
                             boss_reward: None,
+                            boss_outfit: None,
                             activity_death: None,
                             grizzly: None,
                             objectives: None,
@@ -2953,6 +2966,7 @@ fn record_quest_encounter_kill(
         seasonal_boss,
         world_change,
         boss_reward,
+        boss_outfit: None,
         activity_death,
         forge,
         corpse_bonus_loot: (fiendish_sliver.is_some() || !corpse_gems.is_empty()).then(|| {
@@ -3130,6 +3144,7 @@ fn accept_encounter_kill(
             room_source.as_deref(),
         );
         super::quest_kill_objectives::capture(runtime, queue, &mut entry);
+        boss_outfits::capture(runtime, &mut entry);
     }
     if matches!(
         entry.creature.as_str(),
@@ -4399,7 +4414,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         // corpse reward row still has a canonical death and frozen quest recipients.
         if entry.row.is_none()
             && entry.encounter_experience.is_none()
-            && (oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_some()
+            && (entry.boss_outfit.is_some()
+                || oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature)
+                    .is_some()
                 || super::quest_kill_objectives::has_grave_boss_credit(entry))
         {
             let permit = admission.spell_lane_permit().await?;

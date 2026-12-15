@@ -815,6 +815,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<(), CharacterProgressionError> {
         if entry.boss_reward.is_none()
             && !super::quest_kill_objectives::has_grave_boss_credit(entry)
+            && entry.boss_outfit.is_none()
             && oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_none()
             && !entry.has_boss_achievement_work()
         {

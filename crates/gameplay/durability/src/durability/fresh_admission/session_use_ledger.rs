@@ -96,7 +96,7 @@ impl FreshAdmissionStore {
     /// retain the identity-use check; this does not prove their admission lineage.
     /// The caller holds `lock_admission_relations` in its bounded transaction.
     /// This never proves an activity handoff or current lease.
-    pub(super) async fn committed_session_use(
+    pub(in crate::durability) async fn committed_session_use(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         character: CharacterId,

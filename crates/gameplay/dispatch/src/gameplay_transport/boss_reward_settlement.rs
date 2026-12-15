@@ -514,20 +514,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         entry: &PendingKillSettlement,
     ) -> Result<bool, DurabilityError> {
-        let Some(frozen) = &entry.boss_reward else {
-            if oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_some()
-                || crate::gameplay_transport::quest_kill_objectives::has_grave_boss_credit(entry)
-            {
-                let plan = crate::durability::boss_encounter::reward_chest::BossDeathAtomicPlan {
-                    death: personal_death_id(entry.facts.death),
-                    boss_key: entry.creature.clone(),
-                    minted_at_unix_ms: entry.facts.died_at_unix_ms,
-                    rewards: None,
-                };
-                let _ = entry.boss_reward_plan.set(plan);
+        let credits_boss_objective =
+            oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_some()
+                || crate::gameplay_transport::quest_kill_objectives::has_grave_boss_credit(entry);
+        if entry.boss_reward.is_none() && entry.boss_outfit.is_none() {
+            if credits_boss_objective {
+                let _ = entry.boss_reward_plan.set(
+                    crate::durability::boss_encounter::reward_chest::BossDeathAtomicPlan {
+                        death: personal_death_id(entry.facts.death),
+                        boss_key: entry.creature.clone(),
+                        minted_at_unix_ms: entry.facts.died_at_unix_ms,
+                        rewards: None,
+                        outfit: None,
+                    },
+                );
             }
             return Ok(true);
-        };
+        }
         let admission = self;
         let Some(native) = admission
             .active_generation
@@ -560,6 +563,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if entry.boss_reward_plan.get().is_some() {
             return Ok(true);
         }
+        let outfit = entry.boss_outfit.as_ref().and_then(|(outfit, recipients)| {
+            crate::durability::boss_encounter::reward_chest::BossOutfitDeath::admit(
+                *outfit,
+                recipients.clone(),
+                native,
+            )
+        });
+        let Some(frozen) = &entry.boss_reward else {
+            if outfit.is_some() || credits_boss_objective {
+                let _ = entry.boss_reward_plan.set(
+                    crate::durability::boss_encounter::reward_chest::BossDeathAtomicPlan {
+                        death: personal_death_id(entry.facts.death),
+                        boss_key: entry.creature.clone(),
+                        minted_at_unix_ms: entry.facts.died_at_unix_ms,
+                        rewards: None,
+                        outfit,
+                    },
+                );
+            }
+            return Ok(true);
+        };
         // Use the authored boss identity when present, otherwise the qualified creature key.
         // reward_boss is the native classification; Bosstiary membership is not required.
         let key = frozen
@@ -629,7 +653,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(false);
             }
         };
-        let _ = entry.boss_reward_plan.set(plan.into());
+        let mut plan =
+            crate::durability::boss_encounter::reward_chest::BossDeathAtomicPlan::from(plan);
+        plan.outfit = outfit;
+        let _ = entry.boss_reward_plan.set(plan);
         Ok(true)
     }
 }
