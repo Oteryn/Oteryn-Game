@@ -80,6 +80,7 @@ type CustomCase = for<'a> fn(
 #[allow(dead_code, reason = "the caller tests are mounted in only their PostgreSQL shard")]
 pub(crate) fn npc_scenario(trigger: Position, case: CustomCase) -> TestResult {
     scenario_case("conditional-quest-greetings", trigger, false, None, Some(case))
+}
 
 fn scenario_case(
     name: &str,

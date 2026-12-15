@@ -192,9 +192,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Some(state);
                 }
-                let tiered_legs = states
-                    .get(&runtime, actor, game_session_id)
-                    .is_some_and(|state| state.equipped_offence().legs_tier != 0);
+                let tiered_legs =
+                    states
+                        .get(&runtime, actor, game_session_id)
+                        .is_some_and(|state| {
+                            state.equipped_offence().legs_tier != 0
+                                || oteryn_gameplay_foundation::scheduled_events::current_rates()
+                                    .overload_profile
+                                    .is_some()
+                        });
                 let outside_protection_zone = (state.in_fight || tiered_legs)
                     && actor_spell::qualified_protection_zone(
                         &mut runtime,

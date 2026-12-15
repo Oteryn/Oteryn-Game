@@ -22,7 +22,12 @@ pub(super) fn attacker_offence(
         return EquippedOffence::default();
     };
     let mut offence = state.equipped_offence();
-    offence.exaltation_overload = scheduled_events::current_rates().exaltation_overload
+    let rates = scheduled_events::current_rates();
+    offence.onslaught_bonus = rates
+        .overload_profile
+        .map_or(0, |event| event.onslaught_permyriad());
+    offence.exaltation_overload = rates.overload_profile.is_none()
+        && rates.exaltation_overload
         && runtime.read_actor_position(actor).is_ok_and(|snapshot| {
             let position = snapshot.position();
             scheduled_events::exaltation_overload_allowed_at(position.x, position.y)
@@ -70,7 +75,8 @@ pub(super) fn critical_swing(
     damage: i64,
     critical_roll: u64,
 ) -> Option<(i64, bool)> {
-    let rolls_fatal = offence.weapon_tier > 0 || offence.exaltation_overload;
+    let rolls_fatal =
+        offence.weapon_tier > 0 || offence.exaltation_overload || offence.onslaught_bonus > 0;
     if damage <= 0 || (!offence.rolls_critical() && !rolls_fatal) {
         return Some((damage, false));
     }

@@ -2758,7 +2758,15 @@ fn record_quest_encounter_kill(
         None
     };
     if let Some((kind, _)) = forge_kind {
-        let Some(amount) = kind.experience(row.xp_amount.get()) else {
+        let amount = if oteryn_gameplay_foundation::scheduled_events::current_rates()
+            .overload_profile
+            .is_some()
+        {
+            kind.overload_experience(row.xp_amount.get())
+        } else {
+            kind.experience(row.xp_amount.get())
+        };
+        let Some(amount) = amount else {
             refuse("forge_xp_overflow", &creature);
             return;
         };

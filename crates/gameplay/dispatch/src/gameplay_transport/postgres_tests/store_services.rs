@@ -295,6 +295,7 @@ async fn command_purchase(
     offer: (&str, u64),
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
     let request = wire::StorePurchaseRequest {
+        requested_name: None,
         purchase_request_id: id(seed),
         offer_key: offer.0.into(),
         catalog_revision: catalogue.rules.revision().into(),
@@ -385,6 +386,7 @@ async fn rollback(
         .execute(&h.pool)
         .await?;
     let retained = wire::StorePurchaseRequest {
+        requested_name: None,
         purchase_request_id: id(60),
         offer_key: ALL_BLESSINGS.into(),
         catalog_revision: catalogue.rules.revision().into(),

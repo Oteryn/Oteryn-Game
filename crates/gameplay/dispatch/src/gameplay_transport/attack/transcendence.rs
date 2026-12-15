@@ -63,7 +63,10 @@ impl ChannelAttackStates {
         }
         let state = states.get(runtime, actor, session)?;
         let gear = state.equipped_offence();
-        if gear.legs_tier == 0 || avatar_active(state, now.get()) {
+        let bonus = oteryn_gameplay_foundation::scheduled_events::current_rates()
+            .overload_profile
+            .map_or(0, |event| event.transcendence_permyriad());
+        if (gear.legs_tier == 0 && bonus == 0) || avatar_active(state, now.get()) {
             return None;
         }
         let entry = self.entry(runtime, actor, session)?;
@@ -85,7 +88,7 @@ impl ChannelAttackStates {
             tick,
         )
         .ok()?;
-        if !gear.transcendence_succeeds(uniform_draw(entropy, 0, 10_000) as u64) {
+        if !gear.transcendence_with_bonus(uniform_draw(entropy, 0, 10_000) as u64, bonus) {
             entry.transcendence_tick_us = Some(now.get());
             return None;
         }

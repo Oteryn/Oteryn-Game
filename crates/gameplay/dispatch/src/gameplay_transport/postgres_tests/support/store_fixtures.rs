@@ -139,7 +139,6 @@ impl StoreTransport for FakePlatform {
                     } else if ledger.service_grants {
                         intent["grant_key"] = request["offer_key"].clone();
                     }
-                    ledger.intents.insert(operation.clone(), intent);
                     if let Some(unit) = &imported_unit {
                         for field in ["product_id", "product_version", "grant_key", "grant_revision"] {
                             intent[field] = unit[field].clone();

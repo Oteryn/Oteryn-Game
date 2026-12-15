@@ -136,6 +136,13 @@ impl ForgeCreature {
         base.checked_mul(self.experience_multiplier() as i64)
     }
 
+    /// News 8634 and 8947 award +50% of base XP per Sinister Embrace stack.
+    #[must_use]
+    pub fn overload_experience(self, base: i64) -> Option<i64> {
+        let factor = 2 + i128::from(self.reward_stacks());
+        i64::try_from(i128::from(base) * factor / 2).ok()
+    }
+
     /// One through three dust per reward stack; randomness belongs to the simulation owner.
     #[must_use]
     pub const fn dust(self, roll: u8) -> u32 {
@@ -253,4 +260,14 @@ mod tests {
             u64::MAX
         );
     }
+}
+
+#[test]
+fn dated_overload_adds_half_base_xp_per_stack() {
+    assert_eq!(ForgeCreature::Fiendish.overload_experience(100), Some(850));
+    assert_eq!(
+        ForgeCreature::Influenced(3).overload_experience(101),
+        Some(252)
+    );
+    assert_eq!(ForgeCreature::Fiendish.overload_experience(i64::MAX), None);
 }
