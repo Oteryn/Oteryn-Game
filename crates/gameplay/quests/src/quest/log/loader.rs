@@ -988,9 +988,9 @@ fn magic_sword_journal() -> QuestLogQuest {
             ),
             mission(
                 "Fire Corridor",
-                format!("{CHOSEN}/stage"),
+                format!("{CHOSEN}/passage"),
                 1,
-                2,
+                1,
                 "Descend through the western hole and open the fire corridor.",
             ),
             mission(

@@ -308,8 +308,13 @@ async fn play(h: &Harness) -> TestResult {
     );
     let mut sequence = member.continuity.next_command_id;
     super::questpc8_magic_sword_fixtures::use_numbered_key(
-        &mut owner, &mut member, h, &mut sequence, DOOR,
-    ).await?;
+        &mut owner,
+        &mut member,
+        h,
+        &mut sequence,
+        DOOR,
+    )
+    .await?;
     let starter_items = backpack_items(h).await?;
     walk(&mut owner, &mut member, 32578, 32196).await?;
     assert_eq!(progress(h, "stage").await?, 2);

@@ -1386,6 +1386,12 @@
       },
       "storage": [
         {
+          "track": "oteryn:quest-progress/chosen/magic_sword/passage",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
           "track": "oteryn:quest-progress/chosen/magic_sword/stage",
           "minimum": 1,
           "maximum": 1,

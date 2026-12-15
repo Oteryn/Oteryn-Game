@@ -112,7 +112,8 @@ fn claim_case(suffix: &'static str) -> TestResult {
                 ))
             })
             .collect::<TestResult<Vec<_>>>()?;
-        let world = super::quest_callbacks_fixtures::source_world_positions(chest, &positions, appearance)?;
+        let world =
+            super::quest_callbacks_fixtures::source_world_positions(chest, &positions, appearance)?;
         let shards = [shard];
         let mut start = world.start();
         if siblings.len() > 1 {
@@ -319,9 +320,37 @@ fn claim_case(suffix: &'static str) -> TestResult {
                 "stale authority cannot reserve an authored reward"
             );
             if !cold {
-                seed(&mut owner, admitted.game_session_id, &callback, &siblings)
-                    .await
-                    .map_err(|e| format!("seed route prerequisites: {e}"))?;
+                if suffix.starts_with("magic") {
+                    let prerequisites = callback
+                        .requires
+                        .iter()
+                        .map(|r| (r.track.clone(), r.minimum))
+                        .chain(
+                            callback
+                                .storage
+                                .iter()
+                                .filter(|s| {
+                                    s.track == "oteryn:quest-progress/chosen/magic_sword/stage"
+                                })
+                                .map(|s| (s.track.clone(), s.minimum)),
+                        )
+                        .collect::<Vec<_>>();
+                    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+                        &harness,
+                        &owner,
+                        &admitted,
+                        &prerequisites,
+                        100,
+                    )
+                    .await?;
+                    owner
+                        .refresh_quest_session(admitted.game_session_id, false)
+                        .await;
+                } else {
+                    seed(&mut owner, admitted.game_session_id, &callback, &siblings)
+                        .await
+                        .map_err(|e| format!("seed route prerequisites: {e}"))?;
+                }
                 qualified_catalogue = owner.quest_catalogue.clone();
                 if callback.requires_premium {
                     owner.premium_coordinator = None;
@@ -352,8 +381,10 @@ fn claim_case(suffix: &'static str) -> TestResult {
                 }
 
                 if suffix.starts_with("magic") {
-                    super::l6_paradox_fixtures::raise_level(&owner, &admitted, &authority, &harness, 100)
-                        .await?;
+                    super::l6_paradox_fixtures::raise_level(
+                        &owner, &admitted, &authority, &harness, 100,
+                    )
+                    .await?;
                     owner
                         .refresh_quest_session(admitted.game_session_id, false)
                         .await;
@@ -481,13 +512,6 @@ async fn seed(
                 from: QuestComparison::Any,
                 effect: QuestEffectKind::Set(r.minimum),
             })
-            .chain(callback.storage.iter()
-                .filter(|s| s.track == "oteryn:quest-progress/chosen/magic_sword/stage")
-                .map(|s| QuestEffect {
-                    track: s.track.clone(),
-                    from: QuestComparison::Any,
-                    effect: QuestEffectKind::Set(s.minimum),
-                }))
             .collect(),
     });
     let catalogue = std::sync::Arc::new(
