@@ -274,7 +274,7 @@ async fn play(h: &Harness) -> TestResult {
             sam_contact,
             sam,
             false,
-            vec!["hi", "backpack", "yes"]
+            vec!["hi", "backpack", "yes", "yes"]
         )
         .await?
         .0,
@@ -291,7 +291,7 @@ async fn play(h: &Harness) -> TestResult {
             sam_contact,
             sam,
             false,
-            vec!["hi", "backpack", "yes"]
+            vec!["hi", "backpack", "yes", "yes"]
         )
         .await?
         .0,
