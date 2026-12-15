@@ -38,6 +38,8 @@ pub struct EventRates {
     pub loot: u32,
     pub boss_loot: u32,
     pub spawn: u32,
+    /// Generic spawn multipliers only, when Rapid Respawn is active.
+    pub rapid_respawn: Option<u32>,
     pub skill: u32,
     pub exaltation_overload: bool,
 }
@@ -49,6 +51,7 @@ impl Default for EventRates {
             loot: NEUTRAL_RATE,
             boss_loot: NEUTRAL_RATE,
             spawn: NEUTRAL_RATE,
+            rapid_respawn: None,
             skill: NEUTRAL_RATE,
             exaltation_overload: false,
         }
@@ -122,6 +125,8 @@ struct SourceRates {
     lootrate: Option<u32>,
     bosslootrate: Option<u32>,
     spawnrate: Option<u32>,
+    #[serde(default)]
+    rapid_respawn: bool,
     skillrate: Option<u32>,
 }
 
@@ -178,6 +183,13 @@ impl Schedule {
                 return Err(ScheduleError::EndBeforeStart(event.name));
             }
             let rate = |rate: Option<u32>| rate.unwrap_or(NEUTRAL_RATE);
+            // Recognize legacy schedules before compounding unrelated spawn rates.
+            let rapid = event.ingame.rapid_respawn || event.ingame.spawnrate == Some(500);
+            let generic = if event.ingame.spawnrate == Some(500) {
+                NEUTRAL_RATE
+            } else {
+                rate(event.ingame.spawnrate)
+            };
             events.push(ScheduledEvent {
                 start_unix,
                 end_unix,
@@ -185,7 +197,12 @@ impl Schedule {
                     experience: rate(event.ingame.exprate),
                     loot: rate(event.ingame.lootrate),
                     boss_loot: rate(event.ingame.bosslootrate),
-                    spawn: rate(event.ingame.spawnrate),
+                    spawn: if rapid {
+                        generic.saturating_mul(5)
+                    } else {
+                        generic
+                    },
+                    rapid_respawn: rapid.then_some(generic),
                     skill: rate(event.ingame.skillrate),
                     exaltation_overload: event.name == EXALTATION_OVERLOAD,
                 },
@@ -258,6 +275,12 @@ impl Schedule {
                 loot: compound(active.loot, event.rates.loot),
                 boss_loot: compound(active.boss_loot, event.rates.boss_loot),
                 spawn: compound(active.spawn, event.rates.spawn),
+                rapid_respawn: active.rapid_respawn.or(event.rates.rapid_respawn).map(|_| {
+                    compound(
+                        active.rapid_respawn.unwrap_or(active.spawn),
+                        event.rates.rapid_respawn.unwrap_or(event.rates.spawn),
+                    )
+                }),
                 skill: compound(active.skill, event.rates.skill),
                 exaltation_overload: active.exaltation_overload || event.rates.exaltation_overload,
             })
@@ -550,6 +573,25 @@ mod tests {
     }
 
     #[test]
+    fn legacy_rapid_respawn_is_normalized_before_compounding() -> Result<(), ScheduleError> {
+        let schedule = Schedule::parse(
+            r#"{"events":[
+                {"name":"rapid","startdate":"01/01/2030","enddate":"01/01/2030",
+                    "ingame":{"spawnrate":500,"rapid_respawn":true}},
+                {"name":"double","startdate":"01/01/2030","enddate":"01/02/2030",
+                    "ingame":{"spawnrate":200}},
+                {"name":"other","startdate":"01/02/2030","enddate":"01/02/2030",
+                    "ingame":{"spawnrate":250}}
+            ]}"#,
+        )?;
+        let rapid = schedule.rates_at(1_893_456_000);
+        assert_eq!((rapid.rapid_respawn, rapid.spawn), (Some(200), 1000));
+        let generic = schedule.rates_at(1_893_542_400);
+        assert_eq!((generic.rapid_respawn, generic.spawn), (None, 500));
+        Ok(())
+    }
+
+    #[test]
     fn w05d_window_edges_are_inclusive_and_outside_is_neutral() {
         let schedule = double_weekend();
         let active = EventRates {
@@ -633,6 +675,7 @@ mod tests {
             let expected = EventRates {
                 experience,
                 spawn,
+                rapid_respawn: (spawn == 500).then_some(NEUTRAL_RATE),
                 skill,
                 ..EventRates::default()
             };
