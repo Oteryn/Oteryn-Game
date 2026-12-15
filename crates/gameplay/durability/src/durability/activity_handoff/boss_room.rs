@@ -275,7 +275,7 @@ impl ActivityHandoffOwner {
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         defeat: BossDefeatOccurrence<'_>,
-    ) -> Result<bool> {
+    ) -> Result<BossRoomDefeatDecision> {
         let BossDefeatOccurrence {
             boss_key,
             death,
@@ -294,13 +294,13 @@ impl ActivityHandoffOwner {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                        return Ok(false);
+                        return Ok(BossRoomDefeatDecision::Conflict);
                     }
-                    let result = record_defeat_in_transaction(
+                    let result = classify_and_record_defeat_in_transaction(
                         &mut tx, scope, generation, &boss_key, death, minted,
                     )
                     .await?;
-                    if result {
+                    if result != BossRoomDefeatDecision::Conflict {
                         commit_semantic_transaction(tx, deadline).await?;
                     }
                     Ok(result)
@@ -685,7 +685,7 @@ pub(super) async fn commit_in_transaction(
 /// The room's terminal classification is distinct from a retryable settlement
 /// conflict. A captured late lethal must not keep timeout's queue drain pending.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BossRoomDefeatDecision {
+pub enum BossRoomDefeatDecision {
     Recorded { difficulty: Option<i16> },
     Unrelated,
     Late,

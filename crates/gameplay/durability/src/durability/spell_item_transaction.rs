@@ -1634,7 +1634,7 @@ SELECT ARRAY[r.world_id::text,r.channel_id::text,r.creature_actor_generation::te
        ARRAY[COALESCE(fc.blocks_movement,l.blocks_movement,nm.blocks_movement,mp.blocks_movement,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
              COALESCE(fc.blocks_projectile,l.blocks_projectile,nm.blocks_projectile,mp.blocks_projectile,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
              COALESCE(fc.immovable_block_solid,l.immovable_block_solid,nm.immovable_block_solid,mp.immovable_block_solid,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
-             nm.transaction_id IS NOT NULL,ef.transaction_id IS NOT NULL,
+             nm.transaction_id IS NOT NULL,(ef.transaction_id IS NOT NULL OR hf.proven IS TRUE),
              COALESCE(game_item_loop_drop_ref(g.corpse_ref),false),
              lm.transaction_id IS NOT NULL, map.in_place_mint] AS collision_flags,
        cm.envelope AS corpse_mint_envelope,
@@ -1719,6 +1719,22 @@ LEFT JOIN game_spell_field_temporal_schedules fc ON fc.item_instance_id=i.item_i
   AND (fc.definition_family,fc.definition_production_key,fc.definition_revision)
       =(i.definition_family,i.definition_production_key,i.definition_revision_ref)
   AND fc.content_digest=l.content_generation_digest
+LEFT JOIN LATERAL (
+ SELECT true AS proven
+ WHERE r.cause_kind=3 AND g.scope_kind=2 AND i.world_id=g.world_id
+   AND i.quantity=1 AND i.definition_family='Item' AND i.definition_revision_ref='definition-r1'
+   AND game_herald_field_ground_source(i.item_instance_id,g.world_id,g.instance_id,g.runtime_scope_ownership_generation,g.stack_ordinal)
+   AND ((i.definition_production_key='oteryn:item.tibia.i2118' AND i.state_revision=1 AND i.last_transaction_id IS NULL)
+     OR (i.definition_production_key IN ('oteryn:item.tibia.i2119','oteryn:item.tibia.i2120')
+         AND fc.source_stage=CASE i.definition_production_key WHEN 'oteryn:item.tibia.i2119' THEN 2 ELSE 3 END
+         AND EXISTS (SELECT 1 FROM game_spell_field_temporal_receipts t
+            JOIN game_spell_field_temporal_audit a ON a.transaction_id=t.transaction_id AND a.event_id=t.event_id
+                  AND a.created_xact_id=t.created_xact_id
+            WHERE t.transaction_id=i.last_transaction_id AND t.item_instance_id=i.item_instance_id
+              AND t.source_stage=fc.source_stage-1 AND t.custody_kind=1 AND t.channel_id IS NULL
+              AND (t.world_id,t.instance_id,t.ownership_generation,t.source_stack_ordinal,t.state_revision_before+1)=
+                  (g.world_id,g.instance_id,g.runtime_scope_ownership_generation,g.stack_ordinal,i.state_revision))))
+ ) hf ON true
 LEFT JOIN game_elemental_energy_field_receipts ef ON ef.item_instance_id=i.item_instance_id
   AND game_elemental_energy_field_source(i.item_instance_id)
 LEFT JOIN game_monster_item_push_receipts mp ON mp.transaction_id=i.last_transaction_id

@@ -470,12 +470,17 @@ pub(super) fn capture(
                 lease.character_id() == principal.character
                     && lease.generation() == principal.lease_generation
             });
-    let source = runtime
-        .cached_world_party(principal.actor, principal.session)
-        .ok()
-        .flatten()
-        .filter(|source| source.world == *runtime.binding().world_id().as_bytes())
-        .cloned();
+    let source = match runtime.herald_periodic_parties(entry.target) {
+        Some(views) => views
+            .iter()
+            .find(|party| party.character == *principal.character.as_bytes()),
+        None => runtime
+            .cached_world_party(principal.actor, principal.session)
+            .ok()
+            .flatten(),
+    }
+    .filter(|source| source.world == *runtime.binding().world_id().as_bytes())
+    .cloned();
     entry.grizzly = Some(
         cache.remember(entry.target, entry.facts.occurrence, |snapshots, runs| {
             let live: Vec<_> = snapshots

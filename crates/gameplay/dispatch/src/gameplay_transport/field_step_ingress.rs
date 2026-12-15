@@ -28,10 +28,11 @@ const ENVIRONMENT_ENERGY_FIELD: &str = "oteryn:item.tibia.i2126";
 fn environment_contact(
     source: &crate::content::native_gameplay::NativeGameplayState,
     recipe: &crate::content::field_condition::QualifiedFieldCondition,
+    external_id: &str,
     identity: &str,
 ) -> Option<super::NonPlayerFieldContact> {
     let definition = oteryn_gameplay_foundation::foundation::condition::ConditionDefinition::new(
-        "native.field.i2126",
+        &format!("native.field.i{external_id}"),
         1,
         recipe.condition_values().ok()??,
     )?;
@@ -88,6 +89,7 @@ pub(in crate::gameplay_transport) fn bundle_environment_contact(
     environment_contact(
         source,
         policy.record().attributes.field_condition.as_ref()?,
+        "2126",
         &format!("bundle:{placement}"),
     )
 }
@@ -239,16 +241,17 @@ impl StepIngressRead<'_, '_> {
                     }
                     // Receipt joins prove this exact native or scripted field; an
                     // absent caster alone cannot bypass player-field policy.
-                    // M49's 2126 has one entry hit and no residual DOT schedule.
-                    if values.is_some()
-                        && !tile.flags().protection_zone
-                        && (item.native_map_origin || item.environment_field_origin)
-                        && item.definition.production_key == ENVIRONMENT_ENERGY_FIELD
-                    {
+                    let environmental = match item.definition.production_key.as_str() {
+                        ENVIRONMENT_ENERGY_FIELD => item.native_map_origin || item.environment_field_origin,
+                        key => item.environment_field_origin
+                            && crate::content::bosses::activity_template::herald::HeraldFireFieldAttack::FIRE_ITEMS.contains(&key),
+                    };
+                    if values.is_some() && !tile.flags().protection_zone && environmental {
                         non_player_contact = Some(
                             environment_contact(
                                 source,
                                 recipe,
+                                &record.production_binding.external_id,
                                 &super::hex(&item.item_instance_id),
                             )
                             .ok_or(MovementError::NotQualified)?,

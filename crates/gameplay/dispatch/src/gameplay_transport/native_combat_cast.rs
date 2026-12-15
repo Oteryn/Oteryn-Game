@@ -421,6 +421,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     }
                     Err(LaneStepError::Busy(busy)) => return CheckoutOutcome::Busy(busy),
                 }
+                if super::super::loop_move::refresh_herald_rune_fields(self)
+                    .await
+                    .is_none()
+                {
+                    return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+                }
                 CheckoutOutcome::Acquired(permit)
             })
             .await;

@@ -54,11 +54,14 @@ pub(super) fn capture(
     };
     let herald = entry.creature == "oteryn:creature.herald_of_fire";
     let herald_party = herald
-        .then(|| {
-            runtime
+        .then(|| match runtime.herald_periodic_parties(entry.target) {
+            Some(views) => views
+                .iter()
+                .find(|party| party.character == *principal.character.as_bytes()),
+            None => runtime
                 .cached_world_party(principal.actor, principal.session)
                 .ok()
-                .flatten()
+                .flatten(),
         })
         .flatten()
         .filter(|party| {

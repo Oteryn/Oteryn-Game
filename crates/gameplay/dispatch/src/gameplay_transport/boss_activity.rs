@@ -25,7 +25,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         kind: u32,
         payload: &[u8],
     ) -> BossActivityResult {
-        self.boss_activity_action(admitted, id, kind, payload, false)
+        self.boss_activity_action(admitted, id, kind, payload, false, None)
             .await
     }
 
@@ -35,8 +35,86 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         id: u64,
         payload: &[u8],
     ) -> BossActivityResult {
-        self.boss_activity_action(admitted, id, wire::COMMAND_TYPE_BOSS_LEVER, payload, true)
-            .await
+        self.boss_activity_action(
+            admitted,
+            id,
+            wire::COMMAND_TYPE_BOSS_LEVER,
+            payload,
+            true,
+            None,
+        )
+        .await
+    }
+
+    pub(super) async fn boss_activity_source_lever(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        lever: crate::content::LogicalCell,
+    ) -> Result<oteryn_protocol_oteryn::world_object::UseDisposition, ()> {
+        use oteryn_protocol_oteryn::world_object::UseDisposition;
+        let disposition = |(status, _): (CommandStatus, Vec<u8>)| {
+            if status == CommandStatus::Accepted {
+                UseDisposition::Committed
+            } else {
+                UseDisposition::Rejected
+            }
+        };
+        // A replay's source actor can already have moved into the destination.
+        // Resolve retained identities before consulting fresh physical reach.
+        match self.retry_native_activity(admitted, id, HERALD_BOSS).await {
+            Ok(Some(retained)) => {
+                return self
+                    .boss_activity_result(retained, false)
+                    .map(disposition)
+                    .ok_or(());
+            }
+            Err(_) => {}
+            Ok(None) => {
+                let actor = admitted.runtime_actor.ok_or(())?;
+                let reachable = {
+                    let runtime = self.runtime.lock().await;
+                    let at = runtime
+                        .read_actor_position(actor)
+                        .map_err(|_| ())?
+                        .position();
+                    herald_lever_in_reach(at, lever)
+                };
+                if !reachable {
+                    return Ok(UseDisposition::TooFar);
+                }
+                let payload = wire::encode_boss_key(HERALD_BOSS).map_err(|_| ())?;
+                if let Some(result) = self
+                    .boss_activity_action(
+                        admitted,
+                        id,
+                        wire::COMMAND_TYPE_BOSS_LEVER,
+                        &payload,
+                        false,
+                        Some(lever),
+                    )
+                    .await
+                {
+                    return Ok(disposition(result));
+                }
+            }
+        }
+        for retry in 0..super::RECONCILE_ATTEMPTS {
+            if retry != 0 {
+                tokio::time::sleep(super::RECONCILE_BACKOFF).await;
+            }
+            match self.retry_native_activity(admitted, id, HERALD_BOSS).await {
+                Ok(Some(retained)) => {
+                    return self
+                        .boss_activity_result(retained, false)
+                        .map(disposition)
+                        .ok_or(());
+                }
+                Ok(None) => return Err(()),
+                Err(_) => {}
+            }
+        }
+        Err(())
     }
 
     async fn boss_activity_action(
@@ -46,6 +124,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         kind: u32,
         payload: &[u8],
         difficulty_start: bool,
+        herald_lever: Option<crate::content::LogicalCell>,
     ) -> BossActivityResult {
         let malformed = || Some((CommandStatus::Rejected, Vec::new()));
         let detail_selected = kind == wire::COMMAND_TYPE_BOSS_LEVER
@@ -73,6 +152,11 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         };
         if let Some(canonical) = super::endgame_entry::canonical_boss_key(&intent.boss_key) {
             intent.boss_key = canonical;
+        }
+        if kind == wire::COMMAND_TYPE_BOSS_LEVER
+            && (intent.boss_key == HERALD_BOSS) != herald_lever.is_some()
+        {
+            return refusal(ActivityRefusal::Position);
         }
         let outburst = super::outburst_entry::is_outburst(&intent.boss_key);
         if outburst {
@@ -389,6 +473,16 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .positioned_actor_census()
                 .ok()
                 .or_else(|| activity_unavailable("participant_census"))?;
+            if let Some(lever) = herald_lever {
+                let position = runtime.read_actor_position(actor).ok()?.position();
+                if !herald_lever_in_reach(position, lever)
+                    || !definition.lever_positions.iter().any(|pad| {
+                        (pad.x, pad.y, pad.floor) == (position.x, position.y, position.floor)
+                    })
+                {
+                    return refusal(ActivityRefusal::Position);
+                }
+            }
             let partition = if definition.boss_key == "oteryn:boss.bakragore" {
                 let cell = runtime
                     .read_actor_position(actor)
@@ -778,4 +872,12 @@ mod tests {
 tokio::task_local! {
     pub(super) static BOSS_ROOM_READ_DEADLINE: ();
     pub(super) static PRE_BOSS_PAD_QUALIFICATION: super::logout::RetryBarrier;
+}
+
+pub(super) const HERALD_BOSS: &str = "oteryn:boss.herald_of_fire";
+fn herald_lever_in_reach(at: MovementLocalPosition, lever: crate::content::LogicalCell) -> bool {
+    oteryn_gameplay_items::reach::within_reach(
+        (at.x, at.y, i32::from(at.floor)),
+        (lever.x, lever.y, lever.z),
+    )
 }
