@@ -311,16 +311,26 @@ pub(super) async fn trade(
             super::use_receipt_recovery::HouseCommandReceipt::NpcTrade(intent, mode),
         );
     }
-    match admission
-        .root
-        .read_npc_trade(
-            admission.character,
-            fence.character_id,
-            command_ref,
-            occurrence,
-        )
+    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    let receipt = retry
+        .retry_command_guard(async || {
+            match admission
+                .root
+                .read_npc_trade(
+                    admission.character,
+                    fence.character_id,
+                    command_ref,
+                    occurrence,
+                )
+                .await
+            {
+                Err(NpcTradeError::Unavailable(error)) => Err(error),
+                reply => Ok(reply),
+            }
+        })
         .await
-    {
+        .unwrap_or_else(|error| Err(NpcTradeError::Unavailable(error)));
+    match receipt {
         Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
             ingress.record_write(command_ref, WriteState::Committed);
             if include_equipped {
@@ -350,6 +360,38 @@ pub(super) async fn trade(
     {
         Ok(selection) => selection,
         Err(NpcTradeError::Unavailable(error)) => {
+            super::flag_checkout(error);
+            return Err(Box::new(NpcTradeStep::unavailable(mode)));
+        }
+        Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
+    };
+    let Some(native) = admission
+        .active_generation
+        .and_then(ActiveGeneration::native_gameplay)
+    else {
+        return Err(Box::new(NpcTradeStep::rejected()));
+    };
+    // Resolve the offer, reach and schedule after the last backpack read.
+    let backpack = retry
+        .retry_command_guard(async || {
+            match admission
+                .root
+                .read_character_backpack(admission.character, fence.character_id)
+                .await
+            {
+                Err(ItemTransferError::Unavailable(error)) => Err(error),
+                reply => Ok(reply),
+            }
+        })
+        .await
+        .unwrap_or_else(|error| Err(ItemTransferError::Unavailable(error)));
+    let backpack = match backpack {
+        Ok(Some(current)) => match generation_item_facts(native, &current.backpack.definition) {
+            Ok(facts) => facts,
+            Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
+        },
+        Ok(None) => return Err(Box::new(NpcTradeStep::rejected())),
+        Err(ItemTransferError::Unavailable(error)) => {
             super::flag_checkout(error);
             return Err(Box::new(NpcTradeStep::unavailable(mode)));
         }
@@ -456,12 +498,6 @@ pub(super) async fn trade(
     {
         return Err(Box::new(NpcTradeStep::rejected()));
     }
-    let Some(native) = admission
-        .active_generation
-        .and_then(ActiveGeneration::native_gameplay)
-    else {
-        return Err(Box::new(NpcTradeStep::rejected()));
-    };
     let target = TypedDefinitionRef {
         family: ITEM_FAMILY.to_owned(),
         production_key: offer.item_key.clone(),
@@ -534,22 +570,6 @@ pub(super) async fn trade(
             return Err(Box::new(NpcTradeStep::rejected()));
         }
     }
-    let backpack = match admission
-        .root
-        .read_character_backpack(admission.character, fence.character_id)
-        .await
-    {
-        Ok(Some(current)) => match generation_item_facts(native, &current.backpack.definition) {
-            Ok(facts) => facts,
-            Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
-        },
-        Ok(None) => return Err(Box::new(NpcTradeStep::rejected())),
-        Err(ItemTransferError::Unavailable(error)) => {
-            super::flag_checkout(error);
-            return Err(Box::new(NpcTradeStep::unavailable(mode)));
-        }
-        Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
-    };
     let id = |tag: &[u8]| derived(tag, session, command.command_id);
     let shopping_bag = if matches!(mode, Mode::Packed) {
         let key = npc_trade::SHOPPING_BAG_KEY;

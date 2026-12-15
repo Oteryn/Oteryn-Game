@@ -360,6 +360,13 @@ impl ServeEnd {
     ) -> ConnectionEnd {
         if let Self::Closed(error) = &self {
             crate::gameplay_transport::listener::transport_owner(admitted);
+            crate::durability::set_holder_session_generations(
+                admitted.continuity.connection_generation,
+                admitted
+                    .item_fence
+                    .map(|fence| fence.character_lease_generation),
+            );
+
             crate::gameplay_transport::tcp_tls::record_protocol_failure(error);
         }
         let reason = match &self {

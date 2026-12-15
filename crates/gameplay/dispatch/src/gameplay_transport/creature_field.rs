@@ -9,11 +9,16 @@ use oteryn_gameplay_foundation::foundation::condition::{
 use sha2::{Digest, Sha256};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the monster cycle passes its current owner guards"
+    )]
     pub(super) async fn tick_creature_fields(
         &self,
         map: &mut crate::movement::monster_map::CurrentMonsterMap<'_, '_>,
         runtime: &mut ChannelRuntimeV1,
         states: &ChannelSpellStates,
+        attack: &mut super::attack::ChannelAttackStates,
         native: &crate::content::native_gameplay::NativeGameplayState,
         now: u64,
         native_health_names: &super::source_names::NativeHealthNamesData,
@@ -212,6 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !map.validate_transaction(runtime).await {
             return Err(DurabilityError::Unavailable);
         }
+        let at = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now);
         let mut plans = plans.into_iter();
         // Preserve the shared ordinal at the point each original turn staged it.
         // Reserving all empty turns together would shift the intervening damage stamps.
@@ -229,15 +235,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             };
             if candidate {
-                states
+                let receipt = states
                     .tick_source_creature_conditions_with_health_observations(
                         runtime,
                         actor,
                         facts,
-                        crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now),
+                        at,
                         observation.as_slice(),
                     )
                     .map_err(|_| DurabilityError::Unavailable)?;
+                attack.record_committed_creature_periodic_hits(
+                    runtime,
+                    states,
+                    &receipt,
+                    oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
+                );
             } else {
                 runtime
                     .advance_empty_creature_periodic_turn(actor, now, observation.as_ref())

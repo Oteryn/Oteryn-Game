@@ -759,12 +759,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content: &NativeGameplayState,
         entry: &mut ActorAttack,
         selected: &super::drain::SelectedSwing,
+        equipment: Option<&super::super::pvp_live::StagedPvpEquipment>,
     ) -> Option<ShotImpact> {
         let attempt = self
             .prepare_ranged_shot(
                 permit, runtime, states, objects, room, content, entry, selected,
             )
             .await?;
+        // The projectile read may have waited behind another writer. Recheck
+        // live trade reservations and timed PvP restrictions before either cost.
+        let ranged = selected.weapon.ranged.as_ref()?;
+        let items = std::iter::once(ranged.weapon.item_instance_id)
+            .chain(ranged.projectile.iter().map(|item| item.item_instance_id));
+        if !self
+            .states
+            .player_trades
+            .allows_combat_write(entry.session, items)
+        {
+            return None;
+        }
+        if !runtime.contains_live_creature(selected.target) {
+            let (session, _) = runtime.present_player_lease(selected.target).ok()?;
+            if !self.states.player_trades.allows_combat_write(session, []) {
+                return None;
+            }
+            self.pvp_target_legal(
+                permit,
+                runtime,
+                states,
+                room,
+                objects,
+                entry.actor,
+                selected.target,
+                selected.swing.lineage,
+                oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
+                    modes: entry.modes,
+                    expert: entry.expert_mode,
+                },
+                equipment,
+                #[cfg(test)]
+                super::super::pvp_live::faults::EquipmentCheckpoint::PreSwing,
+            )
+            .await
+            .ok()??;
+        }
         if attempt.request.operations.is_empty() {
             return states
                 .commit(runtime, attempt.actor, attempt.session, attempt.paid)

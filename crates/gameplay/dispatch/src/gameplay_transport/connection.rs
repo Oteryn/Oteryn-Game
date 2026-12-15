@@ -1827,7 +1827,10 @@ where
         }
     }
     super::listener::transport_owner(admitted);
-    let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
+    let end = crate::durability::with_holder_session(serve::start_admitted_actor(
+        stream, admitted, authority, policy, deadline,
+    ))
+    .await;
     if fresh_acceptance_pending() {
         let current = match end {
             ConnectionEnd::AdmittedThenClosed(current, _)

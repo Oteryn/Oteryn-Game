@@ -5,7 +5,7 @@ use super::*;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
-    EquippedOffence, FATAL_ROLL_MAX, leech_amount,
+    EquippedOffence, FATAL_ROLL_MAX, leech_amount_for_targets,
 };
 use sha2::Digest;
 
@@ -188,7 +188,7 @@ pub(super) fn leech_hit(
     actor: ExactActorRef,
     session: GameSessionId,
     offence: &EquippedOffence,
-    damage: u32,
+    (damage, affected): (u32, usize),
     result: &crate::foundation::OwnerDamageResult,
 ) {
     if !result.applied || (offence.life_leech == 0 && offence.mana_leech == 0) {
@@ -196,8 +196,8 @@ pub(super) fn leech_hit(
     }
     let Some(next) = states.get(runtime, actor, session).and_then(|state| {
         state.after_leech(
-            leech_amount(damage, offence.life_leech),
-            leech_amount(damage, offence.mana_leech),
+            leech_amount_for_targets(damage, offence.life_leech, affected),
+            leech_amount_for_targets(damage, offence.mana_leech, affected),
         )
     }) else {
         return;
@@ -372,6 +372,39 @@ mod global_leech_tests {
     }
 
     #[test]
+    fn global_auto_leech_area_weights_and_rounds_each_committed_hit() -> Result<(), String> {
+        let (runtime, actor, session) = runtime_with_player(64);
+        let mut states = ChannelSpellStates::default();
+        let mut player = PlayerSpellState::new(FACTS, 0, 0).ok_or("character invalid")?;
+        player.restore_saved_vitals(20, 20);
+        states.actors.push((actor, session, player));
+        let offence = EquippedOffence::from_sums(0, 0, 1600, 800);
+        let receipt = crate::foundation::OwnerDamageResult {
+            applied: true,
+            health_before: 20,
+            health_after: 0,
+        };
+        let hits = [100, 300];
+        for damage in hits {
+            leech_hit(
+                &mut states,
+                &runtime,
+                actor,
+                session,
+                &offence,
+                (damage, hits.len()),
+                &receipt,
+            );
+        }
+        let after = states
+            .get(&runtime, actor, session)
+            .ok_or("caster missing")?;
+        // Formulae r1205374: the two damage values each contribute at 55%.
+        assert_eq!((after.vitals().health, after.vitals().mana), (56, 39));
+        Ok(())
+    }
+
+    #[test]
     fn global_auto_leech_uses_calculated_damage_and_rejects_unapplied_receipt() -> Result<(), String>
     {
         let (runtime, actor, session) = runtime_with_player(64);
@@ -391,7 +424,7 @@ mod global_leech_tests {
             actor,
             session,
             &offence,
-            100,
+            (100, 1),
             &receipt,
         );
         let after = states
@@ -406,7 +439,7 @@ mod global_leech_tests {
             actor,
             session,
             &offence,
-            100,
+            (100, 1),
             &receipt,
         );
         assert_eq!(states.get(&runtime, actor, session), Some(&after));

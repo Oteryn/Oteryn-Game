@@ -83,6 +83,8 @@ pub struct LogoutOutcome {
 /// 11 and 12). The resulting `ACTOR_COMBAT_STATE` delta, if any, goes through the event queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AttackOutcome {
+    /// The server explicitly refused this intent as busy.
+    pub retryable: bool,
     pub command_id: u64,
     pub status: CommandStatus,
     pub disposition: AttackIntentDisposition,

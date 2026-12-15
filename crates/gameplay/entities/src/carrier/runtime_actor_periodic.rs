@@ -51,6 +51,8 @@ pub struct CreaturePeriodicReceipt {
 /// Read-only attribution of an applied periodic health effect.
 #[derive(Debug)]
 pub struct CreaturePeriodicImpact {
+    /// Index of the consumed tick in its containing receipt.
+    pub tick_index: usize,
     pub source: Option<ExactActorRef>,
     pub element: Option<oteryn_gameplay_domain::domain::condition::DotElement>,
     pub damage: u64,
@@ -531,6 +533,7 @@ impl ChannelRuntimeV1 {
                     )?;
                     if let TickKind::Damage { element, .. } = tick.kind {
                         impacts.push(CreaturePeriodicImpact {
+                            tick_index,
                             source: tick.provenance.source,
                             element: Some(element),
                             damage: u64::try_from(applied).unwrap_or(0),
@@ -603,6 +606,7 @@ impl ChannelRuntimeV1 {
                         now_us,
                     )?;
                     impacts.push(CreaturePeriodicImpact {
+                        tick_index,
                         source: tick.provenance.source,
                         element: None,
                         damage: u64::try_from(damage.min(health_after).max(0)).unwrap_or(0),
@@ -1633,6 +1637,7 @@ mod tests {
                 assert_eq!(receipt.health_after, 73);
                 assert_eq!(receipt.impacts.len(), 1);
                 assert_eq!(receipt.impacts[0].damage, 0);
+                assert_eq!(receipt.impacts[0].tick_index, 0);
                 assert!(
                     runtime
                         .actor_conditions(creature, None)
