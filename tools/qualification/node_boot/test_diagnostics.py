@@ -778,6 +778,19 @@ class KnownFailRowsTests(unittest.TestCase):
         self.assertEqual(len({row[0] for row in rows}), len(rows))
 
 
+class SoulpitAssignmentTests(unittest.TestCase):
+    def test_soulpit_requires_a_world_with_the_template_region(self):
+        script = function("soulpit_instance_enabled") + """
+NODE_BOOT_WORLD=0 WORLD_REGIONS=126,121
+if soulpit_instance_enabled; then exit 1; fi
+NODE_BOOT_WORLD=1 WORLD_REGIONS=126,1210
+if soulpit_instance_enabled; then exit 1; fi
+WORLD_REGIONS='126,125;126,121;125,122'
+soulpit_instance_enabled
+"""
+        subprocess.run(["bash", "-eu", "-c", script], check=True)
+
+
 class ChristmasFixtureTests(unittest.TestCase):
     def test_world_seam_passes_normalized_row_batch_to_journeys(self):
         script = r"""
@@ -829,6 +842,7 @@ sleep() { :; }
 set -Eeuo pipefail
 GAME_SOURCE=$1; node_log=$2
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_UNPRIVILEGED=0
+WORLD_REGIONS=126,125
 NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH=12:1
 BASE=$GAME_SOURCE; SERVICE_UID=123; WORLD_ID=world; CHANNEL_ID=channel
 WORLD_DIGEST=digest; MAP_REVISION=revision; NODE_ACTIVATION_WAIT_SECONDS=1
@@ -864,6 +878,7 @@ sleep() { :; }
                 "w19a_rows",
                 "await_log",
                 "assert_ready_activation",
+                "soulpit_instance_enabled",
                 "node_complete_assignment",
             )
         )
