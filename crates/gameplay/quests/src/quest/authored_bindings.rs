@@ -514,6 +514,21 @@ impl Bindings {
                     .predecessors
                     .insert(quest.quest.clone(), vec![previous]);
             }
+            if quest.quest == super::dreamer_fire_bug::QUEST
+                && let Some(hash) = base.definition_hash(&quest.quest)
+            {
+                let defaults = quest
+                    .tracks
+                    .iter()
+                    .filter(|track| !base.tracks.contains_key(&track.key))
+                    .map(|track| (track.key.clone(), track.initial))
+                    .collect();
+                catalogue
+                    .predecessors
+                    .entry(quest.quest.clone())
+                    .or_default()
+                    .push(super::NpcDefinitionPredecessor { hash, defaults });
+            }
             // The first Threatened Dreams bindings extend the published NPC
             // route. Shared-track and transition validation above preserves its
             // original state and defaults, including in-progress characters.
@@ -535,6 +550,12 @@ impl Bindings {
             }
         }
         let mut world = super::world_callbacks::load()?;
+        if self.world_callbacks().any(|callback| {
+            callback.key == super::dreamer_death_ring::JOURNEY_RESET
+                && super::dreamer_death_ring::shared_reset(callback)
+        }) {
+            world.retain(|callback| callback.key != super::dreamer_death_ring::RESET);
+        }
         world.extend(self.world_callbacks().cloned());
         if world.len() > MAX_COMPOSED_WORLD_CALLBACKS
             || world.iter().map(|c| &c.key).collect::<BTreeSet<_>>().len() != world.len()

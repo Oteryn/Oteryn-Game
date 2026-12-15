@@ -557,6 +557,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callback.key == super::amphoras::GATE {
             map.facts.expire_movement_items(self.owner_now().get());
         }
+        if !super::dreamer_puzzles::matches(map, callback) {
+            return UseDisposition::Rejected;
+        }
         if !close
             && (!world_requirements_match(map, callback)
                 || !self.ground_requirements_match(runtime, map, callback)
@@ -742,6 +745,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
         }
         projection = match super::conditional_cells::prepare(map, callback, projection) {
+            Ok(projection) => projection,
+            Err(result) => return result,
+        };
+        projection = match super::dreamer_puzzles::prepare(map, callback, key, projection) {
             Ok(projection) => projection,
             Err(result) => return result,
         };

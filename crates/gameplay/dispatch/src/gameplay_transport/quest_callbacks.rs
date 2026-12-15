@@ -21,6 +21,7 @@ pub(super) use court_warlock::{
 mod daily_world_gates;
 mod definition_target;
 mod dreamer_carrot;
+mod dreamer_puzzles;
 mod effects;
 mod encounter;
 pub(super) use encounter::room_contains;

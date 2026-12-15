@@ -133,6 +133,17 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": false,
+      "sources": [
+        "owner:chosen-Dreamers-Challenge-entrance-s1:read-only"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/knightwatch_tower_door",
       "quest": "oteryn:quest.dreamer_s_challenge_quest",
       "initial": -1,
@@ -919,6 +930,11 @@
           "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
           "minimum": 0,
           "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+          "minimum": 0,
+          "maximum": 0
         }
       ],
       "requires_premium": true
@@ -962,6 +978,11 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
           "minimum": 0,
           "maximum": 0
         }
@@ -1033,6 +1054,11 @@
           "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
           "minimum": 0,
           "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+          "minimum": 0,
+          "maximum": 0
         }
       ],
       "requires_premium": true
@@ -1081,6 +1107,11 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
           "minimum": 0,
           "maximum": 0
         }
@@ -1138,6 +1169,11 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
           "minimum": 0,
           "maximum": 0
         }
@@ -1199,6 +1235,11 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
           "minimum": 0,
           "maximum": 0
         }
@@ -1266,6 +1307,11 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
           "minimum": 0,
           "maximum": 0
         }
@@ -1586,6 +1632,11 @@
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
           "minimum": 0,
           "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+          "minimum": 0,
+          "maximum": 0
         }
       ],
       "requires_premium": true,
@@ -1655,6 +1706,11 @@
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
           "minimum": 0,
           "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+          "minimum": 0,
+          "maximum": 0
         }
       ],
       "requires_premium": true
@@ -1707,6 +1763,11 @@
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
           "minimum": 0,
           "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+          "minimum": 0,
+          "maximum": 0
         }
       ],
       "requires_premium": true,
@@ -1756,6 +1817,11 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
           "minimum": 0,
           "maximum": 0
         }
@@ -1813,6 +1879,11 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
           "minimum": 0,
           "maximum": 0
         }
@@ -1874,6 +1945,11 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
           "minimum": 0,
           "maximum": 0
         }
@@ -1941,6 +2017,11 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
           "minimum": 0,
           "maximum": 0
         }

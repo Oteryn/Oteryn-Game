@@ -25,6 +25,7 @@ def capture_sources(source_root):
     requested = {
         "lever.lua": {
             "LeverUnique": {
+                2272,
                 30004,
                 30005,
                 30008,
@@ -33,7 +34,7 @@ def capture_sources(source_root):
                 30030,
                 30034,
             },
-            "LeverAction": {30006, 8013, 55021},
+            "LeverAction": {30006, 8013, 8033, 55021},
         },
         "tile.lua": {
             "TileUnique": {25010, 25031, 25032, *range(25034, 25038)},
@@ -45,8 +46,8 @@ def capture_sources(source_root):
         },
         "chest.lua": {"ChestUnique": {3164}},
         "item.lua": {
-            "ItemAction": {8009, 8010, 8011, 8012, 55023},
-            "ItemUnique": {3162, 3163},
+            "ItemAction": {2245, 2246, 8009, 8010, 8011, 8012, 55023},
+            "ItemUnique": {*range(2241, 2245), *range(2250, 2256), 3162, 3163, 9030, 9234, 50147},
         },
         "tile_pick.lua": {"TilePickAction": {101}},
         "door_key.lua": {"KeyDoorAction": {4601}},
