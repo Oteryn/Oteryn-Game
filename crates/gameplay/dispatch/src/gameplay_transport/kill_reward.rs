@@ -3807,7 +3807,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(self.kill_reward_deferred("native_quest_hits", None));
         }
         for _ in 0..KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
-            let head = match self.states.attack.lock().await.kills().ordered_head() {
+            let head = self.states.attack.lock().await.kills().ordered_head();
+            let head = match head {
                 Ok(Some(head)) => head,
                 Ok(None) => return self.reconcile_boss_achievement_queue_typed().await,
                 Err(()) => return Ok(self.kill_reward_deferred("ordered_head", None)),
