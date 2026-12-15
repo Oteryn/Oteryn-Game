@@ -1707,3 +1707,118 @@ fn albinius_and_telas_do_not_show_locked_source_offers() {
     }
     assert!(locked_quotes.is_empty(), "locked quotes: {locked_quotes:?}");
 }
+
+// Exact player-side prices from Canary 47dfd51f, npc/cael.lua and data/scripts/lib/shops.lua.
+fn assert_cr1_shop(key: &str, prices: &str, side: NpcTradeSide) {
+    let expected: Vec<(u32, u32)> = prices
+        .lines()
+        .map(|line| {
+            let (item, price) = line.split_once(' ').expect("item price");
+            (item.parse().expect("item"), price.parse().expect("price"))
+        })
+        .collect();
+    let catalogue = crate::content::NpcDataCatalogue::load(
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+        std::ffi::OsStr::new("world"),
+        crate::content::npc_catalogue_preproduction_limits(),
+    )
+    .expect("NPC catalogue");
+    let service = key.replace(":npc.", ":service.trade.");
+    assert!(
+        catalogue.records().any(|(reference, declaration)| {
+            reference.key == key
+                && matches!(declaration, crate::content::ProjectV2Declaration::Npc { services, .. }
+            if services.iter().any(|r| r.key == service))
+        }),
+        "missing authored shop for {key}"
+    );
+    let book = Arc::new(NpcTalkBook::from_model(
+        &catalogue.service_model_for_project().expect("NPC model"),
+    ));
+    assert!(!book.get(key).expect("NPC").send_trade().is_empty());
+    let index = shop_index(&expected.iter().map(|pair| pair.0).collect::<Vec<_>>());
+    let (runtime, actor, session, npc) = fixture_for(2, key);
+    let chat = chat_with(session, Arc::clone(&book));
+    let conversations = NpcConversations::default();
+    let say = |text, now| {
+        conversations.talk_in(
+            &chat,
+            &runtime,
+            actor,
+            session,
+            &intent(npc, text),
+            at(now),
+            Some(&index),
+        )
+    };
+    say("hi", BASE).conversation.expect("greeting");
+    if key == "oteryn:npc.cael" {
+        use crate::content::npc_catalogue::quest_shops;
+        let shop = quest_shops::shops()
+            .expect("quest shops")
+            .iter()
+            .find(|s| s.npc == key)
+            .expect("Cael");
+        let visible = shop
+            .offers
+            .iter()
+            .filter(|offer| quest_shops::eligible(offer, |_| Some(12)))
+            .map(|offer| {
+                (
+                    key.to_owned(),
+                    quest_shop::protected_offer_id(
+                        &offer.item,
+                        offer.unit_price,
+                        offer.count.unwrap_or(1),
+                    ),
+                    offer.direction,
+                )
+            })
+            .collect();
+        conversations.refresh_quest_shop_context(session, visible);
+    }
+    let window = say("trade", BASE + 1_000_000).window.expect("trade window");
+    assert_eq!(book.get(key).expect("NPC").offers().len(), expected.len());
+    assert_eq!(window.open, Some((npc, book.catalogue_revision())));
+    let mut actual = Vec::new();
+    for offer in window.offers {
+        assert_eq!(offer.side, side);
+        let (key, _) = index
+            .definition_at(offer.item_definition_ref.try_into().expect("reference"))
+            .expect("item");
+        actual.push((
+            key.strip_prefix("oteryn:item.tibia.i")
+                .expect("key")
+                .parse::<u32>()
+                .expect("id"),
+            offer.unit_price,
+        ));
+    }
+    actual.sort_unstable();
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(actual, expected);
+}
+#[test]
+fn cr1_cael_send_trade() {
+    assert_cr1_shop(
+        "oteryn:npc.cael",
+        include_str!("cr1/cael"),
+        NpcTradeSide::Buy,
+    );
+}
+#[test]
+fn cr1_battlemart_send_trade() {
+    assert_cr1_shop(
+        "oteryn:npc.battlemart",
+        include_str!("cr1/battlemart"),
+        NpcTradeSide::Buy,
+    );
+}
+#[test]
+fn cr1_lootmonger_send_trade() {
+    assert_cr1_shop(
+        "oteryn:npc.the_lootmonger",
+        include_str!("cr1/the_lootmonger"),
+        NpcTradeSide::Sell,
+    );
+}

@@ -287,6 +287,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
     // Party invitation and disband notices on the same delta (754, requires 576).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2,
+    property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
     guild::CAPABILITY_GUILD_TEXT_V1,
 ];
 

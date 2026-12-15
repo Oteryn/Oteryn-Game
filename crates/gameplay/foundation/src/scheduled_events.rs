@@ -127,6 +127,7 @@ struct SourceRates {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ScheduledEvent {
+    name: String,
     start_unix: i64,
     end_unix: i64,
     rates: EventRates,
@@ -189,6 +190,7 @@ impl Schedule {
                     skill: rate(event.ingame.skillrate),
                     exaltation_overload: event.name == EXALTATION_OVERLOAD,
                 },
+                name: event.name,
             });
         }
         let mut names = std::collections::BTreeSet::new();
@@ -242,6 +244,13 @@ impl Schedule {
             .collect()
     }
 
+    fn active_events_at(&self, unix_seconds: i64) -> impl Iterator<Item = (&str, EventRates)> {
+        self.events
+            .iter()
+            .filter(move |event| (event.start_unix..=event.end_unix).contains(&unix_seconds))
+            .map(|event| (event.name.as_str(), event.rates))
+    }
+
     /// The compounded rates at a UTC instant; both window edges are inclusive.
     /// SV10: Crystal ff7ede59 `src/game/scheduling/events_scheduler.hpp:67-110` multiplies
     /// overlapping percentages; two 200% schedules therefore yield 400%, not 300%.
@@ -250,16 +259,14 @@ impl Schedule {
             u32::try_from(u64::from(schedule) * u64::from(rate) / u64::from(NEUTRAL_RATE))
                 .unwrap_or(u32::MAX)
         };
-        self.events
-            .iter()
-            .filter(|event| (event.start_unix..=event.end_unix).contains(&unix_seconds))
-            .fold(EventRates::default(), |active, event| EventRates {
-                experience: compound(active.experience, event.rates.experience),
-                loot: compound(active.loot, event.rates.loot),
-                boss_loot: compound(active.boss_loot, event.rates.boss_loot),
-                spawn: compound(active.spawn, event.rates.spawn),
-                skill: compound(active.skill, event.rates.skill),
-                exaltation_overload: active.exaltation_overload || event.rates.exaltation_overload,
+        self.active_events_at(unix_seconds)
+            .fold(EventRates::default(), |active, (_, rates)| EventRates {
+                experience: compound(active.experience, rates.experience),
+                loot: compound(active.loot, rates.loot),
+                boss_loot: compound(active.boss_loot, rates.boss_loot),
+                spawn: compound(active.spawn, rates.spawn),
+                skill: compound(active.skill, rates.skill),
+                exaltation_overload: active.exaltation_overload || rates.exaltation_overload,
             })
     }
 
@@ -619,9 +626,31 @@ mod tests {
     }
 
     #[test]
+    fn global_june_weekend_lists_both_active_events() -> Result<(), ScheduleError> {
+        let schedule = Schedule::parse(SCHEDULE)?;
+        let start = utc_instant("06/05/2026", "04:00").expect("server save");
+        assert_eq!(
+            schedule
+                .active_events_at(start)
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>(),
+            ["Rapid Respawn", "Double Skill"]
+        );
+        let loot = utc_instant("10/04/2024", "04:00").expect("server save");
+        assert_eq!(schedule.rates_at(loot - 1).loot, 100);
+        assert_eq!(schedule.rates_at(loot).loot, 200);
+        assert_eq!(schedule.rates_at(loot + 3 * 86400).loot, 100);
+        Ok(())
+    }
+
+    #[test]
     fn committed_bonus_weekends_apply_only_between_server_saves() -> Result<(), ScheduleError> {
         let schedule = Schedule::parse(SCHEDULE)?;
         for (start, end, hour, experience, spawn, skill) in [
+            ("02/06/2026", "02/09/2026", "05:00", 100, 500, 100),
+            ("03/06/2026", "03/09/2026", "05:00", 200, 100, 200),
+            ("05/01/2026", "05/04/2026", "04:00", 200, 100, 200),
+            ("07/03/2026", "07/06/2026", "04:00", 200, 100, 200),
             ("06/05/2026", "06/08/2026", "04:00", 100, 500, 200),
             ("08/07/2026", "08/10/2026", "04:00", 100, 500, 100),
             ("09/04/2026", "09/07/2026", "04:00", 200, 100, 200),

@@ -932,6 +932,7 @@ fn implemented_operations_are_advertised() {
             "sanction.ban.character",
             "sanction.list",
             "sanction.mute",
+            "sanction.namelock",
             "sanction.notation.add",
             "sanction.revoke",
             "sanction.unmute",

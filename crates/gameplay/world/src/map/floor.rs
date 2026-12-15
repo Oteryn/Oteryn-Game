@@ -271,6 +271,10 @@ pub type Cell = (i32, i32, i32);
 /// per step.
 pub trait CellBlocker: Sync {
     fn blocks(&self, cell: LogicalCell) -> bool;
+    /// Current House placement state may release an exact immutable solid.
+    fn releases_static_blocker(&self, _cell: LogicalCell) -> bool {
+        false
+    }
     /// Player door predicates default to fail-closed without admitted Character facts.
     fn admits_door_entry(&self, _requirement: super::door::DoorEntryRequirement) -> bool {
         false
@@ -813,8 +817,12 @@ fn destination(
     // A closed door blocks the entered tile and every tile a floor change resolves onto
     // before any teleport on it applies (WORLD-INTERACTION-0 §6.6); `landable` guards the
     // teleport destination.
-    let base_ground = ground_of(cells);
     let logical = |(x, y, z)| LogicalCell { x, y, z };
+    let ground_at = ground_of(cells);
+    let base_ground = |cell| match ground_at(cell) {
+        Ground::Blocked if closed.releases_static_blocker(logical(cell)) => Ground::Walkable,
+        ground => ground,
+    };
     let entry_blocked = |cell| {
         let at = logical(cell);
         closed.blocks(at)

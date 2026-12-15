@@ -759,15 +759,18 @@ impl NpcTalkBook {
                 "oteryn:npc.alexander"
                     | "oteryn:npc.asima"
                     | "oteryn:npc.aurelia"
+                    | "oteryn:npc.battlemart"
                     | "oteryn:npc.billy"
                     | "oteryn:npc.carlos"
                     | "oteryn:npc.dixi"
                     | "oteryn:npc.frodo"
+                    | "oteryn:npc.galuna"
                     | "oteryn:npc.hyacinth"
                     | "oteryn:npc.lily"
                     | MORDECAI
                     | "oteryn:npc.obi"
                     | "oteryn:npc.sinatuki"
+                    | "oteryn:npc.the_lootmonger"
                     | "oteryn:npc.willie"
                     | "oteryn:npc.zethra"
             );
@@ -2257,8 +2260,8 @@ mod tests {
         for (item, price, tome_count) in [
             (2965, 5000, 6),
             (2966, 1000, 6),
-            (10216, 2500, 11),
-            (10288, 5000, 12),
+            (10212, 2500, 11),
+            (10286, 5000, 12),
         ] {
             let item = format!("oteryn:item.tibia.i{item}");
             let Some(offer) = cael

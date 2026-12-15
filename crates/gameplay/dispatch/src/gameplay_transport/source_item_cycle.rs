@@ -434,7 +434,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
-        let (scope, generation) = {
+        let (scope, generation, now) = {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             let now = deadline_clock_us(self.clock_origin);
@@ -450,6 +450,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (
                 runtime.binding().runtime_scope(),
                 runtime.binding().scope_generation().get(),
+                now,
             )
         };
         let mut change = DeadlineChange {
@@ -458,13 +459,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let result = self
             .root
-            .drain_spell_item_deadlines(&permit, self.character, self.holder, scope, generation)
+            .drain_spell_item_deadlines_with_next(
+                &permit,
+                self.character,
+                self.holder,
+                scope,
+                generation,
+            )
             .await;
+        if let Ok((_, Some(next_ms))) = &result {
+            let mut states = self.states.spell_states.lock().await;
+            states.next_item_deadline_pass_us = states.next_item_deadline_pass_us.min(
+                now.saturating_add(next_ms.saturating_mul(1000))
+                    .max(self.owner_now().get().saturating_add(1000)),
+            );
+        }
         let holder_unavailable = matches!(
             &result,
             Err(SpellItemError::Durability(error)) if error.is_holder_unavailable()
         );
-        if matches!(result, Ok(0)) || holder_unavailable {
+        if matches!(result, Ok((0, _))) || holder_unavailable {
             change.ground.0 = None;
             change.inventory = None;
         }

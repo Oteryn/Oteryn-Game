@@ -586,6 +586,9 @@ def materialize_item_tree(
     )
 
     extend_third_quarter_references(item_records, ROOT)
+    from w4_content import extend_corpses
+
+    extend_corpses(ROOT, item_records)
     from lower_global_item_admissions import apply_admissions as apply_global_admissions
 
     if unlowered_candidates is not None:
@@ -1114,6 +1117,9 @@ def convert_tree(stage) -> int:
     from spite_global_event_rule import apply as apply_spite_global_event_rule
 
     apply_spite_global_event_rule(profiles, ROOT)
+    from w4_content import bind_corpses
+
+    bind_corpses(ROOT, profiles)
     for key, profile in profiles.items():
         if key[0] == "Creature":
             profile["profile"]["details"].setdefault("reference_level", None)
@@ -1564,7 +1570,7 @@ def convert_tree(stage) -> int:
     service_records = [
         row for row in declarations["records"] if row.get("kind") == "Service"
     ]
-    if len(service_records) != 404:
+    if len(service_records) != 407:
         raise RuntimeError(f"SERVICE_SOURCE_COUNT_MISMATCH:{len(service_records)}")
 
     service_shards: dict[str, list[str]] = {}

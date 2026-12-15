@@ -230,6 +230,9 @@ def complete_world_project(
                 install_ctgap_creatures(repo_root, staging_root)
             install_authored_contacts(repo_root, staging_root)
             install_drift_watch(repo_root, staging_root)
+            from w4_content import install as install_w4
+
+            install_w4(repo_root, staging_root)
             sort_staged_definitions(repo_root, staging_root)
             refresh(repo_root, staging_root)
         authored_extent = source_cohort_extent(staging_root)
