@@ -191,11 +191,11 @@ fn rapid_respawn_excludes_a_world_change_boss_on_a_home_point() {
 #[test]
 fn rapid_respawn_qualified_homes_stack_and_exclude_specials() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_gameplay_content::content::daily_boost::DailyBoostSelection;
-    use oteryn_gameplay_content::content::native_gameplay::callback_native_policy_fixture_at;
+    use oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables;
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../content/spells.manifest.json");
-    let native = callback_native_policy_fixture_at(&manifest).map_err(|err| format!("{err:?}"))?;
+    let world = WorldId::decode(&uuid_v7(20)).map_err(|err| format!("{err:?}"))?;
+    let (controller, _) = activated_with_loot_tables(world, None);
+    let native = controller.active().and_then(|active| active.native_gameplay()).ok_or("active native policies")?;
     let schedule = Schedule::parse(r#"{"events":[{"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/02/2030","ingame":{"spawnrate":500}}]}"#).map_err(|err|format!("{err:?}"))?;
     let _clock = test_clock::set(schedule, 1_893_456_000);
     let rat = "canary:creature/rat";
