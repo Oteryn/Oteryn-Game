@@ -10,10 +10,10 @@ Codex review (owner rule, 2026-11-09; full text in `docs/agents/OWNER_FUNDED_AI_
 Codex review once on the candidate head before CI (its `-rv` review branch, owner
 2026-12-02), over the whole diff, also with the `heavy-tests` label for every content train PR
 and every PR with code in a risk class (owner 2026-11-25). Codex models (owner decision
-2026-12-15): every Codex run uses `gpt-6.3-astra`. Code writing and work sessions (packets, fix
-runs) run at effort low; a review runs at effort low for a simple PR and medium for a complex one
+2026-12-15): code writing and work sessions (packets, fix runs) use `gpt-6.2-sol` at effort
+high; a review uses `gpt-6.3-astra` at effort low for a simple PR and medium for a complex one
 (risk class, content train, diff above about 1500 lines), never high. Each session launches its
-tasks from its own chat with `codex-cloud.mjs submit --model gpt-6.3-astra --effort <low|medium>`,
+tasks from its own chat with `codex-cloud.mjs submit --model <model> --effort <effort>`,
 never `codex cloud exec`. All findings of the round are fixed in one push. Review repeats until it
 finds no real defect (owner 2026-12-02): every P0/P1 repair goes to the `-rv` branch and gets a
 delta-only review of that repair, round after round, until one finds no P0/P1. There is no cap
