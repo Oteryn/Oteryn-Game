@@ -176,24 +176,45 @@ fn connection(phase: Phase) -> &'static str {
     }
 }
 
-/// Process resident memory: `/proc` on Linux, the working set on Windows; other platforms
-/// leave the line out.
-fn resident_memory() -> Option<u64> {
+#[derive(Default)]
+pub(super) struct ResidentMemory {
     #[cfg(target_os = "linux")]
-    {
-        let status = std::fs::read_to_string("/proc/self/status").ok()?;
-        let line = status.lines().find(|line| line.starts_with("VmRSS:"))?;
-        let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-        Some(kib * 1024)
+    pending: Option<bevy_tasks::Task<Option<u64>>>,
+    #[cfg(target_os = "linux")]
+    cached: Option<u64>,
+}
+
+impl ResidentMemory {
+    /// Linux samples on the I/O pool and reuses the last result while a read is pending.
+    fn refresh(&mut self) -> Option<u64> {
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(task) = &mut self.pending {
+                let Some(sample) = bevy_tasks::futures::check_ready(task) else {
+                    return self.cached;
+                };
+                self.cached = sample;
+            }
+            self.pending = Some(bevy_tasks::IoTaskPool::get().spawn(async { linux_rss() }));
+            self.cached
+        }
+        #[cfg(windows)]
+        {
+            windows_working_set()
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            None
+        }
     }
-    #[cfg(windows)]
-    {
-        windows_working_set()
-    }
-    #[cfg(not(any(target_os = "linux", windows)))]
-    {
-        None
-    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_rss() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|line| line.starts_with("VmRSS:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib * 1024)
 }
 
 #[cfg(windows)]
@@ -240,6 +261,7 @@ pub(super) fn refresh(
     adapter: Option<Res<RenderAdapterInfo>>,
     last_crash: Res<super::LastCrash>,
     mut refreshed: Local<Option<Duration>>,
+    mut memory: Local<ResidentMemory>,
     mut text: ResMut<DiagnosticsText>,
 ) {
     let now = time.elapsed();
@@ -276,7 +298,7 @@ pub(super) fn refresh(
         }),
         ui_scale: scale.map_or(1., |scale| scale.0),
         adapter: adapter.clone(),
-        memory: resident_memory(),
+        memory: memory.refresh(),
         traffic: play.and_then(|play| play.link.traffic_bytes()),
         counters: crate::crash_report::log_counters(),
         log_level: owner.settings.preferences.diagnostics.level_name(),
