@@ -30,17 +30,9 @@ pub(super) fn upper_floor(at: MovementLocalPosition) -> bool {
 pub(super) struct Attempt {
     boss: ExactActorRef,
     battery: Battery,
-    pending: Option<Pending>,
     roster_clock: u64,
     miners: Vec<ExactActorRef>,
     souls: super::mimar_souls::Roster,
-}
-
-struct Pending {
-    cause: CommandRef,
-    target: ExactActorRef,
-    source: [u8; 16],
-    wire: Vec<u8>,
 }
 
 impl Attempt {
@@ -65,7 +57,6 @@ impl Attempt {
         Ok(Self {
             boss,
             battery: Battery::new([left, right]),
-            pending: None,
             roster_clock: now,
             miners: Vec::new(),
             souls: super::mimar_souls::Roster::new([first_soul, second_soul], now),
@@ -143,8 +134,7 @@ impl Attempt {
     }
 
     pub(super) fn tick(&mut self, runtime: &mut ChannelRuntimeV1, now: u64) {
-        if self.pending.is_none()
-            && self.battery.reset_due(now)
+        if self.battery.reset_due(now)
             && gates::protect(runtime, &[self.boss]).is_ok()
             && self
                 .battery
@@ -256,7 +246,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return reject(UseDisposition::TooFar);
         }
-        let read_attempt = |check: &mut dyn FnMut(&mut Attempt) -> Option<[u8; 16]>| {
+        let read_attempt = |check: &mut dyn FnMut(&mut Attempt) -> Option<()>| {
             let mut visits = self.states.quest_callbacks.encounters.lock().ok()?;
             let entry = visits
                 .returns
@@ -273,106 +263,100 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })?;
             check(entry.mimar.as_mut()?)
         };
-        let mut retry = false;
-        let existing = read_attempt(&mut |attempt| {
-            if let Some(pending) = &attempt.pending {
-                retry = true;
-                (pending.cause == cause && pending.target == cannon && pending.wire == wire)
-                    .then_some(pending.source)
-            } else {
-                None
-            }
-        });
-        if retry && existing.is_none() {
-            return reject(UseDisposition::StaleState);
-        }
-        let source = if let Some(item) = existing {
-            item
-        } else {
-            let inventory = self
-                .root
-                .read_item_use_inventory(self.character, self.holder, item_fence)
-                .await
-                .map_err(|_| ())?;
-            let definition = native
-                .item_index()
-                .and_then(|index| index.definition_ref("Item", CRYSTAL, "definition-r1"))
-                .ok_or(())?;
-            let wanted = inventory
-                .backpack
-                .iter()
-                .flat_map(|container| &container.entries)
-                .chain(inventory.nested.iter().map(|(_, entry)| entry))
-                .map(|entry| &entry.item)
-                .find(|item| {
-                    item.definition.production_key == CRYSTAL
-                        && match intent.target {
-                            UseTarget::Item(_) => {
-                                selected == Some(ItemKey::Instance(item.item_instance_id))
-                            }
-                            UseTarget::ItemByDefinition(candidate) => candidate == definition,
-                            _ => false,
+        let inventory = self
+            .root
+            .read_item_use_inventory(self.character, self.holder, item_fence)
+            .await
+            .map_err(|_| ())?;
+        let definition = native
+            .item_index()
+            .and_then(|index| index.definition_ref("Item", CRYSTAL, "definition-r1"))
+            .ok_or(())?;
+        let wanted = inventory
+            .backpack
+            .iter()
+            .flat_map(|container| &container.entries)
+            .chain(inventory.nested.iter().map(|(_, entry)| entry))
+            .map(|entry| &entry.item)
+            .find(|item| {
+                item.definition.production_key == CRYSTAL
+                    && match intent.target {
+                        UseTarget::Item(_) => {
+                            selected == Some(ItemKey::Instance(item.item_instance_id))
                         }
-                });
-            let Some(item) = wanted else { return Ok(None) };
-            let item = item.item_instance_id;
+                        UseTarget::ItemByDefinition(candidate) => candidate == definition,
+                        _ => false,
+                    }
+            })
+            .map(|item| item.item_instance_id);
+        // The runtime lock is held across the durable write, so no other load
+        // interleaves. A lost outcome keeps no in-memory state: its retry
+        // replays the command durably, or settles from the receipt when the
+        // last selected Crystal is already spent.
+        let recovered = wanted.is_none();
+        let result = if let Some(source) = wanted {
             if !self
                 .states
                 .player_trades
-                .physical(command.game_session_id, Some(item))
+                .physical(command.game_session_id, Some(source))
                 || read_attempt(&mut |attempt| {
                     attempt.tick(&mut runtime, self.owner_now().get());
-                    if attempt.pending.is_some()
-                        || !attempt.battery.can_load(cannon)
-                        || !runtime.contains_live_creature(attempt.boss)
-                    {
-                        return None;
-                    }
-                    attempt.pending = Some(Pending {
-                        cause,
-                        target: cannon,
-                        source: item,
-                        wire: wire.clone(),
-                    });
-                    Some(item)
+                    (attempt.battery.can_load(cannon)
+                        && runtime.contains_live_creature(attempt.boss))
+                    .then_some(())
                 })
                 .is_none()
             {
                 return reject(UseDisposition::Rejected);
             }
-            item
-        };
-        let result = self
-            .root
-            .charge_mimar_cannon(
-                ConsumeTransformFences {
-                    permit: &permit,
-                    recovery: self.character,
-                    node: self.holder,
-                    item: item_fence,
-                },
-                ConsumeTransformRequest {
-                    command: cause,
-                    source,
-                    target: None,
-                    intent: wire,
-                },
-                target,
-                native,
-                &NativeItemWeights(native).for_admission(self),
-            )
-            .await;
-        let result = match result {
-            Ok(Some(result)) => result,
-            Err(DurabilityError::CommitOutcomeUnknown) => return Err(()),
-            result => {
-                let _ = read_attempt(&mut |attempt| {
-                    attempt.pending = None;
-                    Some(source)
-                });
-                return result
-                    .map_err(|_| ())
-                    .and_then(|_| reject(UseDisposition::Rejected));
+            let result = self
+                .root
+                .charge_mimar_cannon(
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: item_fence,
+                    },
+                    ConsumeTransformRequest {
+                        command: cause,
+                        source,
+                        target: None,
+                        intent: wire,
+                    },
+                    target,
+                    native,
+                    &NativeItemWeights(native).for_admission(self),
+                )
+                .await;
+            match result {
+                Ok(Some(result)) => result,
+                Err(DurabilityError::CommitOutcomeUnknown) => return Err(()),
+                result => {
+                    return result
+                        .map_err(|_| ())
+                        .and_then(|_| reject(UseDisposition::Rejected));
+                }
+            }
+        } else {
+            match self
+                .root
+                .read_consume_transform_receipt(self.character, item_fence, cause, wire)
+                .await
+                .map_err(|_| ())?
+            {
+                Some(result)
+                    if result.effects.get("cannon")
+                        == Some(&serde_json::json!(target.identity))
+                        && result
+                            .effects
+                            .get("generation")
+                            .and_then(serde_json::Value::as_u64)
+                            == Some(target.generation) =>
+                {
+                    result
+                }
+                _ => return Ok(None),
             }
         };
         let mut fired = false;
@@ -383,10 +367,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()?;
                 fired = charge == Charge::Firing;
             }
-            attempt.pending = None;
-            Some(source)
+            Some(())
         });
-        if completed.is_none() {
+        // A settled receipt reports its durable spend even when the encounter moved on.
+        if completed.is_none() && !recovered {
             return Err(());
         }
         if fired {
