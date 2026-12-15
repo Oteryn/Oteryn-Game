@@ -2,6 +2,8 @@
 use super::*;
 
 pub(in crate::gameplay_transport::connection::serve) struct Outcome {
+    #[cfg(feature = "qualification-clock")]
+    pub(in crate::gameplay_transport::connection::serve) release: Option<tokio::time::Instant>,
     pub(in crate::gameplay_transport::connection::serve) dispatch: Dispatch,
     pub(in crate::gameplay_transport::connection::serve) second: bool,
     pub(in crate::gameplay_transport::connection::serve) lost: bool,
@@ -60,11 +62,14 @@ impl Queue {
                 }
             }
         }
-        let mut logout = std::pin::pin!(crate::gameplay_transport::logout::with_logout_command(
+        let logout = crate::gameplay_transport::logout::with_logout_command(
             ingress.admitted.continuity.connection_generation,
             command_id,
             authority.logout(*ingress.admitted),
-        ));
+        );
+        #[cfg(feature = "qualification-clock")]
+        let logout = step_clock_trace::observe_logout(logout);
+        let mut logout = std::pin::pin!(logout);
         let reply = loop {
             let reading = !lost && self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
             let next = {
@@ -99,7 +104,11 @@ impl Queue {
                 Err(Err(_)) => lost = true,
             }
         };
+        #[cfg(feature = "qualification-clock")]
+        let (reply, release) = reply;
         Outcome {
+            #[cfg(feature = "qualification-clock")]
+            release,
             dispatch: Dispatch::logout(reply, original),
             second,
             lost,

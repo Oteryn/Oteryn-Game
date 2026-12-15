@@ -443,7 +443,7 @@ Owner decision 2026-11-25; it replaces the older package and batch wording.
 - **A red unit leaves the train.** Fix it on its own branch and rebuild the
   train from the units left. A main-red fix goes outside the train.
 - **Test and review.** Label only the train `heavy-tests`. Its Codex review
-  runs at effort high despite the label (`oteryn-review` §5). When it is
+  runs on `gpt-6.3-astra` at effort medium despite the label (`oteryn-review` §5). When it is
   green, merge the units one by one, back to back (*Merge conditions*, 2).
   Then close the train. When merging the units changed a derived file (pin,
   registry, golden) beyond what the units carry, the units alone cannot

@@ -32,7 +32,8 @@ review is requested on a head, the head has:
   head, and a unit that lands only through the train PR gets no review of its own. A
   PR that merges on its own, a train unit merged through its own PR included,
   is reviewed on its candidate head before CI (§5);
-- the author's self-review at effort high (owner decision 2026-11-25): the
+- the author's self-review, at effort high for a Claude author (owner decision
+  2026-11-25) and at the packet effort (`gpt-6.3-astra` low) for a Codex worker: the
   whole diff against `docs/agents/review/CODEX-CHECKLIST.md` and, when it
   touches a subsystem, that subsystem's invariant file
   (`docs/architecture/subsystems/<id>.md`, consumers and guard tests
@@ -114,7 +115,7 @@ on the candidate's `-rv` branch (owner 2026-12-02, "review first, CI last").
 
 - When: once per PR, on the candidate head before CI (pushed to its `-rv`
   review branch, owner 2026-12-02), over the whole diff against the PR's base,
-  at effort high. Every content train PR and every PR with code in a risk
+  at the effort *How* names. Every content train PR and every PR with code in a risk
   class (`oteryn-coding`, *Risk classes*) gets this review even with the
   `heavy-tests` label (owner decision 2026-11-25); only a data-only
   `heavy-tests` PR keeps the automatic skip. Then delta reviews until clean (owner 2026-12-02): every
@@ -139,11 +140,15 @@ on the candidate's `-rv` branch (owner 2026-12-02, "review first, CI last").
   "not reviewed, no PC" is not an accepted result. A Codex lane never reviews its
   own code.
 - How: the review owner starts it from its own chat session in Codex Cloud,
-  read-only, model gpt-6.2-sol at reasoning effort high (owner decision
-  2026-11-25, calibration), never through the PC; the gpt-6.2-astra runs at effort high that the
-  run-selection table (`references/batch-review.md` §1) names run on the same head,
-  whose P0/P1 count only after a traced REAL verdict (§6). Never at effort
-  medium. A session without Codex Cloud hands the review to the
+  read-only, model `gpt-6.3-astra` only (owner decision 2026-12-15), at
+  reasoning effort `low` for a simple PR and `medium` for a complex one (risk
+  class, content train, diff above about 1500 lines) as the run-selection table
+  (`references/batch-review.md` §1) names, never `high`; every P0/P1 counts only
+  after a traced REAL verdict (§6). It launches with `node
+  .claude/skills/oteryn-waves/scripts/codex-cloud.mjs submit ... --model
+  gpt-6.3-astra --effort <low|medium>`, model and effort always explicit, after
+  `codex login --device-auth` in its own session; never `codex cloud exec`
+  (it cannot set model or effort) and never through the PC. A session without Codex Cloud hands the review to the
   coordinator; it never opens a PR just to post an `@codex review` comment,
   because the PR would start CI before approval. By default the round is one holistic run
   over the whole diff and the callers of what it changes, told to report
@@ -162,9 +167,8 @@ on the candidate's `-rv` branch (owner 2026-12-02, "review first, CI last").
   only the confirmed P0/P1, one per line as `P0|P1 path:line - problem -
   failure path`, to a file and hands
   them, with every instance the pattern sweep found, to one code-writing
-  Codex run, model gpt-6.2-sol (one run for the whole batch, never one per
-  finding), at reasoning effort `high` when a P0/P1 is in a risk class and
-  `medium` for any other fix (owner decision 2026-11-25), as one Codex Cloud
+  Codex run, model `gpt-6.3-astra` (one run for the whole batch, never one per
+  finding), at reasoning effort `low` (owner decision 2026-12-15), as one Codex Cloud
   packet with the same list, launched from the review owner's chat session
   (owner rule 2026-11-25: never through the PC); when another session holds
   the branch as its writer, the list goes to that writer instead. Per finding it writes a red test first, reports `NOT

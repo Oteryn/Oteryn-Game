@@ -74,8 +74,8 @@ mechanics.
    available: Node boot and the integration shards (`oteryn-dev`
    `references/local-checks.md`, *Jobs that only run after the merge*). Label the
    train `heavy-tests`; the train's Codex review follows the per-PR rule
-   (`oteryn-review`, *Independent review by Codex*) and runs at effort high
-   even with that label.
+   (`oteryn-review`, *Independent review by Codex*) and runs on
+   `gpt-6.3-astra` at effort medium even with that label.
 4. A red unit leaves the train: bisect by unit, fix the unit on its own
    branch, rebuild the train from the units left. A main-red fix goes outside
    the train. A unit that changes after the train tested it stops the

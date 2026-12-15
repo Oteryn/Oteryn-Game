@@ -1044,6 +1044,7 @@ if (( ${#NODE_CLOCK_FEATURES[@]} )); then
   fi
 fi
 fi # NODE_BOOT_REUSE_STACK == 0
+export NODE_BOOT_QUALIFICATION_LOG="$node_log"
 start_pg_sampler
 
 ops() { "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" "$@"; }

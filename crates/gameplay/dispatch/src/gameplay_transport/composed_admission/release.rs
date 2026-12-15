@@ -153,16 +153,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut attempt = 0;
         while retries_release(attempt, abandoned) {
             attempt = attempt.saturating_add(1);
-            let step = self
-                .release_attempt(
-                    &admitted,
-                    &store,
-                    release,
-                    &mut hold,
-                    &mut settled_death,
-                    &mut kills,
-                )
-                .await;
+            let step = Box::pin(self.release_attempt(
+                &admitted,
+                &store,
+                release,
+                &mut hold,
+                &mut settled_death,
+                &mut kills,
+            ))
+            .await;
             match step {
                 ReleaseAttempt::Done(result) => return result,
                 ReleaseAttempt::Retry(_) | ReleaseAttempt::Unknown => {
@@ -394,6 +393,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await;
         if ends_session(&outcome) {
+            #[cfg(feature = "qualification-clock")]
+            if matches!(release, TerminalRelease::Logout(_)) {
+                super::super::connection::step_clock_trace::record_logout_release();
+            }
             // PREM-1b (D476): the session is over, whether abandoned, mismatched or logged out;
             // its Premium pulls stop, as at grace expiry.
             self.release_premium(account, session);
