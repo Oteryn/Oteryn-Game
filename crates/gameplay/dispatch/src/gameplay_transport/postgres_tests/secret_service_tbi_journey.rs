@@ -670,6 +670,12 @@ async fn step_to(
         StepDirection, StepDisposition, decode_step_result, encode_step_intent,
     };
     let from = approach(owner, admitted, at).await?;
+    if at.x == 32772 && at.y == 31582 {
+        // Open the Hellgate mission door before testing its STEP trigger.
+        let payload = encode_use_intent(&target(owner, at, 5131)?).map_err(debug)?;
+        confirmed_use(owner, admitted, payload).await?;
+        position(owner, admitted, from).await?;
+    }
     let direction = match (
         i32::from(at.x) - i32::from(from.x),
         i32::from(at.y) - i32::from(from.y),
