@@ -2994,6 +2994,37 @@ mod tests {
                     ));
                     continue;
                 }
+                if id == 9042 {
+                    // The inventory grant source gives the magical torch the same
+                    // extra-slot claim as the Crystal lamp. This audit still holds its decay.
+                    assert_eq!(row["held"], "absolute_deadline_creation");
+                    let ok_claims = |key: &str| {
+                        native
+                            .equipment_policy(key, "definition-r1")
+                            .map(|policy| {
+                                policy
+                                    .claims()
+                                    .iter()
+                                    .filter_map(|(slot, claim)| {
+                                        claim.as_ref().ok().map(|claim| {
+                                            (
+                                                *slot,
+                                                claim.level,
+                                                claim.slots.clone(),
+                                                claim.groups.is_empty()
+                                                    && claim.vocations.is_empty(),
+                                            )
+                                        })
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default()
+                    };
+                    let torch = ok_claims(&key);
+                    assert_eq!(torch.len(), 1, "{key}");
+                    assert_eq!(torch, ok_claims("oteryn:item.tibia.i16094"), "{key}");
+                    continue;
+                }
                 assert!(
                     equipment.is_none_or(|policy| policy
                         .claims()
