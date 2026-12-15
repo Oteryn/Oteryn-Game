@@ -474,6 +474,18 @@ pub async fn assert_combat_equipment_authority(
     assert_current_equipment_in_transaction(tx, &recovery, node, fence, None, content_digest).await
 }
 
+/// Tile admission also needs the item relation. Fail fast while the combat lane is held.
+pub async fn lock_combat_equipment_tables(
+    tx: &mut Transaction<'_, Postgres>,
+) -> std::result::Result<(), DurabilityError> {
+    sqlx::query(
+        "LOCK TABLE game_character_equipment_state, game_item_instances IN ROW SHARE MODE NOWAIT",
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Compare the staged equipment and item revisions, retaining their locks through the
 /// caller's transaction. A concurrent owner is a retry and must never wait on a worn row
 /// while the caller holds the Channel. Custody writers advance the equipment revision.
@@ -488,13 +500,7 @@ pub async fn check_combat_equipment_revisions(
         }
         other => other,
     };
-    // A row's NOWAIT does not apply to its relation lock.
-    sqlx::query(
-        "LOCK TABLE game_character_equipment_state, game_item_instances IN ROW SHARE MODE NOWAIT",
-    )
-    .execute(&mut **tx)
-    .await
-    .map_err(retry_contention)?;
+    lock_combat_equipment_tables(tx).await?;
     let current: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM game_character_equipment_state
          WHERE character_id=encode($1,'hex')::uuid AND revision=$2::text::numeric FOR UPDATE NOWAIT",

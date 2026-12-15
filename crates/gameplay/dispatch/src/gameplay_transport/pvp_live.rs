@@ -389,6 +389,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         runtime.content_pin().server_artifact_digest(),
                     )
                     .await?;
+                    // Tile reads also join game_item_instances. Acquire both
+                    // relation locks without waiting before issuing those reads.
+                    character_equipment::lock_combat_equipment_tables(&mut tx)
+                        .await
+                        .map_err(PvpRefusal::Unavailable)?;
                     let facts = legal_player_at(
                         &mut tx, owner.root, &authority, runtime, states, room, objects, actor,
                         target, modes,

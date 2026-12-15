@@ -92,25 +92,43 @@ pub(super) async fn exercise(
             assert_eq!(owner.push_creature_now(peer, peer_session, push).await, CreaturePushDisposition::Moved);
             lock.rollback().await?;
         } else {
+            // Ground movement itself reads game_item_instances on staging. Check
+            // that relation separately, then race movement against only equipment.
             let (arrived, resume) = pause_equipment(EquipmentCheckpoint::Selection);
-            let move_while_locked = async {
+            let lock_items = async {
                 tokio::time::timeout(DEADLINE, arrived).await??;
                 let mut lock = h.pool.begin().await?;
                 sqlx::query("LOCK TABLE game_item_instances IN ACCESS EXCLUSIVE MODE")
                     .execute(&mut *lock).await?;
                 resume.send(()).map_err(|_| "attack dropped the checkpoint")?;
-                let moved = tokio::time::timeout(
-                    Duration::from_millis(250),
-                    owner.push_creature_now(peer, peer_session, push),
-                )
-                .await?;
-                assert_eq!(moved, CreaturePushDisposition::Moved);
+                Ok::<_, Box<dyn std::error::Error>>(lock)
+            };
+            let (selection, lock) = tokio::time::timeout(DEADLINE, async {
+                tokio::try_join!(async { Ok(select().await) }, lock_items)
+            }).await??;
+            assert!(matches!(selection, Err(oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Busy)));
+            lock.rollback().await?;
+            let (arrived, resume) = pause_equipment(EquipmentCheckpoint::Selection);
+            let move_while_locked = async {
+                tokio::time::timeout(DEADLINE, arrived).await??;
+                let mut lock = h.pool.begin().await?;
+                sqlx::query("LOCK TABLE game_character_equipment_state IN ACCESS EXCLUSIVE MODE")
+                    .execute(&mut *lock).await?;
+                resume.send(()).map_err(|_| "attack dropped the checkpoint")?;
                 Ok::<_, Box<dyn std::error::Error>>(lock)
             };
             let (selection, lock) = tokio::time::timeout(DEADLINE, async {
                 tokio::try_join!(async { Ok(select().await) }, move_while_locked)
             }).await??;
             assert!(matches!(selection, Err(oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Busy)));
+            // The push resumes a detached lane read. Start it after the
+            // competing selection returns Busy, with the SQL lock still held.
+            let moved = tokio::time::timeout(
+                Duration::from_millis(250),
+                owner.push_creature_now(peer, peer_session, push),
+            )
+            .await?;
+            assert_eq!(moved, CreaturePushDisposition::Moved);
             lock.rollback().await?;
         }
         assert_eq!(select().await.map_err(debug)?, AttackIntentDisposition::Ok);
