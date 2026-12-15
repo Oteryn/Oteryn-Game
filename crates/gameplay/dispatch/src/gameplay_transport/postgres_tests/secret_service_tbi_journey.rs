@@ -408,7 +408,7 @@ async fn exercise(
     let terminal = terminal.ok_or("terminal Chester hand-in")?;
     // Every wire_conversation replays its last command. This new connection
     // offers a fresh command after the reward has already been committed.
-    let (refusal, _, _) = super::qengine_rewards_fixtures::wire_conversation_with_prefix_refusal(
+    let (reply, _, _) = super::qengine_rewards_fixtures::wire_conversation_with_prefix_refusal(
         owner,
         admitted,
         chester,
@@ -418,7 +418,9 @@ async fn exercise(
         Some(1), // The completed mission no longer offers a confirmation topic.
     )
     .await?;
-    assert_eq!(refusal, NpcIntentDisposition::Rejected);
+    // With no confirmation topic, "yes" is ordinary NPC speech. It must not
+    // consume another item, issue a package, or record a second completion.
+    assert_eq!(reply, NpcIntentDisposition::Ok);
     assert_progress(owner, admitted, h, phase, &held).await?;
     let completions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
