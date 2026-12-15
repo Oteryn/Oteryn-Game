@@ -1123,13 +1123,30 @@ where
     {
         if ready == Some(false) || woken || store_prewrite_command(command.command_type) {
             drop(input_permit.take());
-            let dispatch = wake_exit::resolve(
-                &session.admitted,
-                command,
-                crate::gameplay_transport::current_write(),
-                false,
-                session.item_view.as_mut(),
-            )?;
+            // A deferred exercise stop has not dispatched the command. Return its
+            // normal typed refusal without running any post-dispatch effects.
+            let dispatch = match (ready, command.command_type) {
+                (
+                    Some(false),
+                    oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                ) => Dispatch::Spell(SpellCastOutcome::rejected()),
+                (
+                    Some(false),
+                    oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+                    | oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+                ) => Dispatch::ItemMove(
+                    oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+                    Vec::new(),
+                    None,
+                ),
+                _ => wake_exit::resolve(
+                    &session.admitted,
+                    command,
+                    crate::gameplay_transport::current_write(),
+                    false,
+                    session.item_view.as_mut(),
+                )?,
+            };
             return finish_unavailable(stream, authority, session, command, dispatch).await;
         }
         return Err(ServeEnd::ControlLost("training_activity_unavailable"));
