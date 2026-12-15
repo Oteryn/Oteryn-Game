@@ -146,7 +146,7 @@ class CorpseQualification(unittest.TestCase):
         for number in self.plan.roots:
             key = f"oteryn:item.tibia.i{number}"
             policy = self.plan.records[key]["semantics"]["container"]
-            if number in (4991, 4992, 4993):
+            if number in (4991, 4992, 4993, corpse.COLLECTOR_BODY):
                 self.assertEqual(policy, corpse.grizzly.source.NA, key)
                 expected = None
             else:
@@ -210,6 +210,7 @@ class CorpseQualification(unittest.TestCase):
             7763,
             8109,
             8909,
+            9695,
             11675,
             16197,
             17425,
@@ -856,6 +857,9 @@ class SelectionBounds(unittest.TestCase):
             (root / corpse.REQUIREMENTS).write_text(
                 json.dumps({"schema": 1, "objectives": [], "sources": []})
             )
+            for carried in corpse.CARRIED_CORPSE_PROGRAMMES:
+                (root / carried).parent.mkdir(parents=True, exist_ok=True)
+                (root / carried).write_text(json.dumps({"schema": 1, "callbacks": []}))
             objectives = {
                 "schema": 1,
                 "objectives": [
