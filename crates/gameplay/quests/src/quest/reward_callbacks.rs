@@ -49,6 +49,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 pub const PROVENANCE: &str = "crystal-9f5a72c-quest-rewards-v1";
+pub const GNOMADNESS_RIPPTOR: &str = "oteryn:quest-reward/gnomadness-ripptor";
 
 /// Typed NPC hand-ins (callback, item, count, fluid subtype), each the exact
 /// `player:removeItem(item, count, subType)` of Crystal 201189f8.
@@ -954,6 +955,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/ripptor.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
     SHADOWS_OF_YALAHAR,
@@ -1863,6 +1865,15 @@ fn validate_document_with_capacity(
         }
     }
     for c in &document.callbacks {
+        if c.key == GNOMADNESS_RIPPTOR
+            && (c.npc != "oteryn:npc.gnomadness"
+                || c.mount.as_deref() != Some("oteryn:content.mount.noxious_ripptor")
+                || c.carried_item.is_some()
+                || !c.take.is_empty()
+                || c.fee.is_some())
+        {
+            return Err(format!("invalid hazard reward {}", c.key));
+        }
         if c.mount.as_ref().is_some_and(|mount| {
             !slug(mount, "oteryn:content.mount.", b"_", 160)
                 || c.repeatable
@@ -1874,7 +1885,7 @@ fn validate_document_with_capacity(
                 || if c.carried_item.is_some() {
                     !c.retains_carried_source() || c.requires_completed_quests.is_empty()
                 } else {
-                    c.take.is_empty()
+                    c.take.is_empty() && c.key != GNOMADNESS_RIPPTOR
                 }
                 || c.cosmetic_targets().next().is_some()
                 || c.give.is_some()
@@ -3578,6 +3589,21 @@ pub fn primary_transition(callback: &RewardCallback) -> Result<QuestTransition, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gnomadness_offers_ripptor_without_item_payment() -> Result<(), String> {
+        let rows = super::load()?;
+        let reward = rows
+            .iter()
+            .find(|row| row.key == "oteryn:quest-reward/gnomadness-ripptor")
+            .ok_or("missing Ripptor reward")?;
+        assert_eq!(
+            reward.mount.as_deref(),
+            Some("oteryn:content.mount.noxious_ripptor")
+        );
+        assert!(reward.take.is_empty());
+        Ok(())
+    }
+
     #[test]
     fn reviewed_quest_saves_resume_after_content_corrections() -> Result<(), String> {
         let loaded = super::super::loader::load_embedded_quest_state("content-1")
