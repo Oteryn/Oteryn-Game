@@ -348,25 +348,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Ok(outcome(UseDisposition::Rejected));
             }
-            if let Some(target) = ground_source {
-                let Some(room) = self.rooms().gate_ground_item_action() else {
-                    return Ok(outcome(UseDisposition::NotPossible));
-                };
-                match crate::durability::consume_transform::GroundActionContext::from_native_owner(
-                    room,
-                    &runtime,
-                    actor,
-                    command.game_session_id,
-                    target,
-                ) {
-                    Ok(context) => Some(context),
-                    Err("ground action source is not adjacent in current scope") => {
-                        return Ok(outcome(UseDisposition::TooFar));
-                    }
-                    Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+            let room = self.rooms().gate_ground_item_action();
+            if ground_source.is_some() && room.is_none() {
+                return Ok(outcome(UseDisposition::NotPossible));
+            }
+            let revision = self
+                .bundle_map()
+                .map(|map| crate::map::overlay::map_revision(map.overlay.base()));
+            match crate::durability::consume_transform::DispenserActionContext::from_native_owner(
+                room,
+                &runtime,
+                actor,
+                command.game_session_id,
+                ground_source,
+                revision.as_deref(),
+            ) {
+                Ok(context) => context,
+                Err("ground action source is not adjacent in current scope") => {
+                    return Ok(outcome(UseDisposition::TooFar));
                 }
-            } else {
-                None
+                Err(_) => return Ok(outcome(UseDisposition::Rejected)),
             }
         };
         request.source = flask;
@@ -377,36 +378,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request.intent.clone(),
             )),
         );
-        let _ground_change = super::super::loop_move::GroundChange(
-            ground_context.as_ref().map(|_| &self.states.loop_ground),
-        );
-        let receipt = if let Some(context) = &ground_context {
-            self.root
-                .consume_dispenser_on_ground(
-                    &permit,
-                    self.character,
-                    self.holder,
-                    fence,
-                    request,
-                    native,
-                    &weights,
-                    context,
-                )
-                .await
-        } else {
-            self.root
-                .consume_transform_detailed(
-                    &permit,
-                    self.character,
-                    self.holder,
-                    fence,
-                    request,
-                    native,
-                    &weights,
-                    false,
-                )
-                .await
-        };
+        let _ground_change = super::super::loop_move::GroundChange(Some(&self.states.loop_ground));
+        let receipt = self
+            .root
+            .consume_dispenser(
+                &permit,
+                self.character,
+                self.holder,
+                fence,
+                request,
+                native,
+                &weights,
+                &ground_context,
+            )
+            .await;
         if receipt.as_ref().is_ok_and(Option::is_none) && owns_receipt {
             self.mark_use_receipt(command, None);
         }
