@@ -514,7 +514,8 @@ fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
     let mut sums = HashMap::<_, (u128, u128)>::new();
     for service in model.services().values() {
         for offer in &service.offers {
-            if offer.direction != BuyFromPlayer || offer.unit_price == 0 || offer.currency.is_some() {
+            if offer.direction != BuyFromPlayer || offer.unit_price == 0 || offer.currency.is_some()
+            {
                 continue;
             }
             let (sum, samples) = sums

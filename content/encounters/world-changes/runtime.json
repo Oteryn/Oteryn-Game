@@ -2,6 +2,14 @@
   "schema": 1,
   "changes": [
     {
+      "key": "bored",
+      "schedule": {"kind": "at_reset", "chance_permille": 82},
+      "sources": [
+        "docs/architecture/reviews/OTERYN_GAME_EVENTS_WORLD1_DECISION_2026-10-15.md#W15",
+        "https://tibia.fandom.com/index.php?curid=76211&oldid=1135336"
+      ]
+    },
+    {
       "key": "fury_gates",
       "schedule": {"kind": "native_daily", "change": "fury_gates"},
       "sources": ["oteryn:production/crates/gameplay/world-change/src/daily.rs#fury_gates"]
