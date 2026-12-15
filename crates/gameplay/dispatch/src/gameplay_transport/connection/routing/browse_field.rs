@@ -24,6 +24,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     };
     let now = tokio::time::Instant::now();
     let mut window = view.continuity().view_commands;
+    let before = views.containers();
     let plan = if window.admit(now) {
         decode_browse_field_intent(command.payload)
             .ok()
@@ -62,5 +63,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     };
     view.admit_view_command(now);
     admitted.continuity.item_view = view.continuity();
+    if matches!(dispatch, Some(Dispatch::ContainerView(_, Some(_)))) {
+        super::super::super::container_view::refresh::notify_removed_sources(
+            authority, *admitted, before, views,
+        )?;
+    }
     dispatch
 }

@@ -38,7 +38,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         let refreshed = super::super::container_view::refresh::refresh(
             authority,
             actor,
-            admitted.item_fence,
+            Some(*admitted),
             views,
             view,
         )
