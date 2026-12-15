@@ -250,10 +250,14 @@ pub(super) async fn source_peer(mut peer: DuplexStream) -> Result<(), ScopeError
         let frame = oteryn_session::read_frame(&mut peer).await?;
         let envelope = wire::decode_wire_envelope(&frame)?;
         let command = envelope.client_command(1)?;
-        let expected_binding = if stage == 2 { id(1) } else { id(10) };
+        let expected_binding = id(10);
         assert_eq!(
             envelope.client_command_session_id()?,
-            Some(expected_binding.as_slice())
+            if stage == 2 {
+                None
+            } else {
+                Some(expected_binding.as_slice())
+            }
         );
         assert_eq!(
             (command.command_id, command.command_type),
