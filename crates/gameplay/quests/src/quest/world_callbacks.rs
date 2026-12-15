@@ -1025,6 +1025,9 @@ fn load_callback_documents(
     counterpart_entries: &[(&str, &str)],
 ) -> Result<Vec<Callback>, String> {
     let mut callbacks = parse(EMBEDDED)?;
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/n4-yalahar-mechanisms.json"
+    ))?);
     callbacks.extend(parse(INQUISITION_WARDS)?);
     callbacks.extend(parse(
         &serde_json::json!({"schema":1,"callbacks":[court_warlock::callback()?]}).to_string(),

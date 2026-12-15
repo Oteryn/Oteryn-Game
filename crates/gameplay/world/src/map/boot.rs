@@ -469,6 +469,7 @@ impl CheckedBundle {
                 facts,
                 floors,
                 spell_tiles,
+                herald_rune_fields: Default::default(),
             }
             .bind_phase_owner()?,
             base: self.base,
@@ -965,9 +966,28 @@ pub struct BundleMap {
     pub floors: FloorTable,
     /// The spell tile facts of the bundle (BUNDLE-TILES-1).
     pub spell_tiles: Arc<BundleSpellTiles>,
+    herald_rune_fields: std::sync::RwLock<BTreeSet<TilePos>>,
 }
 
 impl BundleMap {
+    /// The current Instance's spell lane replaces this with qualified durable Ground.
+    pub fn replace_herald_rune_fields(
+        &self,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        fields: BTreeSet<TilePos>,
+    ) -> bool {
+        if self.overlay.runtime_scope() != scope
+            || !matches!(scope, crate::foundation::RuntimeScopeRefV1::Instance { .. })
+        {
+            return false;
+        }
+        let Ok(mut current) = self.herald_rune_fields.write() else {
+            return false;
+        };
+        *current = fields;
+        true
+    }
+
     fn bind_phase_owner(self) -> Result<Arc<Self>, BootRefusal> {
         let map = Arc::new(self);
         if !map
@@ -1114,6 +1134,22 @@ impl crate::content::native_cell_lookup::BundleCollisionLookup for BundleCollisi
     ) -> Result<CollisionClass, StaticCellEngineError> {
         self.lookup(scope, cell)
     }
+    fn herald_fire_field(&self, instance: [u8; 16], cell: LogicalCell) -> Option<bool> {
+        if !matches!(self.map.overlay.runtime_scope(),
+            crate::foundation::RuntimeScopeRefV1::Instance { instance_id, .. } if instance_id == instance)
+        {
+            return None;
+        }
+        let pos = crate::content::bundle_spell_tiles::tile_pos(cell)?;
+        let tile = super::view::compose_tile(&self.map.overlay, &self.map.facts, pos).ok()??;
+        Some(
+            tile.entries
+                .iter()
+                .any(|entry| matches!(entry.facts.appearance_id, 2118..=2120))
+                || self.map.herald_rune_fields.read().ok()?.contains(&pos),
+        )
+    }
+
     fn house_tiles_present(
         &self,
         scope: &EngineeringStaticCellScope,
@@ -1197,6 +1233,7 @@ impl BundleCollisionData {
                 None => self.map.floors.activity_region(bounds),
             },
             spell_tiles,
+            herald_rune_fields: Default::default(),
         }
         .bind_phase_owner()
         .ok()?;
@@ -1275,6 +1312,7 @@ impl BundleCollisionIndexExt for BundleCollisionIndex {
             facts: source.map.facts.activity_copy(bounds),
             floors: source.map.floors.clone(),
             spell_tiles: Arc::new(source.map.spell_tiles.fork_without_phases()),
+            herald_rune_fields: Default::default(),
         }
         .bind_phase_owner()
         .ok()?;

@@ -60,11 +60,13 @@ pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
     intent: UseIntent,
     view: Option<&SessionItemView>,
 ) -> Option<Result<UseOutcome, DurabilityError>> {
-    let UseTarget::Item(source_handle) = intent.target else {
-        return None;
-    };
-    let source_key @ ItemKey::Instance(source) = view?.resolve(source_handle)? else {
-        return None;
+    let source_key = match intent.target {
+        UseTarget::Item(handle) => match view?.resolve(handle)? {
+            ItemKey::Instance(id) => wooden_bars::Source::Instance(id),
+            _ => return None,
+        },
+        UseTarget::ItemByDefinition(reference) => wooden_bars::Source::Definition(reference),
+        _ => return None,
     };
     let target = match intent.use_with_map_item? {
         MapUseTarget::Object(target) => {
@@ -88,6 +90,9 @@ pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
             ItemKey::Instance(instance) => instance,
             _ => return None,
         },
+    };
+    let wooden_bars::Source::Instance(source) = source_key else {
+        return None;
     };
     let mut candidate = authority
         .observe_house_destroy(actor, command, source, target)

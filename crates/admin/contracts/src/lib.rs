@@ -12,6 +12,9 @@ mod effect;
 mod envelope;
 #[cfg(test)]
 mod gpo2_tests;
+mod gpo_8;
+#[cfg(test)]
+mod gpo_8_tests;
 mod gpo_9;
 #[cfg(test)]
 mod gpo_9_tests;
@@ -30,7 +33,9 @@ mod placement;
 #[cfg(test)]
 mod restore_lifecycle_tests;
 mod schema;
+mod world_maintenance;
 pub use activity::*;
+pub use world_maintenance::*;
 mod sql_read;
 mod staff_rename;
 mod wire_versions;
@@ -45,6 +50,7 @@ pub use character_rescue::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub use effect::*;
 pub use envelope::*;
+pub use gpo_8::{OutfitCorrectionParams, OutfitCorrectionResult, OutfitDisplayLook};
 pub use gpo_9::*;
 pub use guild_disband::*;
 pub use guild_moderation::*;

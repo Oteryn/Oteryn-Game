@@ -523,8 +523,7 @@ fn scenario_with_lost_ack(
                                 definition,
                                 target,
                                 operation: crate::durability::item_timed_runtime::TimedOperation::Use {
-                                    elapsed_ms: 0,
-                                },
+                                    elapsed_ms: 0, ..Default::default() },
                                 occurred_at_unix_ms: 1,
                             },
                             1,

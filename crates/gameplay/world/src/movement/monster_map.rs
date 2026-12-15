@@ -33,6 +33,7 @@ use crate::durability::spell_item_transaction::{
     read_creature_empty_tiles_in_transaction, read_creature_field_positions_in_transaction,
     read_creature_scope_tile_in_transaction,
 };
+use crate::foundation::carrier::VisibleRuntimeActor;
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::world_runtime::LocalObjectRuntime;
 use std::collections::{BTreeMap, BTreeSet};
@@ -651,6 +652,59 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                 .protection_zone,
         )
     }
+    /// Mark candidates in census order. Residual conditions and retained entries
+    /// still need a tile read after movement, replacement, or field removal.
+    pub async fn creature_field_candidates(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        creatures: &[VisibleRuntimeActor],
+    ) -> Result<Vec<bool>, SpellItemError> {
+        if creatures.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !self.view.matches(runtime)
+            || self.authority.runtime_scope() != runtime.binding().runtime_scope()
+            || self.authority.generation() != runtime.binding().scope_generation().get()
+            || self.content.source_digest() != runtime.content_pin().server_artifact_digest()
+        {
+            return Err(SpellItemError::Rejected("current Monster Map authority"));
+        }
+        crate::native_world_read::qualified_static_owner(self.room, runtime, self.objects)
+            .map_err(|_| SpellItemError::Rejected("current Monster Map field scope"))?;
+        // Both keys can enter the canonical item-policy lookup. A broad key match
+        // leaves revision, provenance, and top-of-stack choice with the tile reader.
+        let field_keys = self
+            .content
+            .item_profiles()
+            .filter(|record| record.attributes.field_condition.is_some())
+            .flat_map(|record| {
+                [
+                    record.authoring.item.key.as_str(),
+                    record.production_definition.production_key.as_str(),
+                ]
+            })
+            .collect::<Vec<_>>();
+        let Some(positions) =
+            read_creature_field_positions_in_transaction(self.tx, self.authority, &field_keys)
+                .await?
+        else {
+            return Ok(vec![true; creatures.len()]);
+        };
+        let positions: BTreeSet<Vec<u8>> = positions.into_iter().collect();
+        Ok(creatures
+            .iter()
+            .map(|visible| {
+                let at = visible.position;
+                let mut address = [0; 10];
+                address[..4].copy_from_slice(&at.x.to_be_bytes());
+                address[4..8].copy_from_slice(&at.y.to_be_bytes());
+                address[8..].copy_from_slice(&at.floor.to_be_bytes());
+                positions.contains(address.as_slice())
+                    || runtime.has_creature_periodic_state(visible.actor)
+            })
+            .collect())
+    }
+
     async fn ground_scope_empty(&mut self) -> Result<bool, SpellItemError> {
         if let Some(empty) = self.ground_scope_empty {
             return Ok(empty);
@@ -1235,7 +1289,7 @@ impl oteryn_gameplay_entities::SpellRelocationProof for SourcePlayerRelocation {
 
 // Crystal creature_functions.cpp:897-909: default teleport uses x priority,
 // then y, and otherwise north. These are actual committed pose facts.
-fn source_teleport_facing(
+pub(crate) fn source_teleport_facing(
     from: MovementLocalPosition,
     to: MovementLocalPosition,
 ) -> crate::foundation::MovementFacing {

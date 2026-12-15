@@ -318,6 +318,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                                 | Operation::HouseReset
                                 | Operation::HouseTransfer
                                 | Operation::MarketOfferCancel
+                                | Operation::WorldMaintenanceControl
                                 | Operation::PlayerGmGrant
                                 | Operation::PlayerStatsSet
                         ) || self.config.environment_trust.is_some())
@@ -858,7 +859,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<Response, FinishError> {
         let metadata = oteryn_admin_contracts::adm_g10::result_metadata(&receipt.result)
             .map(|(event, revision)| (event.to_owned(), revision.to_owned()));
-        let result = (!request.dry_run || op.is_item_correction()).then(|| receipt.result.into());
+        let result = (!request.dry_run
+            || op.is_item_correction()
+            || op == Operation::WorldMaintenanceControl)
+            .then(|| receipt.result.into());
         let mut response = self.response(request, Ok(result))?;
         response.request_id = receipt.request_id;
         response.game_ledger_id = Some(receipt.ledger_id);

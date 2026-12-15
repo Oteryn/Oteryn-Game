@@ -3846,6 +3846,7 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
             BootErrorKind::DatabaseUnavailable,
         );
     }
+    crate::durability::report_holder_tag_summary();
     watcher.abort();
     drop(npc_catalogue);
     result
@@ -5168,6 +5169,7 @@ async fn boot_and_serve(
         premium_only: config.scope.premium_only,
         required_capabilities: required_capabilities.clone(),
         runtime: &runtime,
+        revision_sequencer: Default::default(),
         movement_cells: &movement_cells,
         door: &door,
         chest: &chest,

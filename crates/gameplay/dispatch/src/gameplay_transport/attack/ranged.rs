@@ -1676,6 +1676,7 @@ mod tests {
             .map_err(|e| format!("{e:?}"))?
             .state;
         let item = |slot, production_key: &str| EquippedItem {
+            wear: None,
             tier: 0,
             slot,
             item_instance_id: [slot; 16],

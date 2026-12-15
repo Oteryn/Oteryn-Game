@@ -504,6 +504,7 @@ fn diamond_arrow_takes_a_scripted_swing_below_and_at_level_150() {
         crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
     let content = controller.active().unwrap().native_gameplay().unwrap();
     let item = |slot, id| EquippedItem {
+        wear: None,
         tier: 0,
         slot,
         item_instance_id: [slot; 16],

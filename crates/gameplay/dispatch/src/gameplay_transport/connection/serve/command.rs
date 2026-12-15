@@ -399,6 +399,13 @@ async fn begin_command(
             };
             Err(ServeEnd::Closed(error))
         }
+        Ok(crate::gameplay_transport::session_ingress::CommandAction::ReplayControl(frame)) => {
+            write_frame(stream, &frame)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
+            session.map_resync_pending = true;
+            Ok(false)
+        }
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame, binding)) => {
             session.admitted.continuity.server_sequence = session.sequence;
             let result = Box::pin(outbound::replay(
@@ -663,6 +670,30 @@ where
                 Ok(()) => return Ok(()),
                 Err(error) => return Err(close(stream, session.admitted, error).await),
             }
+        }
+        Ok(envelope) if envelope.message_type() == MessageType::ResyncRequest => {
+            let last_applied = match envelope.resync_request(session.generation) {
+                Ok(last_applied) => last_applied,
+                Err(error) => return Err(close(stream, session.admitted, error).await),
+            };
+            if last_applied > session.sequence {
+                return Err(close(
+                    stream,
+                    session.admitted,
+                    FoundationProtocolError::MalformedEnvelope,
+                )
+                .await);
+            }
+            if !session.map_resync_pending {
+                // A retransmitted request has no command or publication effects.
+                return Ok(());
+            }
+            return tokio::time::timeout(
+                session.policy.interval,
+                super::refresh::resync_map(stream, authority, session),
+            )
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
         }
         Ok(envelope) if envelope.message_type() != MessageType::ClientCommand => {
             return Err(close(
@@ -1588,6 +1619,29 @@ where
         if !matches!(publication, Ok(Some(()))) {
             return Err(ServeEnd::Disconnected);
         }
+    }
+    if matches!(&dispatch,Dispatch::Use(result) if result.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::StaleState)
+        && session.world_map.is_some()
+        && decode_use_intent_target(session.selected_capabilities.as_slice(), command.payload)
+            .is_ok_and(|intent| intent.use_with_map_item.is_some())
+    {
+        let frame = crate::gameplay_transport::session_ingress::encode_map_resync(
+            session.generation,
+            command.command_id,
+        )
+        .map_err(|_| ServeEnd::Disconnected)?;
+        session
+            .commands
+            .terminalize_map_resync(command.command_id, &frame, session.sequence, || {
+                authority
+                    .player_trade_terminalized(session.admitted.game_session_id, command.command_id)
+            })
+            .ok_or(ServeEnd::Disconnected)?;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+        session.map_resync_pending = true;
+        return Ok(());
     }
     let cast_revision = match &dispatch {
         Dispatch::Spell(cast) | Dispatch::ParameterSpell(cast, _) => {

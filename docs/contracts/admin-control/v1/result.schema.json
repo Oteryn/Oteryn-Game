@@ -1750,6 +1750,9 @@
         "ADM_TARGET_NOT_FOUND",
         "ADM_TARGET_UNAVAILABLE",
         "ADM_UNKNOWN_OPERATION",
+        "APPEARANCE_COMBINATION_INVALID",
+        "APPEARANCE_NOT_REVERSIBLE",
+        "APPEARANCE_STATE_BUSY",
         "AUDIENCE_NOT_ALLOWED",
         "BROADCAST_EXPIRED",
         "BROADCAST_RATE_LIMITED",
@@ -1759,12 +1762,14 @@
         "CHAR_CMD_NAME_UNAVAILABLE",
         "CHAR_CMD_OWNER_MISMATCH",
         "CHAR_CMD_STALE_PRECONDITION",
+        "COSMETIC_NOT_ENTITLED",
         "CURSOR_STALE",
         "DELETION_SCHEDULE_SUPERSEDED",
         "DELETION_STATUS_UNAVAILABLE",
         "EVENT_FAMILY_DENIED",
         "EVIDENCE_CUT_INCOMPLETE",
         "MESSAGE_INVALID",
+        "OUTFIT_UNKNOWN",
         "SCOPE_DENIED",
         "SESSION_GENERATION_MISMATCH",
         "SESSION_NOT_ACTIVE",
@@ -2957,6 +2962,218 @@
         "lines"
       ]
     },
+    "MaintenanceAction": {
+      "type": "string",
+      "enum": [
+        "ENTER_MAINTENANCE",
+        "EXIT_MAINTENANCE",
+        "DRAIN",
+        "RESTART"
+      ]
+    },
+    "MaintenanceChannel": {
+      "type": "object",
+      "properties": {
+        "active_sessions": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "admission_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "admission_state": {
+          "$ref": "#/$defs/WorldState"
+        },
+        "channel_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "reconnecting_sessions": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "registration_revision": {
+          "type": "string"
+        },
+        "runtime_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope_ownership_generation": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "channel_id",
+        "node_id",
+        "registration_revision",
+        "scope_ownership_generation",
+        "admission_state",
+        "ready",
+        "active_sessions",
+        "reconnecting_sessions"
+      ]
+    },
+    "MaintenancePlan": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/MaintenanceAction"
+        },
+        "build_revision": {
+          "type": "string"
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MaintenanceChannel"
+          }
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MaintenanceStage"
+          }
+        },
+        "window": {
+          "$ref": "#/$defs/MaintenanceWindow"
+        },
+        "world_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "window",
+        "world_id",
+        "node_id",
+        "build_revision",
+        "channels",
+        "stages"
+      ]
+    },
+    "MaintenanceResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "preview"
+            },
+            "plan": {
+              "$ref": "#/$defs/MaintenancePlan"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "plan"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "admitted"
+            },
+            "maintenance_job_id": {
+              "type": "string"
+            },
+            "node_id": {
+              "type": "string"
+            },
+            "plan_digest": {
+              "type": "string"
+            },
+            "window": {
+              "$ref": "#/$defs/MaintenanceWindow"
+            },
+            "world_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "maintenance_job_id",
+            "plan_digest",
+            "world_id",
+            "node_id",
+            "window"
+          ]
+        }
+      ]
+    },
+    "MaintenanceStage": {
+      "type": "object",
+      "properties": {
+        "deadline_unix_us": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/$defs/MaintenanceStageKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "permission",
+        "deadline_unix_us"
+      ]
+    },
+    "MaintenanceStageKind": {
+      "type": "string",
+      "enum": [
+        "close_admission",
+        "open_admission",
+        "drain",
+        "save",
+        "restart",
+        "verify_readiness"
+      ]
+    },
+    "MaintenanceWindow": {
+      "type": "object",
+      "properties": {
+        "ends_at_unix_us": {
+          "type": "string"
+        },
+        "starts_at_unix_us": {
+          "type": "string"
+        },
+        "window_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "window_id",
+        "starts_at_unix_us",
+        "ends_at_unix_us"
+      ]
+    },
     "MarketCancelResult": {
       "oneOf": [
         {
@@ -3735,6 +3952,9 @@
           "$ref": "#/$defs/LogsResult"
         },
         {
+          "$ref": "#/$defs/MaintenanceResult"
+        },
+        {
           "$ref": "#/$defs/MarketCancelResult"
         },
         {
@@ -3763,6 +3983,9 @@
         },
         {
           "$ref": "#/$defs/NotationResult"
+        },
+        {
+          "$ref": "#/$defs/OutfitCorrectionResult"
         },
         {
           "$ref": "#/$defs/Overview"
@@ -3818,6 +4041,67 @@
         {
           "$ref": "#/$defs/WorldStateResult"
         }
+      ]
+    },
+    "OutfitCorrectionResult": {
+      "type": "object",
+      "properties": {
+        "appearance_revision": {
+          "type": "string"
+        },
+        "character_revision": {
+          "type": "string"
+        },
+        "display_look": {
+          "$ref": "#/$defs/OutfitDisplayLook"
+        },
+        "projection_revision": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "display_look",
+        "appearance_revision",
+        "character_revision",
+        "projection_revision"
+      ]
+    },
+    "OutfitDisplayLook": {
+      "type": "object",
+      "properties": {
+        "addons": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "colours": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "mount_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outfit_key": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outfit_key",
+        "colours",
+        "addons"
       ]
     },
     "Overview": {

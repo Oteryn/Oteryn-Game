@@ -201,7 +201,9 @@ impl WaitingCommands<'_> {
             Ok(CommandAction::Pending) => None,
             Ok(CommandAction::Replay(reply, binding)) => Some((reply, binding)),
             // Preserve the ordinary protocol-error path for expired or invalid input.
-            Ok(CommandAction::Execute) | Err(_) => return Ok(false),
+            Ok(CommandAction::Execute | CommandAction::ReplayControl(_)) | Err(_) => {
+                return Ok(false);
+            }
         };
         self.integrity.admit().await;
         if let Some((reply, binding)) = replay {

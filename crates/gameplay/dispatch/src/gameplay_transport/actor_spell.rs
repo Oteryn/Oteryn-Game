@@ -128,6 +128,7 @@ pub struct ChannelSpellStates {
     #[cfg(test)]
     pub(super) drunk_seed_fixture: Option<[u8; 32]>,
     pub(super) encounter_phases: super::encounter_phases::Registry,
+    pub(super) herald_field_schedule: super::herald_fire_fields::HeraldFieldSchedule,
     pub(super) native_self_heals: crate::foundation::CreatureSelfHealLedger,
     pub(super) native_self_heal_content: Option<[u8; 32]>,
     pub(super) analyser: std::sync::Arc<super::analyser::AnalyserStreams>,
@@ -354,6 +355,7 @@ impl Default for ChannelSpellStates {
             #[cfg(test)]
             drunk_seed_fixture: None,
             encounter_phases: Default::default(),
+            herald_field_schedule: Default::default(),
             native_self_heals: Default::default(),
             native_self_heal_content: None,
             enchanting_pending: Vec::new(),
@@ -1294,6 +1296,57 @@ impl ChannelSpellStates {
         self.actors
             .iter()
             .position(|(present, session, _)| *present == actor && *session == game_session_id)
+    }
+}
+
+impl ChannelSpellStates {
+    fn has_timed_regeneration(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.get(runtime, actor, session).is_some_and(|state| {
+            state
+                .equipped_regeneration()
+                .iter()
+                .any(|clock| clock.worn.timed)
+        })
+    }
+
+    pub(super) fn settle_wear_before_movement(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        cells: &crate::content::NativeEntryMovementCells,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_us: u64,
+    ) {
+        if self.has_timed_regeneration(runtime, actor, session) {
+            let in_pz = qualified_protection_zone(runtime, cells, actor) != Some(false);
+            if let Some(state) = self.get_mut(runtime, actor, session) {
+                state.settle_equipped_wear(now_us / 1_000, in_pz);
+            }
+        }
+    }
+
+    /// Direct relocations share the outgoing eligibility sample with paced movement.
+    pub(super) fn commit_relocation(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        cells: &crate::content::NativeEntryMovementCells,
+        session: GameSessionId,
+        now_us: u64,
+        proof: impl crate::foundation::SourceStepCommitProof,
+    ) -> bool {
+        let (actor, _, _, _) = proof.parts();
+        if self.has_timed_regeneration(runtime, actor, session)
+            && !self.spell_idle(runtime, actor, session)
+        {
+            return false;
+        }
+        self.settle_wear_before_movement(runtime, cells, actor, session, now_us);
+        runtime.commit_source_step(proof).is_ok()
     }
 }
 

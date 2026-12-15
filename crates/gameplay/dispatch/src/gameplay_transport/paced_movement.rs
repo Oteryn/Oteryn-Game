@@ -244,6 +244,7 @@ enum StepDrainResult {
 /// Output is written at the physical translation, before an acknowledgement,
 /// cancellation or intervening turn can prevent resuming its original guards.
 pub(super) struct StepPublication<'a> {
+    herald: Option<crate::content::bosses::activity_template::herald::HeraldRedFloors>,
     moved: &'a mut Option<(StepOutcome, Option<Duration>)>,
     recollect_from: &'a mut Option<(MovementPositionSnapshot, u64)>,
     transport_generation: u64,
@@ -307,6 +308,16 @@ impl StepPublication<'_> {
         duration: Duration,
         field_receipt_pending: bool,
     ) {
+        if let Some(source) = self.herald {
+            owner.stage_herald_red_floor_step(
+                runtime,
+                states,
+                source,
+                self.actor,
+                self.session,
+                translated,
+            );
+        }
         let mut step = PendingStepPublication {
             actor: self.actor,
             session: self.session,
@@ -608,18 +619,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Source-qualified blood callbacks also need this read without optional
         // field capability 30. This is only checkout routing; the locked owner
         // still proves the current runtime pin and exact scoped Ground custody.
-        let needs_field_pass = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-            .is_some_and(|native| {
-                self.bundle_map().is_none()
-                    || self
-                        .required_capabilities
-                        .effective()
-                        .binary_search(&30)
-                        .is_ok()
-                    || native.qualifies_soul_war_callbacks(native.source_digest())
-            });
+        let herald = self
+            .herald_activity_room()
+            .await
+            .and_then(|room| room.herald_red_floors());
+        let needs_field_pass = herald.is_some()
+            || self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+                .is_some_and(|native| {
+                    self.bundle_map().is_none()
+                        || self
+                            .required_capabilities
+                            .effective()
+                            .binary_search(&30)
+                            .is_ok()
+                        || native.qualifies_soul_war_callbacks(native.source_digest())
+                });
         use super::connection::AdmissionRefusal::{Rejected, Unavailable};
         use crate::durability::CheckoutOutcome;
         let source_doors = self
@@ -633,7 +649,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return super::park_step(busy);
             }
         };
-        let (permit, mut runtime, states, objects, field_pass) = loop {
+        let (permit, mut runtime, mut states, objects, field_pass) = loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
                 CheckoutOutcome::Acquired(permit) => permit,
                 CheckoutOutcome::Busy(_)
@@ -654,6 +670,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return (StepOutcome::rejected(), None);
                 }
             };
+            if herald.is_some() && !Box::pin(self.drain_herald_floor_reset(&permit)).await {
+                return movement_failure(MovementError::NotQualified);
+            }
             // A boss reservation may have begun during detached preflight.
             if self.source_boss_publishing(session) {
                 drop(permit);
@@ -798,6 +817,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (StepOutcome::rejected(), None);
         }
+        states.settle_wear_before_movement(
+            &mut runtime,
+            self.movement_cells(),
+            actor,
+            session,
+            now,
+        );
         let cardinal = match direction {
             StepDirection::North => CardinalStep::North,
             StepDirection::East => CardinalStep::East,
@@ -999,7 +1025,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.test_owner_time.store(commit_time, Relaxed);
             }
         }
-        let ordinary_step = self.bundle_map().is_some()
+        let ordinary_step = herald.is_none()
+            && self.bundle_map().is_some()
             && !native_blood_listener
             && !(field_step_room
                 && origin.is_some_and(|origin| {
@@ -1026,6 +1053,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             objects,
         });
         let mut publication = StepPublication {
+            herald,
             moved,
             recollect_from,
             transport_generation: generation,
@@ -1129,6 +1157,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(turn);
         drop(tickets);
+        if herald.is_some()
+            && let Some(permit) = self.optional_spell_lane_permit().await
+        {
+            let _ = Box::pin(self.drain_herald_floor_reset(&permit)).await;
+        }
         // A busy or active drain leaves the publication pending for the next STEP's
         // FIFO-queued drain; this committed STEP's outcome stands.
         if let Ok(Some(at)) =

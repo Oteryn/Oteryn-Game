@@ -11,44 +11,70 @@ use oteryn_gameplay_entities::carrier::runtime_actor_periodic::CreatureFieldEntr
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_foundation::foundation::condition::ConditionDefinition;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FieldCase { Empty,
+    BundleZones,
+    StepOff,
+    NoField,
+    Ordinals,
+    FreshField,
+}
+
 #[test]
 fn creature_field_bundle_pickupable_stack_keeps_current_zone_and_residual_ticks_postgres()
 -> TestResult {
-    scenario(FieldCase::Residual)
+    run_case(FieldCase::BundleZones, false)
+}
+
+#[test]
+fn creature_field_step_off_keeps_due_ticks_and_cleans_entry_postgres() -> TestResult {
+    run_case(FieldCase::StepOff, false)
+}
+
+#[test]
+fn creature_without_field_or_conditions_skips_tile_and_zone_reads_postgres() -> TestResult {
+    run_case(FieldCase::NoField, false)
+}
+
+#[test]
+fn creature_field_gate_preserves_owner_work_ordinals() -> TestResult {
+    run_case(FieldCase::Ordinals, false)
+}
+
+#[test]
+fn creature_field_fresh_entry_on_live_ground_field_stays_candidate_postgres() -> TestResult {
+    run_case(FieldCase::FreshField, false)
 }
 
 #[test]
 fn creature_field_bundle_installs_fresh_ground_field_condition_postgres() -> TestResult {
-    scenario(FieldCase::Live)
+    run_case(FieldCase::BundleZones, true)
 }
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum FieldCase { Residual, Live, Empty }
 
 #[test]
 fn creature_without_field_or_conditions_skips_tile_and_zone_reads_postgres() -> TestResult {
-    scenario(FieldCase::Empty)
+    run_case(FieldCase::Empty,false)
 }
 
-fn scenario(case: FieldCase) -> TestResult {
+fn run_case(case: FieldCase, live_field: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || routed_scenario(case).map_err(|error| error.to_string()))?
+        .spawn(move || routed_scenario(case, live_field).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "creature bundle field scenario panicked")?
         .map_err(Into::into)
 }
 
-fn routed_scenario(case: FieldCase) -> TestResult {
+fn routed_scenario(case: FieldCase, live_field: bool) -> TestResult {
     let started = std::time::Instant::now();
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "creature_bundle_field", false, false)
                 .await?;
-        let result = exercise(&harness, case).await;
+        let result = exercise(&harness, case, live_field).await;
         let cleanup = harness.cleanup().await;
         result?;
         cleanup?;
@@ -60,7 +86,7 @@ fn routed_scenario(case: FieldCase) -> TestResult {
     })
 }
 
-async fn exercise(harness: &Harness, case: FieldCase) -> TestResult {
+async fn exercise(harness: &Harness, case: FieldCase, live_field: bool) -> TestResult {
     prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -87,7 +113,7 @@ async fn exercise(harness: &Harness, case: FieldCase) -> TestResult {
     let states = owner.states.spell_states.lock().await;
     // TEST_PARAMETERS: an existing residual Drown condition distinguishes PZ suppression
     // from ordinary damage. Its native store and due cursor remain the production owners.
-    if case == FieldCase::Live {
+    if live_field || case == FieldCase::FreshField {
         let target =
             crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
                 &deps.room,
@@ -126,18 +152,35 @@ async fn exercise(harness: &Harness, case: FieldCase) -> TestResult {
             .execute(&mut *tx).await?;
         tx.commit().await?;
     }
-    for (ordinal, actor) in actors.iter().enumerate().filter(|_| case == FieldCase::Residual) {
+    let entered = match case {
+        FieldCase::BundleZones => if live_field { &actors[..0] } else { &actors[..] },
+        FieldCase::StepOff => &actors[..1],
+        FieldCase::Ordinals => &actors[1..],
+        FieldCase::Empty | FieldCase::NoField | FieldCase::FreshField => &actors[..0],
+    };
+    for (ordinal, actor) in entered.iter().enumerate() {
         let field = CreatureFieldEntry {
             definition: ConditionDefinition::new(
                 "test.bundle.creature.residual",
                 1,
-                ConditionValues::DamageOverTime {
-                    element: DotElement::Drown,
-                    total_min: 10,
-                    total_max: 10,
-                    per_tick: 5,
-                    interval_ms: 1000,
-                    delayed: true,
+                if case == FieldCase::Ordinals {
+                    // Synthetic lethal Agony is independent of the second tile's PZ.
+                    ConditionValues::Agony {
+                        total_min: 1_000,
+                        total_max: 1_000,
+                        per_tick: 1_000,
+                        interval_ms: 1_000,
+                        delayed: true,
+                    }
+                } else {
+                    ConditionValues::DamageOverTime {
+                        element: DotElement::Drown,
+                        total_min: 10,
+                        total_max: 10,
+                        per_tick: 5,
+                        interval_ms: 1000,
+                        delayed: true,
+                    }
                 },
             )
             .ok_or("residual condition")?,
@@ -160,6 +203,14 @@ async fn exercise(harness: &Harness, case: FieldCase) -> TestResult {
                 .len(),
             1
         );
+    }
+    if case == FieldCase::StepOff {
+        let on_field = runtime.read_actor_position(actors[0]).map_err(debug)?;
+        let stepped = runtime
+            .borrow_movement_position()
+            .commit_cardinal(on_field, at(1))
+            .map_err(debug)?;
+        assert_eq!(stepped.position(), at(1));
     }
     let mut wrong_map = deps.room.map_revision_digest();
     wrong_map[0] ^= 1;
@@ -192,7 +243,7 @@ async fn exercise(harness: &Harness, case: FieldCase) -> TestResult {
         &native_health_names,
     );
     let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
-    pass.run_with_context(&mut context, |holder, deadline, context| {
+    pass.run_with_context(&mut context, move |holder, deadline, context| {
         Box::pin(async move {
             let (
                 owner,
@@ -233,7 +284,7 @@ async fn exercise(harness: &Harness, case: FieldCase) -> TestResult {
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
             if case == FieldCase::Empty {
                 let stamp = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
-                owner.tick_creature_fields(&mut map, runtime, states, native, 1_000_000, native_health_names).await?;
+                owner.tick_creature_fields(&mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 1_000_000, native_health_names).await?;
                 let next = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
                 assert_eq!(next.ordinal().get(), stamp.ordinal().get() + 3);
                 assert_eq!(map.field_read_counts_for_test(), [0, 0, 0]);
@@ -242,7 +293,82 @@ async fn exercise(harness: &Harness, case: FieldCase) -> TestResult {
                 tx.rollback().await?;
                 return Ok(());
             }
-            if case == FieldCase::Live {
+            if case != FieldCase::BundleZones {
+                assert_eq!(runtime.visible_entities().creatures.len(), 2);
+                if case == FieldCase::FreshField {
+                    assert!(actors.iter().all(|actor| !runtime.has_creature_periodic_state(*actor)));
+                }
+                let before_stamp = if case == FieldCase::Ordinals {
+                    Some(runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?)
+                } else {
+                    None
+                };
+                owner
+                    .tick_creature_fields(
+                        &mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 1_000_000, native_health_names,
+                    )
+                    .await?;
+                match case {
+                    FieldCase::StepOff => {
+                        assert_eq!(map.field_read_counts_for_test(), [1, 1, 1]);
+                        let after = runtime
+                            .companion_snapshot(actors[0])
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        assert!(after.health < before[0], "the first residual was due");
+                        let after_first_tick = after.health;
+                        assert_eq!(after.state.conditions.instances()[0].remaining_total(), 5);
+                        owner
+                            .tick_creature_fields(
+                                &mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 2_000_000, native_health_names,
+                            )
+                            .await?;
+                        let after = runtime
+                            .companion_snapshot(actors[0])
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        assert!(after.health < after_first_tick, "the last residual was due");
+                        assert!(!runtime.has_creature_periodic_state(actors[0]));
+                    }
+                    FieldCase::NoField => {
+                        assert_eq!(map.field_read_counts_for_test(), [0, 0, 0]);
+                    }
+                    FieldCase::Ordinals => {
+                        assert_eq!(map.field_read_counts_for_test(), [1, 1, 1]);
+                        let before_stamp = before_stamp.ok_or(DurabilityError::Unavailable)?;
+                        let next = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
+                        assert_eq!(next.ordinal().get(), before_stamp.ordinal().get() + 3);
+                        let later = actors[1];
+                        let mut death = runtime.borrow_combat_death();
+                        let receipt = death.committed_lethal_receipt(later)
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        let corpse = death.project_committed_lethal(receipt)
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        // On the ungated path the first rat's empty turn takes +1.
+                        let expected = format!("owner-tick/{}/{}/{}/{}",
+                            later.actor_local_id(), later.actor_local_generation(),
+                            before_stamp.generation().get(), before_stamp.ordinal().get() + 2);
+                        assert_eq!(
+                            corpse.occurrence().commit_binding().split(|byte| *byte == 0).next(),
+                            Some(expected.as_bytes()),
+                        );
+                    }
+                    FieldCase::FreshField => {
+                        assert_eq!(map.field_read_counts_for_test(), [1, 1, 1]);
+                        let after = runtime.companion_snapshot(actors[0])
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        assert!(after.health < before[0]);
+                        assert!(after.state.conditions.instances().iter().any(|condition|
+                            condition.provenance().source_kind ==
+                                oteryn_gameplay_foundation::foundation::condition::ConditionSourceKind::Field
+                        ));
+                    }
+                    FieldCase::Empty | FieldCase::BundleZones => {}
+                }
+                assert!(map.validate_transaction(runtime).await);
+                drop(map);
+                tx.rollback().await?;
+                return Ok(());
+            }
+            if live_field {
                 let actor = actors[0];
                 assert!(
                     runtime

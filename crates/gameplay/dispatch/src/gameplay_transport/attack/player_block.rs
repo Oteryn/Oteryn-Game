@@ -693,6 +693,7 @@ mod tests {
                                 .into_iter()
                                 .filter(|(_, _, tier)| *tier > 0)
                                 .map(|(slot, key, tier)| EquippedItem {
+                                    wear: None,
                                     slot,
                                     tier,
                                     item_instance_id: [slot; 16],

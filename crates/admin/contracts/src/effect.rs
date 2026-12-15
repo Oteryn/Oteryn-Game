@@ -72,6 +72,9 @@ pub enum PreviewImpact {
         channel_id: String,
         session: PreviewSession,
     },
+    WorldMaintenance {
+        plan: crate::MaintenancePlan,
+    },
     WorldState {
         world_id: String,
         previous_revision: Option<String>,
@@ -100,6 +103,7 @@ impl EffectPreviewImpact for PreviewImpact {
             Self::HouseTransfer { .. } => crate::Operation::HouseTransfer.name(),
             Self::MarketOfferCancel { .. } => crate::Operation::MarketOfferCancel.name(),
             Self::PlayerKick { .. } => crate::Operation::PlayerKick.name(),
+            Self::WorldMaintenance { .. } => crate::Operation::WorldMaintenanceControl.name(),
             Self::WorldState { .. } => crate::Operation::WorldStateSet.name(),
         }
     }

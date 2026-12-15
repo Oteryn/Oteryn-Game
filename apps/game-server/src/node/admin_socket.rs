@@ -57,6 +57,8 @@ mod market_cancel;
 #[path = "admin_placement.rs"]
 mod placement;
 pub(super) mod staff_rename;
+#[path = "world_maintenance.rs"]
+mod world_maintenance;
 
 pub use character_rescue::{RescuePlacementMap, execute_character_rescue};
 
@@ -145,6 +147,9 @@ pub(super) async fn serve(
     root: &DurabilityRoot,
     scope: Scope<'_>,
     rescue_map: RescuePlacementMap<'_>,
+    outfit_correction: Option<
+        &super::admin_outfit_correction::OutfitCorrectionExecutor<'_, '_, '_>,
+    >,
     stop: &CancellationToken,
 ) -> io::Result<()> {
     let Some(config) = config else {
@@ -185,6 +190,10 @@ pub(super) async fn serve(
         let reply = if socket_operation(&request.request.operation) {
             timeout(COMMAND_TIMEOUT, async {
                 match Operation::parse(&request.request.operation) {
+                    Some(Operation::CharacterOutfitCorrect) => match outfit_correction {
+                        Some(executor) => executor.execute_socket(&request).await,
+                        None => refused(E::AdmUnknownOperation),
+                    },
                     Some(Operation::CharacterRescueTeleport) => {
                         execute_character_rescue(root, &rescue_map, request).await
                     }
@@ -510,6 +519,9 @@ async fn execute_with_receipt(
     };
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
     let prepared = match input.command {
+        NodeCommand::CharacterOutfitCorrect(_) => {
+            return OfflineCharacterAdminReply::Node(refused(E::AdmUnknownOperation));
+        }
         NodeCommand::CharacterRenameStaff(ref params) => {
             staff_rename::prepare(&mut holder, scope, &input, params, deadline).await
         }
@@ -533,6 +545,7 @@ async fn execute_with_receipt(
         | NodeCommand::PlayerTeleport(_)
         | NodeCommand::WorldBroadcast(_)
         | NodeCommand::WorldBroadcastPublish(_)
+        | NodeCommand::WorldMaintenanceControl(_)
         | NodeCommand::WorldMotdSet(_)
         | NodeCommand::WorldRestart(_)
         | NodeCommand::WorldSaveNow(_)
@@ -782,6 +795,7 @@ async fn prepare_in(
                         | Operation::HouseReset
                         | Operation::HouseTransfer
                         | Operation::MarketOfferCancel
+                        | Operation::WorldMaintenanceControl
                 )
         }) {
             let mut target =
@@ -921,6 +935,17 @@ async fn prepare_in(
                     &input.envelope.agent_id,
                     command,
                     attempt,
+                )
+                .await?
+            }
+            NodeCommand::WorldMaintenanceControl(params) => {
+                world_maintenance::prepare(
+                    admission.connection(),
+                    scope,
+                    request,
+                    &request_json,
+                    params,
+                    canonical_preview,
                 )
                 .await?
             }
@@ -1311,7 +1336,7 @@ fn admission_error(error: AdmissionError) -> Reply {
     }
 }
 
-async fn append_ledger(
+pub(super) async fn append_ledger(
     tx: &mut PgConnection,
     input: &NodeAdminRequest,
     result: &NodeResult,

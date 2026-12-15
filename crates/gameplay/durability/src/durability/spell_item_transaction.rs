@@ -1634,7 +1634,7 @@ SELECT ARRAY[r.world_id::text,r.channel_id::text,r.creature_actor_generation::te
        ARRAY[COALESCE(fc.blocks_movement,l.blocks_movement,nm.blocks_movement,mp.blocks_movement,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
              COALESCE(fc.blocks_projectile,l.blocks_projectile,nm.blocks_projectile,mp.blocks_projectile,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
              COALESCE(fc.immovable_block_solid,l.immovable_block_solid,nm.immovable_block_solid,mp.immovable_block_solid,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
-             nm.transaction_id IS NOT NULL,ef.transaction_id IS NOT NULL,
+             nm.transaction_id IS NOT NULL,(ef.transaction_id IS NOT NULL OR hf.proven IS TRUE),
              COALESCE(game_item_loop_drop_ref(g.corpse_ref),false),
              lm.transaction_id IS NOT NULL, map.in_place_mint] AS collision_flags,
        cm.envelope AS corpse_mint_envelope,
@@ -1719,6 +1719,22 @@ LEFT JOIN game_spell_field_temporal_schedules fc ON fc.item_instance_id=i.item_i
   AND (fc.definition_family,fc.definition_production_key,fc.definition_revision)
       =(i.definition_family,i.definition_production_key,i.definition_revision_ref)
   AND fc.content_digest=l.content_generation_digest
+LEFT JOIN LATERAL (
+ SELECT true AS proven
+ WHERE r.cause_kind=3 AND g.scope_kind=2 AND i.world_id=g.world_id
+   AND i.quantity=1 AND i.definition_family='Item' AND i.definition_revision_ref='definition-r1'
+   AND game_herald_field_ground_source(i.item_instance_id,g.world_id,g.instance_id,g.runtime_scope_ownership_generation,g.stack_ordinal)
+   AND ((i.definition_production_key='oteryn:item.tibia.i2118' AND i.state_revision=1 AND i.last_transaction_id IS NULL)
+     OR (i.definition_production_key IN ('oteryn:item.tibia.i2119','oteryn:item.tibia.i2120')
+         AND fc.source_stage=CASE i.definition_production_key WHEN 'oteryn:item.tibia.i2119' THEN 2 ELSE 3 END
+         AND EXISTS (SELECT 1 FROM game_spell_field_temporal_receipts t
+            JOIN game_spell_field_temporal_audit a ON a.transaction_id=t.transaction_id AND a.event_id=t.event_id
+                  AND a.created_xact_id=t.created_xact_id
+            WHERE t.transaction_id=i.last_transaction_id AND t.item_instance_id=i.item_instance_id
+              AND t.source_stage=fc.source_stage-1 AND t.custody_kind=1 AND t.channel_id IS NULL
+              AND (t.world_id,t.instance_id,t.ownership_generation,t.source_stack_ordinal,t.state_revision_before+1)=
+                  (g.world_id,g.instance_id,g.runtime_scope_ownership_generation,g.stack_ordinal,i.state_revision))))
+ ) hf ON true
 LEFT JOIN game_elemental_energy_field_receipts ef ON ef.item_instance_id=i.item_instance_id
   AND game_elemental_energy_field_source(i.item_instance_id)
 LEFT JOIN game_monster_item_push_receipts mp ON mp.transaction_id=i.last_transaction_id
@@ -4367,6 +4383,41 @@ pub async fn apply_physical_item_line(
         }
     }
     Ok(())
+}
+
+/// Candidate positions only. The caller still reads the current locked stack and
+/// qualifies the full definition and placement before using a recipe.
+pub async fn read_creature_field_positions_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+    field_keys: &[&str],
+) -> Result<Option<Vec<Vec<u8>>>> {
+    const MAX_POSITIONS: usize = 4096;
+    check_scope_transaction(tx, authority).await?;
+    let (scope_kind, channel, instance) =
+        super::item_mint::ground_scope_columns(authority.runtime_scope());
+    let positions: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT DISTINCT g.spatial_position \
+         FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) \
+         WHERE g.world_id=encode($1,'hex')::uuid AND g.scope_kind=$2 \
+           AND g.channel_id IS NOT DISTINCT FROM encode($3,'hex')::uuid \
+           AND g.instance_id IS NOT DISTINCT FROM encode($4,'hex')::uuid \
+           AND i.lifecycle=1 \
+           AND (octet_length(g.spatial_position)<>10 OR i.definition_production_key=ANY($5::text[])) \
+         LIMIT $6",
+    )
+    .bind(authority.world.as_slice())
+    .bind(scope_kind)
+    .bind(channel.map(|id| id.to_vec()))
+    .bind(instance.map(|id| id.to_vec()))
+    .bind(field_keys)
+    .bind(MAX_POSITIONS as i64 + 1)
+    .fetch_all(&mut **tx)
+    .await?;
+    // An opaque placement or a larger result cannot prove absence at any cell.
+    // Preserve the existing per-tile validation path in either case.
+    Ok((positions.len() <= MAX_POSITIONS && positions.iter().all(|at| at.len() == 10))
+        .then_some(positions))
 }
 
 /// Prove complete Ground absence under this transaction's scope Item lock.

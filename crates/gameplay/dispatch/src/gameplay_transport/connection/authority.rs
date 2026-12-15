@@ -958,7 +958,7 @@ pub trait FreshAdmissionAuthority {
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-        _source: ItemKey,
+        _source: super::super::house_destroy::wooden_bars::Source,
         _target: super::super::house_destroy::wooden_bars::Target,
     ) -> std::pin::Pin<Box<dyn Future<Output = Option<UseOutcome>> + Send + '_>> {
         Box::pin(async { None })

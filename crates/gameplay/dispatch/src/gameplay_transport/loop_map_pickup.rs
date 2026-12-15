@@ -107,6 +107,7 @@ pub(super) async fn move_map_item(
         pos,
         ordinal,
         nested,
+        historical_fixture,
         mint,
     } = match prepare_map_item_mint(
         at.map,
@@ -155,6 +156,9 @@ pub(super) async fn move_map_item(
         super::super::CheckoutOutcome::Busy(busy) => return LoopMoveResult::HolderBusy(busy),
         super::super::CheckoutOutcome::Failed(error) => return first_mint_probe_error(error),
     };
+    if historical_fixture && committed_mint.is_none() {
+        return refused(LoopMoveRefusal::Stale);
+    }
     let ground = match loop_ground_in_lane(admission, permit, base, index).await {
         Ok(ground) => ground,
         Err(LaneGroundError::HolderBusy(busy)) => return LoopMoveResult::HolderBusy(busy),
@@ -666,6 +670,7 @@ pub(super) async fn move_map_item(
     }
 }
 pub(in crate::gameplay_transport) struct PreparedMapItemMint {
+    historical_fixture: bool,
     placement_key: u64,
     pos: TilePos,
     ordinal: u8,
@@ -712,6 +717,7 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         return Err(stale);
     };
     let nested = map.facts.captured_map_item(placement_key);
+    let mut historical_fixture = false;
     let (reference, quantity, key_number) = if let Some(node) = &nested {
         let attrs = &node.attrs;
         if map.facts.house_id(pos).is_some()
@@ -758,7 +764,12 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
             (reference, 1, Some(number))
         } else {
             let entry = map.facts.pickup_entry(pos, ordinal, id).or_else(|reason| {
-                if matches!(destination, LoopDestination::Ground(_)) {
+                if door_origin.is_none()
+                    && let Some(entry) = map.facts.historical_reward_fixture_entry(pos, ordinal, id)
+                {
+                    historical_fixture = true;
+                    Ok(entry)
+                } else if matches!(destination, LoopDestination::Ground(_)) {
                     map.facts.empty_amphora_push_entry(
                         pos,
                         ordinal,
@@ -826,6 +837,7 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         pos,
         ordinal,
         nested,
+        historical_fixture,
         mint,
     })
 }
