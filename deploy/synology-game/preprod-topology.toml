@@ -43,13 +43,7 @@ route_revision = "rt.1.e96ce705077bfb6fc1c580175115b4c0"
 runtime_observation_revision = "obs.1"
 ruleset_revision = "game.<GAME_COMMIT_12HEX>"
 content_revision = "game.<GAME_COMMIT_12HEX>"
-<<<<<<< ours
-map_revision = "0dfed130890436749579d4c9243c3afb34aaa94157b757e143d41f0c45d391d9"  # [world_bundle] enabled: the bare 64-hex bundle digest below (equals the pin digest)
-||||||| base
-map_revision = "27ca185dfb36fd5407d382c5d5ffd5dbff060b176e042802c0b979082d28b357"  # [world_bundle] enabled: the bare 64-hex bundle digest below (equals the pin digest)
-=======
-map_revision = "7c3d0068a8f056c8df40ed57f3ee30246353a1d7fcd5ff091b1a28b16b653c44"  # [world_bundle] enabled: the bare 64-hex bundle digest below (equals the pin digest)
->>>>>>> incoming
+map_revision = "93b0e46e695159df3b8b9bb36d6df1525a6d486b5524af65a3666e3460860086"  # [world_bundle] enabled: the bare 64-hex bundle digest below (equals the pin digest)
 world_policy_revision = "wp.1"
 offer_revision = "offer.1"
 
@@ -61,13 +55,7 @@ offer_revision = "offer.1"
 # The file is the `world-bundle-*` artifact of the World bundle job, staged by the deploy workflow.
 enabled = true
 path = "<BASE>/world/world.otbundle"
-<<<<<<< ours
-digest = "0dfed130890436749579d4c9243c3afb34aaa94157b757e143d41f0c45d391d9"
-||||||| base
-digest = "27ca185dfb36fd5407d382c5d5ffd5dbff060b176e042802c0b979082d28b357"
-=======
-digest = "7c3d0068a8f056c8df40ed57f3ee30246353a1d7fcd5ff091b1a28b16b653c44"
->>>>>>> incoming
+digest = "93b0e46e695159df3b8b9bb36d6df1525a6d486b5524af65a3666e3460860086"
 project_format_version = "OTERYN_WORLD_PROJECT_ROOT/v2"
 world_schema_version = "reference-schema-v1"
 content_revision = "cyclopedia-creatures-crystal-201189f-r1"
