@@ -255,11 +255,12 @@ mod tests {
             .and_then(|generation| generation.native_gameplay())
             .ok_or("pinned native gameplay")?;
         let lookup = |key: &str| crate::map::boot::native_item_definition(Some(native), key);
+        // The pinned Crystal collision table marks the anchor Item as not solid.
         assert_eq!(
             lookup("oteryn:item.tibia.i6943")
                 .ok_or("pinned item 6943")?
                 .solid,
-            None
+            Some(false)
         );
         let bundle = crate::map::boot::boot(
             &compiled.bytes,
@@ -332,9 +333,10 @@ mod tests {
             .tile(anchor.x, anchor.y, anchor.floor)
             .ok_or("Frosty's shipped tile")?;
         assert_eq!(tile.appearance(1), Some(6943));
+        // Crystal lets players walk on the anchor Item; only Frosty, when present, blocks it.
         assert!(
-            !world.enterable(anchor),
-            "the shipped Frosty tile must refuse player entry"
+            world.enterable(anchor),
+            "the shipped Frosty tile follows Crystal collision"
         );
         let mut spawns = super::super::super::channel_boot::timed_npc_spawns(
             Some(&boot),

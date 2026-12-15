@@ -1400,6 +1400,12 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
         FORGOTTEN_KNOWLEDGE_PREMIUM,
     ),
+    // Content train 3 Dark Trails: the pollen hand-in closes the Powder of the Stars track.
+    (
+        "oteryn:quest.oramond_quest",
+        hash(b"0f34901db811a0f602cde082799c50916065f4f5ec69599a248ef0c0218c7491"),
+        hash(b"b60c33502c0462edd9c2db8ff0d85a7f5ba0c6e1665fc6616146073d0d45d0ed"),
+    ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
         HERO_OF_RATHLETON_PRE_NPC,

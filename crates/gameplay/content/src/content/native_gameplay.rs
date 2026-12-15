@@ -3791,9 +3791,12 @@ mod tests {
         // (roshamuul_journey.py, Crystal actions_bone.lua:9-31).
         // Verified ordinary-creature loot corpses and carried inventory grants add 35 spell-native
         // profiles, 29 of them portable Items.
+        // Quest inventory grants admit seven more (inventory_grant_sources.py: i9042, i12669,
+        // i12672, i12724, i12784, i28483, i31306) and the Dark Trails key i21124 one more
+        // (qengine_reward_item_profiles.py).
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29
+            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 7 + 1
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
