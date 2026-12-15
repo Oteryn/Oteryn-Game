@@ -377,7 +377,11 @@ async fn paid_splash(
     assert_eq!(health(owner, victim).await?, before, "the later payment fenced the pending splash");
     assert!(owner.spell_lane.acquire().await.is_err(), "later shot is parked");
     if matches!(case, SplashCase::ChangeImpactModes) {
-        drop(owner.try_spell_lane_permit().await.map_err(debug)?);
+        match owner.try_spell_lane_permit().await.checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(permit) => drop(permit),
+            crate::durability::CheckoutOutcome::Busy(_) => return Err("spell lane remained busy".into()),
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
+        }
         assert_eq!(owner.set_fight_modes(actor, session, attack::FightModes::DEFAULT).await,
             attack::AttackIntentDisposition::Ok);
         owner.drain_auto_attacks_at(now).await;
