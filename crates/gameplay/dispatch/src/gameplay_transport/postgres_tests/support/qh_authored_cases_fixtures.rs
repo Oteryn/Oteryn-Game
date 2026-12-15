@@ -15,6 +15,9 @@ use oteryn_protocol_oteryn::world_object::{
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
+#[path = "qh_authored_cases_fixtures/small_ruby.rs"]
+pub(super) mod small_ruby;
+
 pub(super) const SMALL_SAPPHIRE: &str = "authored-qh-small-sapphire";
 const SMALL_SAPPHIRE_CHEST: TilePos = TilePos {
     x: 32962,
@@ -94,6 +97,13 @@ pub(super) fn is_case(name: &str) -> bool {
 /// The registered production binding, parsed from the same committed document the server embeds.
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
     let (document, key) = match name {
+        small_ruby::NAME => (
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/quests/authored-bindings/small_ruby_quest.json"
+            )),
+            "oteryn:quest-callback/authored-small-ruby-field",
+        ),
         SMALL_SAPPHIRE => (
             include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -144,10 +154,31 @@ pub(super) fn world(
     if matches!(name, AMBUSH | TOP_OF_THE_CITY) {
         // The pinned sectors around these three sites cover the roof route, door and cellar.
         return super::qc_pinned_world::world_near(
-            native, &[(IRIANA.x, IRIANA.y), (JIMMY.x, JIMMY.y), (CELLAR.x, CELLAR.y)],
+            native,
+            &[
+                (IRIANA.x, IRIANA.y),
+                (JIMMY.x, JIMMY.y),
+                (CELLAR.x, CELLAR.y),
+            ],
         );
     }
     let (minimum, maximum, start) = match name {
+        small_ruby::NAME => {
+            return super::source_world_crop::compiled_region(
+                TilePos {
+                    x: 32435,
+                    y: 32173,
+                    floor: -15,
+                },
+                TilePos {
+                    x: 32439,
+                    y: 32178,
+                    floor: -15,
+                },
+                tile(small_ruby::START),
+                native,
+            );
+        }
         SMALL_SAPPHIRE => (
             TilePos {
                 x: 32958,
@@ -289,12 +320,21 @@ async fn dig_cellar(
         let runtime = owner.runtime.clone();
         let use_tool = quest_world_callbacks_fixtures::wire(owner, admitted, command, 2, payload);
         let response = if name == DIG {
-            let pause = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-            *states.quest_callbacks.before_commit.lock().map_err(|_| "commit pause")? = Some(pause.clone());
+            let pause =
+                std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            *states
+                .quest_callbacks
+                .before_commit
+                .lock()
+                .map_err(|_| "commit pause")? = Some(pause.clone());
             quest_world_callbacks_fixtures::use_with_commit_probe(use_tool, &pause, || {
                 assert!(runtime.try_lock().is_ok(), "dig commit holds the channel");
-                assert!(states.spell_states.try_lock().is_ok(), "dig commit holds spell state");
-            }).await?
+                assert!(
+                    states.spell_states.try_lock().is_ok(),
+                    "dig commit holds spell state"
+                );
+            })
+            .await?
         } else {
             use_tool.await?
         };
@@ -517,9 +557,12 @@ pub(super) async fn framed_talk(
     // A fresh join snapshot ends the conversation, so the greeting and the words share one connection.
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
-        let ended =
-            super::quest_world_callbacks_fixtures::boxed_quest_connection(&mut server, before, owner)
-                .await;
+        let ended = super::quest_world_callbacks_fixtures::boxed_quest_connection(
+            &mut server,
+            before,
+            owner,
+        )
+        .await;
         drop(server);
         ended
     };
@@ -606,7 +649,8 @@ pub(super) async fn framed_talk(
                             "{words}"
                         );
                     } else {
-                        let reply = chat::decode_chat_intent_result(result.payload).map_err(debug)?;
+                        let reply =
+                            chat::decode_chat_intent_result(result.payload).map_err(debug)?;
                         assert_eq!(reply.disposition, chat::ChatDisposition::Ok);
                     }
                     acknowledged = true;
@@ -615,8 +659,9 @@ pub(super) async fn framed_talk(
                     if npc_actor.is_none()
                         && delta.domain_id == chat::STATE_DOMAIN_CHAT
                         && delta.delta_type == chat::DELTA_TYPE_CHAT_LINE_V1
-                        && let chat::ChatLine::Local { text, speaker_name, .. } =
-                            chat::decode_chat_line(delta.payload).map_err(debug)?
+                        && let chat::ChatLine::Local {
+                            text, speaker_name, ..
+                        } = chat::decode_chat_line(delta.payload).map_err(debug)?
                     {
                         found_line |= speaker_name == "Iriana" && Some(text.as_str()) == expected;
                     }
@@ -643,9 +688,14 @@ pub(super) async fn framed_talk(
                 }
             }
             if npc_actor.is_none() && found_line {
-                assert!(owner.states.npc_conversations.recovered_reply_lines(before.game_session_id)
-                    .is_none_or(|(original, _, _)| original != command_id),
-                    "local greeting must not replay as NPC dialogue");
+                assert!(
+                    owner
+                        .states
+                        .npc_conversations
+                        .recovered_reply_lines(before.game_session_id)
+                        .is_none_or(|(original, _, _)| original != command_id),
+                    "local greeting must not replay as NPC dialogue"
+                );
             }
         }
         client.shutdown().await?;
@@ -888,7 +938,10 @@ async fn seed_city_progress(
     h: &Harness,
     tracks: &[(&str, i64)],
 ) -> TestResult {
-    let values: Vec<_> = tracks.iter().map(|&(key, value)| (key.into(), value)).collect();
+    let values: Vec<_> = tracks
+        .iter()
+        .map(|&(key, value)| (key.into(), value))
+        .collect();
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         h, owner, admitted, &values, 120,
     )
@@ -908,8 +961,12 @@ async fn city_cellar_and_rewards(
     let [iriana, jimmy] = install_city_npcs(owner, admitted, &city_npc_table()?).await?;
     // Jimmy has assigned the crate (stage 2) after the completed pursuit and three deaths.
     seed_city_progress(
-        owner, admitted, h, &[(CITY_STAGE, 2), (PURSUIT, PURSUIT_COMPLETE), (ASSASSINS, 3)],
-    ).await?;
+        owner,
+        admitted,
+        h,
+        &[(CITY_STAGE, 2), (PURSUIT, PURSUIT_COMPLETE), (ASSASSINS, 3)],
+    )
+    .await?;
     relocate_city(owner, admitted, CELLAR).await?;
     finish_city(owner, admitted, h, [iriana, jimmy]).await
 }
@@ -1037,7 +1094,6 @@ async fn completion_receipts(h: &Harness) -> TestResult<i64> {
     .await?)
 }
 
-
 async fn assert_iriana_restart(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -1068,21 +1124,47 @@ async fn ambush_from_completed_pursuit(
     prepare_city(owner, admitted).await?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let [iriana, jimmy] = super::classic_quests_fixtures::install_positions(
-        owner, admitted, ["oteryn:npc.iriana", "oteryn:npc.jimmy"], [IRIANA, JIMMY],
-    ).await?;
-    framed_talk(owner, admitted, iriana, "quest", NpcIntentDisposition::Ok, None).await?;
+        owner,
+        admitted,
+        ["oteryn:npc.iriana", "oteryn:npc.jimmy"],
+        [IRIANA, JIMMY],
+    )
+    .await?;
+    framed_talk(
+        owner,
+        admitted,
+        iriana,
+        "quest",
+        NpcIntentDisposition::Ok,
+        None,
+    )
+    .await?;
     assert_eq!(track(h, CITY_STAGE).await?, 1);
     if greeting.is_none() {
         super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-            h, owner, admitted, &[(PURSUIT.into(), PURSUIT_COMPLETE + 1)], 119,
-        ).await?;
-        owner.refresh_quest_session(admitted.game_session_id, false).await;
+            h,
+            owner,
+            admitted,
+            &[(PURSUIT.into(), PURSUIT_COMPLETE + 1)],
+            119,
+        )
+        .await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
         assert_iriana_restart(owner, admitted, h, iriana, "hi").await?;
     }
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-        h, owner, admitted, &[(PURSUIT.into(), PURSUIT_COMPLETE)], 120,
-    ).await?;
-    owner.refresh_quest_session(admitted.game_session_id, false).await;
+        h,
+        owner,
+        admitted,
+        &[(PURSUIT.into(), PURSUIT_COMPLETE)],
+        120,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     relocate_city(owner, admitted, city_route::JIMMY_STOP).await?;
     jimmy_ambush(owner, admitted, h, jimmy, greeting).await
 }
@@ -1095,7 +1177,13 @@ async fn jimmy_ambush(
     first_addressed: Option<&str>,
 ) -> TestResult {
     use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode};
-    assert!(owner.states.npc_conversations.jimmy_roster_for_fixture()?.is_empty());
+    assert!(
+        owner
+            .states
+            .npc_conversations
+            .jimmy_roster_for_fixture()?
+            .is_empty()
+    );
     if let Some(greeting) = first_addressed {
         framed_talk(
             owner,
@@ -1109,12 +1197,27 @@ async fn jimmy_ambush(
     } else {
         let session = admitted.game_session_id;
         owner.open_npc_session(session).await;
-        let say = ChatIntent::Say { mode: ChatSpeechMode::Say, text: "hi".into() };
-        let result = owner.chat_speak(admitted.runtime_actor.ok_or("player")?, session,
-            admitted.continuity.next_command_id, &say).await;
+        let say = ChatIntent::Say {
+            mode: ChatSpeechMode::Say,
+            text: "hi".into(),
+        };
+        let result = owner
+            .chat_speak(
+                admitted.runtime_actor.ok_or("player")?,
+                session,
+                admitted.continuity.next_command_id,
+                &say,
+            )
+            .await;
         assert_eq!(result.disposition, ChatDisposition::Ok);
-        assert!(owner.states.chat.drain(session).iter().any(|line|
-            matches!(line, ChatLine::Local { text, .. } if text == "Get him!!")));
+        assert!(
+            owner
+                .states
+                .chat
+                .drain(session)
+                .iter()
+                .any(|line| matches!(line, ChatLine::Local { text, .. } if text == "Get him!!"))
+        );
     }
     let wave = owner.states.npc_conversations.jimmy_roster_for_fixture()?;
     assert_eq!(wave.len(), 3);
@@ -1160,10 +1263,7 @@ async fn jimmy_ambush(
             8000 + u64::try_from(i)?,
         )
         .await?;
-        assert_eq!(
-            track(h, ASSASSINS).await?,
-            i64::try_from(i + 1)?
-        );
+        assert_eq!(track(h, ASSASSINS).await?, i64::try_from(i + 1)?);
     }
     owner
         .refresh_quest_session(admitted.game_session_id, false)
