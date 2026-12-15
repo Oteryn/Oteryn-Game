@@ -97,28 +97,51 @@ fn template(
     lowered: &LoweredQuestState,
     texts: &SourceTexts,
 ) -> Result<Option<JournalText>, String> {
-    // The merged source format records a sorted set of reads, not argument order. Only
-    // a single part with a single counter and single admitted read is unambiguous.
     let resolved = parts
         .iter()
         .map(|part| texts.resolve(part))
         .collect::<Result<Vec<_>, _>>()?;
-    if resolved.len() != 1 || reads.len() != 1 {
-        return Ok(None);
-    }
-    let text = resolved[0];
-    if text.matches('%').count() != 1 || text.matches("%d").count() != 1 {
-        return Ok(None);
-    }
-    let Some(key) = track(lowered, &format!("canary:quest-progress/{}", reads[0])) else {
+    let ([reference], [text]) = (parts, resolved.as_slice()) else {
         return Ok(None);
     };
-    let Some((before, after)) = text.split_once("%d") else {
-        return Ok(None);
+    // The merged source records the set of reads. A multi-counter entry needs
+    // its exact argument order as well as an admitted track for each argument.
+    let tracks = match reads {
+        [read] => {
+            let Some(key) = track(lowered, &format!("canary:quest-progress/{read}")) else {
+                return Ok(None);
+            };
+            vec![key]
+        }
+        [enfeebled, frazzlemaws]
+            if reference.sha256
+                == "030435699e631a7d9fd8bd1cbbdea212192d5c4e726c39055d5e1ec83fc46965"
+                && enfeebled == "quest/u11_40/threatened_dreams/mission02/enfeebled_count"
+                && frazzlemaws == "quest/u11_40/threatened_dreams/mission02/frazzlemaws_count" =>
+        {
+            // Crystal data-global/lib/core/quests.lua:6250–6255 prints
+            // frazzlemaws before silencers. Both admitted counters start at zero.
+            let [enfeebled, frazzlemaws] = super::super::threatened_dreams::NIGHTMARE_KILL_COUNTS;
+            if [frazzlemaws, enfeebled]
+                .iter()
+                .any(|key| lowered.catalogue().track(key).is_none())
+            {
+                return Ok(None);
+            }
+            vec![frazzlemaws.into(), enfeebled.into()]
+        }
+        _ => return Ok(None),
     };
-    Ok(Some(JournalText::Template(vec![
-        JournalPiece::Text(before.into()),
-        JournalPiece::Track(key),
-        JournalPiece::Text(after.into()),
-    ])))
+    if text.matches('%').count() != tracks.len() || text.matches("%d").count() != tracks.len() {
+        return Ok(None);
+    }
+    let mut pieces = Vec::with_capacity(2 * tracks.len() + 1);
+    let mut tracks = tracks.into_iter();
+    for part in text.split("%d") {
+        pieces.push(JournalPiece::Text(part.into()));
+        if let Some(key) = tracks.next() {
+            pieces.push(JournalPiece::Track(key));
+        }
+    }
+    Ok(Some(JournalText::Template(pieces)))
 }

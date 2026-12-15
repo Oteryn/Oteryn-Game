@@ -719,13 +719,16 @@ fn palette(manifest: &Manifest) -> Vec<PaletteGround> {
                     (terrain.kind == TerrainKind::Ground)
                         .then_some((terrain.walkable?, terrain.ground_speed?))
                 })
-                .or_else(|| {
-                    // The shovel owns this palette entry as an Item. Crystal's
-                    // closed grass hole has walkable ground at the same speed
-                    // as its open Terrain counterpart (594).
-                    (entry.family == oteryn_world_bundle::bundle::Family::Item
-                        && entry.key == "oteryn:item.tibia.i593")
-                        .then_some((true, 160))
+                .or(match (entry.family, entry.key.as_str()) {
+                    // The shovel owns these covers as Items. The closed
+                    // surfaces are walkable ground (Crystal items.xml).
+                    (oteryn_world_bundle::bundle::Family::Item, "oteryn:item.tibia.i593") => {
+                        Some((true, 160))
+                    }
+                    (oteryn_world_bundle::bundle::Family::Item, "oteryn:item.tibia.i606") => {
+                        Some((true, 170))
+                    }
+                    _ => None,
                 }),
         })
         .collect()
@@ -863,6 +866,28 @@ impl crate::content::world_reward_claims::RewardClaimTile for TileView<'_> {
 #[cfg(test)]
 mod appearance_tests {
     use super::*;
+
+    #[test]
+    fn panpipe_closed_hole_is_walkable_ground() -> Result<(), Box<dyn std::error::Error>> {
+        let (bytes, _) = boot::tests::floor_bundle();
+        let mut bundle = bundle::read(&bytes)?;
+        let palette_index = u32::try_from(bundle.manifest.palette.len())?;
+        bundle.manifest.palette.push(bundle::PaletteEntry {
+            family: bundle::Family::Item,
+            key: "oteryn:item.tibia.i606".into(),
+            id: 3,
+            terrain: None,
+        });
+        let tile = &mut bundle.sectors[0].tiles[0];
+        tile.items[0].palette = palette_index;
+        let (x, y, floor) = (tile.x, tile.y, bundle.sectors[0].floor);
+        let map = WorldBase::composed(&bundle, &[], &[])?;
+        let cover = map.tile(x, y, floor).ok_or("closed hole tile")?;
+        assert_eq!(cover.appearance(0), Some(606));
+        assert!(cover.walkable());
+        assert_eq!(cover.ground_speed(), 170);
+        Ok(())
+    }
 
     #[test]
     fn exact_ordinal_appearance_survives_family_aliases_and_activity_copy()

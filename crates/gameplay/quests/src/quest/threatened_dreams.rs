@@ -26,6 +26,10 @@ const COUPLE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/missi
 const COUPLE_PROGRESS: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple";
 const NIGHTMARE: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders";
+pub(super) const NIGHTMARE_KILL_COUNTS: [&str; 2] = [
+    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count",
+    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count",
+];
 const FAIRIES: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter";
 const MOON_MIRROR: &str =
@@ -353,12 +357,7 @@ pub fn choose(
                     if nightmare == 2 {
                         return Some(answer(102, 3, None));
                     }
-                    let enfeebled = value(
-                        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count",
-                    );
-                    let frazzlemaws = value(
-                        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count",
-                    );
+                    let [enfeebled, frazzlemaws] = NIGHTMARE_KILL_COUNTS.map(value);
                     let kroazur = value(
                         "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill",
                     );
