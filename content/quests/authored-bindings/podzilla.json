@@ -72,6 +72,42 @@
       ],
       "stages": [
         {
+          "key": "accept",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/accept",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.gunther",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "requires_premium": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Speak to Captain Seahorse about Gunther at the Edron ship."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/wiki/Podzilla_Quest/Spoiler"
+              ]
+            }
+          }
+        },
+        {
           "key": "expedition",
           "completes": false,
           "trigger": {

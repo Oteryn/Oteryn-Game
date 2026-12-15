@@ -39,6 +39,21 @@ mod tests {
         let loaded =
             load_embedded_quest_state("podzilla-rules").map_err(|error| format!("{error:?}"))?;
         let catalogue = loaded.catalogue();
+        let acceptance = reward_callbacks::offered_for(catalogue)?
+            .into_iter()
+            .find(|row| row.key == "oteryn:quest-reward/podzilla/accept")
+            .ok_or("missing Gunther acceptance")?;
+        assert_eq!(acceptance.topic, 1);
+        assert_eq!(acceptance.storage[0].track, TRACK);
+        let journal = super::super::log::loader::load_embedded_quest_log(&loaded)?;
+        assert!(
+            journal
+                .content
+                .active()
+                .quests()
+                .iter()
+                .any(|q| q.key == QUEST && q.shown_in_quest_log)
+        );
         let callbacks = catalogue
             .authored_world_callbacks()
             .ok_or("world callbacks")?;

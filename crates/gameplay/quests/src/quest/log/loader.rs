@@ -266,6 +266,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
+    if let Some(journal) = podzilla_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     apply_assignment_journals(lowered, &mut entries);
     if lowered
         .catalogue()
@@ -904,4 +908,26 @@ fn cartography_survey_counts_each_landmark_once_and_requires_full_report() -> Re
     assert!(catalogue.evaluate(finish, &tracks, 0).is_ok());
     assert!(percent(&tracks, 100));
     Ok(())
+}
+fn podzilla_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let mission = super::super::podzilla::TRACK;
+    lowered.catalogue().track(mission)?;
+    Some(QuestLogQuest {
+        key: super::super::podzilla::QUEST.into(),
+        title: "Podzilla Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((mission.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The Rise of Podzilla".into(),
+            track: mission.into(),
+            start_value: 1,
+            end_value: 1,
+            journal: QuestJournal::Fixed(super::JournalText::Text(
+                "You accepted Gunther's mission. Speak to Captain Seahorse about Gunther at the Edron ship."
+                    .into(),
+            )),
+        }],
+    })
 }

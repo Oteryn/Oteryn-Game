@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.gunther",
+      "keywords": [
+        "mission",
+        "adventurer"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/podzilla/journey",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "I saw a giant plant heading for the mainland. Will you help stop it?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gunther",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/podzilla/journey",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    }
+  ]
+}
