@@ -1,4 +1,5 @@
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use super::crystal_warlord_outfits_journey_fixtures as journey;
 use super::fixture::{Harness, debug};
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -31,6 +32,19 @@ pub(super) async fn mint(
     count: u16,
     ordinal: &mut u64,
 ) -> TestResult {
+    mint_at(owner, admitted, item, count, ordinal, VOUCHER_FIXTURE_SOURCE).await
+}
+
+const VOUCHER_FIXTURE_SOURCE: Position = Position { x: 33293, y: 31677, floor: -15 };
+
+pub(super) async fn mint_at(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    item: u16,
+    count: u16,
+    ordinal: &mut u64,
+    position: Position,
+) -> TestResult {
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -40,11 +54,7 @@ pub(super) async fn mint(
         owner,
         fence.item_fence(),
         &Offering {
-            position: Position {
-                x: 33293,
-                y: 31677,
-                floor: -15,
-            },
+            position,
             item: format!("oteryn:item.tibia.i{item}"),
             count,
         },
@@ -138,12 +148,14 @@ pub(super) async fn exercise(
             ("soil_guardian", (514, 516), [16252, 16253, 16254])
         }
         "qengine-rewards-l9-crystal-warlord-story"
-        | "qengine-rewards-l9-crystal-warlord-package-story" => {
+        | "qengine-rewards-l9-crystal-warlord-package-story"
+        | journey::NAME => {
             ("crystal_warlord", (512, 513), [16255, 16256, 16257])
         }
         _ => return Err("unknown native voucher story".into()),
     };
-    let package_required = name.contains("-package-story");
+    let full_journey = name == journey::NAME;
+    let package_required = full_journey || name.contains("-package-story");
     if package_required {
         assert!(
             oteryn_gameplay_items::reward_bag::is_reward_bag("oteryn:item.tibia.i15698"),
@@ -168,6 +180,9 @@ pub(super) async fn exercise(
         .as_slice()
         .to_vec();
     selected.extend([3, 4, 6, 11, 15, 18, 25]);
+    if full_journey {
+        selected.push(16);
+    }
     selected.sort_unstable();
     selected.dedup();
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
@@ -189,6 +204,9 @@ pub(super) async fn exercise(
             .premium_current(),
         "ordinary USE has the existing delivered Premium registration"
     );
+    if full_journey {
+        journey::journal(owner, admitted, 0).await?;
+    }
     let mut ordinal = 600;
     if family == "afflicted" {
         let [npc] = super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.ottokar"]).await?;
@@ -342,8 +360,12 @@ pub(super) async fn exercise(
         mint(owner, admitted, 12786, 1, &mut ordinal).await?;
         use_native(owner, admitted, 12786, UseDisposition::Committed).await?;
     } else {
-        let [npc] =
-            super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.gnomally"]).await?;
+        let npc = if full_journey {
+            journey::approach(owner, admitted).await?
+        } else {
+            let [npc] = super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.gnomally"]).await?;
+            npc
+        };
         let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::load().map_err(debug)?;
         for (suffix, token, count, voucher, addon) in [
             ("base", 16129, 20, vouchers[0], 0),
@@ -382,7 +404,12 @@ pub(super) async fn exercise(
                 result,
                 oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected
             );
-            mint(owner, admitted, token, count - 1, &mut ordinal).await?;
+            if full_journey {
+                journey::pick_up_tokens(owner, admitted, h, token, count - 1, &mut ordinal).await?;
+                journey::journal(owner, admitted, usize::from(addon)).await?;
+            } else {
+                mint(owner, admitted, token, count - 1, &mut ordinal).await?;
+            }
             let (result, _, _) =
                 super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, false).await?;
             assert_eq!(
@@ -396,7 +423,12 @@ pub(super) async fn exercise(
                 0,
                 "partial payment cannot MINT"
             );
-            mint(owner, admitted, token, 2, &mut ordinal).await?;
+            if full_journey {
+                journey::pick_up_tokens(owner, admitted, h, token, 2, &mut ordinal).await?;
+                journey::journal(owner, admitted, usize::from(addon)).await?;
+            } else {
+                mint(owner, admitted, token, 2, &mut ordinal).await?;
+            }
             let (result, _, _) =
                 super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, false).await?;
             assert_eq!(
@@ -409,6 +441,9 @@ pub(super) async fn exercise(
                 "exact source price and retained change"
             );
             assert_eq!(quantity(h, voucher).await?, 1, "native backpack MINT");
+            if full_journey {
+                journey::journal(owner, admitted, usize::from(addon)).await?;
+            }
             let premium = owner.premium_coordinator.take();
             use_native(owner, admitted, voucher, UseDisposition::RequirementNotMet).await?;
             owner.premium_coordinator = premium;
@@ -420,6 +455,9 @@ pub(super) async fn exercise(
             use_native(owner, admitted, voucher, UseDisposition::Committed).await?;
             assert_eq!(quantity(h, voucher).await?, 0);
             mask(owner, admitted, &key, addon).await?;
+            if full_journey {
+                journey::journal(owner, admitted, usize::from(addon) + 1).await?;
+            }
         }
         if package_required {
             let callback = callbacks
@@ -435,7 +473,11 @@ pub(super) async fn exercise(
                     count: 2
                 }]
             );
-            mint(owner, admitted, 16128, 1, &mut ordinal).await?;
+            if full_journey {
+                journey::pick_up_tokens(owner, admitted, h, 16128, 1, &mut ordinal).await?;
+            } else {
+                mint(owner, admitted, 16128, 1, &mut ordinal).await?;
+            }
             let (result, _, _) =
                 super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, false).await?;
             assert_eq!(
@@ -514,6 +556,9 @@ pub(super) async fn exercise(
         } else {
             mint(owner, admitted, vouchers[2], 1, &mut ordinal).await?;
         }
+        if full_journey {
+            journey::journal(owner, admitted, 2).await?;
+        }
         use_native(owner, admitted, vouchers[2], UseDisposition::Committed).await?;
     }
     // A free gift cannot borrow the paid-exchange receipt arm. Check this
@@ -547,6 +592,10 @@ pub(super) async fn exercise(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(earned, 1, "complete source outfit achievement");
+    if full_journey {
+        journey::journal(owner, admitted, 3).await?;
+        return journey::relog_and_retry(owner, *admitted, h, vouchers, &mut ordinal).await;
+    }
     mint(owner, admitted, vouchers[1], 1, &mut ordinal).await?;
     use_native(owner, admitted, vouchers[1], UseDisposition::Committed).await?;
     assert_eq!(

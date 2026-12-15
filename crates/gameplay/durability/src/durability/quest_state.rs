@@ -330,6 +330,7 @@ pub struct QuestStateCopy {
     arena_completed_rank: u8,
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
+    crystal_warlord_grants: [bool; 3],
     pirate_repeat_reported: bool,
     states: BTreeMap<String, QuestStateRecord>,
     obligations: Vec<QuestObligationRecord>,

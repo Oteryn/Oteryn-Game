@@ -77,6 +77,8 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    use super::super::crystal_warlord_outfits_journey_fixtures as crystal_warlord;
+    let crystal_journey = name == crystal_warlord::NAME;
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
     let spirithunters = name == super::super::spirithunters_fixtures::NAME;
@@ -270,6 +272,7 @@ fn scenario_case(
         || liquid_black
         || pinned_qc_world
         || sea_serpent_telescope
+        || crystal_journey
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -330,7 +333,7 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if inquisition_ward {
+    let start = if crystal_journey { crystal_warlord::START } else if inquisition_ward {
         Position {
             y: trigger.y - 1,
             ..trigger
@@ -1495,6 +1498,14 @@ fn scenario_case(
                     .native_gameplay()
                     .ok_or("native cookbook policies")?,
             )?
+        } else if crystal_journey {
+            let tile = |p: Position| crate::map::overlay::TilePos { x: p.x, y: p.y, floor: p.floor };
+            super::super::source_world_crop::world(
+                tile(crystal_warlord::NPC),
+                tile(crystal_warlord::START),
+                tile(crystal_warlord::START),
+                generation.native_gameplay().ok_or("Crystal Warlord policies")?,
+            )?
         } else if let Some(access) = classic_access {
             let native = generation
                 .native_gameplay()
@@ -2490,6 +2501,7 @@ fn scenario_case(
             || (frontier && !recover_bait)
             || make_believe
             || lantern_standard
+            || crystal_journey
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;

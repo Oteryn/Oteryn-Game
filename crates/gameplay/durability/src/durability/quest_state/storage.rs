@@ -479,6 +479,19 @@ impl DurabilityRoot {
                          WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 ORDER BY season DESC LIMIT 1",
                     ).bind(id).bind(oteryn_gameplay_quests::quest::carried_demand::DEMONS_LULLABY.quest)
                         .fetch_optional(&mut *tx).await?;
+                    use oteryn_gameplay_quests::quest::crystal_warlord;
+                    let crystal_warlord_grants: Vec<String> = sqlx::query_scalar(
+                        "SELECT u.unlock_key FROM game_character_roots c
+                         JOIN game_account_appearance_unlocks u USING (account_id)
+                         JOIN game_account_appearance_unlock_receipts r
+                           USING (account_id, unlock_key, grant_occurrence_id)
+                         WHERE c.character_id = encode($1,'hex')::uuid
+                           AND u.unlock_key = ANY($2::text[]) AND r.source_kind = 'item_action'",
+                    )
+                    .bind(id)
+                    .bind(crystal_warlord::GRANTS.as_slice())
+                    .fetch_all(&mut *tx)
+                    .await?;
                     if over(&tracks, QUESTSTATE0_RL_01.min(QUESTSTATE0_RL_08_TRACKS))
                         || over(&states, QUESTSTATE0_RL_05.min(QUESTSTATE0_RL_08_STATES))
                         || over(&counter_progress, counter_progress_limit)
@@ -498,6 +511,8 @@ impl DurabilityRoot {
                                     .map_err(|_| DurabilityError::InvalidStoredState)
                             })
                             .transpose()?,
+                        crystal_warlord_grants: crystal_warlord::GRANTS
+                            .map(|grant| crystal_warlord_grants.iter().any(|earned| earned == grant)),
                         save_event_snapshot_valid: true,
                         save_event_epoch: root.as_ref().map(|row|row.try_get::<Option<String>,_>("save_event_epoch"))
                             .transpose()?.flatten().map(|epoch|epoch.parse::<u64>().map_err(|_|DurabilityError::InvalidStoredState)).transpose()?,
@@ -865,6 +880,10 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
     }
 
     fn track_value(&self, track: &str) -> Option<i64> {
+        use oteryn_gameplay_quests::quest::crystal_warlord;
+        if let Some(index) = crystal_warlord::TRACKS.iter().position(|key| *key == track) {
+            return Some(i64::from(self.crystal_warlord_grants[index]));
+        }
         use oteryn_gameplay_quests::quest::arena_completion::JOURNAL_TRACKS;
 
         if let Some(index) = JOURNAL_TRACKS.iter().position(|key| *key == track) {

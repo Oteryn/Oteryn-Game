@@ -106,6 +106,14 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Shrine of Serenity",
                 "Shrine of Eternity",
             ]
+        } else if key == super::super::super::crystal_warlord::QUEST {
+            assert!(admitted.shown_in_quest_log);
+            assert_eq!(admitted.kind, super::super::QuestLogKind::Storyline);
+            vec![
+                "Crystal Warlord Base Outfit",
+                "Cape and Mask",
+                "Shield and Club",
+            ]
         } else if key == super::super::super::sea_serpent::QUEST {
             // The source files both missions under Tibia Tales; the native journal owns them.
             vec!["Fish for a Serpent", "The hunt for the Sea Serpent"]
