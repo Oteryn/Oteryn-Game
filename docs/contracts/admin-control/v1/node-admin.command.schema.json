@@ -109,6 +109,125 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "guild.disband"
+        },
+        "params": {
+          "$ref": "#/$defs/GuildDisbandParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "guild.member.remove"
+        },
+        "params": {
+          "$ref": "#/$defs/GuildMemberRemoveParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "guild.rename"
+        },
+        "params": {
+          "$ref": "#/$defs/GuildRenameParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "house.evict"
+        },
+        "params": {
+          "$ref": "#/$defs/HouseModerationParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "house.reset"
+        },
+        "params": {
+          "$ref": "#/$defs/HouseModerationParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "house.transfer"
+        },
+        "params": {
+          "$ref": "#/$defs/HouseTransferParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "market.offer.cancel"
+        },
+        "params": {
+          "$ref": "#/$defs/MarketCancelParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "node.drain"
         },
         "params": {
@@ -685,6 +804,198 @@
         "grant_expires_at"
       ]
     },
+    "GuildDisbandParams": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "plan_digest": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "plan_expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "stage_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          },
+          "maxItems": 27,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "expected_revision",
+        "plan_expires_at",
+        "stage_ids",
+        "plan_digest"
+      ]
+    },
+    "GuildMemberRemoveParams": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "expected_revision"
+      ]
+    },
+    "GuildRenameParams": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 29,
+          "minLength": 2,
+          "pattern": "^[A-Za-z]+( [A-Za-z]+)*$"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "expected_revision",
+        "name"
+      ]
+    },
+    "HouseModerationParams": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "house_key": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^oteryn:content\\.house\\.[a-z0-9_]+$"
+        },
+        "plan_digest": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "plan_expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "stage_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          },
+          "maxItems": 21,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "house_key",
+        "expected_revision",
+        "plan_expires_at",
+        "stage_ids",
+        "plan_digest"
+      ]
+    },
+    "HouseTransferParams": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "house_key": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^oteryn:content\\.house\\.[a-z0-9_]+$"
+        },
+        "offer_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "plan_digest": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "plan_expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "stage_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          },
+          "maxItems": 21,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "house_key",
+        "offer_id",
+        "expected_revision",
+        "plan_expires_at",
+        "stage_ids",
+        "plan_digest"
+      ]
+    },
     "KickParams": {
       "type": "object",
       "properties": {
@@ -717,6 +1028,26 @@
       "type": "string",
       "maxLength": 41,
       "pattern": "^[1-9][0-9]{0,19}:[1-9][0-9]{0,19}$"
+    },
+    "MarketCancelParams": {
+      "type": "object",
+      "properties": {
+        "offer_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "offer_id"
+      ]
     },
     "MessageParams": {
       "type": "object",

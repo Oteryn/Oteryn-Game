@@ -1,5 +1,6 @@
 //! Read executors. The channel owns replay protection and audit writes.
 pub(crate) mod activity;
+pub(crate) mod adm_g12;
 pub(crate) mod adm_g14;
 mod adm_g14_house;
 pub(crate) mod analytics;
@@ -223,6 +224,24 @@ pub(crate) async fn execute(
             let page = topology::world_page(conn, &worlds, first_page()).await?;
             R::WorldGet(page.worlds.into_iter().next().ok_or(E::AdmTargetNotFound)?)
         }
+        Operation::GuildGet => R::GuildGet(
+            adm_g12::guild(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                target,
+                &worlds,
+                parse(params)?,
+            )
+            .await?,
+        ),
+        Operation::HouseGet => R::HouseGet(
+            adm_g12::house(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                target,
+                &worlds,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::NodeList => R::NodeList(match conn {
             Some(conn) => topology::node_page(conn, &nodes, &world_ids, parse(params)?).await?,
             None => NodePage {

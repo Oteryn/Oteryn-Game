@@ -1,0 +1,17 @@
+[
+  {
+    "outcome": "gold_returned",
+    "settlement_id": "01909b22-2b1a-78e1-8409-09538a52e145",
+    "gold": 250
+  },
+  {
+    "outcome": "gold_held",
+    "settlement_id": "01909b22-2b1a-78e1-8409-09538a52e145",
+    "gold": 250
+  },
+  {
+    "outcome": "items_returned",
+    "settlement_id": "01909b22-2b1a-78e1-8409-09538a52e145",
+    "item_units": 5
+  }
+]

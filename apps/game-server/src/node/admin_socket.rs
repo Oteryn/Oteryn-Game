@@ -40,12 +40,20 @@ use tokio::{
 };
 
 pub(super) mod adm_g10;
+#[cfg(test)]
+mod adm_g12_test;
+#[cfg(test)]
+pub(crate) use adm_g12_test::execute_adm_g12_case;
 mod character_rescue;
 #[cfg(test)]
 pub(crate) mod conformance_socket;
 pub(super) mod gpo_3;
+mod guild_disband;
+mod guild_moderation;
+mod house_moderation;
 #[path = "admin_item_corrections.rs"]
 mod item_corrections;
+mod market_cancel;
 #[path = "admin_placement.rs"]
 mod placement;
 pub(super) mod staff_rename;
@@ -441,7 +449,8 @@ impl Validated {
         } else if op != Operation::CharacterRenameStaff
             && !op.is_item_correction()
             && (request.target.account_ref.is_some()
-                || (op != Operation::PlayerKick && request.target.character_id.is_some()))
+                || (!matches!(op, Operation::GuildMemberRemove | Operation::PlayerKick)
+                    && request.target.character_id.is_some()))
         {
             return Err(E::AdmInvalidParams);
         }
@@ -509,6 +518,13 @@ async fn execute_with_receipt(
         | NodeCommand::CharacterRescueTeleport(_)
         | NodeCommand::CharacterSessionDisconnect(_)
         | NodeCommand::CharacterTransferPlacement(_)
+        | NodeCommand::GuildDisband(_)
+        | NodeCommand::GuildMemberRemove(_)
+        | NodeCommand::GuildRename(_)
+        | NodeCommand::HouseEvict(_)
+        | NodeCommand::HouseReset(_)
+        | NodeCommand::HouseTransfer(_)
+        | NodeCommand::MarketOfferCancel(_)
         | NodeCommand::NodeDrain(_)
         | NodeCommand::PlayerGmGrant(_)
         | NodeCommand::PlayerKick(_)
@@ -686,6 +702,14 @@ async fn prepare_in(
         if recovery.is_some() && attempt != Attempt::Recorded {
             return Err(refused(E::AdmIdempotencyConflict));
         }
+        if request.dry_run && matches!(input.command, NodeCommand::MarketOfferCancel(_)) {
+            if binding != &input.binding {
+                return Err(refused(E::AdmIdempotencyConflict));
+            }
+            return Ok(Step::Replied(market_cancel::retained_preview(
+                request, receipt,
+            )?));
+        }
         let receipt = match_node_receipt(request, &input.binding, binding, receipt.clone())?;
         return Ok(Step::Replied(Reply::Completed { receipt }));
     }
@@ -746,9 +770,20 @@ async fn prepare_in(
         let mut admission = AdmissionFence::lock(tx).await.map_err(read_error)?;
         check_custody(admission.connection(), scope).await?;
         check_expiry(admission.connection(), &request.expires_at).await?;
-        if !Operation::parse(&request.operation)
-            .is_some_and(|op| adm_g10::handles(op) || op.is_item_correction())
-        {
+        if !Operation::parse(&request.operation).is_some_and(|op| {
+            adm_g10::handles(op)
+                || op.is_item_correction()
+                || matches!(
+                    op,
+                    Operation::GuildDisband
+                        | Operation::GuildMemberRemove
+                        | Operation::GuildRename
+                        | Operation::HouseEvict
+                        | Operation::HouseReset
+                        | Operation::HouseTransfer
+                        | Operation::MarketOfferCancel
+                )
+        }) {
             let mut target =
                 serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
             if matches!(input.command, NodeCommand::PlayerKick(_)) {
@@ -769,6 +804,44 @@ async fn prepare_in(
             }
             NodeCommand::CharacterItemConfiscate(_) => {
                 item_corrections::confiscate(tx, request, &input.envelope.agent_id, attempt).await?
+            }
+            NodeCommand::GuildDisband(params) => {
+                guild_disband::handle(tx, &input.envelope, &params).await?
+            }
+            NodeCommand::GuildMemberRemove(_) => {
+                guild_moderation::remove_member(tx, &input.envelope).await?
+            }
+            NodeCommand::GuildRename(_) => guild_moderation::rename(tx, &input.envelope).await?,
+            NodeCommand::HouseEvict(params) => {
+                house_moderation::handle(tx, &input.envelope, params, Operation::HouseEvict).await?
+            }
+            NodeCommand::HouseReset(params) => {
+                house_moderation::handle(tx, &input.envelope, params, Operation::HouseReset).await?
+            }
+            NodeCommand::HouseTransfer(params) => {
+                house_moderation::handle(
+                    tx,
+                    &input.envelope,
+                    params.into(),
+                    Operation::HouseTransfer,
+                )
+                .await?
+            }
+            NodeCommand::MarketOfferCancel(_) => {
+                match market_cancel::handle(tx, &input.envelope).await? {
+                    market_cancel::MarketDispatch::Effect(result) => {
+                        (NodeResult::MarketOfferCancel(result), None)
+                    }
+                    market_cancel::MarketDispatch::Preview(preview) => {
+                        return market_cancel::finish_preview(
+                            tx,
+                            &input.envelope,
+                            input.binding,
+                            preview,
+                        )
+                        .await;
+                    }
+                }
             }
             command @ NodeCommand::PlayerGmGrant(_) => {
                 adm_g10::prepare(

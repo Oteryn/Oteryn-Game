@@ -86,6 +86,23 @@
     {
       "type": "object",
       "properties": {
+        "outcome": {
+          "type": "string",
+          "const": "market_cancel_preview"
+        },
+        "receipt": {
+          "$ref": "#/$defs/MarketCancelPreviewReceipt"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "receipt"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "code": {
           "$ref": "#/$defs/ErrorCode"
         },
@@ -727,6 +744,112 @@
         "GM"
       ]
     },
+    "GuildDisbandResult": {
+      "type": "object",
+      "properties": {
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "job_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "pending_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "stages": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "job_id",
+        "pending_revision",
+        "stages"
+      ]
+    },
+    "GuildMemberRemoveResult": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "previous_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "removed_rank": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 20,
+          "minimum": 2
+        },
+        "revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "character_id",
+        "removed_rank",
+        "previous_revision",
+        "revision"
+      ]
+    },
+    "GuildRenameResult": {
+      "type": "object",
+      "properties": {
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "name": {
+          "type": "string"
+        },
+        "previous_name": {
+          "type": "string"
+        },
+        "previous_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "previous_name",
+        "name",
+        "previous_revision",
+        "revision"
+      ]
+    },
+    "HouseModerationResult": {
+      "type": "object",
+      "properties": {
+        "house_key": {
+          "type": "string"
+        },
+        "job_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "ownership_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "house_key",
+        "job_id",
+        "ownership_generation"
+      ]
+    },
     "KickResult": {
       "type": "object",
       "properties": {
@@ -743,6 +866,111 @@
       "type": "string",
       "maxLength": 41,
       "pattern": "^[1-9][0-9]{0,19}:[1-9][0-9]{0,19}$"
+    },
+    "MarketCancelPreviewReceipt": {
+      "description": "A Market dry run has a durable receipt and no settlement identifier.",
+      "type": "object",
+      "properties": {
+        "completed_at": {
+          "type": "string"
+        },
+        "ledger_id": {
+          "type": "string"
+        },
+        "operation_id": {
+          "type": "string"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ledger_id",
+        "request_id",
+        "operation_id",
+        "completed_at",
+        "preview"
+      ]
+    },
+    "MarketCancelResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "gold": {
+              "type": "integer",
+              "format": "uint64",
+              "maximum": 999999999999,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "gold_returned"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "gold"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "gold": {
+              "type": "integer",
+              "format": "uint64",
+              "maximum": 999999999999,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "gold_held"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "gold"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "item_units": {
+              "type": "integer",
+              "format": "uint32",
+              "maximum": 64000,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "items_returned"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "item_units"
+          ]
+        }
+      ]
     },
     "MessageResult": {
       "type": "object",
@@ -936,6 +1164,125 @@
             },
             "result": {
               "$ref": "#/$defs/PlacementResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "guild.disband"
+            },
+            "result": {
+              "$ref": "#/$defs/GuildDisbandResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "guild.member.remove"
+            },
+            "result": {
+              "$ref": "#/$defs/GuildMemberRemoveResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "guild.rename"
+            },
+            "result": {
+              "$ref": "#/$defs/GuildRenameResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "house.evict"
+            },
+            "result": {
+              "$ref": "#/$defs/HouseModerationResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "house.reset"
+            },
+            "result": {
+              "$ref": "#/$defs/HouseModerationResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "house.transfer"
+            },
+            "result": {
+              "$ref": "#/$defs/HouseModerationResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "market.offer.cancel"
+            },
+            "result": {
+              "$ref": "#/$defs/MarketCancelResult"
             }
           },
           "additionalProperties": false,

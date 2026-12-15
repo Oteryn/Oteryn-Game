@@ -50,6 +50,23 @@ pub enum PreviewImpact {
         destination_fence: String,
         character_lease_generation: Option<String>,
     },
+    GuildDisband {
+        plan: crate::GuildDisbandImpact,
+    },
+    GuildMemberRemove(crate::GuildMemberRemoveResult),
+    GuildRename(crate::GuildRenameResult),
+    HouseEvict {
+        plan: crate::HouseModerationImpact,
+    },
+    HouseReset {
+        plan: crate::HouseModerationImpact,
+    },
+    HouseTransfer {
+        plan: crate::HouseModerationImpact,
+    },
+    MarketOfferCancel {
+        plan: crate::MarketCancelImpact,
+    },
     PlayerKick {
         node_id: String,
         channel_id: String,
@@ -75,6 +92,13 @@ impl EffectPreviewImpact for PreviewImpact {
             Self::CharacterTransferPlacement { .. } => {
                 crate::Operation::CharacterTransferPlacement.name()
             }
+            Self::GuildDisband { .. } => crate::Operation::GuildDisband.name(),
+            Self::GuildMemberRemove(_) => crate::Operation::GuildMemberRemove.name(),
+            Self::GuildRename(_) => crate::Operation::GuildRename.name(),
+            Self::HouseEvict { .. } => crate::Operation::HouseEvict.name(),
+            Self::HouseReset { .. } => crate::Operation::HouseReset.name(),
+            Self::HouseTransfer { .. } => crate::Operation::HouseTransfer.name(),
+            Self::MarketOfferCancel { .. } => crate::Operation::MarketOfferCancel.name(),
             Self::PlayerKick { .. } => crate::Operation::PlayerKick.name(),
             Self::WorldState { .. } => crate::Operation::WorldStateSet.name(),
         }
@@ -208,6 +232,7 @@ pub struct NoEffectReceipt {
 #[serde(untagged)]
 pub enum EffectLedgerReceipt {
     Agent(Box<crate::Response>),
+    MarketCancelPreview(Box<crate::MarketCancelPreviewReceipt>),
     Node(Box<crate::NodeReceipt>),
     NoEffect(NoEffectReceipt),
 }
@@ -266,6 +291,9 @@ impl SignedEffectLedger {
                     && r.agent_id == e.original_agent_id
             }
             (S::Committed, Some(R::Node(r))) => {
+                r.request_id == e.request_id && r.operation_id == e.admin_operation_id
+            }
+            (S::Committed, Some(R::MarketCancelPreview(r))) => {
                 r.request_id == e.request_id && r.operation_id == e.admin_operation_id
             }
             _ => false,

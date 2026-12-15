@@ -1,0 +1,53 @@
+{
+  "canonical_signed_utf8": "{\"actor\":{\"admin_id\":\"a-17\",\"ip_hash\":\"test-hash\",\"mfa_at\":\"2026-11-05T11:59:00Z\",\"permission\":\"game.economy.moderate\",\"roles\":[\"fixture\"],\"session_ref\":\"test-session\",\"step_up_at\":null},\"admin_operation_id\":\"019a5620-0000-7000-8001-000000000341\",\"approvals\":[],\"contract\":\"oteryn.admin-control.v1\",\"dry_run\":false,\"expires_at\":\"2026-11-05T12:01:00Z\",\"issued_at\":\"2026-11-05T12:00:00Z\",\"kind\":\"command\",\"nonce\":\"EREREREREREREREREREREQ\",\"operation\":\"market.offer.cancel\",\"operation_version\":1,\"params\":{\"offer_id\":\"01909b22-2b1a-78e1-8409-09538a52e144\"},\"reason\":{\"code\":\"MARKET_ABUSE\",\"text\":\"Return the unfilled offer escrow.\",\"ticket_ref\":\"CASE-341\"},\"request_id\":\"019a5620-0000-7000-8000-000000000341\",\"risk_class\":\"R2\",\"signer_key_id\":\"platform-admin-signer-1\",\"target\":{\"account_ref\":null,\"character_id\":null,\"node_id\":null,\"world_id\":\"01909b22-2b1a-78e1-8409-09538a52e146\"}}",
+  "clock": 1793880000,
+  "request": {
+    "actor": {
+      "admin_id": "a-17",
+      "ip_hash": "test-hash",
+      "mfa_at": "2026-11-05T11:59:00Z",
+      "permission": "game.economy.moderate",
+      "roles": [
+        "fixture"
+      ],
+      "session_ref": "test-session",
+      "step_up_at": null
+    },
+    "admin_operation_id": "019a5620-0000-7000-8001-000000000341",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2026-11-05T12:01:00Z",
+    "issued_at": "2026-11-05T12:00:00Z",
+    "kind": "command",
+    "nonce": "EREREREREREREREREREREQ",
+    "operation": "market.offer.cancel",
+    "operation_version": 1,
+    "params": {
+      "offer_id": "01909b22-2b1a-78e1-8409-09538a52e144"
+    },
+    "reason": {
+      "code": "MARKET_ABUSE",
+      "text": "Return the unfilled offer escrow.",
+      "ticket_ref": "CASE-341"
+    },
+    "request_id": "019a5620-0000-7000-8000-000000000341",
+    "risk_class": "R2",
+    "signature": "3zzRJ8N05Zyv8CcQsxyyR5SdSl80i8qRFSngeKRA-9Hq0Rc898eNrL28BJQg68Awlsm4coVY1E5hR5_lIqUMAw",
+    "signer_key_id": "platform-admin-signer-1",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "01909b22-2b1a-78e1-8409-09538a52e146"
+    }
+  },
+  "trusted_signers": [
+    {
+      "key_id": "platform-admin-signer-1",
+      "not_after": "2027-01-01T00:00:00Z",
+      "not_before": "2026-01-01T00:00:00Z",
+      "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+    }
+  ]
+}

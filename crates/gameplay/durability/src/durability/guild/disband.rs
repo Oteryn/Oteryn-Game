@@ -9,6 +9,7 @@ pub struct GuildDisbandJobRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuildDisbandOutcome {
     NoLongerPending,
+    WaitingForAdminAuthority,
     WaitingForHouseDisposition,
     Advanced { step: i32, removed: usize },
     Disbanded { revision: u64 },
@@ -37,24 +38,12 @@ impl DurabilityRoot {
                         else {
                             return Ok(GuildDisbandOutcome::NoLongerPending);
                         };
-                        if core_participants_installed(&mut tx).await? {
-                            use crate::durability::guild_bank::{
-                                PayoutProgress, ensure_disband_payout,
-                            };
-                            match ensure_disband_payout(&mut tx, &context).await? {
-                                PayoutProgress::Blocked => {
-                                    return Ok(GuildDisbandOutcome::WaitingForHouseDisposition);
-                                }
-                                PayoutProgress::Paid => {
-                                    return Ok(GuildDisbandOutcome::Advanced {
-                                        step: 1,
-                                        removed: 0,
-                                    });
-                                }
-                                PayoutProgress::AlreadyPaid => {}
-                            }
+                        let stage = super::adm_g12_disband::Stage::begin(&mut tx, &context).await?;
+                        if matches!(stage, super::adm_g12_disband::Stage::Waiting) {
+                            return Ok(GuildDisbandOutcome::WaitingForAdminAuthority);
                         }
-                        super::disband_cleanup::advance_disband_transaction(&mut tx, &context).await
+                        let outcome = advance_locked(&mut tx, &context).await?;
+                        stage.finish(&mut tx, outcome).await
                     }
                     .await;
                     match result {
@@ -70,6 +59,21 @@ impl DurabilityRoot {
             .await?
     }
 }
+async fn advance_locked(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &GuildDisbandTransaction,
+) -> Result<GuildDisbandOutcome> {
+    if core_participants_installed(tx).await? {
+        use crate::durability::guild_bank::{PayoutProgress, ensure_disband_payout};
+        match ensure_disband_payout(tx, context).await? {
+            PayoutProgress::Blocked => return Ok(GuildDisbandOutcome::WaitingForHouseDisposition),
+            PayoutProgress::Paid => return Ok(GuildDisbandOutcome::Advanced { step: 1, removed: 0 }),
+            PayoutProgress::AlreadyPaid => {}
+        }
+    }
+    super::disband_cleanup::advance_disband_transaction(tx, context).await
+}
+
 async fn core_participants_installed(tx: &mut Transaction<'_, Postgres>) -> Result<bool> {
     Ok(
         sqlx::query_scalar("SELECT game_guild_core_participants_installed()")

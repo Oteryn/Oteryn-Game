@@ -1,3 +1,4 @@
+mod adm_g12;
 mod analytics;
 mod backup_list;
 mod bazaar_custody;

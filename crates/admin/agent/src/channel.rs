@@ -26,6 +26,8 @@ pub(crate) mod http_fixture;
 mod adm_g18_migrations;
 mod incident;
 
+mod market_cancel;
+
 pub const PREFIX: &str = "/internal/v1/admin-control";
 const RESULT_RETRY_CAPACITY: usize = 32;
 
@@ -297,13 +299,28 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         {
             operations.insert(Operation::DbMigrationsApply.name().into());
         }
+        operations.extend(crate::read::adm_g12::available(
+            &self.config,
+            &self.policy,
+            self.read_pool.is_some(),
+        ));
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
                     .iter()
                     .filter(|op| {
-                        (!matches!(op, Operation::PlayerGmGrant | Operation::PlayerStatsSet)
-                            || self.config.environment_trust.is_some())
+                        (!matches!(
+                            op,
+                            Operation::GuildDisband
+                                | Operation::GuildMemberRemove
+                                | Operation::GuildRename
+                                | Operation::HouseEvict
+                                | Operation::HouseReset
+                                | Operation::HouseTransfer
+                                | Operation::MarketOfferCancel
+                                | Operation::PlayerGmGrant
+                                | Operation::PlayerStatsSet
+                        ) || self.config.environment_trust.is_some())
                             && self
                                 .policy
                                 .operations
@@ -803,6 +820,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     response.signature =
                         sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
                     return Ok(response);
+                }
+                Outcome::MarketCancelPreview(receipt) => {
+                    return self
+                        .market_preview_response(request, *receipt)
+                        .map_err(Into::into);
                 }
                 Outcome::KickPreview {
                     generation,
@@ -1580,6 +1602,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Agent(receipt))) => {
                 Ok((**receipt).clone())
             }
+            (
+                EffectLedgerStatus::Committed,
+                Some(EffectLedgerReceipt::MarketCancelPreview(receipt)),
+            ) => self.market_preview_response(request, (**receipt).clone()),
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Node(receipt))) => {
                 let op = Operation::parse(&request.operation).ok_or(E::AdmUnknownOperation)?;
                 self.node_response(op, request, (**receipt).clone())

@@ -15,8 +15,13 @@ mod gpo2_tests;
 mod gpo_9;
 #[cfg(test)]
 mod gpo_9_tests;
+mod guild_disband;
+mod guild_moderation;
 mod host_lifecycle;
+mod house_moderation;
 mod json;
+mod market_moderation;
+mod moderation_plan;
 mod node_admin;
 mod node_identity;
 #[cfg(test)]
@@ -41,8 +46,12 @@ use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub use effect::*;
 pub use envelope::*;
 pub use gpo_9::*;
+pub use guild_disband::*;
+pub use guild_moderation::*;
 pub use host_lifecycle::*;
+pub use house_moderation::*;
 pub use json::parse_json;
+pub use market_moderation::*;
 pub use node_admin::*;
 pub use node_identity::{
     NodeEnrollResult, NodeIdentityParams, NodeIdentityPreviewDigest, NodeRemoveResult,
