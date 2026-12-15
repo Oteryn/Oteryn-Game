@@ -23,6 +23,8 @@ mod placement;
 #[cfg(test)]
 mod restore_lifecycle_tests;
 mod schema;
+mod world_maintenance;
+pub use world_maintenance::*;
 mod sql_read;
 mod staff_rename;
 mod wire_versions;

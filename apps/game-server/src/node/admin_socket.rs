@@ -49,6 +49,8 @@ mod item_corrections;
 #[path = "admin_placement.rs"]
 mod placement;
 pub(super) mod staff_rename;
+#[path = "world_maintenance.rs"]
+mod world_maintenance;
 
 pub use character_rescue::{RescuePlacementMap, execute_character_rescue};
 
@@ -517,6 +519,7 @@ async fn execute_with_receipt(
         | NodeCommand::PlayerTeleport(_)
         | NodeCommand::WorldBroadcast(_)
         | NodeCommand::WorldBroadcastPublish(_)
+        | NodeCommand::WorldMaintenanceControl(_)
         | NodeCommand::WorldMotdSet(_)
         | NodeCommand::WorldRestart(_)
         | NodeCommand::WorldSaveNow(_)
@@ -746,9 +749,11 @@ async fn prepare_in(
         let mut admission = AdmissionFence::lock(tx).await.map_err(read_error)?;
         check_custody(admission.connection(), scope).await?;
         check_expiry(admission.connection(), &request.expires_at).await?;
-        if !Operation::parse(&request.operation)
-            .is_some_and(|op| adm_g10::handles(op) || op.is_item_correction())
-        {
+        if !Operation::parse(&request.operation).is_some_and(|op| {
+            adm_g10::handles(op)
+                || op.is_item_correction()
+                || op == Operation::WorldMaintenanceControl
+        }) {
             let mut target =
                 serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
             if matches!(input.command, NodeCommand::PlayerKick(_)) {
@@ -848,6 +853,17 @@ async fn prepare_in(
                     &input.envelope.agent_id,
                     command,
                     attempt,
+                )
+                .await?
+            }
+            NodeCommand::WorldMaintenanceControl(params) => {
+                world_maintenance::prepare(
+                    admission.connection(),
+                    scope,
+                    request,
+                    &request_json,
+                    params,
+                    canonical_preview,
                 )
                 .await?
             }

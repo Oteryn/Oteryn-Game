@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GPO-1 Game maintenance scope impact v1",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/snapshot"
+    },
+    {
+      "$ref": "#/$defs/not_issued"
+    }
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "window_id",
+        "world_id",
+        "node_id"
+      ],
+      "properties": {
+        "window_id": {
+          "$ref": "maintenance-impact.v1.schema.json#/$defs/uuid_v7"
+        },
+        "world_id": {
+          "$ref": "maintenance-impact.v1.schema.json#/$defs/uuid_v7"
+        },
+        "node_id": {
+          "anyOf": [
+            {
+              "$ref": "maintenance-impact.v1.schema.json#/$defs/uuid_v7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "world_id",
+        "node_id",
+        "window",
+        "channels"
+      ],
+      "properties": {
+        "outcome": {
+          "const": "snapshot"
+        },
+        "world_id": {
+          "$ref": "maintenance-impact.v1.schema.json#/$defs/uuid_v7"
+        },
+        "node_id": {
+          "anyOf": [
+            {
+              "$ref": "maintenance-impact.v1.schema.json#/$defs/uuid_v7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "window_id",
+            "starts_at_unix_us",
+            "ends_at_unix_us"
+          ],
+          "properties": {
+            "window_id": {
+              "$ref": "maintenance-impact.v1.schema.json#/$defs/uuid_v7"
+            },
+            "starts_at_unix_us": {
+              "type": "string",
+              "pattern": "^(0|-?[1-9][0-9]*)$"
+            },
+            "ends_at_unix_us": {
+              "type": "string",
+              "pattern": "^(0|-?[1-9][0-9]*)$"
+            }
+          }
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "maintenance-impact.v1.schema.json#/$defs/snapshot"
+          }
+        }
+      }
+    },
+    "not_issued": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "code"
+      ],
+      "properties": {
+        "outcome": {
+          "const": "not_issued"
+        },
+        "code": {
+          "enum": [
+            "ADM_INVALID_PARAMS",
+            "ADM_PRECONDITION_FAILED",
+            "ADM_TARGET_UNAVAILABLE",
+            "ADM_LIMIT_EXCEEDED"
+          ]
+        }
+      }
+    }
+  }
+}

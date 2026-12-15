@@ -101,6 +101,7 @@ commands! {
     PlayerTeleport("player.teleport"): TeleportParams => TeleportResult,
     WorldBroadcast("world.broadcast"): MessageParams => BroadcastResult,
     WorldBroadcastPublish("world.broadcast.publish"): BroadcastPublishParams => BroadcastPublishResult,
+    WorldMaintenanceControl("world.maintenance.control"): MaintenanceParams => MaintenanceResult,
     WorldMotdSet("world.motd.set"): MotdParams => MotdResult,
     WorldRestart("world.restart"): RestartParams => RestartResult,
     WorldSaveNow("world.save_now"): ReadParams => SaveReceipt,
@@ -148,6 +149,7 @@ pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
     Operation::CharacterSessionDisconnect,
     Operation::PlayerGmGrant,
     Operation::PlayerKick,
+    Operation::WorldMaintenanceControl,
     Operation::WorldStateSet,
 ];
 

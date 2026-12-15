@@ -1,0 +1,479 @@
+{
+  "public_key": "-kg0FH9uaQw2k-_2EzYEZAPNiuKhTzGzxAc1hWkjlWU",
+  "preview_request": {
+    "contract": "oteryn.admin-control.v1",
+    "operation": "world.maintenance.control",
+    "operation_version": 1,
+    "kind": "command",
+    "target": {
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+      "node_id": null,
+      "character_id": null,
+      "account_ref": null
+    },
+    "request_id": "0197b300-8000-7000-8000-000000000051",
+    "admin_operation_id": "0197b300-8000-7000-8000-000000000052",
+    "params": {
+      "action": "ENTER_MAINTENANCE",
+      "maintenance_window_id": "0d000000-0000-7000-8000-000000000001",
+      "expected_runtime_revision": "1",
+      "expected_owner_epoch": "1",
+      "expected_build_revision": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "readiness_ref": null,
+      "preview_digest": null
+    },
+    "dry_run": true,
+    "actor": {
+      "admin_id": "gpo-window-requester",
+      "roles": [
+        "game_operator"
+      ],
+      "permission": "game.world.maintenance.set",
+      "mfa_at": "2099-01-01T00:00:05Z",
+      "step_up_at": "2099-01-01T00:00:05Z",
+      "ip_hash": "fixture-operator",
+      "session_ref": "fixture-session"
+    },
+    "reason": {
+      "code": "PLANNED_MAINTENANCE",
+      "text": "Approved Game maintenance window",
+      "ticket_ref": "GPO-1"
+    },
+    "approvals": [],
+    "risk_class": "R4",
+    "issued_at": "2099-01-01T00:00:05Z",
+    "expires_at": "2099-01-01T00:05:05Z",
+    "nonce": "KSkpKSkpKSkpKSkpKSkpKQ",
+    "signer_key_id": "gpo-1-fixture-key",
+    "signature": "JC2Z9_JdCaW5E0oMkN4c2Y8Z3SdFfV40FwUpoo3n0-tdilpRSslOPSjW4BkAPI15TuHmuVFg0FZ-K3C0Yua-Ag"
+  },
+  "execution_request": {
+    "contract": "oteryn.admin-control.v1",
+    "operation": "world.maintenance.control",
+    "operation_version": 1,
+    "kind": "command",
+    "target": {
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+      "node_id": null,
+      "character_id": null,
+      "account_ref": null
+    },
+    "request_id": "0197b300-8000-7000-8000-000000000053",
+    "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+    "params": {
+      "action": "ENTER_MAINTENANCE",
+      "maintenance_window_id": "0d000000-0000-7000-8000-000000000001",
+      "expected_runtime_revision": "1",
+      "expected_owner_epoch": "1",
+      "expected_build_revision": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "readiness_ref": null,
+      "preview_digest": "tdRIMB_PSQOlKOnLF9Kd_x2YrHeJJvP5CnkyqOpDsKc"
+    },
+    "dry_run": false,
+    "actor": {
+      "admin_id": "gpo-window-requester",
+      "roles": [
+        "game_operator"
+      ],
+      "permission": "game.world.maintenance.set",
+      "mfa_at": "2099-01-01T00:00:05Z",
+      "step_up_at": "2099-01-01T00:00:05Z",
+      "ip_hash": "fixture-operator",
+      "session_ref": "fixture-session"
+    },
+    "reason": {
+      "code": "PLANNED_MAINTENANCE",
+      "text": "Approved Game maintenance window",
+      "ticket_ref": "GPO-1"
+    },
+    "approvals": [
+      {
+        "admin_id": "gpo-window-approver",
+        "approved_at": "2099-01-01T00:00:10Z",
+        "approval_id": "gpo-1-fixture-approval"
+      }
+    ],
+    "risk_class": "R4",
+    "issued_at": "2099-01-01T00:00:12Z",
+    "expires_at": "2099-01-01T00:05:05Z",
+    "nonce": "KioqKioqKioqKioqKioqKg",
+    "signer_key_id": "gpo-1-fixture-key",
+    "signature": "qIGnXZQAGL1etRc-pYYlu2GENB5maLRY1BgJaUzvNFk_AYCKLXPgTu-bT0krq21Yn36vNCEoKnrLq6l8_99CDw"
+  },
+  "preview_artifact": {
+    "contract": "oteryn.admin-effect-preview.v1",
+    "operation": "world.maintenance.control",
+    "operation_version": 1,
+    "intent_digest": "-oTfoSQy8d4Z3QVBKNKBP4HB6O_02G6IzA-Nv3LSixQ",
+    "target": {
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+      "node_id": null,
+      "character_id": null,
+      "account_ref": null
+    },
+    "impact": {
+      "kind": "world_maintenance",
+      "plan": {
+        "action": "ENTER_MAINTENANCE",
+        "window": {
+          "window_id": "0d000000-0000-7000-8000-000000000001",
+          "starts_at_unix_us": "4070908800000000",
+          "ends_at_unix_us": "4070995200000000"
+        },
+        "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+        "node_id": "01020304-0506-7008-800a-0b0c0d0e0f01",
+        "build_revision": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+        "channels": [
+          {
+            "channel_id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+            "node_id": "01020304-0506-7008-800a-0b0c0d0e0f01",
+            "registration_revision": "1",
+            "scope_ownership_generation": "1",
+            "admission_state": "open",
+            "admission_revision": null,
+            "runtime_revision": "1",
+            "ready": true,
+            "active_sessions": 0,
+            "reconnecting_sessions": 1
+          }
+        ],
+        "stages": [
+          {
+            "stage": "close_admission",
+            "permission": "game.world.maintenance.set",
+            "deadline_unix_us": "4070995200000000"
+          }
+        ]
+      }
+    }
+  },
+  "preview_response": {
+    "request_id": "0197b300-8000-7000-8000-000000000051",
+    "admin_operation_id": "0197b300-8000-7000-8000-000000000052",
+    "status": "succeeded",
+    "error": null,
+    "result": {
+      "kind": "preview",
+      "plan": {
+        "action": "ENTER_MAINTENANCE",
+        "window": {
+          "window_id": "0d000000-0000-7000-8000-000000000001",
+          "starts_at_unix_us": "4070908800000000",
+          "ends_at_unix_us": "4070995200000000"
+        },
+        "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+        "node_id": "01020304-0506-7008-800a-0b0c0d0e0f01",
+        "build_revision": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+        "channels": [
+          {
+            "channel_id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+            "node_id": "01020304-0506-7008-800a-0b0c0d0e0f01",
+            "registration_revision": "1",
+            "scope_ownership_generation": "1",
+            "admission_state": "open",
+            "admission_revision": null,
+            "runtime_revision": "1",
+            "ready": true,
+            "active_sessions": 0,
+            "reconnecting_sessions": 1
+          }
+        ],
+        "stages": [
+          {
+            "stage": "close_admission",
+            "permission": "game.world.maintenance.set",
+            "deadline_unix_us": "4070995200000000"
+          }
+        ]
+      }
+    },
+    "dry_run_preview": {
+      "digest": "tdRIMB_PSQOlKOnLF9Kd_x2YrHeJJvP5CnkyqOpDsKc",
+      "effects": [
+        {
+          "aggregate": "maintenance_channel",
+          "id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+          "before_revision": "1",
+          "after_revision": null
+        }
+      ]
+    },
+    "game_ledger_id": "0197b300-8000-7000-8000-000000000055",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2099-01-01T00:00:15Z",
+    "agent_id": "gpo-maintenance-fixture",
+    "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+    "signature": "ch5qMb5GEm6GlZKTlXLnaEP4TZ1OqrnrGMWD5_h3LL1_6v9e88Mu-DiJSnPgW4d_z-y_gr_XycK-cAy1ZZalBw"
+  },
+  "admission_response": {
+    "request_id": "0197b300-8000-7000-8000-000000000053",
+    "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+    "status": "succeeded",
+    "error": null,
+    "result": {
+      "kind": "admitted",
+      "maintenance_job_id": "0197b300-8000-7000-8000-000000000057",
+      "plan_digest": "5DccG88McLpA5_I__9I9nK2IsgK_xNkXt3Ixm5c6zl8",
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+      "node_id": "01020304-0506-7008-800a-0b0c0d0e0f01",
+      "window": {
+        "window_id": "0d000000-0000-7000-8000-000000000001",
+        "starts_at_unix_us": "4070908800000000",
+        "ends_at_unix_us": "4070995200000000"
+      }
+    },
+    "dry_run_preview": null,
+    "game_ledger_id": "0197b300-8000-7000-8000-000000000056",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2099-01-01T00:00:15Z",
+    "agent_id": "gpo-maintenance-fixture",
+    "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+    "signature": "lwARJ3V1ft3az3d8URid9gbTQbk9Ns8hzQSAgI3j0V-4GHd230hhiNVEW6xa8V-PkP8GRDS_FzDC1EzHgh_LCg"
+  },
+  "refusals": [
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_INVALID_PARAMS",
+        "message": "Game maintenance request refused",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-000000000060",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "Da5uYN8m9qg3i8-EUGIqiYgR2QVwL1a_CXiR5qZBtUfQAFZn2A3vmlUP0jutPUzZQ0wx5g4JwV4Y_2U3T4slBg"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_FORBIDDEN",
+        "message": "Game maintenance request refused",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-000000000061",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "LMoNe6xk8EYmCxILuMJ93z5OGNFUU9dLD4gufoB7DAqwm8LZcTUlWplCWJRwUORPRqWzeaZQzLIM3acKmNmMDw"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_CONTROL_MISSING",
+        "message": "Game maintenance request refused",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-000000000062",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "bSxby0vrFDWlPwyYg6FJhEeRl9egcz2kObCYN22JTS2-YCnSYnC2bghFy1V40cHCYaS6ZrFhQnFcEc15e2m5DQ"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_PRECONDITION_FAILED",
+        "message": "Game maintenance request refused",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-000000000063",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "2Xfr1rbMDXjKKXM6L65r8fGE6sZT7gvle--lBNpVEjmHs0i_dJn7BRRRcmPxawXagr0araAELKPFHA27wEHfAg"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_PREVIEW_STALE",
+        "message": "Game maintenance request refused",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-000000000064",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "6eDC8o4Yx8BT-Bcl21AaFKvTNVrMpfJjVs_MVEToIjoxhL99Jt7cu4FZ246spSCiOg3e69VDA98unT7VLGmPDQ"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_IDEMPOTENCY_CONFLICT",
+        "message": "Game maintenance request refused",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-000000000065",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "RCKzlGxrB-zdmwJbYsZMp7eWAbA8OT16JG9BHQwWSSKV76-2LG8bLnfv0BWu2UAgGeAT0jUKkuGKsyHtxztoAQ"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "expired",
+      "error": {
+        "code": "ADM_EXPIRED",
+        "message": "Game maintenance request refused",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-000000000066",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "nyptgJGZiiZicfBOV4ZJ4TOn_8MVjXLPnx2obpnc8PZA8l158oLeSVI6kPnF_MU8O9a6flbT133WBLpmp90qCA"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_TARGET_UNAVAILABLE",
+        "message": "Game maintenance request refused",
+        "retryable": true
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-000000000067",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "Q-ERlRZX7t6MkwAEFGQd4FqX2EB_LuWL-6Qj-1q7UA3ZmwwSOQjehDUaM--nGl-zkswA7lM57oviTcvTzwM7Cw"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_BUSY",
+        "message": "Game maintenance request refused",
+        "retryable": true
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-000000000068",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "ha3tH4vReNqcm3S8Vu6C4N1ziDCF9rbcKgTpu7KVwRzr0juJGitf5Iw8R8O3YBkQlTsmhKVOJzTgJ6-hbv7fDg"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_LIMIT_EXCEEDED",
+        "message": "Game maintenance request refused",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-000000000069",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "2gqBKj_qwaH3xAYTjKHECx1913meEM5zIgWv-DI0ypSrvFX5rKz7jRxZ0A_zKV7IuHz0NqpFks3SP22OLPhYAg"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_AGENT_SUPERSEDED",
+        "message": "Game maintenance request refused",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-00000000006a",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "pCWreSECKihXHeQU_y85QVW9ZKwdRfmGzh3HwrpJlibbKNCGcHneRr2OgohJpqazKoqoOxiQKh9-t06SfxoJAg"
+    },
+    {
+      "request_id": "0197b300-8000-7000-8000-000000000053",
+      "admin_operation_id": "0197b300-8000-7000-8000-000000000054",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_RISK_CLASS_MISMATCH",
+        "message": "Game maintenance request refused",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "0197b300-8000-7000-8000-00000000006b",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2099-01-01T00:00:15Z",
+      "agent_id": "gpo-maintenance-fixture",
+      "agent_build": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "y_2btnEFZ1kt829FGV2tOelN-Oyn1xAB4emK1z4XulxYk_VEJEfU13EBW-aqEqIHiowtdt11Njks05Jqi1IADg"
+    }
+  ]
+}

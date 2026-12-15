@@ -71,10 +71,13 @@ impl Policy {
             let op = Operation::parse(name).ok_or("unknown policy operation")?;
             if rule.min_risk_class < op.minimum()
                 || rule.allowed_permissions.is_empty()
-                || rule
-                    .allowed_permissions
-                    .iter()
-                    .any(|p| p != op.permission())
+                || rule.allowed_permissions.iter().any(|p| match op {
+                    Operation::WorldMaintenanceControl => {
+                        !oteryn_admin_contracts::MaintenanceAction::PERMISSIONS
+                            .contains(&p.as_str())
+                    }
+                    _ => p != op.permission(),
+                })
             {
                 return Err(
                     "policy cannot lower catalog risk or grant unrelated permissions".into(),
