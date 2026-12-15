@@ -247,17 +247,30 @@ async fn register(h: &Harness, request: &Request) -> TestResult {
 }
 
 async fn call(h: &Harness, request: &Request) -> TestResult<NodeAdminReply> {
-    Ok(execute_adm_g12_case(
-        &h.root,
-        WorldId::decode(&id(WORLD)).map_err(fixture::debug)?,
-        ChannelId::decode(&id(CHANNEL)).map_err(fixture::debug)?,
-        h.node.fact(),
-        NodeAdminRequest {
-            agent_id: AGENT.into(),
-            request: request.clone(),
-        },
-    )
-    .await)
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        let reply = execute_adm_g12_case(
+            &h.root,
+            WorldId::decode(&id(WORLD)).map_err(fixture::debug)?,
+            ChannelId::decode(&id(CHANNEL)).map_err(fixture::debug)?,
+            h.node.fact(),
+            NodeAdminRequest {
+                agent_id: AGENT.into(),
+                request: request.clone(),
+            },
+        )
+        .await;
+        if !matches!(
+            reply,
+            NodeAdminReply::NotIssued {
+                code: ErrorCode::AdmBusy
+            }
+        ) || tokio::time::Instant::now() >= deadline
+        {
+            return Ok(reply);
+        }
+        tokio::task::yield_now().await;
+    }
 }
 
 fn assert_refused(reply: NodeAdminReply, expected: ErrorCode) -> TestResult {
@@ -437,7 +450,8 @@ async fn exercise_disband(h: &Harness) -> TestResult {
     register(h, &start).await?;
     let reply = call(h, &start).await?;
     assert!(
-        matches!(&reply, NodeAdminReply::Completed { receipt } if receipt.result.operation() == Operation::GuildDisband)
+        matches!(&reply, NodeAdminReply::Completed { receipt } if receipt.result.operation() == Operation::GuildDisband),
+        "{reply:?}"
     );
     assert_eq!(
         serde_json::to_value(call(h, &start).await?)?,

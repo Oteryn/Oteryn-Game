@@ -152,7 +152,8 @@ async fn exercise(h: &Harness, operation: Operation) -> TestResult {
     register(h, &apply).await?;
     let reply = call(h, &apply).await?;
     assert!(
-        matches!(&reply,NodeAdminReply::Completed {receipt} if receipt.result.operation()==operation)
+        matches!(&reply,NodeAdminReply::Completed {receipt} if receipt.result.operation()==operation),
+        "{reply:?}"
     );
     assert_eq!(
         serde_json::to_value(call(h, &apply).await?)?,

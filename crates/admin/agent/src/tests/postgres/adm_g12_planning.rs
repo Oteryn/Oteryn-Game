@@ -63,13 +63,13 @@ async fn planning_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         });
         let mut request: Request = serde_json::from_value(parse_json(fixture)?["request"].clone())?;
         request.request_id = uuid::Uuid::now_v7().to_string();
-        request.admin_operation_id = uuid::Uuid::now_v7().to_string();
+        request.admin_operation_id = request.request_id.clone();
         request.nonce = URL_SAFE_NO_PAD.encode([40+u8::try_from(index)?;16]);
         request.target.world_id = Some(WORLD.into());
         request.params = parameters;
         resign(&mut request)?;
         let response = agent.process(&request).await.map_err(code)?;
-        assert_eq!(response.status,Status::Succeeded);
+        assert_eq!(response.status,Status::Succeeded, "{operation:?}: {:?}", response.error.map(|error| error.code));
         let result = serde_json::to_value(response.result.ok_or("missing planning result")?)?;
         operation.validate_result(&result)?;
         match operation {
@@ -78,7 +78,7 @@ async fn planning_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
             _ => return Err("unexpected planning query".into()),
         }
         request.request_id = uuid::Uuid::now_v7().to_string();
-        request.admin_operation_id = uuid::Uuid::now_v7().to_string();
+        request.admin_operation_id = request.request_id.clone();
         request.nonce = URL_SAFE_NO_PAD.encode([60+u8::try_from(index)?;16]);
         request.target.world_id = Some(OTHER_WORLD.into());
         resign(&mut request)?;

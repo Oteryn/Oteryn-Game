@@ -106,7 +106,7 @@ BEGIN
         writer := replace(writer, patch.original, patch.revised);
     END LOOP;
 
-    SELECT pg_get_functiondef('game_market_complete(uuid)'::regprocedure) INTO STRICT proof;
+    SELECT pg_get_functiondef('game_market_complete(uuid,uuid)'::regprocedure) INTO STRICT proof;
     IF strpos(proof, 'payload=to_jsonb(r)-''created_xact_id''') = 0
         OR strpos(proof, 'OR NOT EXISTS(SELECT 1 FROM game_market_event_outbox WHERE transaction_id=t') = 0
     THEN
@@ -967,7 +967,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $
 DECLARE
     g uuid := (r #>> '{params,guild_id}')::uuid;
     w uuid := (r #>> '{target,world_id}')::uuid;
-    operation_id uuid := (r->>'admin_operation_id')::uuid;
+    requested_job_id uuid := (r->>'admin_operation_id')::uuid;
     impact jsonb;
     receipt game_guild_job_checkpoints%ROWTYPE;
     event_payload bytea;
@@ -975,7 +975,7 @@ BEGIN
     IF r->>'operation' IS DISTINCT FROM 'guild.disband' OR r->>'dry_run' IS DISTINCT FROM 'false'
         OR game_admin_lock_effect_attempt(r,agent)<>'registered'
         OR NOT EXISTS (SELECT 1 FROM admin_effect_jobs job JOIN admin_effect_authorization_audit audit USING(request_id)
-            WHERE job.job_id=operation_id AND job.request_id=(r->>'request_id')::uuid
+            WHERE job.job_id=requested_job_id AND job.request_id=(r->>'request_id')::uuid
               AND audit.checked_xact=pg_current_xact_id()
               AND audit.targets=jsonb_build_array(jsonb_build_object('world_id',w,'guild_id',g))) THEN
         RAISE EXCEPTION 'Guild disband job or authority is missing' USING ERRCODE='OG907';
@@ -987,7 +987,7 @@ BEGIN
     END IF;
     INSERT INTO game_guild_job_checkpoints(guild_id,step,world_id,reason,previous_revision,revision,occurred_at,staff_operation_id)
     VALUES(g,1,w,4,(impact->>'previous_revision')::numeric,(impact->>'pending_revision')::numeric,
-        floor(extract(epoch FROM transaction_timestamp())*1000)::bigint,operation_id)
+        floor(extract(epoch FROM transaction_timestamp())*1000)::bigint,requested_job_id)
     RETURNING * INTO receipt;
     UPDATE game_guilds SET state=3,revision=receipt.revision WHERE guild_id=g;
     event_payload := game_guild_admin_disband_event(receipt);
@@ -1200,7 +1200,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $
 DECLARE
     h text := r #>> '{params,house_key}';
     w uuid := (r #>> '{target,world_id}')::uuid;
-    operation_id uuid := (r->>'admin_operation_id')::uuid;
+    requested_job_id uuid := (r->>'admin_operation_id')::uuid;
     sale uuid := (r #>> '{params,offer_id}')::uuid;
     impact jsonb;
     expected_targets jsonb;
@@ -1216,7 +1216,7 @@ BEGIN
         expected_targets := expected_targets||jsonb_build_object('character_id',impact #>> '{sale,recipient}');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM admin_effect_jobs job JOIN admin_effect_authorization_audit audit USING(request_id)
-            WHERE job.job_id=operation_id AND job.request_id=(r->>'request_id')::uuid
+            WHERE job.job_id=requested_job_id AND job.request_id=(r->>'request_id')::uuid
               AND audit.checked_xact=pg_current_xact_id() AND audit.targets=jsonb_build_array(expected_targets)) THEN
         RAISE EXCEPTION 'House job or scope is missing' USING ERRCODE='OH907';
     END IF;
@@ -1233,11 +1233,11 @@ BEGIN
         RAISE EXCEPTION 'House moderation plan conflicts with active work' USING ERRCODE='OH904';
     END IF;
     IF sale IS NULL THEN
-        native_id := operation_id;
+        native_id := requested_job_id;
     ELSE
         SELECT disposition INTO STRICT native_id FROM game_house_sale_offers WHERE offer_id=sale;
     END IF;
-    INSERT INTO game_house_admin_jobs VALUES (operation_id,native_id,w,h,r->>'operation',impact);
+    INSERT INTO game_house_admin_jobs VALUES (requested_job_id,native_id,w,h,r->>'operation',impact);
 END
 $$;
 
