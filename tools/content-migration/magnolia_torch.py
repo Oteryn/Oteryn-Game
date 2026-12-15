@@ -25,7 +25,8 @@ def constructor(root):
             or any(row['external_id'] == '54610' for row in bindings)):
         raise ValueError('Magnolia torch appearance or binding changed')
     items = json.loads((root / 'imports/tibiawiki/facts/items-stats.json').read_bytes())
-    observation, = [row for row in items['records']['54610']['observations']
+    # The admitted torch's wiki record carries its canonical key (source_relocations.WIKI_REKEYS).
+    observation, = [row for row in items['records']['oteryn:item.tibia.i54610']['observations']
                     if row['revision_id'] == WIKI_REVISION and row['page_id'] == 110916]
     fields = observation['fields']
     weight = int(Decimal(fields['weight']) * 100)
