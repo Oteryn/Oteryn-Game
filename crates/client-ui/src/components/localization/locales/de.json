@@ -1,4 +1,6 @@
 {
+ "Message of the Day: {motd}": "Nachricht des Tages: {motd}",
+ "The Guild changed. Send !setmotd again to retry": "Die Gilde hat sich geändert. Sende !setmotd erneut",
  "VIP contact removed.": "VIP-Kontakt entfernt.",
  "Hireling checkout answered. The purchase outcome is unknown.": "Auswahl des Mietlings bestätigt. Das Ergebnis des Kaufs ist unbekannt.",
  "Hireling purchase confirmed.": "Kauf des Mietlings bestätigt.", "VIP contact added.": "VIP-Kontakt hinzugefügt.", "Bounty Talisman updated.": "Kopfgeldtalisman aktualisiert.", "Cast consent updated.": "Livestream-Einwilligung aktualisiert.",

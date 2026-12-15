@@ -437,7 +437,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (scope, generation) = {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
-            let now = self.owner_now().get();
+            let now = deadline_clock_us(self.clock_origin);
             if now < states.next_item_deadline_pass_us
                 || runtime.owner_fence().is_err()
                 || source.source_digest() != runtime.content_pin().server_artifact_digest()
@@ -474,10 +474,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // fresh scope and lane checks, so a due corpse stage does not wait a
             // whole sweep for a holder that another pass held. Other outcomes,
             // including unknown commits, keep the ordinary sweep cadence.
-            let retry_at = self
-                .owner_now()
-                .get()
-                .saturating_add(SOURCE_ITEM_HOLDER_RETRY_US);
+            let retry_at =
+                deadline_clock_us(self.clock_origin).saturating_add(SOURCE_ITEM_HOLDER_RETRY_US);
             let mut states = self.states.spell_states.lock().await;
             states.next_item_deadline_pass_us = states.next_item_deadline_pass_us.min(retry_at);
         }
@@ -497,4 +495,21 @@ impl Drop for DeadlineChange<'_> {
             epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
         }
     }
+}
+
+/// Use the sweep timer's monotonic clock even when gameplay time is paused.
+fn deadline_clock_us(origin: std::time::Instant) -> u64 {
+    let elapsed = tokio::time::Instant::now().saturating_duration_since(origin.into());
+    u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)
+}
+
+#[tokio::test(start_paused = true)]
+async fn source_deadline_retry_follows_the_sweep_timer() {
+    let origin = tokio::time::Instant::now().into_std();
+    assert_eq!(deadline_clock_us(origin), 0);
+    tokio::time::advance(std::time::Duration::from_micros(
+        SOURCE_ITEM_HOLDER_RETRY_US,
+    ))
+    .await;
+    assert_eq!(deadline_clock_us(origin), SOURCE_ITEM_HOLDER_RETRY_US);
 }

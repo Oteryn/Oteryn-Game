@@ -733,7 +733,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         } else {
             Dependencies::with_content(cp.clone(), room.clone(), native.spell_book().clone())?
         };
-        if mode == 13 {
+        if matches!(mode, 13 | 27 | 28) {
             let mut runtime = crate::foundation::ChannelRuntimeV1::from_committed_assignment(
                 world,
                 deps.admitted.channel_id,
@@ -960,7 +960,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 .bind(id(101).as_slice()).execute(&mut *seed).await?;
             seed.commit().await?;
         }
-        if retro || matches!(mode, 14 | 15 | 19 | 26) || splash.is_some() {
+        if retro || matches!(mode, 14 | 15 | 19 | 26 | 27 | 28) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -1033,7 +1033,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     break;
                 }
             }
-            if (7..17).contains(&mode) {
+            if (7..17).contains(&mode) || matches!(mode, 27 | 28) {
                 let domains =
                     oteryn_protocol_oteryn::decode_snapshot_body(&snapshot_body).map_err(debug)?;
                 let expert = domains.iter().find(|d| d.domain_id == 52);
@@ -1063,7 +1063,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     );
                 }
             }
-            if (7..17).contains(&mode) {
+            if (7..17).contains(&mode) || matches!(mode, 27 | 28) {
                 expert_cases::drive(
                     &mut client,
                     &owner,
@@ -1540,7 +1540,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             assert_eq!(blessings, ["oteryn:blessing.twist_of_fate"]);
         } else if mode == 17 {
             assert!(receipt_count >= 2);
-        } else if matches!(mode, 7 | 11 | 13..=15) {
+        } else if matches!(mode, 7 | 11 | 13..=15 | 27 | 28) {
             assert!(receipt_count > 0);
             assert!(health(&owner, target).await? < original_health);
         } else if !matches!(mode, 2 | 6 | GEARED_OPEN) {

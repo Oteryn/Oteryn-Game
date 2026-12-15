@@ -1,4 +1,6 @@
 {
+ "Message of the Day: {motd}": "Wiadomość dnia: {motd}",
+ "The Guild changed. Send !setmotd again to retry": "Gildia uległa zmianie. Wyślij ponownie !setmotd, aby spróbować jeszcze raz",
  "VIP contact removed.": "Kontakt VIP usunięty.",
  "Hireling checkout answered. The purchase outcome is unknown.": "Zapisano wybór najemnika. Wynik zakupu jest nieznany.",
  "Hireling purchase confirmed.": "Zakup najemnika potwierdzony.", "VIP contact added.": "Kontakt VIP dodany.", "Bounty Talisman updated.": "Talizman łowcy nagród zaktualizowany.", "Cast consent updated.": "Zgoda na transmisję zaktualizowana.",
