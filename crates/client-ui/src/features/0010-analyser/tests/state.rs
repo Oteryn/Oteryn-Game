@@ -539,3 +539,53 @@ fn expired_buckets_do_not_change_combat_report_rates() -> Result<(), &'static st
     }
     Ok(())
 }
+
+#[test]
+fn supply_sell_quotes_are_distinct_from_loot_and_manual_prices() -> Result<(), &'static str> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, decode_npc_price_request, encode_npc_prices},
+        raw_feature::GatedCommandResult,
+    };
+    let mut panel = Panel {
+        selected: true,
+        open: true,
+        ..Default::default()
+    };
+    panel.capabilities.npc_prices = true;
+    panel.item_info.insert(
+        6,
+        ItemInfo {
+            item_type: 6,
+            name: "Bandage".into(),
+            coin_worth: 0,
+        },
+    );
+    apply_at(
+        &mut panel,
+        &[AnalyserFact::SupplyUsed(AnalyserItemCount {
+            item_type: std::num::NonZeroU32::new(6).ok_or("item")?,
+            count: std::num::NonZeroU16::new(3).ok_or("count")?,
+        })],
+        0,
+    );
+    assert!(catalogue_progress(&panel).is_some());
+    let request = catalogue_request(&mut panel).ok_or("sell request")?;
+    assert_eq!(decode_npc_price_request(&request.payload)?, (vec![6], true));
+    assert!(catalogue_request(&mut panel).is_none());
+    assert!(npc_prices_result(
+        &mut panel,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 2,
+            status: CommandStatus::Accepted,
+            payload: encode_npc_prices(&[(6, Some(7))])?
+        }
+    ));
+    assert_eq!(panel.supply_cost(), 21);
+    assert!(panel.npc_prices.is_empty());
+    assert!(catalogue_progress(&panel).is_none());
+    panel.supply_prices.insert(6, 5);
+    assert_eq!(panel.supply_cost(), 15);
+    Ok(())
+}
