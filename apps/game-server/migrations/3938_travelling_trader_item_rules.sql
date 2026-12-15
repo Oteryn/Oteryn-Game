@@ -171,10 +171,13 @@ BEGIN
     END LOOP;
 
     body := pg_get_functiondef('game_event_item_timer_ground_current(uuid,uuid,uuid,numeric,bigint)'::regprocedure);
-    original := 'AND (EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules';
-    IF strpos(body,original)=0 THEN RAISE EXCEPTION 'missing recovered Ground timer proof'; END IF;
+    -- 3893 already put the rainbow shield first in this disjunction.
+    original := 'AND (game_rainbow_shield_moves(p_item) OR EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules';
+    IF (length(body)-length(replace(body,original,'')))/length(original)<>1 THEN
+        RAISE EXCEPTION 'missing recovered Ground timer proof';
+    END IF;
     EXECUTE replace(body,original,$ground$
-      AND ((game_item_loop_drop_ref(g.corpse_ref) AND EXISTS (
+      AND (game_rainbow_shield_moves(p_item) OR (game_item_loop_drop_ref(g.corpse_ref) AND EXISTS (
             SELECT 1 FROM game_spell_item_temporal_schedules c
             WHERE c.item_instance_id=p_item AND c.definition_production_key='oteryn:item.tibia.i169'
         )) OR EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules
