@@ -1067,7 +1067,7 @@ fn ranged_scenario(
                         target,
                         perfect_shot: true,
                         ..
-                    } if *attacker == actor && *target == rat
+                    } if *attacker == actor && target.placement_identity() == rat.identity
                 )),
                 "the attack owner must mark its committed perfect shot"
             );

@@ -3089,6 +3089,7 @@ mod tests {
                 attacker,
                 primary: PresentationValue { value: 40, color },
                 secondary: None,
+                perfect_shot: false,
             },
         };
         let red = PresentationColor::Red;

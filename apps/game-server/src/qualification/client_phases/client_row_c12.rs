@@ -20,6 +20,8 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
+// The whole qualification tree is test-only (lib.rs); the D295 gate needs the load gated too.
+#[cfg(test)]
 #[path = "../../../../../tools/qualification/c12_frame_capture.rs"]
 pub(super) mod frame_capture;
 

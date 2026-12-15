@@ -375,6 +375,7 @@ mod tests {
                         value: 33,
                     },
                     secondary: None,
+                    perfect_shot: false,
                 },
             },
         ];

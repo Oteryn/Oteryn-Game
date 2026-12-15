@@ -800,7 +800,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 .bind(sqlx::types::Uuid::from_bytes(corpse_id)).execute(&mut *tx).await?;
             tx.commit().await?;
             let replies = wire_requests(&owner, &mut admitted, &[(3, all), (4, click)]).await?;
-            assert_eq!(replies[0], (CommandStatus::Accepted, QuickLootResult { items: Vec::new() }));
+            assert_eq!(replies[0], (CommandStatus::Accepted, QuickLootResult { items: Vec::new(), committed_corpse_count: pouch.then_some(0) }));
             assert_eq!(replies[1].0, CommandStatus::Accepted);
             assert_eq!(replies[1].1.items.len(), items.len());
             assert!(replies[1].1.items.iter().all(|item| item.accepted));

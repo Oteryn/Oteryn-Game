@@ -6,6 +6,8 @@ use oteryn_dev_client::client_runtime::target_move::{
 use oteryn_dev_client::native_session::GatedCommandResult;
 use oteryn_protocol_oteryn::target_move::*;
 
+// The whole qualification tree is test-only (lib.rs); the D295 gate needs the load gated too.
+#[cfg(test)]
 #[allow(dead_code)] // The UI replay also uses this capture format.
 #[path = "../../../../../tools/qualification/e2e_all/m01_replay.rs"]
 mod m01_replay;

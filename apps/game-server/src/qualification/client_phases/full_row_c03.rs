@@ -983,13 +983,14 @@ mod tests {
                 source: AnalyserDamageSource::Creature(None),
             },
             attacker,
+            charm: None,
         };
         let event = SessionEvent::AnalyserAttributedFacts(AppliedDelta {
             server_sequence: 2,
             base_revision: 0,
             new_revision: 1,
             value: vec![
-                AttributedFact { fact: damage, attacker: None },
+                AttributedFact { fact: damage, attacker: None, charm: None },
                 incoming(Some(target)),
                 incoming(Some(another_generation)),
                 incoming(None),

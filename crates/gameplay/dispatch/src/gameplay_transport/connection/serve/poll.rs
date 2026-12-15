@@ -2,7 +2,7 @@
 
 use super::*;
 
-const PERIODIC_REFRESHES: u8 = 8;
+const PERIODIC_REFRESHES: u8 = 9;
 
 pub(super) enum Next {
     Frame(std::io::Result<Vec<u8>>),
@@ -244,7 +244,7 @@ pub(super) async fn next_with_held<
             }
             // A refresh (or its following input turn) may outlast the timer's period.
             // Rotate only after selecting a refresh: every continuously ready timer gets
-            // a turn within eight refresh selections, even when Serene is always overdue.
+            // a turn within nine refresh selections, even when Serene is always overdue.
             // Probe/server-message priority and the one input turn remain above this ring.
             for offset in 0..PERIODIC_REFRESHES {
                 let refresh = (session.next_periodic_refresh + offset) % PERIODIC_REFRESHES;
@@ -266,7 +266,7 @@ pub(super) async fn next_with_held<
                         party_icons_changed.as_mut().poll(context).is_ready()
                             || party_icons_retry.as_mut().poll(context).is_ready(),
                     ),
-                    _ => (
+                    7 => (
                         Next::ChatLines,
                         chat_relay.as_mut().poll(context).is_ready(),
                     ),

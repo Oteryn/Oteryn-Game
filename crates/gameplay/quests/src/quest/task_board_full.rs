@@ -15,7 +15,8 @@ use super::{BOUNTY_POINTS, ELITE_BOUNTY_POINTS, POINTS, TALISMAN_PATHS};
 #[path = "task_board_catalogue.rs"]
 mod catalogue;
 pub use catalogue::{
-    DELIVERY_ITEMS, SHOP_OFFERS, TaskBoardShopKind, TaskBoardShopOffer, WeeklyDeliveryItem,
+    DELIVERY_ITEMS, RETIRED_DELIVERY_ITEMS, SHOP_OFFERS, TaskBoardShopKind, TaskBoardShopOffer,
+    WeeklyDeliveryItem,
 };
 
 #[path = "task_board_elite.rs"]

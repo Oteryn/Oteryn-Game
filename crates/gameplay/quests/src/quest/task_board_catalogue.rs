@@ -269,6 +269,9 @@ impl WeeklyDeliveryItem {
     }
 }
 
+/// Items retired from the weekly pool that saved assignments may still name.
+pub const RETIRED_DELIVERY_ITEMS: &[u16] = &[3509];
+
 pub const DELIVERY_ITEMS: &[WeeklyDeliveryItem] = &[
     WeeklyDeliveryItem::new(811, 10, 20),
     WeeklyDeliveryItem::new(813, 100, 200),

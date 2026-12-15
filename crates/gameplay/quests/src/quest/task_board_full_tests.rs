@@ -1618,6 +1618,8 @@ fn weekly_delivery_quantities_follow_authored_item_ranges_across_seeds()
         }
     }
     assert!(!DELIVERY_ITEMS.iter().any(|item| item.item_id == 3509));
+    // Saved assignments that still name the retired inkwell stay supported.
+    assert!(RETIRED_DELIVERY_ITEMS.contains(&3509));
     for (item_id, expected) in [
         (18924, 10..=20),
         (27593, 100..=200),

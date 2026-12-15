@@ -3886,7 +3886,7 @@
       "tier": 2
     }
   },
-  "model_input_sha256": "8825f4f65c19e6d8830f0e81b786a7bfd3c353f1f9e3c2617e9136185cc3c0d4",
+  "model_input_sha256": "3737a4af6078903cdcdb344895ff552469a761ba5a28dfbeceb7d5eaa7197ee1",
   "npc_price_policy": "maximum_catalogue_offer",
   "npc_sell_prices": {
     "oteryn:item.tibia.i10196": 150,
