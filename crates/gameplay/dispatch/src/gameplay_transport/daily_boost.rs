@@ -85,17 +85,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn initialize_daily_boost(&self) -> Result<(), ()> {
-        self.load_daily_boost(false)
+        self.load_daily_boost(false, super::operation_deadline(super::COMMAND_HOLDER_WINDOW))
             .await
             .map(|_| ())
             .map_err(|_| ())
     }
 
-    async fn load_daily_boost(&self, refresh: bool) -> Result<bool, DurabilityError> {
+    async fn load_daily_boost(&self, refresh: bool, deadline: tokio::time::Instant) -> Result<bool, DurabilityError> {
         let Some(map) = self.bundle_map() else {
             return Ok(false);
         };
-        let runtime = self.runtime.lock().await;
+        let runtime = tokio::time::timeout_at(deadline, self.runtime.lock()).await.map_err(|_| DurabilityError::RootPassDeadlineExceeded)?;
         runtime
             .owner_fence()
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -141,7 +141,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             })
             .await?;
-        let mut runtime = self.runtime.lock().await;
+        let mut runtime = tokio::time::timeout_at(deadline, self.runtime.lock()).await.map_err(|_| DurabilityError::RootPassDeadlineExceeded)?;
         let pin = runtime.content_pin();
         if runtime.owner_fence().is_err()
             || runtime.binding() != binding
@@ -211,7 +211,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return DailyBoostReply::Rejected;
         }
-        let load = self.load_daily_boost(true);
+        let deadline = super::operation_deadline(super::COMMAND_HOLDER_WINDOW);
+        let load = self.load_daily_boost(true, deadline);
         #[cfg(test)]
         let load = self.load_with_test_trade_contention(fence, load);
         match load.await {
@@ -228,7 +229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let runtime = self.runtime.lock().await;
+        let Ok(runtime) = tokio::time::timeout_at(deadline, self.runtime.lock()).await else { return DailyBoostReply::Busy; };
         let Some(actor) = admitted.runtime_actor else {
             return DailyBoostReply::Rejected;
         };

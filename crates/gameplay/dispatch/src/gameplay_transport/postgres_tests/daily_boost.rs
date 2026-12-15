@@ -18,6 +18,16 @@ async fn daily_boost_reply_reproves_current_connection(
     let mut owner = owner.clone();
     owner.activity_runtimes = Default::default();
     assert!(owner.remember_activity_connection(admitted));
+    // Occupy the runtime before the first read. Even a selected command
+    // must yield a retryable result within its ordinary command budget.
+    {
+        let _held = owner.runtime.lock().await;
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            owner.daily_boost_wire(admitted, 7, COMMAND_TYPE_DAILY_BOOST_QUERY, &[]),
+        ).await?;
+        assert!(matches!(result, DailyBoostReply::Busy));
+    }
     let barrier = RetryBarrier::default();
     let reply = PRE_DAILY_BOOST_REPLY.scope(
         barrier.clone(),

@@ -2341,3 +2341,35 @@ fn transcendence_owner_installs_stage_three_avatar_after_offense()
         .map_err(|_| "Transcendence owner test panicked")??;
     Ok(())
 }
+
+#[test]
+fn melee_snapshot_stays_current_until_equipment_or_content_changes() {
+    let mut owner = owner();
+    assert_eq!(
+        owner.target(T0, Some(owner.rat), 1),
+        AttackIntentDisposition::Ok
+    );
+    let digest = owner.runtime.content_pin().server_artifact_digest();
+    let later = at(T0 + WEAPON_REFRESH_MICROS * 4);
+    owner
+        .attack
+        .entries
+        .first_mut()
+        .expect("held target")
+        .weapon = Some(WeaponFacts {
+        item_key: None,
+        weapon: SwingWeapon::Fists,
+        content_digest: digest,
+        read_at: at(T0),
+        ranged: None,
+    });
+    let due = |attack: &ChannelAttackStates, pin: &[u8; 32]| {
+        attack.weapon_read_due(owner.player, owner.session, pin, later)
+    };
+    assert_eq!(due(&owner.attack, &digest), None);
+    let mut changed = digest;
+    changed[0] ^= 1;
+    assert!(due(&owner.attack, &changed).is_some());
+    owner.attack.forget_weapon(owner.player, owner.session);
+    assert!(due(&owner.attack, &digest).is_some());
+}

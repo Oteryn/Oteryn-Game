@@ -26,6 +26,8 @@ mod attack_chase_search;
 pub(super) mod charm_combat;
 mod cyclopedia;
 mod drain;
+#[cfg(test)]
+pub(super) use drain::SWING_SKIP_PROBE;
 mod equipped_offence;
 pub(super) use equipped_offence::HitModifiers;
 #[path = "attack/house_transfer.rs"]
@@ -563,8 +565,8 @@ impl ChannelAttackStates {
     }
 
     /// The equipment epoch of `actor` when it holds a target whose swing weapon is missing,
-    /// read under another digest or older than [`WEAPON_REFRESH_MICROS`]; `None` when no read
-    /// is due.
+    /// read under another digest, or due for an ammunition refresh. Equipment
+    /// mutations invalidate melee snapshots through the equipment epoch.
     fn weapon_read_due(
         &self,
         actor: ExactActorRef,
@@ -578,7 +580,7 @@ impl ChannelAttackStates {
             &facts.content_digest == digest
                 && now
                     .elapsed_since(facts.read_at)
-                    .is_ok_and(|age| age < WEAPON_REFRESH_MICROS)
+                    .is_ok_and(|age| facts.ranged.is_none() || age < WEAPON_REFRESH_MICROS)
         });
         (!fresh).then_some(entry.weapon_epoch)
     }

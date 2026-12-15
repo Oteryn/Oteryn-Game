@@ -96,6 +96,19 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "auto_attack_swing_skipped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "attacker",
+        "command_id",
+        "target",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Typed auto-attack deferral with the held command and exact target placement identity when available."
+    },
+    {
       "event": "bloodjaw_target_refused",
       "level": "warn",
       "span": false,
