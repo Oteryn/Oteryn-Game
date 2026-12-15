@@ -3824,9 +3824,13 @@ mod tests {
         // Two quest ports add one native profile each: the Sea of Light collector body i9695
         // (quest_corpse_profiles.py COLLECTOR_BODY) and the Roshamuul bone-pile reward i20055
         // (roshamuul_journey.py, Crystal actions_bone.lua:9-31).
+        // q115 train 2 admits 35 more quest, reward and world profiles: i7872, i21124,
+        // i24943-i24947, i25302, i25303, i25780, i25797, i25975-i25977, i26181, i38844,
+        // i39571, i39754, i44525, i44527, i44528, i50062, i54396-i54399, i54412-i54415,
+        // i54610 and i54678-i54681.
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10
+            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 35
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
@@ -7582,8 +7586,19 @@ mod equipment_projection_tests {
                 .find(|record| record.production_definition.production_key == key)
                 .expect("active equipped item");
             let claims = projected_equipment_claims(&record.semantics, 5, true).expect(&key);
-            assert_eq!(claims.slots, vec![5, 6], "{key}");
-            assert!(claims.groups.is_empty(), "{key}");
+            if vocation == Paladin {
+                // Two-handed bows leave the left hand to a quiver only (Crystal
+                // player.cpp quiver check), so they claim the non-quiver group.
+                assert_eq!(claims.slots, vec![5], "{key}");
+                assert_eq!(
+                    claims.groups,
+                    vec!["oteryn:equipment-group.non_quiver_left_hand".to_owned()],
+                    "{key}"
+                );
+            } else {
+                assert_eq!(claims.slots, vec![5, 6], "{key}");
+                assert!(claims.groups.is_empty(), "{key}");
+            }
             assert_eq!(claims.level, level, "{key}");
             assert_eq!(claims.vocations, vec![vocation], "{key}");
         }

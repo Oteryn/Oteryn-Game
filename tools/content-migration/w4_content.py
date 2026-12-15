@@ -3,6 +3,9 @@
 import json
 
 SOURCE = "imports/canary/w4-content.json"
+# Crystal 201189f8 data/scripts/lib/shops.lua:1-156, the SupplyShopConfigTable that
+# Battlemart opens, lists no exercise wraps; the Canary capture does.
+CRYSTAL_ABSENT_OFFERS = {"battlemart": frozenset({50293, 50294, 50295})}
 
 
 def read(root):
@@ -42,6 +45,7 @@ def install(root, package):
         offers = [
             dict(item=item(i), direction=shop["direction"], unit_price=price)
             for i, price in shop["prices"]
+            if i not in CRYSTAL_ABSENT_OFFERS.get(name, ())
         ]
         offers.sort(key=lambda offer: offer["item"]["key"])
         row = dict(kind="Service", identity=identity, offers=offers, fields=[])
@@ -83,4 +87,3 @@ def bind_native(root, creatures):
         profiles["oteryn:creature." + name]["experience"] = xp
     for name, number in data["corpses"].items():
         profiles["oteryn:creature." + name]["details"]["corpse_item"] = item(number)
-

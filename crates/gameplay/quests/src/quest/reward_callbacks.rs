@@ -4009,7 +4009,10 @@ mod tests {
             .iter()
             .filter(|row| row.survey.is_some())
             .collect::<Vec<_>>();
-        assert_eq!(readings.len(), 4);
+        // q115 train 2 adds the three Within the Tides celestial chart readings
+        // (within_the_tides_journey.json chart-smaller-rose, chart-turtle and
+        // chart-southern-crab); four before.
+        assert_eq!(readings.len(), 7);
         let thermometer = readings
             .iter()
             .find(|row| row.carried_item.as_deref() == Some("oteryn:item.tibia.i19206"))

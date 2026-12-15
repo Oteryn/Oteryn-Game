@@ -96,11 +96,11 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             .map(|(_, key)| key)
             .ok_or("foreign journal quest")?;
         let key = format!("oteryn:quest.{source}");
-        if key == "oteryn:quest.nightmare_isles_mini_world_change" {
-            if let Some(entry) = nightmare_isles_journal(lowered, &key, &quest.display_name) {
-                entries.push(entry);
-                continue;
-            }
+        if key == "oteryn:quest.nightmare_isles_mini_world_change"
+            && let Some(entry) = nightmare_isles_journal(lowered, &key, &quest.display_name)
+        {
+            entries.push(entry);
+            continue;
         }
         if let Some(mission) = native_single_mission(lowered, &key) {
             entries.push(QuestLogQuest {

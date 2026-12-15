@@ -607,7 +607,9 @@ mod tests {
             ("captain_greyhound", "ab_dendriel", "ab'dendriel", false),
             ("captain_seahorse", "ab_dendriel", "ab'dendriel", false),
             ("junkar_mines", "robsons_isle", "robson's isle", true),
-            ("junkar_thais", "robsons_isle", "robson's isle", true),
+            // q115 train 2 releases this route with its awash and steamship world
+            // changes (steamship_routes_follow_world_change_requirements).
+            ("junkar_thais", "robsons_isle", "robson's isle", false),
         ] {
             let key = format!("oteryn:npc.{npc}");
             let entry = model
@@ -796,10 +798,12 @@ mod tests {
         // Global Magic Carpet and Petros add the Chemar/Farmine and Petros/Yalahar routes.
         // Lorek also adds the Banuta and Chor routes, Captain Fearless the
         // Ghostship passage to Darashia, and the Horse Station world change
-        // adds Appaloosa's Thais and Palomino's Venore transports.
+        // adds Appaloosa's Thais and Palomino's Venore transports. q115 train 2 adds
+        // Captain Indigo's Sail Pass return to Thais (Crystal 201189f8
+        // data-global/npc/captain_indigo.lua:61-97).
         assert_eq!(
             corrections.len() - corrected.len(),
-            63 + 2 * travora_ports.len() + 3 + 2
+            63 + 2 * travora_ports.len() + 3 + 2 + 1
         );
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);

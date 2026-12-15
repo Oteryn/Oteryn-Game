@@ -45,7 +45,8 @@ fn q169_coordinate_notes_use_binds_to_the_source_uid() -> TestResult {
                 "/../../../content/world/placements/region-z08-x130-y122.b3"
             )),
             region: (8, 130, 122),
-            bounds: (x, y, x + 1, y + 1),
+            // Crop maxima are exclusive; the start tile (x, y + 1) must be inside.
+            bounds: (x, y, x + 1, y + 2),
             start: (x, y + 1),
             expected: vec![ExpectedTile {
                 position: (x, y),
@@ -125,7 +126,8 @@ fn q170_war_plans_use_matches_the_captured_blackboard_only() -> TestResult {
                 "/../../../content/world/placements/region-z09-x128-y123.b3"
             )),
             region: (9, 128, 123),
-            bounds: (x, y, x + 2, y + 3),
+            // Crop maxima are exclusive; the start tile (x + 1, y + 3) must be inside.
+            bounds: (x, y, x + 2, y + 4),
             start: (x + 1, y + 3),
             expected: vec![ExpectedTile {
                 position: (x, y),
@@ -263,7 +265,8 @@ fn q173_nightmare_diary_use_binds_the_twenty_creature_objective() -> TestResult 
                 "/../../../content/world/placements/region-z08-x130-y127.b3"
             )),
             region: (8, 130, 127),
-            bounds: (x, y - 1, x + 1, y),
+            // Crop maxima are exclusive; the diary (x, y) and start (x + 1, y) must be inside.
+            bounds: (x, y - 1, x + 2, y + 1),
             start: (x + 1, y),
             expected: vec![ExpectedTile {
                 position: (x, y),

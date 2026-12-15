@@ -44,6 +44,10 @@ def constructor(root):
         charges={'state': 'NOT_APPLICABLE'},
         temporal={'state': 'NOT_APPLICABLE'},
     )
+    # Crystal 201189f8 items.xml:90226-90229 gives the torch no moveevent, so
+    # no level or vocation gate (equipment-eligibility-facts.json rule).
+    for pattern in declaration['semantics']['equipment']['value']['patterns']['value']:
+        pattern.update(level=known(0), vocations=known([]))
     recipe = static.quest_definitions(root)[QUEST]
     return declaration, {
         'schema': 'OTERYN_AUTHORED_STATIC_ITEM_CONSTRUCTORS/v1',

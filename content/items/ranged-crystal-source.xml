@@ -1,5 +1,5 @@
 <items>
-  <!-- CrystalServer 201189f8 data/items/items.xml:82768,87325, and the crypt and moonsilver entries. Only ranged combat attributes are retained. -->
+  <!-- CrystalServer 201189f8 data/items/items.xml:82768,87325, and the crypt and moonsilver entries. Only ranged combat attributes and the caster vocations that tell rods from wands are retained. -->
   <item id="49522" name="inferniarch arbalest">
     <attribute key="primarytype" value="distance weapons" />
     <attribute key="weaponType" value="distance" />
@@ -52,6 +52,7 @@
       <attribute key="mana" value="40" />
       <attribute key="fromDamage" value="150" />
       <attribute key="toDamage" value="250" />
+      <attribute key="vocation" value="Sorcerer;true, Master Sorcerer" />
       <attribute key="wandType" value="death" />
     </attribute>
   </item>
@@ -62,6 +63,7 @@
       <attribute key="mana" value="40" />
       <attribute key="fromDamage" value="150" />
       <attribute key="toDamage" value="250" />
+      <attribute key="vocation" value="Sorcerer;true, Master Sorcerer" />
       <attribute key="wandType" value="death" />
     </attribute>
   </item>
@@ -72,6 +74,7 @@
       <attribute key="mana" value="40" />
       <attribute key="fromDamage" value="150" />
       <attribute key="toDamage" value="250" />
+      <attribute key="vocation" value="Druid;true, Elder Druid" />
       <attribute key="wandType" value="earth" />
     </attribute>
   </item>
@@ -82,6 +85,7 @@
       <attribute key="mana" value="40" />
       <attribute key="fromDamage" value="150" />
       <attribute key="toDamage" value="250" />
+      <attribute key="vocation" value="Druid;true, Elder Druid" />
       <attribute key="wandType" value="earth" />
     </attribute>
   </item>

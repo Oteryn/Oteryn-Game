@@ -47,7 +47,7 @@
     "taxonomy": 12250
   },
   "legacy_blobs": {
-    "declarations": "8f1cbd0fc533a9e22cb324357c9729bd7857d114",
+    "declarations": "a0373eb8738aa67f547df6125753c78034f6bba4",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
     "imports": "f9c5f624f7e98ed132fe6deed4c3479f36678867",
     "reference": "c902dc5e5b2108ef4b5c7a3f36a018daf98dcd43",
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "32fb0a8d673d2f4eb049f766e752654936b63eb37952ab545101bf493670005b"
+          "sha256": "234da0d91aa7f907a0cbd53cfb12d8b8c6bd0355d18d48057e042b41574c1f0e"
         },
         {
           "creates_canonical_identities": false,
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "eaae8081ab5ec807a26b75ccb5001c331730ae13b4b09b9b4a5963bd6c086206"
+          "sha256": "cf64b5c7581338df0590bd622bf18cedc2a49491a34b9c1aaa8382d9d7477b54"
         },
         {
           "creates_canonical_identities": false,

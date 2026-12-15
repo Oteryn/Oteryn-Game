@@ -71,8 +71,10 @@ fn nx5_every_global_item_rule_qualifies_against_source_bound_production_cosmetic
                 .map(|rule| rule["item_id"].as_u64().ok_or("global item identity"))
                 .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
             assert_eq!(expected.len(), 46);
+            // q115 train 2 adds the direct mount items 50062 and 54651
+            // (Crystal 201189f mounts.xml:267, 280).
             for item in [
-                21897, 37397, 40578, 44753, 44754, 48424, 48514, 48515, 50063,
+                21897, 37397, 40578, 44753, 44754, 48424, 48514, 48515, 50062, 50063, 54651,
             ] {
                 assert!(expected.insert(item), "separate source cohort for {item}");
             }

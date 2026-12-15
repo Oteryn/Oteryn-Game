@@ -18,12 +18,12 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "4e87570ad0201342273c03b66cdf127aeed797056f9f13dd7a1e3caa713fb8f7",
+        "863a7d7177cb61f1e91eedc6a32257427dbd8d376ae570a99d6f5be28a027f17",
     ),
     (
         "definitions/declarations.json",
-        29_061_939,
-        "ec2c580362cb8d3157ad3ba5e42a31f61e91d908b4d9eaf45116363595379d1f",
+        29_061_534,
+        "62e73e05c783b938ebc257961d62c33318682d017d7c506f183c8752e1a942b9",
     ),
     (
         "definitions/reference.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "123e348289eda0ebf8e75c6a5f4e6eccfb2bfc80037ca910ad17d884057ddc76",
+        "436a526b5d572a8b8026580d98ef1fb295ba7de7c4164466efa7bcd2159f15e4",
     ),
     (
         "presentations/bindings.json",
@@ -48,7 +48,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "a62dc3c3eaf7a4f5e7e4eb5bc7ee3c4429407f9cb4772c1d8458eaec1137f879",
+        "159af91ee70751f8eed4e80fc8f6803cb586e188d8afbbee65bbf4094058d804",
     ),
     (
         "provenance/imports.json",
@@ -145,7 +145,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "bfeb618ce3e0d174bac1fed42572b1f21393fb06a3b81217664d5f87a8475c04";
+const TREE_SHA256: &str = "14ab96e6baf24254258d3a416cba1430819c5632faf1ca15a5cf43fd19289b72";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -167,7 +167,8 @@ const NPC_RECORDS: usize = 2_589;
 // Includes BANK-3's Henricus blessing Service.
 // S10 adds one bank, three promotion and six blessing Service declarations.
 // N3 adds Buddel’s travel Service.
-const NPC_DECLARATIONS: usize = 2559;
+// q115 train 2 adds the Battlemart, Cael and The Lootmonger trade Services (2559 before).
+const NPC_DECLARATIONS: usize = 2562;
 const NPC_DIALOGUES: usize = 859;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).

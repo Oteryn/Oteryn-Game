@@ -1015,8 +1015,7 @@ async fn apply_resolved_equipment_in_transaction(
                     ]);
                     swap = Some((old.clone(), replacement));
                 }
-                // Crystal player.cpp:4810-4826 checks the slot, exchange and capacity
-                // before asking the equip event to enforce level and vocation.
+                // Crystal player.cpp:4810-4826 checks slot and capacity before level/vocation.
                 if proposed.level > 0 || !proposed.vocations.is_empty() {
                     let progression = sqlx::query("SELECT p.level,b.vocation FROM game_character_progression_state p LEFT JOIN game_character_build_state b USING(character_id) WHERE p.character_id=encode($1,'hex')::uuid FOR SHARE OF p")
                         .bind(actual.character.as_slice()).fetch_optional(&mut **tx).await?.ok_or(rejected("equipment current progression"))?;

@@ -405,7 +405,7 @@
     },
     {
       "quest": "oteryn:quest.authored.20_years_a_cook_quest",
-      "reason": "no qualified terminal release binding; native stage evidence missing for s1, s2, s3, s4, s5, s6, s7; reward delivery binding missing; exact access targets and gates missing for Bulltaur Lair, Nimmersatt's Breeding Ground"
+      "reason": "no qualified terminal release binding; native stage evidence missing for s3, s4, s5, s6, s7; reward delivery binding missing; exact access targets and gates missing for Bulltaur Lair, Nimmersatt's Breeding Ground"
     },
     {
       "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
@@ -529,7 +529,7 @@
     },
     {
       "quest": "oteryn:quest.authored.make_believe_quest",
-      "reason": "no qualified terminal release binding; native stage evidence missing for s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20; reward delivery binding missing; exact access targets and gates missing for Thalassara boss shortcut portals, Stellar Moonsilver crafting"
+      "reason": "no qualified terminal release binding; native stage evidence missing for s2, s4, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20; reward delivery binding missing; exact access targets and gates missing for Thalassara boss shortcut portals, Stellar Moonsilver crafting"
     },
     {
       "quest": "oteryn:quest.authored.mastermind_potion_quest",
@@ -597,7 +597,7 @@
     },
     {
       "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
-      "reason": "no qualified terminal release binding; native stage evidence missing for s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16; reward delivery binding missing"
+      "reason": "no qualified terminal release binding; native stage evidence missing for s3, s4, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16; reward delivery binding missing"
     },
     {
       "quest": "oteryn:quest.authored.small_ruby_quest",

@@ -8,9 +8,11 @@ use std::sync::OnceLock;
 #[path = "r4a3_offer_entries.rs"]
 mod r4a3_offer_entries;
 
-// Bound the composed catalogue, including the 859 offers in the Shaman test overlay
-// (the q115 offers and the 31 Gravedigger of Drefia offers among them).
-const MAX_OFFERS: usize = 872;
+// Bound the composed catalogue, including the 891 offers in the Shaman test overlay
+// (the q115 offers and the 31 Gravedigger of Drefia offers among them). q115 train 2
+// adds 32: 14 Threatened Dreams, 14 shared reward, 2 Frosty and 2 Within the Tides
+// offers (859 before).
+const MAX_OFFERS: usize = 891;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;

@@ -1519,6 +1519,37 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea"),
         hash(b"ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9"),
     ),
+    // q115 train 2 Oramond succeeds the train 1 pin (both measured with
+    // quest_definition_hashes; the train 2 entry in GAMEPLAY_PREDECESSORS).
+    (
+        "oteryn:quest.oramond_quest",
+        hash(b"0f34901db811a0f602cde082799c50916065f4f5ec69599a248ef0c0218c7491"),
+        hash(b"b60c33502c0462edd9c2db8ff0d85a7f5ba0c6e1665fc6616146073d0d45d0ed"),
+    ),
+    // q115 train 2 Liquid Black succeeds the staging pre-seashell pin (the
+    // train 2 entry in GAMEPLAY_PREDECESSORS keeps it as a predecessor).
+    (
+        "oteryn:quest.liquid_black_quest",
+        hash(b"16616a5094151362eae58d3491cead712dd364dbf6a3198d79422e74e9ad3e57"),
+        hash(b"11a364a8b8d6e5964222915c68d1328117781c9f52df866a673d480197fc7d43"),
+    ),
+    // The earlier Ice Islands unit pins also resolve to the train 2 Sven
+    // successor; the New Frontier staging pin to the train 2 Horizons route.
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d"),
+        hash(b"ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9"),
+    ),
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e"),
+        hash(b"ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9"),
+    ),
+    (
+        "oteryn:quest.the_new_frontier_quest",
+        hash(b"6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233"),
+        NEW_FRONTIER_TRAIN2_PIN,
+    ),
     // q115 Feaster of Souls rooms, levers and room-death credits.
     (
         "oteryn:quest.feaster_of_souls_quest",

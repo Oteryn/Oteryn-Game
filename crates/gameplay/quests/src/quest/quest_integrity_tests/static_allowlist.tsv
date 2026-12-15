@@ -11,7 +11,6 @@ creature-without-source	oteryn:quest.authored.child_of_destiny_quest	s4/oteryn:c
 creature-without-source	oteryn:quest.the_explorer_society_quest	prepare-butterfly/oteryn:creature.purple_butterfly	content/quests/definitions/quests-00200-00299.json:1	C6
 item-without-source	oteryn:quest.authored.child_of_destiny_quest	s4/oteryn:item.tibia.i17512	content/quests/definitions/quests-00200-00299.json:1	C6
 item-without-source	oteryn:quest.illuminator_outfits_quest	s1-shell/oteryn:item.tibia.i51656	content/quests/definitions/quests-00200-00299.json:1	C6
-npc-without-placement	oteryn:quest.threatened_dreams_quest	s2/oteryn:npc.ghostly_wolf	content/quests/definitions/quests-00200-00299.json:1	C6
 # q115 train 2 (owner option A): forge and journey items whose sources are not mounted yet.
 item-without-source	oteryn:quest.authored.make_believe_quest	forge-stellar-axe/oteryn:item.tibia.i34084	content/quests/definitions/quests-00300-00351.json:1	q115-train2
 item-without-source	oteryn:quest.authored.make_believe_quest	forge-stellar-axe/oteryn:item.tibia.i43868	content/quests/definitions/quests-00300-00351.json:1	q115-train2

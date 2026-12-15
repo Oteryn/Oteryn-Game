@@ -790,6 +790,8 @@ def outputs(root=ROOT):
     for path in (
         "content/world/placements/authored-make-believe-storehouse.json",
         "content/world/placements/authored-make-believe-thalassara.json",
+        "content/world/placements/authored-shards-research.json",
+        "content/world/placements/authored-within-the-tides.json",
     ):
         authored_props[path] = {
             "path": path,
