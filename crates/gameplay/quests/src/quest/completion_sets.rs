@@ -594,6 +594,15 @@ mod tests {
     }
 
     #[test]
+    fn minotaur_leather_requires_its_mint_receipt() -> Result<(), String> {
+        let claim = "oteryn:reward-claim.kv.minotaurleatherquest";
+        let transition = "oteryn:quest-transition/kv/minotaurleatherquest/chest";
+        assert_eq!(mint_transition_for_claim(claim)?, Some(transition));
+        assert_eq!(required_mint_claim(transition)?, Some(claim));
+        Ok(())
+    }
+
+    #[test]
     fn every_declared_set_requires_all_groups_in_any_order() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
