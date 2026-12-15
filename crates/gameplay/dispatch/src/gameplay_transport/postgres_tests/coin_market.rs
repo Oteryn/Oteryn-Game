@@ -146,6 +146,7 @@ async fn settlement_commit_boundaries(h: &Harness) -> TestResult {
     assert_eq!(bank(h, seller_account).await?, 9_925);
     assert_eq!(shared.lock().map_err(|_| "coin peer")?.mutations, 2);
 
+    retry_now(h, id(102)).await?;
     assert!(reconcile_coin_market(&worker()?, &mut peer::client(&shared)).await);
     assert_eq!(coin_settlement_cut(h, &operation).await?, (1, 0, 0, 1));
     assert_eq!(bank(h, seller_account).await?, 10_925);
