@@ -259,7 +259,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         1 + usize::from(with_weeping),
         "terminal release saves the eligible native condition"
     );
-    let ends_in = rows[0]["ends_at"].as_u64().ok_or("remaining duration")?;
+    let ends_in = rows
+        .iter()
+        .find(|row| row["definition"]["key"] == "fixture:c08.native.regeneration")
+        .ok_or("saved regeneration")?["ends_at"]
+        .as_u64()
+        .ok_or("remaining duration")?;
     assert_eq!(ends_in, DURATION_US - elapsed_at_save);
 
     if case == Case::Cooldowns {
