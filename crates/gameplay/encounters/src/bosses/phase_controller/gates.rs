@@ -57,6 +57,18 @@ pub fn protect(
     })
 }
 
+/// Re-open damage for this exact actor generation after the source releases it.
+pub fn unprotect_live(
+    runtime: &mut ChannelRuntimeV1,
+    actor: ExactActorRef,
+) -> Result<(), CarrierError> {
+    runtime.owner_fence()?;
+    if !runtime.contains_live_creature(actor) {
+        return Err(CarrierError::CreatureTargetMismatch);
+    }
+    unprotect(runtime, &[actor])
+}
+
 /// A deadline is compared by the native damage caller. Untimed damage stays protected.
 pub fn open_until(
     runtime: &mut ChannelRuntimeV1,

@@ -233,6 +233,7 @@ const DOCUMENTS: &[&[u8]] = &[
         "../../../../../content/quests/native-death-bindings/the-new-frontier-arena.json"
     ),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/threatened-dreams.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/too-hot-finale.json"),
 ];
 // The file-backed shared documents are followed by seven built-in shared documents.

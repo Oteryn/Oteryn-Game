@@ -12,14 +12,23 @@ struct Recipe {
     world_station: bool,
     #[serde(default)]
     ordered: bool,
+    #[serde(default)]
+    reusable_source: bool,
+    retail: Option<String>,
 }
 
 pub(super) fn carried(
     native: &NativeGameplayState,
     used: &TypedDefinitionRef,
     target: &TypedDefinitionRef,
-) -> Option<CookingConversion> {
-    resolve(native, used, target, false, carried_rows()?)
+) -> Option<CarriedCookingConversion> {
+    let (conversion, reusable_source) = resolve(native, used, target, false, carried_rows()?)?;
+    Some(CarriedCookingConversion {
+        conversion,
+        target_debit: 1,
+        requires_quantity_witness: false,
+        consumes_source: !reusable_source,
+    })
 }
 
 pub(super) fn station(
@@ -27,7 +36,7 @@ pub(super) fn station(
     used: &TypedDefinitionRef,
     target: &TypedDefinitionRef,
 ) -> Option<CookingConversion> {
-    resolve(native, used, target, true, carried_rows()?)
+    resolve(native, used, target, true, carried_rows()?).map(|(conversion, _)| conversion)
 }
 
 pub(super) fn retained_tool(
@@ -44,7 +53,7 @@ pub(super) fn retained_tool(
             .ok()
         })
         .as_deref()?;
-    resolve(native, tool, material, false, rows)
+    resolve(native, tool, material, false, rows).map(|(conversion, _)| conversion)
 }
 
 fn carried_rows() -> Option<&'static [Recipe]> {
@@ -64,7 +73,7 @@ fn resolve(
     target: &TypedDefinitionRef,
     world_station: bool,
     rows: &[Recipe],
-) -> Option<CookingConversion> {
+) -> Option<(CookingConversion, bool)> {
     let used = source_ref(native, used)?;
     let target = source_ref(native, target)?;
     let id = |key: &str| key.strip_prefix("oteryn:item.tibia.i")?.parse::<u32>().ok();
@@ -85,6 +94,11 @@ fn resolve(
     if matching.next().is_some()
         || row.outputs.is_empty()
         || row.outputs.len() > 4
+        || (row.reusable_source && (!row.ordered || row.world_station))
+        || row
+            .retail
+            .as_ref()
+            .is_some_and(|source| !source.starts_with("https://www.tibiawiki.com.br/wiki/"))
         || !row
             .source
             .starts_with("crystal:201189f871d23597b82caf88fd611454a2ddefb8:")
@@ -111,8 +125,11 @@ fn resolve(
             ))
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(CookingConversion {
-        recipe: row.key.clone(),
-        outputs,
-    })
+    Some((
+        CookingConversion {
+            recipe: row.key.clone(),
+            outputs,
+        },
+        row.reusable_source,
+    ))
 }

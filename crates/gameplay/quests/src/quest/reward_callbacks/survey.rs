@@ -15,11 +15,40 @@ pub struct Survey {
 enum Selection {
     Personal,
     WorldReset,
+    CelestialChart,
 }
 
 impl Survey {
     pub(super) fn valid(&self) -> bool {
-        (1..=16).contains(&self.areas.len()) && self.areas.iter().all(SelfTarget::valid)
+        (1..=16).contains(&self.areas.len())
+            && self.areas.iter().all(SelfTarget::valid)
+            && (self.selection != Selection::CelestialChart || self.constellation_site().is_some())
+    }
+
+    pub fn constellation_site(&self) -> Option<&SelfTarget> {
+        match self.areas.as_slice() {
+            [site]
+                if self.selection == Selection::CelestialChart && site.minimum == site.maximum =>
+            {
+                Some(site)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn valid_constellation(&self, callback: &super::RewardCallback) -> bool {
+        let Some(site) = self.constellation_site() else {
+            return self.selection != Selection::CelestialChart;
+        };
+        let expected = match callback.key.as_str() {
+            "oteryn:quest-reward/within-the-tides/chart-smaller-rose" => (33747, 32786, -2),
+            "oteryn:quest-reward/within-the-tides/chart-turtle" => (33716, 32677, -5),
+            "oteryn:quest-reward/within-the-tides/chart-southern-crab" => (33876, 32818, -6),
+            _ => return false,
+        };
+        callback.quest == "oteryn:quest.within_the_tides_quest"
+            && callback.carried_item.as_deref() == Some("oteryn:item.tibia.i39136")
+            && (site.minimum.x, site.minimum.y, site.minimum.floor) == expected
     }
 
     /// The report timestamp identifies the commission across reconnects. Each floor

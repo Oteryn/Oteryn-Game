@@ -52,6 +52,22 @@ class RatCustodyProfile(unittest.TestCase):
                                  corpse.grizzly.source.K(False))
 
 
+class NativeDropCorpses(unittest.TestCase):
+    def test_winterberry_loot_reuses_current_ground_corpse(self):
+        root = corpse.ROOT
+        rules = json.loads((root / corpse.REQUIREMENTS).read_bytes())["native_drop_corpses"]
+        self.assertEqual(rules["oteryn:quest-death/authored-annual-vintage-winter_wolf"], 5997)
+        roots, _ = corpse.required_with_loot_scope(root, None)
+        self.assertNotIn(5997, roots)
+
+        native = json.loads((root / corpse.NATIVE_ITEMS).read_bytes())
+        wolf = next(row for row in native["records"]
+                    if row["production_definition"]["production_key"] == "oteryn:item.tibia.i5997")
+        wolf["admission"]["legal_destinations"].remove("Ground")
+        with self.assertRaisesRegex(ValueError, "QUEST_CORPSE_NATIVE_DROP_CUSTODY"):
+            corpse.validate_native_drop_corpses(rules, native)
+
+
 class CorpseQualification(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

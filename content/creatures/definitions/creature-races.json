@@ -4,7 +4,7 @@
     "race": "blood",
     "source": "opentibiabr/canary src/creatures/monsters/monsters.hpp MonsterInfo::race = RACE_BLOOD"
   },
-  "record_count": 2136,
+  "record_count": 2138,
   "records": [
     {
       "creature": {
@@ -9466,6 +9466,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "bc0bd877aa4fd0faa5b0b9cbcf4f188e7d9218a900bbe5fafbecb3253ee127c2"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.fryclops",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -25426,6 +25436,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "fc3af123df6e1e591fb3e5eaee0c1ded060b8748f521da3f4746c0bbd8f0a2f0"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.the_rest_of_ratha",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {

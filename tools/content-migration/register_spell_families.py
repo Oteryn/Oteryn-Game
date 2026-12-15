@@ -166,6 +166,7 @@ def refresh_registered_loot(root: Path, generated: dict[str, bytes]) -> None:
 
 
 def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
+    import phosphorus_radiant_loot
     import questpc7_hot_corpse_loot
     import questpc7_marsh_loot
     import questpc7_slug_loot
@@ -174,6 +175,7 @@ def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
 
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     for overlay in (
+        phosphorus_radiant_loot,
         world_change_loot_inputs,
         questpc7_marsh_loot,
         questpc7_slug_loot,
@@ -451,9 +453,9 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
     # The retained i10009 inputs agree with Crystal 201189f8 items.xml:26415-26418
     # and appearances.dat object 10009 (take, no cumulative/unmove/forceuse/multiuse).
     # Crystal king_tibianus.lua:78,89 consumes the flask through dialogue.
-    # Crystal 201189f8 items.xml:29876-29879 agrees with the retained XML
-    # and client identity for bunches of winterberries.
-    ids = {10009, 12252, 29991, 30009}
+    # Crystal items.xml:73442-73444,73700-73707 backs the canary feather
+    # and the 26-slot Lilypad Backpack from the Marapur wedding.
+    ids = {10009, 12252, 29991, 30009, 39571, 39754}
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
     client = (root / CLIENT).read_bytes()
     if (
@@ -2022,6 +2024,14 @@ def _outputs(
 
     apply_ctgap_creatures(root, generated)
 
+    import quest_shared_boss_corpses
+
+    creatures = json.loads(generated[creature_path])
+    quest_shared_boss_corpses.bind_asuri_princess_corpses(creatures)
+    quest_corpse_profiles.bind_marapur_foam_stalker(creatures)
+    quest_corpse_profiles.required(root, creatures)
+    generated[creature_path] = spell_import.canonical_bytes(creatures)
+
     generated = bind_definitions(root, generated)
     presentation_path = spell_import.PROVIDER_DESTINATIONS["presentation_profiles"]
     manifest = json.loads(generated[NATIVE_MANIFEST])
@@ -2342,6 +2352,12 @@ def _outputs(
         spell_import.canonical_bytes,
     )
 
+    corpse_requirements = json.loads((root / quest_corpse_profiles.REQUIREMENTS).read_bytes())
+    native_drop_corpses = corpse_requirements.get("native_drop_corpses", {})
+    if native_drop_corpses:
+        quest_corpse_profiles.validate_native_drop_corpses(
+            native_drop_corpses, json.loads(generated[item_path]),
+        )
     shared_corpse_keys = quest_corpse_profiles.shared_ordinary_stages(root)
     if shared_corpse_keys:
         quest_corpse_profiles.validate_shared_stages(

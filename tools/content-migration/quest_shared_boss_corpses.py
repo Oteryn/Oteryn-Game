@@ -41,6 +41,27 @@ def bind_koshei(creatures):
     details['corpse_item'] = {**corpse, 'key': 'oteryn:item.tibia.i7535'}
 
 
+def bind_asuri_princess_corpses(creatures):
+    # The Global walkthrough identifies the stronger forms. Crystal's
+    # midnight_asura.lua:32 and frost_flower_asura.lua:32 prove those native bodies.
+    forms = (
+        ("midnight_asura", "the_moonlight_aster", 21988),
+        ("frost_flower_asura", "the_winter_bloom", 28807),
+    )
+    prefix = "oteryn:creature."
+    keys = {prefix + name for normal, royal, _ in forms for name in (normal, royal)}
+    details = {
+        row["profile"]["target"]["key"]: row["profile"]["data"]["profile"]["details"]
+        for row in creatures["records"] if row["profile"]["target"]["key"] in keys
+    }
+    for normal, royal, item in forms:
+        body = details[prefix + normal]["corpse_item"]
+        princess = details[prefix + royal]
+        if body["key"] != f"oteryn:item.tibia.i{item}" or princess.get("corpse_item") not in (None, body):
+            raise ValueError(f"ASURI_PRINCESS_CORPSE_BINDING:{royal}")
+        princess["corpse_item"] = body.copy()
+
+
 def roots(creatures):
     selected = set()
     for name, number in BODIES.items():

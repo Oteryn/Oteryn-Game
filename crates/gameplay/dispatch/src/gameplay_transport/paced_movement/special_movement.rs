@@ -895,6 +895,10 @@ impl ChannelSpellStates {
         }
         let to_swimming = has_swimming_ground(&ids);
         let mut next = current.clone();
+        if super::super::monster_profile_cycle::physical_spell::cures_phosphorus(&ids) {
+            next.conditions
+                .remove_definition("oteryn:effect.spell.phosphorus_curse.effect-condition-1");
+        }
         // Crystal movements_crate.lua's final source cell removes CONDITION_OUTFIT
         // unconditionally, revealing the selected base without changing other families.
         if let Some(rules) = oteryn_gameplay_quests::quest::item_disguises::rules()
@@ -1072,6 +1076,32 @@ impl ChannelSpellStates {
                 }
             }
         }
+        if let Some(at) = tile_position(destination)
+            && let Some(&(key, _)) = ids.iter().find(|(key, entry)| {
+                *key >> 62 == 2 && entry.appearance_id == 53682 && entry.bound && !entry.pickupable
+            })
+            && super::super::quest_callbacks::phosphorus::permits_hazard(
+                self,
+                runtime,
+                actor,
+                session,
+                destination,
+                now,
+            )
+        {
+            changed |= map
+                .facts
+                .consume_timed_movement_item(at, key, 53682, now, || {
+                    self.apply_phosphorus_rift_health_loss(runtime, actor, session)
+                });
+        }
+        changed |= super::super::quest_callbacks::phosphorus::root_contact(
+            self,
+            runtime,
+            (actor, session),
+            destination,
+            now,
+        );
         let enabled =
             !protection_zone && ids.iter().filter(|(_, e)| e.appearance_id == 3482).count() <= 1;
         if enabled {

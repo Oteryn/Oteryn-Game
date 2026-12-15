@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "bf79f6d40fb60be86c7726b1761c4a5c98ef09a5e42b830e217cf3d1f7a006ab",
+        "9e2d2f3604505caf083dc9aff4a782d7525a9db8ccea415c52c4813bbcbcd132",
     ),
     (
         "definitions/declarations.json",
-        28_853_809,
-        "1c7f67dc67fd8551ddaf9338e3e126142c9a9d003a2b429fba3e8071f954c5ba",
+        28_857_912,
+        "3cc2d5c6317e171aca4112ce6dc6e8db1469176a94ec806425ae24e2ec40b8b9",
     ),
     (
         "definitions/reference.json",
-        27_955_049,
-        "bd79bc35fbd2f21a65f682c9625c3f03344fe2f711f37da92203e99ef8db091f",
+        27_957_134,
+        "1be27ec87b7912b65c401e7b9a1f8e8f4c6aa346454331e81ca1e27eae8f767e",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "80fca18fd0ec93a5e60bef332b735d757487c4e4773f4ec98437e696c1f09c4f",
+        "4551ebac9aa7f2282a315692524523e32b69b71d87ee83362fd66520249c98d2",
     ),
     (
         "presentations/bindings.json",
@@ -48,17 +48,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "16d6acd73cd0215d19540161d26b8a7f8e0b3e8763b361b98beb332e62731674",
+        "07986fbf2c9de4ab479fdafd1e0acc25d640946cc7cb343f7046364cb965a504",
     ),
     (
         "provenance/imports.json",
         6_777_747,
-        "cca7ed6d698b687157fa2076eeb97158d683c3830f90e6436958f884ee89434a",
+        "240d7c8caff406dc53393a2d18d899f74959677e303062cb00fdb5b334ff9d57",
     ),
     (
         "provenance/sources.json",
-        1_759_115,
-        "6d5b18b84d4bca0be79bf1cb57ad5a82a197ae0c96e46703b8936958b97ebdb7",
+        1_759_710,
+        "547b884c8c2e88e7afd948a9a80d65b28f37bd6da7091551463d0a594bf587a4",
     ),
     (
         "worlds/world.json",
@@ -145,7 +145,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "608a4c3328dd940ccba46506f075083a85f67aefeb5f8a43540cc9d513a6ce88";
+const TREE_SHA256: &str = "cdaa1437db8a525b578ef0d2c2c309424e376b138a6558d09441a177a6c530da";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -155,12 +155,12 @@ const FULL_FAMILY_MAX_DECODED_FIELDS: usize = 2_400_000;
 const FULL_FAMILY_MAX_STRING_BYTES: usize = 43_000_000;
 /// Canary creature admission pilot (OTERYN_WORLD_PROJECT_V2_CREATURE_ADMISSION_V1 §7 slice 3).
 /// Full generated population, including qualified source proxies and Wiki metadata.
-const CREATURES: usize = 2_136;
+const CREATURES: usize = 2_138;
 // Shared Creature definitions retain every distinct source receipt.
 const CREATURE_SOURCE_BINDINGS: usize = CREATURES + 17;
 const CTGAP_CREATURE_BATCH: &str = "ctgap-wiki-creatures-2026-12-02";
-const CREATURE_RECORDS: usize = 28_206;
-const CREATURE_PROFILES: usize = 26_996;
+const CREATURE_RECORDS: usize = 28_215;
+const CREATURE_PROFILES: usize = 27_005;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
 const NPCS: usize = 1296;
 const NPC_RECORDS: usize = 2_589;

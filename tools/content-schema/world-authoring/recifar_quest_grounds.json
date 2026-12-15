@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/Thalassara_34010_32470_7_1530.otbm",
+  "points": [
+    { "cell": [34106, 32620, 7], "ground": 52071 },
+    { "cell": [34106, 32621, 7], "ground": 52068 },
+    { "cell": [34107, 32620, 7], "ground": 52073 },
+    { "cell": [34107, 32621, 7], "ground": 52076 },
+    { "cell": [34108, 32618, 7], "ground": 52071 },
+    { "cell": [34108, 32619, 7], "ground": 52071 },
+    { "cell": [34108, 32620, 7], "ground": 52071 }
+  ]
+}

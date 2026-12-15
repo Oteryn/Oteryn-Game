@@ -35,20 +35,31 @@ fn own() -> wire::world_spatial_entities::WorldSpatialEntity {
         },
     }
 }
-fn creature(stage: u8) -> Result<wire::world_spatial_entities::WorldSpatialEntity, Error> {
+fn icon_target(
+    stage: u8,
+    timira_shield: bool,
+) -> Result<wire::world_spatial_entities::WorldSpatialEntity, Error> {
     use wire::world_spatial_entities::*;
     let mut entity = own();
-    entity.kind = EntityKind::Creature;
+    if !timira_shield {
+        entity.kind = EntityKind::Creature;
+    }
     entity.entity.identity = id(8);
     entity.position.x = 101;
     if stage < 2 {
-        let (icon, count) = if stage == 0 { (6, 15) } else { (7, 0) };
+        let (category, icon, count) = if timira_shield {
+            (0, 10, 1)
+        } else if stage == 0 {
+            (1, 6, 15)
+        } else {
+            (1, 7, 0)
+        };
         entity.detail = EntityDetail::ActorWithIcons {
             direction: wire::world_spatial::StepDirection::South,
             appearance_ref: 0,
             health_percent: 100,
             icons: NativeCreatureIcons::new(&[NativeCreatureIcon {
-                category: 1,
+                category,
                 id: icon,
                 count,
             }])
@@ -60,6 +71,7 @@ fn creature(stage: u8) -> Result<wire::world_spatial_entities::WorldSpatialEntit
 async fn peer(
     mut peer: tokio::io::DuplexStream,
     mut control: tokio::sync::mpsc::Receiver<()>,
+    timira_shield: bool,
 ) -> Result<(), Error> {
     use wire::world_spatial_entities::*;
     let bootstrap = oteryn_session::read_frame(&mut peer).await?;
@@ -88,7 +100,7 @@ async fn peer(
         content_generation: [7; 32],
         actor_position: own().position,
         own_identity: own().entity.identity,
-        entities: vec![own(), creature(0)?],
+        entities: vec![own(), icon_target(0, timira_shield)?],
     };
     let payload =
         encode_world_spatial_entities_snapshot_with_fields(&snapshot, fields, &EntityLights::new())
@@ -127,10 +139,10 @@ async fn peer(
             .recv()
             .await
             .ok_or("native icon test control closed")?;
-        let entity = creature(stage)?;
+        let entity = icon_target(stage, timira_shield)?;
         assert_eq!(
             entity.position,
-            creature(0)?.position,
+            icon_target(0, timira_shield)?.position,
             "source badge updates must be stationary"
         );
         assert!(entity.display_name.is_none());
@@ -189,13 +201,22 @@ async fn rendered(view: &mut PlayView, link: &PlayLink, label: &str) -> Result<(
 #[test]
 fn srx3_native_creature_modification_icons_cross_real_session_stationary_delta_and_clear()
 -> Result<(), Error> {
+    run_native_icon_replay(false, ["[ReducedHealth 15]", "[ReducedHealth! 0]"])
+}
+
+#[test]
+fn timira_red_shield_appears_on_the_player_and_clears_without_moving() -> Result<(), Error> {
+    run_native_icon_replay(true, ["[RedShield 1]", "[RedShield 1]"])
+}
+
+fn run_native_icon_replay(timira_shield: bool, labels: [&'static str; 2]) -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
                 let (client, server) = tokio::io::duplex(256 * 1024);
                 let (control, receiver) = tokio::sync::mpsc::channel(1);
-                let peer = tokio::spawn(peer(server, receiver));
+                let peer = tokio::spawn(peer(server, receiver, timira_shield));
                 let session = oteryn_session::Session::admit(
                     client,
                     oteryn_session::Admission {
@@ -225,11 +246,11 @@ fn srx3_native_creature_modification_icons_cross_real_session_stationary_delta_a
                 let mut view = PlayView::from_join(session.join_snapshot())?;
                 let (link, commands, outbox) = play_channel();
                 let runner = tokio::spawn(run_session(session, commands, outbox));
-                rendered(&mut view, &link, "[ReducedHealth 15]").await?;
+                rendered(&mut view, &link, labels[0]).await?;
                 assert!(view.scene().sprites().len() > 1);
                 assert_eq!(view.scene().names[0].0, TileCoord::new(101, 200));
                 control.send(()).await?;
-                rendered(&mut view, &link, "[ReducedHealth! 0]").await?;
+                rendered(&mut view, &link, labels[1]).await?;
                 assert_eq!(view.scene().names[0].0, TileCoord::new(101, 200));
                 control.send(()).await?;
                 rendered(&mut view, &link, "").await?;

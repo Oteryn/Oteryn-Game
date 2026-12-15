@@ -2,6 +2,18 @@
   {
     "item": {
       "family": "Item",
+      "key": "oteryn:item.tibia.i2471",
+      "revision": "definition-r1"
+    },
+    "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+    "appearances_sha256": "aa44a154f30c7ed59acc25f246286396e4043851ef0b54ef3cf3951e46d1ce50",
+    "canonical_definition_sha256": "33c2525720707f0571fc60ab201b091e6744be3e27db6ac8d574b6eef9608d59",
+    "appearance_object_sha256": "6c585a7996fdc82583a7b249ec46b8f729237bca7e63a8f75f9da2b856160b71",
+    "qualification_sha256": "bf258fb29a0b8bf2a0114b8d554ea942a397cd422d5ca186ab292af7d2f3fb20"
+  },
+  {
+    "item": {
+      "family": "Item",
       "key": "oteryn:item.tibia.i11328",
       "revision": "definition-r1"
     },
