@@ -701,7 +701,8 @@ mod main_native_contract {
         // Horse Station its rental start.
         // Kilmaresh adds three investigation tracks; the q115 batches add their own.
         // Lightbearer adds the mission and first deed claim tracks.
-        assert_eq!(before.tracks.len(), 2_692);
+        // Stealth Ring, Steel Helmet and Strong Potions each add a discovery stage.
+        assert_eq!(before.tracks.len(), 2_695);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
