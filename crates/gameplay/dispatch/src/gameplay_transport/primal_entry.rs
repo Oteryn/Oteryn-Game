@@ -82,6 +82,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
             return Err(ActivityRefusal::ContentUnavailable);
         }
+        let origin_pin = {
+            let runtime = self.runtime.lock().await;
+            let pin = runtime.content_pin();
+            let start = pin.entry_start();
+            crate::foundation::ChannelContentPin::from_activation(
+                pin.world_id(),
+                pin.activation_sequence(),
+                pin.server_artifact_digest(),
+                pin.client_artifact_digest(),
+                pin.frame_binding_digest(),
+                pin.map_revision_digest(),
+                (start.x, start.y, start.floor),
+            )
+        };
+        let world_origin = active
+            .qualify_published_world_context(origin, &origin_pin)
+            .map(|_| (origin, &origin_pin));
         let fence = admitted
             .item_fence
             .ok_or(ActivityRefusal::AuthorityRejected)?;
@@ -89,7 +106,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root);
         let activated = budget
             .retry_preparation(async || {
-                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template).await
+                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template, world_origin).await
             })
             .await
             .map_err(|error| {
