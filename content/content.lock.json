@@ -71,7 +71,7 @@
       },
       {
         "path": "rulesets/items/imbuements/catalogue.json",
-        "sha256": "363eb82ce1aff64bd2711c381f949a5159c8229d1a2d0ea9dc7b190db414fbc0"
+        "sha256": "06153b0a9d1e5d14384a5aa5b3f49724c90bdd798446bdb8f0541c887a912893"
       },
       {
         "path": "rulesets/items/imbuements/equipment.json",
@@ -79,7 +79,7 @@
       },
       {
         "path": "rulesets/items/imbuements/index.json",
-        "sha256": "3235c72240e69ff56fcced7b7b72d683f6fbecf0f98523d142163c435dee9a40"
+        "sha256": "52af347941a075170052c33377c6b66bc386bca47bd08709cef0aae20d2d06e9"
       },
       {
         "path": "rulesets/items/imbuements/owner-policy.json",
