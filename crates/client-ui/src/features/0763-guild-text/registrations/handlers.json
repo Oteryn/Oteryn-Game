@@ -2,17 +2,20 @@
   "mechanic": "0763-guild-text",
   "kind": "handlers",
   "id": "0763-guild-text-intent",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [
     6411
   ],
   "direction": "client_to_server",
-  "reason": "S03 implements the server command family. The native Guild panel reads the Guild summary.",
   "not_applicable": {
     "state": "The server owns the text and Guild revision.",
     "protocol": "The command is opt-in under Guild text v1.",
     "view": "Guild v1 already presents persisted Guild summary data.",
-    "input": "The native Guild panel has no input for command 6411.",
-    "settings": "Guild text has no client setting."
-  }
+    "settings": "Guild text has no client setting.",
+    "input": "The Guild room composer handles !setmotd in feature 0036."
+  },
+  "capability": 763,
+  "entry_owner": "native",
+  "entry": "features/0036-chat-guild-room/input.rs::setmotd",
+  "test": "features/0036-chat-guild-room/input.rs::gmotd_composer_consumes_command_before_speech"
 }

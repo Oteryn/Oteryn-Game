@@ -287,6 +287,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
     // Party invitation and disband notices on the same delta (754, requires 576).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2,
+    guild::CAPABILITY_GUILD_TEXT_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -454,6 +455,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::container_tree::CAPABILITY_INBOX_CONTAINER_V1,
     oteryn_protocol_oteryn::weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1,
     cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
+    guild::CAPABILITY_GUILD_TEXT_V1,
 ];
 
 pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'static [u32])> {
@@ -670,3 +672,13 @@ fn battle_metadata_uses_existing_attack_capability() -> Result<(), &'static str>
 
 #[cfg(test)]
 mod action_bar_cooldown_tests;
+
+#[cfg(test)]
+#[test]
+fn gmotd_is_negotiated_and_gated_as_guild_text() {
+    assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&guild::CAPABILITY_GUILD_TEXT_V1));
+    assert!(
+        gated_routes().any(|(id, commands, _)| id == guild::CAPABILITY_GUILD_TEXT_V1
+            && commands.contains(&guild::COMMAND_TYPE_GUILD_TEXT_INTENT))
+    );
+}

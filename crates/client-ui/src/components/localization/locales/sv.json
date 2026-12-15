@@ -1,4 +1,6 @@
 {
+ "Message of the Day: {motd}": "Dagens meddelande: {motd}",
+ "The Guild changed. Send !setmotd again to retry": "Gillet har ändrats. Skicka !setmotd igen för att försöka på nytt",
  "VIP contact removed.": "VIP-kontakten har tagits bort.",
  "Hireling checkout answered. The purchase outcome is unknown.": "Valet av tjänare har registrerats. Det är oklart om köpet gick igenom.",
  "Hireling purchase confirmed.": "Köpet av tjänaren har bekräftats.", "VIP contact added.": "VIP-kontakten har lagts till.", "Bounty Talisman updated.": "Premietalismanen har uppdaterats.", "Cast consent updated.": "Samtycket till sändning har uppdaterats.",
