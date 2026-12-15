@@ -616,6 +616,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 NpcConversationState::Confirming,
             );
         };
+        #[cfg(test)]
+        if let Ok(barrier) = super::PAID_CONFIRMATION_FENCE.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
         let current = match budget
             .retry_command_guard(async || self.current_quest_fence_durable(session).await)
