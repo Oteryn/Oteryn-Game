@@ -6,6 +6,7 @@ pub enum AdminProfile {
     Mute,
     BanCharacter,
     BanAccount,
+    Namelock,
     Notation,
 }
 
@@ -15,6 +16,7 @@ impl AdminProfile {
             Self::Mute => "MUTE",
             Self::BanCharacter => "BAN_CHARACTER",
             Self::BanAccount => "BAN_ACCOUNT",
+            Self::Namelock => "NAMELOCK",
             Self::Notation => "NOTATION",
         }
     }
@@ -71,6 +73,8 @@ pub async fn decide_admin_enforcement(
             .is_some_and(|prior| prior <= 0 || prior >= input.revision)
         || input.character.is_some_and(|id| !uuid7(id))
         || input.account.is_some_and(|id| !uuid7(id))
+        || (input.profile == AdminProfile::Namelock
+            && (input.character.is_none() || input.end.is_some()))
         || (input.profile == AdminProfile::Mute) != input.mute.is_some()
     {
         return Err(AdminDecisionError::Invalid);
@@ -191,10 +195,10 @@ pub async fn decide_admin_enforcement(
         || current.as_ref().is_some_and(|s| s.profile != c.profile)
     {
         Some(Code::CapabilityConflict)
-    } else if current
-        .as_ref()
-        .is_some_and(|s| s.account != c.account || s.character.as_deref() != c.character)
-    {
+    } else if current.as_ref().is_some_and(|s| {
+        s.character.as_deref() != c.character
+            || (input.profile != AdminProfile::Namelock && s.account != c.account)
+    }) {
         Some(Code::TargetMismatch)
     } else if stale(&c, current.as_ref(), false) {
         Some(Code::StaleRevision)
@@ -225,7 +229,7 @@ pub async fn decide_admin_enforcement(
         if intent == Intent::Apply
             && matches!(
                 input.profile,
-                AdminProfile::BanCharacter | AdminProfile::BanAccount
+                AdminProfile::BanCharacter | AdminProfile::BanAccount | AdminProfile::Namelock
             )
         {
             fenced = sqlx::query_scalar(

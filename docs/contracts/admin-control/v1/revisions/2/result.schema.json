@@ -382,13 +382,6 @@
       ],
       "type": "string"
     },
-    "BanProfile": {
-      "enum": [
-        "ban_character",
-        "ban_account"
-      ],
-      "type": "string"
-    },
     "BazaarAssetKind": {
       "enum": [
         "CHARACTER",
@@ -2982,6 +2975,12 @@
       ],
       "type": "string"
     },
+    "NamelockProfile": {
+      "enum": [
+        "namelock"
+      ],
+      "type": "string"
+    },
     "Node": {
       "additionalProperties": false,
       "properties": {
@@ -3359,6 +3358,9 @@
         },
         {
           "$ref": "#/$defs/SanctionDecisionResult5"
+        },
+        {
+          "$ref": "#/$defs/SanctionDecisionResult6"
         },
         {
           "$ref": "#/$defs/SanctionPage"
@@ -3739,6 +3741,14 @@
       ],
       "type": "string"
     },
+    "RevokeProfile": {
+      "enum": [
+        "ban_character",
+        "ban_account",
+        "namelock"
+      ],
+      "type": "string"
+    },
     "RevokedState": {
       "enum": [
         "revoked"
@@ -3926,7 +3936,39 @@
           "$ref": "#/$defs/EnforcementId"
         },
         "profile": {
-          "$ref": "#/$defs/BanProfile"
+          "$ref": "#/$defs/NamelockProfile"
+        },
+        "runtime_effect": {
+          "$ref": "#/$defs/RestrictionEffect"
+        },
+        "sanction_state": {
+          "$ref": "#/$defs/ActiveState"
+        },
+        "sanction_stream_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "operation_id",
+        "sanction_stream_id",
+        "decision_revision",
+        "profile",
+        "sanction_state",
+        "runtime_effect"
+      ],
+      "type": "object"
+    },
+    "SanctionDecisionResult5": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_revision": {
+          "$ref": "#/$defs/DecisionRevision"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "profile": {
+          "$ref": "#/$defs/RevokeProfile"
         },
         "runtime_effect": {
           "$ref": "#/$defs/RestrictionEffect"
@@ -3948,7 +3990,7 @@
       ],
       "type": "object"
     },
-    "SanctionDecisionResult5": {
+    "SanctionDecisionResult6": {
       "additionalProperties": false,
       "properties": {
         "decision_revision": {
