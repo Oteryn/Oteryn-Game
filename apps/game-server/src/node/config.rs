@@ -482,6 +482,12 @@ pub struct ChatRelayConfig {
 pub struct AdminConfig {
     pub socket_path: PathBuf,
     pub agent_uid: u32,
+    #[serde(default)]
+    pub raid_allowlist: Vec<String>,
+    #[serde(default)]
+    pub raid_schedule_enabled: bool,
+    #[serde(default)]
+    pub creature_spawn_allowlist: Vec<String>,
     pub(crate) value_changes: Option<super::admin_socket::adm_g10::Config>,
 }
 

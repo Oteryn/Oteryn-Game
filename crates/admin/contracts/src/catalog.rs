@@ -261,8 +261,11 @@ operations! {
     WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
     WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
     WorldMotdSet => ("world.motd.set", 2, Command, R2, "game.world.ops", MotdParams, MotdResult),
+    WorldRaidSchedule => ("world.raid.schedule", 3, Command, R4, "game.world.events", crate::adm_g13::RaidScheduleParams, crate::adm_g13::RaidScheduleResult),
+    WorldRaidTrigger => ("world.raid.trigger", 3, Command, R4, "game.world.events", crate::adm_g13::RaidTriggerParams, crate::adm_g13::RaidTriggerResult),
     WorldRestart => ("world.restart", 2, Command, R3, "game.world.ops", RestartParams, RestartResult),
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
+    WorldSpawnCreature => ("world.spawn.creature", 3, Command, R2, "game.world.events", crate::adm_g13::CreatureSpawnParams, crate::adm_g13::CreatureSpawnResult),
     WorldStateSet => ("world.state.set", 2, Command, R3, "game.world.config", WorldStateParams, WorldStateResult),
 }
 
@@ -354,8 +357,11 @@ impl Operation {
             | Self::DbQueryRead
             | Self::WorldGet
             | Self::WorldMotdSet
+            | Self::WorldRaidSchedule
+            | Self::WorldRaidTrigger
             | Self::WorldRestart
             | Self::WorldSaveNow
+            | Self::WorldSpawnCreature
             | Self::WorldStateSet => present(&target.world_id),
             Self::CharacterDeletionStatusGet => {
                 present(&target.world_id)

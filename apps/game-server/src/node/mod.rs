@@ -3,6 +3,10 @@
 //! shared by `oteryn-game-server serve` and `oteryn-game-ops`.
 
 mod admin_socket;
+#[cfg(test)]
+pub(crate) use admin_socket::raid::{dispatch_fixture, tick_schedule_fixture};
+#[cfg(test)]
+pub(crate) use admin_socket::spawn::dispatch_spawn_fixture;
 mod boot_report;
 pub mod broadcast;
 mod character_relocation;

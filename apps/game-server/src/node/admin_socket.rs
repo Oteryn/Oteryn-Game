@@ -1,5 +1,7 @@
 //! Private ADM-01 endpoint. Database-backed handlers commit their receipts and
 //! append-only ledger in the same transaction as the authoritative change.
+pub(in crate::node) mod raid;
+pub(in crate::node) mod spawn;
 use super::{
     config::AdminConfig,
     secure_file::{effective_uid, open_read_directory},
@@ -56,6 +58,8 @@ const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(super) struct Scope<'a> {
+    pub spawn: Option<spawn::Context<'a>>,
+    pub raid: Option<raid::Context<'a, 'a, 'a>>,
     pub world: String,
     pub channel: String,
     pub registration: NodeRegistrationFact,
@@ -289,6 +293,8 @@ pub async fn execute_offline_character_admin(
         None
     };
     let scope = Scope {
+        spawn: None,
+        raid: None,
         world,
         channel: uuid_text(channel_id.as_bytes()),
         registration,
@@ -500,50 +506,61 @@ async fn execute_with_receipt(
         }
     };
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
-    let prepared = match input.command {
-        NodeCommand::CharacterRenameStaff(ref params) => {
-            staff_rename::prepare(&mut holder, scope, &input, params, deadline).await
-        }
-        NodeCommand::CharacterItemCompensate(_)
-        | NodeCommand::CharacterItemConfiscate(_)
-        | NodeCommand::CharacterRescueTeleport(_)
-        | NodeCommand::CharacterSessionDisconnect(_)
-        | NodeCommand::CharacterTransferPlacement(_)
-        | NodeCommand::NodeDrain(_)
-        | NodeCommand::PlayerGmGrant(_)
-        | NodeCommand::PlayerKick(_)
-        | NodeCommand::PlayerMessage(_)
-        | NodeCommand::PlayerStatsSet(_)
-        | NodeCommand::PlayerTeleport(_)
-        | NodeCommand::WorldBroadcast(_)
-        | NodeCommand::WorldBroadcastPublish(_)
-        | NodeCommand::WorldMotdSet(_)
-        | NodeCommand::WorldRestart(_)
-        | NodeCommand::WorldSaveNow(_)
-        | NodeCommand::WorldStateSet(_) => {
-            prepare(
-                root,
-                &mut holder,
-                scope,
-                input,
-                recovery,
-                seal_refusal,
-                deadline,
-            )
-            .await
+    let reply = 'transaction: {
+        let prepared = match input.command {
+            NodeCommand::CharacterRenameStaff(ref params) => {
+                staff_rename::prepare(&mut holder, scope, &input, params, deadline).await
+            }
+            NodeCommand::CharacterItemCompensate(_)
+            | NodeCommand::CharacterItemConfiscate(_)
+            | NodeCommand::CharacterRescueTeleport(_)
+            | NodeCommand::CharacterSessionDisconnect(_)
+            | NodeCommand::CharacterTransferPlacement(_)
+            | NodeCommand::NodeDrain(_)
+            | NodeCommand::PlayerGmGrant(_)
+            | NodeCommand::PlayerKick(_)
+            | NodeCommand::PlayerMessage(_)
+            | NodeCommand::PlayerStatsSet(_)
+            | NodeCommand::PlayerTeleport(_)
+            | NodeCommand::WorldBroadcast(_)
+            | NodeCommand::WorldBroadcastPublish(_)
+            | NodeCommand::WorldMotdSet(_)
+            | NodeCommand::WorldRaidTrigger(_)
+            | NodeCommand::WorldRaidSchedule(_)
+            | NodeCommand::WorldSpawnCreature(_)
+            | NodeCommand::WorldRestart(_)
+            | NodeCommand::WorldSaveNow(_)
+            | NodeCommand::WorldStateSet(_) => {
+                prepare(
+                    root,
+                    &mut holder,
+                    scope,
+                    input,
+                    recovery,
+                    seal_refusal,
+                    deadline,
+                )
+                .await
+            }
+        };
+        let (tx, reply) = match prepared {
+            Ok(Prepared::Commit(tx, receipt)) => (tx, Node(Reply::Completed { receipt })),
+            Ok(Prepared::CommitRefusal(tx, receipt)) => (tx, NoEffect(receipt)),
+            Ok(Prepared::Replied(reply)) | Err(reply) => break 'transaction Node(reply),
+        };
+        match commit_holder_transaction(tx, deadline).await {
+            Ok(()) => reply,
+            Err(HolderCommitError::Commit(error)) if authority_deadline_elapsed(&error) => {
+                Node(refused(E::AdmExpired))
+            }
+            Err(error) => Node(admin_commit_reply(error)),
         }
     };
-    let (tx, reply) = match prepared {
-        Ok(Prepared::Commit(tx, receipt)) => (tx, Node(Reply::Completed { receipt })),
-        Ok(Prepared::CommitRefusal(tx, receipt)) => (tx, NoEffect(receipt)),
-        Ok(Prepared::Replied(reply)) | Err(reply) => return Node(reply),
-    };
-    match commit_holder_transaction(tx, deadline).await {
-        Ok(()) => reply,
-        Err(HolderCommitError::Commit(error)) if authority_deadline_elapsed(&error) => {
-            Node(refused(E::AdmExpired))
+    match reply {
+        Node(Reply::Completed { receipt }) => {
+            Node(spawn::publish(&mut holder, scope, receipt).await)
         }
-        Err(error) => Node(admin_commit_reply(error)),
+        other => other,
     }
 }
 
@@ -746,9 +763,15 @@ async fn prepare_in(
         let mut admission = AdmissionFence::lock(tx).await.map_err(read_error)?;
         check_custody(admission.connection(), scope).await?;
         check_expiry(admission.connection(), &request.expires_at).await?;
-        if !Operation::parse(&request.operation)
-            .is_some_and(|op| adm_g10::handles(op) || op.is_item_correction())
-        {
+        if !Operation::parse(&request.operation).is_some_and(|op| {
+            matches!(
+                op,
+                Operation::WorldRaidSchedule
+                    | Operation::WorldRaidTrigger
+                    | Operation::WorldSpawnCreature
+            ) || adm_g10::handles(op)
+                || op.is_item_correction()
+        }) {
             let mut target =
                 serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
             if matches!(input.command, NodeCommand::PlayerKick(_)) {
@@ -850,6 +873,16 @@ async fn prepare_in(
                     attempt,
                 )
                 .await?
+            }
+            NodeCommand::WorldRaidSchedule(params) => {
+                raid::schedule::admit(tx, scope, &input.envelope, &request_json, params, attempt)
+                    .await?
+            }
+            NodeCommand::WorldRaidTrigger(params) => {
+                raid::trigger(tx, scope, request, &request_json, params, attempt).await?
+            }
+            NodeCommand::WorldSpawnCreature(params) => {
+                spawn::place(tx, scope, request, &request_json, params, attempt).await?
             }
             NodeCommand::WorldStateSet(params) => {
                 let (result, planned) =
@@ -1439,6 +1472,8 @@ mod tests {
     ) -> Result<(), WireError> {
         use crate::bestiary_postgres_harness::{CHANNEL, CHARACTER, SESSION, WORLD, id};
         let scope = Scope {
+            spawn: None,
+            raid: None,
             world: uuid_text(&id(WORLD)),
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),
@@ -1605,6 +1640,8 @@ mod tests {
     ) -> Result<(), WireError> {
         use crate::bestiary_postgres_harness::{CHANNEL, WORLD, id};
         let scope = Scope {
+            spawn: None,
+            raid: None,
             world: uuid_text(&id(WORLD)),
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),

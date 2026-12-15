@@ -2040,6 +2040,10 @@ pub fn record_creature_kill(
     now_ms: u64,
     observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
 ) {
+    if runtime.operator_spawn_id(target).is_some() {
+        runtime.remove_dead_operator_creature(target);
+        return;
+    }
     record_quest_encounter_kill(runtime, sink, target, lethal, now_ms, observed_at, false);
 }
 

@@ -1,5 +1,6 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
 pub mod adm_g10;
+pub mod adm_g13;
 mod broadcast_publish;
 mod catalog;
 mod character_disconnect;

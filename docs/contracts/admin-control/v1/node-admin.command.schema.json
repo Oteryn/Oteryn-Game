@@ -262,6 +262,40 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "world.raid.schedule"
+        },
+        "params": {
+          "$ref": "#/$defs/RaidScheduleParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.raid.trigger"
+        },
+        "params": {
+          "$ref": "#/$defs/RaidTriggerParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "world.restart"
         },
         "params": {
@@ -283,6 +317,23 @@
         },
         "params": {
           "$ref": "#/$defs/ReadParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.spawn.creature"
+        },
+        "params": {
+          "$ref": "#/$defs/CreatureSpawnParams"
         }
       },
       "additionalProperties": false,
@@ -648,6 +699,43 @@
       "maximum": 3600,
       "minimum": 1
     },
+    "CreatureKey": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^oteryn:creature.[a-z0-9_.-]+(?![\\s\\S])"
+    },
+    "CreatureSpawnParams": {
+      "type": "object",
+      "properties": {
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "count": {
+          "$ref": "#/$defs/SpawnCount"
+        },
+        "creature_key": {
+          "$ref": "#/$defs/CreatureKey"
+        },
+        "expected_bundle_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "position": {
+          "$ref": "#/$defs/SpawnPosition"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "channel_id",
+        "creature_key",
+        "expected_bundle_digest",
+        "position",
+        "count"
+      ]
+    },
+    "Digest32": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![\\s\\S])"
+    },
     "EnforcementId": {
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -954,6 +1042,106 @@
         "z"
       ]
     },
+    "RaidKey": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^raid:[a-z0-9_.-]+(?![\\s\\S])"
+    },
+    "RaidScheduleParams": {
+      "type": "object",
+      "properties": {
+        "expected_bundle_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "expected_channel_set_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "expected_raid_state_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "plan_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "plan_expires_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z(?![\\s\\S])"
+        },
+        "preview_digest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Digest32"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raid_key": {
+          "$ref": "#/$defs/RaidKey"
+        },
+        "scheduled_at_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1
+        },
+        "stage_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "start_before_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "raid_key",
+        "stage_id",
+        "plan_digest",
+        "plan_expires_at",
+        "expected_bundle_digest",
+        "expected_raid_state_digest",
+        "expected_channel_set_digest",
+        "scheduled_at_ms",
+        "start_before_ms"
+      ]
+    },
+    "RaidTriggerParams": {
+      "type": "object",
+      "properties": {
+        "expected_bundle_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "expected_channel_set_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "expected_raid_state_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "preview_digest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Digest32"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raid_key": {
+          "$ref": "#/$defs/RaidKey"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "raid_key",
+        "expected_bundle_digest",
+        "expected_raid_state_digest",
+        "expected_channel_set_digest"
+      ]
+    },
     "ReadParams": {
       "type": "object",
       "properties": {
@@ -999,6 +1187,37 @@
       "type": "string",
       "maxLength": 20,
       "pattern": "^[1-9][0-9]*$"
+    },
+    "SpawnCount": {
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 16,
+      "minimum": 1
+    },
+    "SpawnPosition": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "y": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "z": {
+          "type": "integer",
+          "format": "int16",
+          "maximum": 32767,
+          "minimum": -32768
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "z"
+      ]
     },
     "StaffRenameParams": {
       "type": "object",

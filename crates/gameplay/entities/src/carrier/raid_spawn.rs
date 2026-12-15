@@ -605,7 +605,7 @@ impl ChannelRuntimeV1 {
 
 #[cfg(test)]
 #[path = "raid_spawn_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 /// Channel-local progress for one committed World creature cycle. Body
 /// admission and cleanup use the same exact raid identities as ordinary waves.

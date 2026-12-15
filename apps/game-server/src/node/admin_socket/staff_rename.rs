@@ -28,6 +28,8 @@ impl StaffRenameRoute {
         generation: u64,
     ) -> Self {
         Self(Scope {
+            spawn: None,
+            raid: None,
             world: super::uuid_text(world.as_bytes()),
             channel: super::uuid_text(channel.as_bytes()),
             registration: node.fact(),
@@ -42,6 +44,8 @@ impl StaffRenameRoute {
         value_changes: Option<super::adm_g10::Owner<'a>>,
     ) -> Scope<'a> {
         Scope {
+            spawn: None,
+            raid: None,
             value_changes,
             ..self.0
         }
