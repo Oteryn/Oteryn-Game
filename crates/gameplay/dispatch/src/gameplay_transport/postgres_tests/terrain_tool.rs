@@ -414,6 +414,7 @@ fn scenario_with_voice(
         )
         .await?;
         let award = match before {
+            12059 if voice == Some(true) => Some(("oteryn:achievement/slimer", 500, "oteryn:terrain-tool")),
             3696 | 3702 | 17153 => Some(("oteryn:achievement/nothing_can_stop_me", 100, "oteryn:terrain-tool")),
             3653 => Some(("oteryn:achievement/happy_farmer", 200, "oteryn:item-craft")),
             5463 | 5464 => Some((
