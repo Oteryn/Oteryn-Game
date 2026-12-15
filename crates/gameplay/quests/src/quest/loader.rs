@@ -267,6 +267,7 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    retain_quest_binding_predecessors(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::world_callbacks::retain_tinder_box_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     lowered.catalogue =
@@ -282,6 +283,60 @@ fn admit_native_bindings(
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     super::published_quest_pins::retain_daily_predecessors(&mut lowered.catalogue);
     Ok(lowered)
+}
+
+// Reconstruct the staging definitions for saves that were already in progress
+// before these bindings. Only the changed tracks and writer keys differ.
+fn retain_quest_binding_predecessors(catalogue: &mut QuestStateCatalogue) -> Result<(), String> {
+    use super::{NpcDefinitionPredecessor, definition_hash, reward_callbacks};
+
+    let rewards = reward_callbacks::load()?;
+    for (quest, new_track, world, npcs) in [(
+        "oteryn:quest.no_rest_for_the_wicked_quest",
+        Some(
+            "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+        ),
+        None::<&str>,
+        &[
+            "nrwicked-fernlor-investigation",
+            "nrwicked-lai-initial-essences",
+        ][..],
+    )] {
+        if catalogue.definition_hash(quest).is_none() {
+            continue;
+        }
+        let tracks: std::collections::BTreeMap<_, _> = catalogue
+            .tracks
+            .iter()
+            .filter(|(key, track)| track.quest == quest && Some(key.as_str()) != new_track)
+            .map(|(key, track)| (key.clone(), track.clone()))
+            .collect();
+        let mut transitions: std::collections::BTreeMap<_, _> = catalogue
+            .transitions
+            .iter()
+            .filter(|(key, transition)| transition.quest == quest && Some(key.as_str()) != world)
+            .map(|(key, transition)| (key.clone(), transition.clone()))
+            .collect();
+        for name in npcs {
+            let key = format!("oteryn:quest-reward/{name}");
+            let callback = rewards
+                .iter()
+                .find(|row| row.key == key)
+                .ok_or("quest reward")?;
+            transitions.remove(&key);
+            transitions.remove(&reward_callbacks::reward_rule_key(callback)?);
+        }
+        let hash = definition_hash(quest, &tracks, &transitions);
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(NpcDefinitionPredecessor {
+                hash: super::published_quest_pins::published_hash(quest, hash),
+                defaults: Default::default(),
+            });
+    }
+    Ok(())
 }
 
 pub(super) fn lower_embedded_quest_state(

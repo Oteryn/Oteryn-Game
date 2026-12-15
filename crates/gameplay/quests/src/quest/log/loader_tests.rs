@@ -100,6 +100,14 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "oteryn:quest-progress/to-blind-the-enemy/mission"
             );
             vec!["To Blind the Enemy"]
+        } else if key == "oteryn:quest.nightmare_isles_mini_world_change" {
+            assert_eq!(admitted.missions.last().expect("hunt").end_value, 20);
+            vec![
+                "Nightmare River",
+                "Nightmare Coast",
+                "Nightmare in the Tar Pits",
+                "Creatures of the Nightmare Isles",
+            ]
         } else if key == "oteryn:quest.berserker_treasure_quest" {
             vec!["Orc Berserkers"]
         } else if key == "oteryn:quest.between_the_lines_quest" {
@@ -144,6 +152,7 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                         })
                 })
                 .map(|mission| mission["name"].as_str().expect("name"))
+                .chain((key == "oteryn:quest.no_rest_for_the_wicked_quest").then_some("Evil to the Core"))
                 .collect()
         };
         assert_eq!(

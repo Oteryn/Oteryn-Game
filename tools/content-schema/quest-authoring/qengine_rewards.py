@@ -3979,6 +3979,47 @@ def build():
             callback["sources"].append(
                 "https://tibia.fandom.com/index.php?curid=94999&oldid=875550"
             )
+    wicked_callbacks_start = len(callbacks)
+    wicked = "no_rest_for_the_wicked_quest"
+    wicked_prefix = "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/"
+    wicked_source = (
+        "https://web.archive.org/web/20251001000000id_/"
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
+    )
+    essences = wicked_prefix + "lai/initial_essences"
+    wicked_tracks = [
+        {
+            "key": essences,
+            "quest": "oteryn:quest." + wicked,
+            "initial": 0,
+            "min": 0,
+            "max": 1,
+            "writable": True,
+            "sources": [wicked_source],
+        }
+    ]
+    add(
+        "nrwicked-fernlor-investigation", wicked, "fernlor", ["mission"],
+        [storage(wicked_prefix + "questlog", 0, 1)], source=wicked_source,
+    )
+    callbacks[-1]["reply"] = [
+        "Investigate the disturbance on Azzilon. Take my teleporter and speak to Lai in the castle."
+    ]
+    add(
+        "nrwicked-lai-initial-essences", wicked, "lai", ["essences"],
+        [storage(essences, 0, 1)], take=[(49909, 100)], source=wicked_source,
+    )
+    callbacks[-1]["requires"] = [requirement(wicked_prefix + "questlog", 1)]
+    callbacks[-1]["reply"] = [
+        "I can use these essences to help protect you from the mist in the catacombs."
+    ]
+    wicked_document = {
+        "schema": 1,
+        "tracks": wicked_tracks,
+        "callbacks": callbacks[wicked_callbacks_start:],
+    }
+    del callbacks[wicked_callbacks_start:]
+    validate_callbacks(wicked_document)
     # L12: owner-selected fixed hunting trials; native deaths are the only counter writer.
     for label, family, quest, npc, level, counts, materials in [
         (
@@ -4774,6 +4815,7 @@ def build():
         "content/spells.manifest.json": (
             json.dumps(gameplay, indent=2, sort_keys=True) + "\n"
         ).encode(),
+        "content/quests/npc-callbacks/no-rest-for-the-wicked.json": encoded(wicked_document),
         "content/quests/npc-callbacks/quest-handoffs.json": encoded(handoff_document),
         "content/quests/npc-callbacks/outfit-completions.json": encoded(
             outfit_document
