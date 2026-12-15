@@ -1,0 +1,17 @@
+[
+  {
+    "key": "oteryn:quest-craft/within-the-tides/mango-juice",
+    "ingredients": [
+      5865,
+      5096
+    ],
+    "outputs": [
+      [
+        39338,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/juice_squeezer.lua:1-14"
+  }
+]

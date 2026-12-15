@@ -46,7 +46,10 @@ fn respawn_job_runs_without_sessions_at_the_due_window() {
                 world_utc_ms: None,
             };
             let runtime = tokio::sync::Mutex::new(runtime);
-            assert_eq!(drive(&runtime, &wake, &stop).await, RespawnExit::Shutdown);
+            assert_eq!(
+                drive(&runtime, &wake, &stop, None).await,
+                RespawnExit::Shutdown
+            );
             assert!(runtime.lock().await.spawn_point_creatures()[0].2.is_some());
         });
 }
@@ -66,14 +69,17 @@ fn respawn_job_shutdown_before_pass_and_retired_owner_and_clock_exhaustion() {
                 until: u64::MAX,
                 world_utc_ms: None,
             };
-            assert_eq!(drive(&runtime, &wake, &stop).await, RespawnExit::Shutdown);
             assert_eq!(
-                drive(&runtime, &wake, &CancellationToken::new()).await,
+                drive(&runtime, &wake, &stop, None).await,
+                RespawnExit::Shutdown
+            );
+            assert_eq!(
+                drive(&runtime, &wake, &CancellationToken::new(), None).await,
                 RespawnExit::ClockExhausted
             );
             runtime.lock().await.retire_owner_cycle();
             assert_eq!(
-                drive(&runtime, &wake, &CancellationToken::new()).await,
+                drive(&runtime, &wake, &CancellationToken::new(), None).await,
                 RespawnExit::StaleOwner
             );
         });
@@ -196,7 +202,7 @@ async fn respawn_job_reacquires_new_generation_on_same_incarnation_with_sessions
         next: tokio::sync::Notify::new(),
     };
     let stop = CancellationToken::new();
-    let mut job = std::pin::pin!(drive(&runtime, &wake, &stop));
+    let mut job = std::pin::pin!(drive(&runtime, &wake, &stop, None));
     assert!(poll_respawns(job.as_mut()).await.is_pending());
 
     *runtime.lock().await = next;
@@ -241,7 +247,7 @@ async fn respawn_job_exits_when_a_different_node_holds_the_scope() {
             next: tokio::sync::Notify::new(),
         };
         let stop = CancellationToken::new();
-        let mut job = std::pin::pin!(drive(&runtime, &wake, &stop));
+        let mut job = std::pin::pin!(drive(&runtime, &wake, &stop, None));
         assert!(poll_respawns(job.as_mut()).await.is_pending());
 
         *runtime.lock().await = next;
@@ -291,7 +297,10 @@ fn installed_respawn_job_uses_the_session_origin_past_its_deadline() {
                 stop: stop.clone(),
             };
             let runtime = tokio::sync::Mutex::new(runtime);
-            assert_eq!(drive(&runtime, &wake, &stop).await, RespawnExit::Shutdown);
+            assert_eq!(
+                drive(&runtime, &wake, &stop, None).await,
+                RespawnExit::Shutdown
+            );
             let mut runtime = runtime.lock().await;
             let realized = runtime.spawn_point_creatures();
             assert!(
@@ -331,7 +340,8 @@ fn installed_respawn_job_rechecks_retirement_after_every_wake() {
                 drive(
                     &runtime,
                     &RetireWake { runtime: &runtime },
-                    &CancellationToken::new()
+                    &CancellationToken::new(),
+                    None,
                 )
                 .await,
                 RespawnExit::StaleOwner
@@ -361,7 +371,10 @@ async fn drive_spawn_window(runtime: &tokio::sync::Mutex<ChannelRuntimeV1>, now:
         until: now + 1,
         world_utc_ms: Some(minute * crate::world_clock::TIBIAN_MINUTE_MS),
     };
-    assert_eq!(drive(runtime, &wake, &stop).await, RespawnExit::Shutdown);
+    assert_eq!(
+        drive(runtime, &wake, &stop, None).await,
+        RespawnExit::Shutdown
+    );
 }
 
 #[test]

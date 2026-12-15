@@ -444,6 +444,38 @@ mod target_stack_tests {
     }
 
     #[test]
+    fn mango_honey_juice_uses_the_retained_squeezer_then_mixes_the_honeycomb()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_content::content::native_gameplay::test_support;
+        let seed = test_support::activated_with_item_keys(None);
+        let world = seed.active().ok_or("seed")?.identity().world_id();
+        let (controller, _) = test_support::activated_with_loot_tables(world, None);
+        let state = controller
+            .active()
+            .and_then(|g| g.native_gameplay())
+            .ok_or("native gameplay")?;
+        let item = |id| TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: format!("oteryn:item.tibia.i{id}"),
+            revision_ref: "definition-r1".into(),
+        };
+
+        let (squeezer, mango, juice, honeycomb, mango_honey_juice) =
+            (item(5865), item(5096), item(39338), item(5902), item(39339));
+        let squeeze = carried_tool_conversion(state, &squeezer, &mango)
+            .ok_or("squeezer and mango have a retained-tool recipe")?;
+        assert_eq!(squeeze.outputs, [(juice.clone(), 1)]);
+        assert!(carried_tool_conversion(state, &mango, &squeezer).is_none());
+        assert!(carried_cooking_conversion(state, &squeezer, &mango).is_none());
+
+        let mix = carried_cooking_conversion(state, &juice, &honeycomb)
+            .ok_or("juice and honeycomb have an ordered carried recipe")?;
+        assert_eq!(mix.outputs, [(mango_honey_juice, 1)]);
+        assert!(carried_cooking_conversion(state, &honeycomb, &juice).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn m22_captured_target_debit_uses_exact_bounded_stack() -> Result<(), Box<dyn std::error::Error>>
     {
         let mut operand: ProjectV2ConversionOperand = serde_json::from_value(serde_json::json!({

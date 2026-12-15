@@ -38,10 +38,16 @@ pub(super) fn retained_tool(
     static ROWS: OnceLock<Option<Vec<Recipe>>> = OnceLock::new();
     let rows = ROWS
         .get_or_init(|| {
-            serde_json::from_str(include_str!(
+            let mut rows = serde_json::from_str::<Vec<Recipe>>(include_str!(
                 "../../../../../content/quests/beregar-tool-recipes.json"
             ))
-            .ok()
+            .ok()?;
+            let marapur = serde_json::from_str::<Vec<Recipe>>(include_str!(
+                "../../../../../content/quests/marapur-tool-recipes.json"
+            ))
+            .ok()?;
+            rows.extend(marapur);
+            Some(rows)
         })
         .as_deref()?;
     resolve(native, tool, material, false, rows)

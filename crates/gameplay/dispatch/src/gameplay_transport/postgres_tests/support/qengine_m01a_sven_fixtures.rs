@@ -194,18 +194,19 @@ pub(super) async fn exercise(
         .base()
         .tile(33293, 31677, -15);
     assert!(at.is_some(), "fixture offering source");
+    let honeycomb_input = world_callbacks::Offering {
+        position: world_callbacks::Position {
+            x: 33293,
+            y: 31677,
+            floor: -15,
+        },
+        item: "oteryn:item.tibia.i5902".into(),
+        count: 1,
+    };
     super::quest_world_callbacks_fixtures::input_item(
         owner,
         fence.item_fence(),
-        &world_callbacks::Offering {
-            position: world_callbacks::Position {
-                x: 33293,
-                y: 31677,
-                floor: -15,
-            },
-            item: "oteryn:item.tibia.i5902".into(),
-            count: 1,
-        },
+        &honeycomb_input,
         61,
         true,
     )
@@ -233,6 +234,42 @@ pub(super) async fn exercise(
         super::qengine_outfit_stories_fixtures::quantity(h, "oteryn:item.tibia.i5902").await?,
         0
     );
+
+    // An exhausted round retains its earned streak until the next refill.
+    super::qm47_mead_fixtures::seed_sven_state(h, owner, admitted, [1, 1, 4, 21]).await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let refill_fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "refill quest fence")?
+        .ok_or("refill quest fence")?;
+    super::quest_world_callbacks_fixtures::input_item(
+        owner,
+        refill_fence.item_fence(),
+        &honeycomb_input,
+        62,
+        true,
+    )
+    .await?;
+    assert_eq!(
+        super::qengine_rewards_fixtures::wire_conversation(
+            owner, admitted, sven, honeycomb, false, words(),
+        )
+        .await?
+        .0,
+        NpcIntentDisposition::Ok
+    );
+    let state = h
+        .root
+        .read_character_quest_state(authority, fence.character_id)
+        .await
+        .map_err(super::fixture::debug)?;
+    assert_eq!(state.tracks().get(barbarian_mead::TRACKS[0]), Some(&2));
+    assert_eq!(state.tracks().get(barbarian_mead::TRACKS[2]), Some(&4));
+    assert_eq!(state.tracks().get(barbarian_mead::TRACKS[3]), Some(&0));
+
     for (completed, next, suffix) in [
         (3, 4, "/sven-mead-report"),
         (5, 6, "/sven-bear-report"),

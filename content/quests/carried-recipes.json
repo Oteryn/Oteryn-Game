@@ -102,5 +102,20 @@
     ],
     "ordered": true,
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_tinder_box.lua:9-20"
+  },
+  {
+    "key": "oteryn:quest-craft/within-the-tides/mango-honey-juice",
+    "ingredients": [
+      39338,
+      5902
+    ],
+    "outputs": [
+      [
+        39339,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:72761-72766"
   }
 ]
