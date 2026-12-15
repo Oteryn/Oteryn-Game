@@ -248,7 +248,7 @@
     },
     {
       "path": "content/items/definitions/items-05500-05999.json",
-      "sha256": "adc2aee4afa89cf073595c30cf1dcc8a7cba6ec4258703b815182562d7a7de83"
+      "sha256": "04e63dad8464f60fe482a7d82c2a7eda166221dbfa06dcf80ab79c64e2f322e3"
     },
     {
       "path": "content/items/definitions/items-10000-10499.json",
@@ -340,7 +340,7 @@
     },
     {
       "path": "content/items/definitions/items-29500-29999.json",
-      "sha256": "ff5fe08af4f99c86b8389bfd0085c623ca16f7fd23a2b51138cddf35fbcd0f0c"
+      "sha256": "0e88a2248285360783627085ce7cc1277768b7b22b7c32cd9bb345cda140a184"
     },
     {
       "path": "content/items/definitions/items-30000-30499.json",

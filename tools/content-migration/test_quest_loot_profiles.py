@@ -136,12 +136,14 @@ class NativeQuestLootFacts(unittest.TestCase):
                 38634,
             ]
         }
-        # Main now admits these seven canonical Items before native projection.
+        # Main admits most of these canonical Items before native projection (the
+        # native goal loot cohort, 180 source tables, admits all but four).
         # Model the pre-projection admission view this bridge test exercises,
         # retaining every source quantity and all unrelated canonical facts.
         baseline = copy.deepcopy(self.facts)
-        already_admitted = {f'oteryn:item.tibia.i{number}' for number in
-                            [281, 3036, 3037, 3038, 3277, 3355, 3413]}
+        still_bridged = {f'oteryn:item.tibia.i{number}' for number in [3741, 5901, 6558, 7924]}
+        self.assertEqual({key for key in required if not baseline[key]['materializable']}, still_bridged)
+        already_admitted = expected - still_bridged
         self.assertTrue(all(baseline[key]['materializable'] for key in already_admitted))
         for key in already_admitted:
             baseline[key]['materializable'] = False
@@ -211,9 +213,14 @@ class NativeQuestLootFacts(unittest.TestCase):
                 loot.project(fact, native, binding)
 
     def test_missing_native_admission_refuses_without_partial_cohort_mutation(self):
+        # i9689 is now admitted canonically, so remove a profile the bridge
+        # still projects (Crystal loot item 3741 has no canonical admission).
+        key = 'oteryn:item.tibia.i3741'
+        self.assertIn(key, self.native)
+        self.assertFalse(self.facts[key]['materializable'])
         profiles = copy.deepcopy(self.profiles)
         profiles['records'] = [row for row in profiles['records']
-                               if row['production_definition']['production_key'] != 'oteryn:item.tibia.i9689']
+                               if row['production_definition']['production_key'] != key]
         facts = copy.deepcopy(self.facts)
         with self.assertRaisesRegex(ValueError, 'NATIVE_ADMISSION_MISSING'):
             loot.apply_loot_facts(facts, loot.ROOT, self.creatures, self.tables, profiles)

@@ -73,8 +73,9 @@ fn slice_one_reconciled_points_realize_from_world_sources() -> Result<(), Box<dy
     // Both authored Drift Watch Warrens and both Quarry Survey Rat spawns are realized.
     // q115 train 2 adds the Marapur Wedding Venerable Foam Stalker at (33762, 32776, 9).
     assert_eq!((report.sources, report.points), (55_142, 88_897));
-    // Includes the seven Inquisition seal bosses.
-    assert_eq!(report.realized_points, 86_817);
+    // Includes the seven Inquisition seal bosses. The q115 train 2 Foam Stalker point
+    // realizes too: 86_818 realized + 2_079 dropped = 88_897 points.
+    assert_eq!(report.realized_points, 86_818);
     for (source, cell) in [
         (
             "oteryn:spawn.quarry_survey.x32532_y31026_z10",

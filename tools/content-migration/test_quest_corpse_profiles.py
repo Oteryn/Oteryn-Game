@@ -162,7 +162,7 @@ class CorpseQualification(unittest.TestCase):
         for number in self.plan.roots:
             key = f"oteryn:item.tibia.i{number}"
             policy = self.plan.records[key]["semantics"]["container"]
-            if number in (4991, 4992, 4993):
+            if number in (4991, 4992, 4993, corpse.COLLECTOR_BODY):
                 self.assertEqual(policy, corpse.grizzly.source.NA, key)
                 expected = None
             else:
@@ -226,6 +226,7 @@ class CorpseQualification(unittest.TestCase):
             7763,
             8109,
             8909,
+            9695,
             11675,
             16197,
             17425,
@@ -265,7 +266,10 @@ class CorpseQualification(unittest.TestCase):
         projected_roots = {
             int(row["item"].rsplit("i", 1)[1]) for row in packet["capacity_projections"]
         }
-        expected_roots = baseline_roots | projected_roots
+        # Authored drop corpses are requested roots too (Within the Tides winter
+        # death 28807, which decays 28807 -> 28808 -> 28809 below).
+        authored_roots = set(packet.get("authored_drop_corpses", {}).values())
+        expected_roots = baseline_roots | projected_roots | authored_roots
         self.assertEqual(self.plan.roots, expected_roots)
         expected_stages = set()
         for number in expected_roots:
@@ -872,6 +876,9 @@ class SelectionBounds(unittest.TestCase):
             (root / corpse.REQUIREMENTS).write_text(
                 json.dumps({"schema": 1, "objectives": [], "sources": []})
             )
+            for carried in corpse.CARRIED_CORPSE_PROGRAMMES:
+                (root / carried).parent.mkdir(parents=True, exist_ok=True)
+                (root / carried).write_text(json.dumps({"schema": 1, "callbacks": []}))
             objectives = {
                 "schema": 1,
                 "objectives": [
@@ -966,7 +973,13 @@ class SelectionBounds(unittest.TestCase):
             (root / corpse.RULES).write_text(json.dumps(rules))
             with self.assertRaisesRegex(ValueError, "OBJECTIVE_BINDING"):
                 corpse.required(root, creatures)
+            # 34 rules fit the authored death-loot bound (48) but exceed the
+            # ordinary-rule bound (32) once no drop corpse accounts for them.
             rules["rules"] *= 17
+            (root / corpse.RULES).write_text(json.dumps(rules))
+            with self.assertRaisesRegex(ValueError, "NATIVE_DROP_REQUIREMENTS"):
+                corpse.required(root, creatures)
+            rules["rules"] = rules["rules"][:1] * (corpse.MAX_AUTHORED_DROP_RULES + 1)
             (root / corpse.RULES).write_text(json.dumps(rules))
             with self.assertRaisesRegex(ValueError, "RULE_BOUNDS"):
                 corpse.required(root, creatures)

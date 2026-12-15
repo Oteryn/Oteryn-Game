@@ -132,11 +132,25 @@ class CTGAPCreatureAdmission(unittest.TestCase):
             self.assertEqual(probability * 10_000, rarity_rates[rarity], key)
 
         presentations = read(ROOT / 'content/presentations/definitions/spell-native-profiles.json')
+        # admit_drome_outfits joins the five Tibiadrome pool creatures to their
+        # named source outfits, so they leave the Invisible residual set.
+        drome = {
+            'oteryn:creature.' + row['name'].lower(): row['asset_binding']
+            for row in read(ROOT / 'tools/content-schema/native-gameplay/tibiadrome-source-profile.json')['pool']
+        }
+        self.assertEqual(len(drome), 5)
+        self.assertLessEqual(drome.keys(), set(expected_outfits))
         self.assertCountEqual(
             [outfits[row['target']['key']][0] for row in presentations['records']
              if row['target']['key'] in outfits
              and row['data']['profile'].get('selection') == 'Invisible'],
-            expected_outfits,
+            [creature for creature in expected_outfits if creature not in drome],
+        )
+        self.assertEqual(
+            {outfits[row['target']['key']][0]: row['data']['profile'].get('asset_binding')
+             for row in presentations['records']
+             if row['target']['key'] in outfits and outfits[row['target']['key']][0] in drome},
+            drome,
         )
         creatures = {row['creature'] for group in ('loot', 'admitted_loot') for row in residuals[group]}
         affected_tables = {loot_keys[creature] for creature in creatures if ('Loot', loot_keys[creature]) in cohort.records}
