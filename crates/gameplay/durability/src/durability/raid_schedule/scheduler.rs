@@ -53,6 +53,8 @@ pub struct RaidSchedulerCheck {
 #[derive(Debug, Clone, Default)]
 pub struct RaidSchedulerOutcome {
     pub firings: Vec<([u8; 16], ProductionKey)>,
+    /// An early legacy check must preserve the next already-armed durable slot.
+    pub next_legacy_check_at_ms: Option<i64>,
     /// Only a due Lua predicate awaiting a fresh current-Channel projection.
     /// The caller may retry promptly without changing the source check cadence.
     pub retry_activity: bool,
@@ -65,10 +67,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         request: RaidSchedulerCheck,
     ) -> Result<RaidSchedulerOutcome, DurabilityError> {
-        if request.now_ms < 0
-            || request.reset_epoch == 0
-            || request.candidates.len() > MAX_CANDIDATES
-        {
+        if request.now_ms < 0 || request.candidates.len() > MAX_CANDIDATES {
             return Err(DurabilityError::InvalidStoredState);
         }
         let mut keys = BTreeSet::new();
@@ -107,7 +106,9 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        // Admission is scheduled work, so a client's FIFO ticket must not
+        // exclude it from the holder's bounded background turns.
+        self.try_issue_background_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -155,6 +156,7 @@ impl DurabilityRoot {
             } else { None };
             let mut fired = Vec::new();
             let mut retry_activity = false;
+            let mut next_legacy_check_at_ms: Option<i64> = None;
             for candidate in request.candidates {
                 if let Some(required) = requirements.get(candidate.key.as_str())
                     && !world_changes.as_ref().is_some_and(|day| oteryn_gameplay_world_change::owner::is_active(day, required)) {
@@ -190,7 +192,7 @@ impl DurabilityRoot {
                     .map_err(|_| DurabilityError::InvalidStoredState)? {
                     Some(before) => before,
                     None => {
-                        let initial = RaidSchedule::initial(request.reset_epoch, request.now_ms)
+                        let initial = RaidSchedule::initial_at_world_epoch(request.reset_epoch, request.now_ms)
                             .map_err(|_| DurabilityError::InvalidStoredState)?;
                         storage::insert_schedule(&mut tx, request.world, &candidate.key, &initial).await
                             .map_err(|_| DurabilityError::Unavailable)?;
@@ -340,6 +342,10 @@ impl DurabilityRoot {
                     let margin_end = last_end.checked_add(i64::from(candidate.global_margin_ms))
                         .ok_or(DurabilityError::InvalidStoredState)?;
                     if legacy && request.now_ms < margin_end { continue; }
+                    if legacy && candidate.eligible && request.now_ms < before.next_check_at_ms {
+                        next_legacy_check_at_ms = Some(next_legacy_check_at_ms
+                            .map_or(before.next_check_at_ms, |at| at.min(before.next_check_at_ms)));
+                    }
                     RaidAction::Check {
                         now_ms: request.now_ms, eligible: candidate.eligible, calendar: candidate.calendar,
                         firing_id: candidate.firing_id, bundle_digest: request.bundle_digest,
@@ -370,7 +376,7 @@ impl DurabilityRoot {
                 }
             }
             commit_semantic_transaction(tx, deadline).await?;
-            Ok(RaidSchedulerOutcome { firings: fired, retry_activity })
+            Ok(RaidSchedulerOutcome { firings: fired, next_legacy_check_at_ms, retry_activity })
         })).await
     }
 }

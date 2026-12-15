@@ -517,7 +517,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(true));
         }
-        Ok(Some(terminal))
+        // The final wave's placement ACK is the running projection. Leave it
+        // queryable for a poll before a due completion closes the channel run.
+        Ok(Some(
+            terminal
+                || matches!(
+                    step.action,
+                    CommittedRaidAction::Wave {
+                        boss_step: true,
+                        ..
+                    }
+                ),
+        ))
     }
 
     #[cfg(test)]
@@ -741,7 +752,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         shutdown: &CancellationToken,
         clock: &(dyn Fn() -> Option<i64> + Sync),
     ) -> RespawnExit {
-        let Some(seed) = self.raid_bundle_digest().filter(|_| self.reset_epoch > 0) else {
+        let Some(seed) = self.raid_bundle_digest() else {
             shutdown.cancelled().await;
             return RespawnExit::Shutdown;
         };

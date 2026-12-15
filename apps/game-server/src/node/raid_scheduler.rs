@@ -251,7 +251,7 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
                 next_seasonal_check = now_ms.saturating_add(5_000);
             }
         }
-        if scheduler.reset_epoch != 0 && now_ms >= next_check {
+        if now_ms >= next_check {
             {
                 let runtime = scheduler.runtime.lock().await;
                 if runtime.binding().scope_generation() != generation
@@ -284,6 +284,9 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
                             } else {
                                 CHECK_INTERVAL_MS
                             });
+                            if let Some(slot) = outcome.next_legacy_check_at_ms {
+                                next_check = next_check.min(slot);
+                            }
                             for (_, key) in outcome.firings {
                                 eprintln!("event=raid_firing key={} state=admitted", key.as_str());
                             }
