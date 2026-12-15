@@ -18,7 +18,7 @@ use oteryn_gameplay_items::item_craft::{
     fishing_conversion,
 };
 use oteryn_gameplay_items::reward_bag::{
-    is_reward_bag_output, reward_bag_conversion, reward_bag_draw,
+    blue_present as blue_present_plan, is_reward_bag_output, reward_bag_conversion, reward_bag_draw,
 };
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_simulation_determinism::{
@@ -782,18 +782,20 @@ async fn write<C: ItemLoopContent>(
     };
     let no_carried_room = tree_full || (bag_full && nested_destination.is_none());
     // The donor tries to give the present's gift before removing the present.
-    let drop = blue_present.filter(|_| {
-        occupied + output_count > i64::from(capacity)
-            && conversion.recipe == event_containers::BLUE_PRESENT_RECIPE
-            && definition.production_key == BLUE_PRESENT
-            && consumed_quantity == 1
-            && request.ingredient.is_none()
-            && output_count == 1
-    });
-    if no_carried_room && ground.is_none() && drop.is_none() {
+    let present = conversion.recipe == event_containers::BLUE_PRESENT_RECIPE
+        && definition.production_key == BLUE_PRESENT
+        && consumed_quantity == 1 && request.ingredient.is_none() && output_count == 1;
+    if no_carried_room && ground.is_none() && !present {
         return Ok(UseDisposition::NoRoom);
     }
-    let overweight = if drop.is_none() {
+    let mut drop = None;
+    let mut outputs = Vec::new();
+    let mut remaining_gift = None;
+    if present && capacity == 0 {
+        return Ok(UseDisposition::NotPossible);
+    }
+    let room_for_present = occupied < i64::from(capacity) && tree_count < 500;
+    let overweight = {
         // Whole carried weight and capacity use the same locked projection as the item loop.
         let carried = match carried_weight(tx, fence.character_id, *world.as_bytes(), content).await {
             Ok(w) => w,
@@ -853,19 +855,43 @@ async fn write<C: ItemLoopContent>(
         } else {
             0
         };
-        carried
-            .checked_sub(if consumes_source {
-                u64::from(used_weight)
-                    * u64::try_from(consumed_quantity)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?
-            } else {
-                0
-            })
-            .and_then(|w| w.checked_sub(ingredient_weight + crusher_weight))
-            .and_then(|w| w.checked_add(output_weight))
-            .is_none_or(|w| w > capacity)
-    } else {
-        false
+        if present {
+            let (reward, amount) = &conversion.outputs[0];
+            let mut remaining = *amount;
+            if let Some(facts) = content.loop_facts(reward)
+                && let Ok((maximum, true)) = stack_maximum(facts.stack)
+            {
+                (outputs, remaining) = event_containers::blue_present_stack_merges(
+                    tx, &parent, reward, *amount, maximum,
+                ).await?;
+            }
+            use blue_present_plan::Admission;
+            let admission = blue_present_plan::admit(
+                remaining, room_for_present, carried, output_weight, capacity,
+            );
+            match (admission, blue_present) {
+                (Admission::Carried, _) => remaining_gift = Some(remaining),
+                (_, Some(target)) => {
+                    outputs.clear();
+                    drop = Some(target);
+                }
+                (Admission::NoRoom, _) => return Ok(UseDisposition::NoRoom),
+                (Admission::TooHeavy, _) => return Ok(UseDisposition::NotPossible),
+            }
+            false
+        } else {
+            carried
+                .checked_sub(if consumes_source {
+                    u64::from(used_weight)
+                        * u64::try_from(consumed_quantity)
+                            .map_err(|_| DurabilityError::InvalidStoredState)?
+                } else {
+                    0
+                })
+                .and_then(|w| w.checked_sub(ingredient_weight + crusher_weight))
+                .and_then(|w| w.checked_add(output_weight))
+                .is_none_or(|w| w > capacity)
+        }
     };
     let ground_output = ground.as_ref().and_then(|ctx| {
         let ground_ice =
@@ -889,8 +915,11 @@ async fn write<C: ItemLoopContent>(
     } else {
         0
     };
-    let mut outputs = Vec::new();
     for (position, (definition, count)) in conversion.outputs.iter().enumerate() {
+        let count = remaining_gift.as_ref().unwrap_or(count);
+        if remaining_gift == Some(0) {
+            break;
+        }
         if let Some(output) = &stack_output {
             outputs.push(output.clone());
             break;
@@ -928,7 +957,7 @@ async fn write<C: ItemLoopContent>(
                 .to_string()
         } else if let Some((_, ordinal)) = nested {
             ordinal.to_string()
-        } else if frees_output_slot && position == 0 {
+        } else if !present && frees_output_slot && position == 0 {
             source.try_get::<String, _>("ordinal")?
         } else {
             ordinal = ordinal
@@ -1088,7 +1117,7 @@ async fn write<C: ItemLoopContent>(
         None
     };
     for output in outputs {
-        if output.get("stack_before").is_some() {
+        if output.get("stack_before").is_some() || output.get("merge_before").is_some() {
             sqlx::query(
                 "UPDATE game_item_instances SET quantity=quantity+($1->>'count')::bigint,
                     last_transaction_id=$2::uuid

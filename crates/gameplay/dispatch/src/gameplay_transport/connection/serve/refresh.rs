@@ -170,15 +170,22 @@ where
     if !progressed {
         return Ok(());
     }
-    zones_nologout_transport::emit_message(
-        stream,
-        &mut session.admitted,
-        &mut session.sequence,
-        &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
-            "Your questlog has been updated.".into(),
+    tokio::time::timeout(
+        session.policy.interval,
+        zones_nologout_transport::emit_message(
+            stream,
+            &mut session.admitted,
+            &mut session.sequence,
+            &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+                "Your questlog has been updated.".into(),
+            ),
         ),
     )
     .await
+    .map_err(|_| {
+        crate::gameplay_transport::tcp_tls::record_write_timeout();
+        ServeEnd::ControlLost("server_message_timeout")
+    })?
     .ok_or(ServeEnd::Disconnected)
 }
 

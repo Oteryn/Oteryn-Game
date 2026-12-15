@@ -15,6 +15,9 @@
 //!   tries `data/events/scripts/player.lua:658`. Personal boss loot has its own rate
 //!   (`events_scheduler.cpp:381-384`, `data/libs/functions/monstertype.lua:12-15`).
 //!
+//! - Fast Exercise is a boolean flag from Crystal 201189f8
+//!   `data/json/eventscheduler/events.json:40-46`. Any active Fast Exercise window enables it.
+//!
 //! Crystal reads the host's local clock once at startup. Oteryn reads UTC at each use, as the
 //! Rashid rotation fixes its calendar to UTC (`rashid_schedule.rs`).
 
@@ -31,7 +34,7 @@ const ISLANDS: &str =
 const MIN_RESPAWN_MICROS: u64 = 1_000_000;
 const MAX_RESPAWN_MICROS: u64 = 86_400_000_000;
 
-/// The admitted multipliers, whole percentages.
+/// Whole-percentage event rates and the event flags.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EventRates {
     pub experience: u32,
@@ -39,6 +42,7 @@ pub struct EventRates {
     pub boss_loot: u32,
     pub spawn: u32,
     pub skill: u32,
+    pub fast_exercise: bool,
     pub double_daily_rewards: bool,
     pub exaltation_overload: bool,
     pub overload_profile: Option<ExaltationOverload>,
@@ -52,6 +56,7 @@ impl Default for EventRates {
             boss_loot: NEUTRAL_RATE,
             spawn: NEUTRAL_RATE,
             skill: NEUTRAL_RATE,
+            fast_exercise: false,
             double_daily_rewards: false,
             exaltation_overload: false,
             overload_profile: None,
@@ -128,6 +133,8 @@ struct SourceRates {
     spawnrate: Option<u32>,
     skillrate: Option<u32>,
     #[serde(default)]
+    fastexercise: bool,
+    #[serde(default)]
     double_daily_rewards: bool,
     exaltation_overload: Option<ExaltationOverload>,
 }
@@ -194,6 +201,7 @@ impl Schedule {
                     boss_loot: rate(event.ingame.bosslootrate),
                     spawn: rate(event.ingame.spawnrate),
                     skill: rate(event.ingame.skillrate),
+                    fast_exercise: event.ingame.fastexercise,
                     double_daily_rewards: event.ingame.double_daily_rewards,
                     exaltation_overload: event.name == EXALTATION_OVERLOAD
                         || event.ingame.exaltation_overload.is_some(),
@@ -269,6 +277,7 @@ impl Schedule {
                 boss_loot: compound(active.boss_loot, event.rates.boss_loot),
                 spawn: compound(active.spawn, event.rates.spawn),
                 skill: compound(active.skill, event.rates.skill),
+                fast_exercise: active.fast_exercise || event.rates.fast_exercise,
                 double_daily_rewards: active.double_daily_rewards
                     || event.rates.double_daily_rewards,
                 overload_profile: event.rates.overload_profile.or(active.overload_profile),
@@ -585,6 +594,7 @@ mod tests {
             boss_loot: 250,
             spawn: 200,
             skill: 300,
+            fast_exercise: false,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(START - 1), EventRates::default());
@@ -638,11 +648,28 @@ mod tests {
     fn w05d_content_schedule_parses_and_is_neutral_outside_events() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
-        assert_eq!(schedule.events.len(), 6);
+        assert_eq!(schedule.events.len(), 7);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());
         let _clock = test_clock::set(schedule, outside_events);
         assert_eq!(current_rates(), EventRates::default());
+    }
+
+    #[test]
+    fn fast_exercise_schedule_is_inclusive_at_both_window_edges() {
+        // Crystal's 2024-11-12 through 2024-11-17 window in the production UTC schedule.
+        let start = 1_731_369_600;
+        let end = 1_731_887_999;
+        let schedule = content_schedule();
+        assert_eq!(schedule.rates_at(start - 1), EventRates::default());
+        let active = EventRates {
+            loot: 200,
+            fast_exercise: true,
+            ..EventRates::default()
+        };
+        assert_eq!(schedule.rates_at(start), active);
+        assert_eq!(schedule.rates_at(end), active);
+        assert_eq!(schedule.rates_at(end + 1), EventRates::default());
     }
 
     #[test]
@@ -679,6 +706,7 @@ mod tests {
         assert_eq!(schedule.rates_at(start - 1), EventRates::default());
         let expected = EventRates {
             loot: 200,
+            fast_exercise: true,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(start), expected);

@@ -1281,7 +1281,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 // A door toggled since the departure is not this close's to change.
                 doorway.revision(*key) == Some(map.facts.doors().revision(*key))
                     && matches!(
-                        door_step_out::<ItemKey>(facts.appearance_id, position, false, true, &[]),
+                        door_step_out::<ItemKey>(facts.appearance_id, position, false, None, &[]),
                         DoorStepOut::Close { .. }
                     )
             })
@@ -1290,7 +1290,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         if doors.is_empty() {
             return DoorClose::Done;
         }
-        let (index, east_enterable) = {
+        let (index, destination) = {
             let runtime = self.runtime.lock().await;
             match runtime.player_control_facts(actor, session) {
                 Ok(facts) if facts.control_loss.is_some() => return DoorClose::Parked,
@@ -1307,13 +1307,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             {
                 return DoorClose::Done;
             }
-            let east_enterable = door_east_enterable(self, &runtime, map, actor, at, position);
+            let destination = door_step_out_destination(self, &runtime, map, actor, position);
             (
                 crate::gameplay_transport::item_ref_admission::pinned_index(
                     &runtime,
                     self.active_generation,
                 ),
-                east_enterable,
+                destination,
             )
         };
         let Some(index) = index else {
@@ -1404,7 +1404,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             let DoorStepOut::Close {
                 item_moves,
                 closed_id: _,
-            } = door_step_out(facts.appearance_id, position, false, east_enterable, &items)
+            } = door_step_out(facts.appearance_id, position, false, destination, &items)
             else {
                 continue;
             };
@@ -1509,31 +1509,38 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-pub(in crate::gameplay_transport) fn door_east_enterable(
+pub(in crate::gameplay_transport) fn door_step_out_destination(
     admission: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &crate::foundation::ChannelRuntimeV1,
     map: &crate::map::boot::BundleMap,
     actor: ExactActorRef,
-    at: TilePos,
     position: TilePos,
-) -> bool {
-    let east = position.x.checked_add(1).map(|x| TilePos { x, ..position });
-    east.is_some_and(|east| {
+) -> Option<TilePos> {
+    // Crystal closing_door.lua queries east first, then south, with the same facts.
+    // It probes with the departing creature, including when it has just arrived
+    // on this candidate tile.
+    crate::map::door::door_step_out_destination(position, |tile| {
+        let cell = MovementLocalPosition {
+            x: i32::from(tile.x),
+            y: i32::from(tile.y),
+            floor: -i16::from(tile.floor),
+        };
         admission
             .movement_cells()
             .index()
             .lookup(
                 admission.movement_cells().scope(),
                 crate::content::LogicalCell {
-                    x: i32::from(east.x),
-                    y: i32::from(east.y),
-                    z: -i32::from(east.floor),
+                    x: cell.x,
+                    y: cell.y,
+                    z: i32::from(cell.floor),
                 },
             )
             .ok()
             == Some(crate::content::CollisionClass::Walkable)
-            && !map.facts.doors().blocks(east)
-            && !crate::gameplay_transport::map_door::doorway_occupied(runtime, actor, at, east)
+            && !map.facts.doors().blocks(tile)
+            && runtime.position_occupied_by_other(actor, cell) == Ok(false)
+            && runtime.reserved_into_by_own_pending(actor, cell) == Ok(false)
     })
 }
 

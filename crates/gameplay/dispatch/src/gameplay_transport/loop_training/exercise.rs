@@ -85,6 +85,17 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+const EXERCISE_INTERVAL_US: u64 = 2_000_000;
+const EXERCISE_CHECKPOINT_US: u64 = 60_000_000;
+
+fn exercise_interval(fast_exercise: bool) -> u64 {
+    if fast_exercise {
+        EXERCISE_INTERVAL_US / 2
+    } else {
+        EXERCISE_INTERVAL_US
+    }
+}
+
 // Crystal 201189f exercise_training_weapons.lua:1,200-203,211.
 const EXERCISE_START_EXHAUST_US: u64 = 10_000_000;
 impl Run {
@@ -273,6 +284,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
     async fn advance_exercise(&self, run: &mut Run, stop: bool, now: u64) -> Option<Advance> {
         let unix_now = current_unix_micros();
+        // LOOPTRAIN1-RL-CATCHUP-TICKS applies at either cadence.
         let mut ticks_left = 30;
         loop {
             let advance = self
@@ -357,7 +369,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             while *ticks_left > 0 && now >= run.next_tick && run.spent < run.durable.charges {
                 let elapsed = i64::try_from(now - run.next_tick).ok()?;
                 let tick_unix_seconds = unix_now.saturating_sub(elapsed).div_euclid(1_000_000);
-                let rate = rates_at(tick_unix_seconds).skill;
+                let rates = rates_at(tick_unix_seconds);
+                let rate = rates.skill;
                 if run.spent > 0 && run.earned_rate != rate {
                     // Durable receipts record one gain per charge. Bank the earlier
                     // charges before earning the first charge at the new rate.
@@ -371,7 +384,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let due = run.next_tick;
                 run.spent += 1;
                 *ticks_left -= 1;
-                run.next_tick = run.next_tick.checked_add(2_000_000)?;
+                // Crystal 201189f8 exercise_training_weapons.lua:133-142 halves the delay
+                // when scheduling the next charge after a tick.
+                run.next_tick = run
+                    .next_tick
+                    .checked_add(exercise_interval(rates.fast_exercise))?;
                 let gain = scale_gain(run.base_gain, rate).checked_mul(u64::from(run.spent))?;
                 let next = oteryn_gameplay_progression::loop_training::add_gain(
                     &build,
@@ -448,7 +465,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Checkpoint::Pending(fence, request) = run.pending.as_ref()? else {
             return None;
         };
-        let checkpoint_due = now.checked_add(60_000_000)?;
+        let checkpoint_due = now.checked_add(EXERCISE_CHECKPOINT_US)?;
         #[cfg(test)]
         let commit_barrier = EXERCISE_COMMIT_BARRIER
             .try_with(|(remaining, barrier)| {
@@ -765,7 +782,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 "start"
             };
             let remaining = durable.charges;
-            let next_tick = now.checked_add(2_000_000)?;
+            let next_tick = now.checked_add(EXERCISE_INTERVAL_US)?;
             state.ready_at_us = now.checked_add(EXERCISE_START_EXHAUST_US)?;
             state.exercise = Some(Run {
                 actor,
@@ -784,7 +801,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 next_tick,
                 trace,
                 start_command_id: command.command_id,
-                checkpoint_due: now.checked_add(60_000_000)?,
+                checkpoint_due: now.checked_add(EXERCISE_CHECKPOINT_US)?,
                 pending: None,
             });
             log_exercise_timing(

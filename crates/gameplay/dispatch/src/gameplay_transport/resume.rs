@@ -748,6 +748,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 && Box::pin(self.prepare_quest_dialogue_resume(lost.game_session_id)).await
                 && self.prepare_grizzly_npc_resume(&lost).await
+                && retry
+                    .retry_unavailable(async || {
+                        Box::pin(self.prepare_quest_npc_resume(&lost))
+                            .await
+                            .then_some(())
+                            .ok_or(Unavailable)
+                    })
+                    .await
+                    .is_ok()
                 && self
                     .reconcile_quest_callback_receipts(lost.game_session_id)
                     .await

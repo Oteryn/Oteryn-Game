@@ -672,7 +672,7 @@ fn scenario_case(
                 | "questpc2-albinius-portals-exact"
                 | "questpc2-albinius-portals-combined"
                 | "classic-rottin-disrepair"
-                | "threatened-dreams-npc"
+                | "threatened-dreams-npc" | "threatened-dreams-npc-reconnect"
                 | "conditional-quest-greetings"
         );
     let rotten_purchase = name == "rotten-blood-access-purchase";
@@ -1404,7 +1404,7 @@ fn scenario_case(
                 eprintln!("POSTGRES_DATABASE_READY l6_small_ruby_native_pickup version={version}");
             }
         }
-        let recovery = if koshei || classic_native == Some("key-door-recovery") {
+        let recovery = if koshei || name == "threatened-dreams-npc-reconnect" || classic_native == Some("key-door-recovery") {
             let source = super::super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
             Some(source)
@@ -2501,7 +2501,7 @@ fn scenario_case(
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
         if courtyard_sightline
-            || koshei
+            || name.starts_with("threatened-dreams-npc") || koshei
             || alawars_vault
             || (frontier && !recover_bait)
             || make_believe
@@ -4581,12 +4581,16 @@ fn scenario_case(
                 ),
             )
             .await?;
-        } else if name == "threatened-dreams-npc" {
+        } else if name == "threatened-dreams-npc-reconnect" && !variant.is_empty() {
+            pin_scenario_future!(super::super::threatened_dreams_fixtures::exercise_other_reconnect(
+                &mut owner, &mut admitted, &h, variant,
+            )).await?;
+        } else if name.starts_with("threatened-dreams-npc") {
             pin_scenario_future!(super::super::threatened_dreams_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
-                &authority,
+                &authority, name == "threatened-dreams-npc-reconnect",
             ))
             .await?;
         } else if name == "classic-rottin-disrepair" {

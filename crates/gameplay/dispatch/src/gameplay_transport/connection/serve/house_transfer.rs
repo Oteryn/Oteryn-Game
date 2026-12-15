@@ -361,7 +361,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         (FrameReader::default(), Liveness::new(policy), cadence)
     });
-    let mut queue = house_hireling::step::Queue::with_frames(frames);
+    let mut queue = house_hireling::step::Queue::with_frames(frames)
+        .bound_to(admitted, require_session_binding);
     let run = async {
         let mut service_cadence = tokio::time::interval_at(
             tokio::time::Instant::now() + std::time::Duration::from_secs(1),
@@ -389,9 +390,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 if !settling_podium {
                     let mut sequence = admitted.continuity.server_sequence;
-                    zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
-                        .await
-                        .ok_or(ServeEnd::Disconnected)?;
+                    tokio::time::timeout(policy.interval,
+                        zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence),
+                    ).await.map_err(|_| {
+                        crate::gameplay_transport::tcp_tls::record_write_timeout();
+                        ServeEnd::ControlLost("server_message_timeout")
+                    })?
+                    .ok_or(ServeEnd::Disconnected)?;
                 }
                 let mut input = std::pin::pin!(queue.next(
                     stream,

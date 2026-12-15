@@ -9,7 +9,7 @@ pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
 use special_movement::DoorClose;
-pub(super) use special_movement::door_east_enterable;
+pub(super) use special_movement::door_step_out_destination;
 pub(super) mod underwater_drown;
 
 #[cfg(test)]
