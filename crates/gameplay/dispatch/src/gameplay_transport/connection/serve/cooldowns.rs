@@ -114,6 +114,9 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
                 let Some(&deadline) = deadlines.get(&(kind, id)) else {
                     continue;
                 };
+                if !sparse && deadline <= now_us && !committed.started.contains(&(kind, id)) {
+                    continue;
+                }
                 let field = match kind {
                     wire::ActorCooldownKind::Spell => "spell_deadline_us",
                     wire::ActorCooldownKind::Group => "group_deadline_us",
