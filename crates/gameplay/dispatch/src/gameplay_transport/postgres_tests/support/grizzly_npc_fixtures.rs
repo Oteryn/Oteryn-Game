@@ -187,7 +187,7 @@ pub(super) fn scenario(case: u8) -> TestResult {
             channel_pin,
             crate::content::qualify_native_entry_room(world).map_err(debug)?,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
-            if case == 5 { 5 } else { 2 },
+            if questpc8_campaign::journey() { 12 } else if case == 5 { 5 } else { 2 },
         )?;
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
@@ -379,6 +379,14 @@ pub(super) fn scenario(case: u8) -> TestResult {
                 generation: placed.generation,
             }
         };
+        if questpc8_campaign::journey() {
+            assert!(owner.track_restored(
+                admitted.game_session_id,
+                deps.actor,
+                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                fence,
+            ));
+        }
         owner.admit_progression_session(&mut admitted).await;
         owner.admit_quest_session(&admitted).await;
         assert_eq!(

@@ -118,6 +118,12 @@ pub(super) async fn relog(
                 .is_some(),
         );
     }
+    owner.states.chat.admit(
+        successor.game_session_id,
+        "Grizzly hunter",
+        owner.owner_now(),
+    );
+    owner.states.chat.set_npc_service(successor.game_session_id);
     let command = successor.continuity.next_command_id;
     talk_with_final_reply(
         owner,

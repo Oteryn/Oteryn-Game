@@ -198,15 +198,17 @@ pub(super) async fn exercise(
                 seed_prior_hunt(h, owner, admitted, task, repetition, source.required).await?;
                 say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
             }
-            if repetition == 0 {
+            // Each repeat opens a fresh visit. Report every boss before the next hunt.
+            if repetition == 0 || part == Part::Journey {
                 defeat_boss(owner, admitted, h, authority, boss, &mut command, verify).await?;
-                if part == Part::Journey {
+                if part == Part::Journey && repetition == 0 {
                     journal_at(owner, admitted, journal, if task == 1 { 3 } else { 6 }).await?;
                 }
                 teleport(owner, admitted, origin).await?;
                 say(owner, admitted, npc, &mut command, &["hi", "report"]).await?;
                 if part == Part::Journey {
-                    journal_at(owner, admitted, journal, if task == 1 { 4 } else { 6 }).await?;
+                    let phase = if repetition == 0 && task == 1 { 4 } else { 6 };
+                    journal_at(owner, admitted, journal, phase).await?;
                 }
                 if verify {
                     assert_eq!(
