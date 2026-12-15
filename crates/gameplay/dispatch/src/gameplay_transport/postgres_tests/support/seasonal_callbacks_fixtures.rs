@@ -15,7 +15,7 @@ pub(super) async fn seed(
     };
     let pin = owner.runtime.lock().await.content_pin().clone();
     let map = owner.bundle_map().ok_or("seasonal callback map")?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,$6,$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,make_timestamptz(2026,$7,$8,6,0,0,'Europe/Berlin'),to_char(make_date(2026,$7,$8),'YYYY-MM'))")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,$6,$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,make_timestamptz(2026,$7,$8,10,0,0,'Europe/Berlin'),to_char(make_date(2026,$7,$8),'YYYY-MM'))")
         .bind(world.as_bytes().as_slice())
         .bind(map.overlay.base().digest().as_slice())
         .bind(pin.server_artifact_digest().as_slice())

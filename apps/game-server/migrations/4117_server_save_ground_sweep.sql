@@ -70,7 +70,9 @@ CREATE CONSTRAINT TRIGGER game_server_save_cohort_committed_in_window AFTER INSE
 REVOKE ALL ON FUNCTION game_server_save_cohort_committed_in_window() FROM PUBLIC;
 
 -- The save owner uses database time and a one-minute admission window.
--- The last Berlin slot is recovered after restart even if its window expired.
+-- The last 10:00 Europe/Berlin slot (4106 game_server_save_at) is recovered
+-- after restart even if its window expired. As game_server_save_next does, a
+-- legacy 06:00 epoch gets no second save on its own cutover day.
 CREATE FUNCTION game_server_save_publish_due(p_world uuid,p_epoch numeric,p_cleanup boolean,p_protection boolean)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE
@@ -79,14 +81,14 @@ DECLARE
 BEGIN
  IF NOT game_world_reset_map_epoch_current(p_world,p_epoch) THEN RETURN; END IF;
  observed:=clock_timestamp();
- scheduled:=(date_trunc('day',(observed AT TIME ZONE 'Europe/Berlin')-interval '6 hours')
-             +interval '6 hours') AT TIME ZONE 'Europe/Berlin';
+ scheduled:=game_server_save_at(game_server_save_day(observed));
  INSERT INTO game_server_save_occurrences
    (world_id,reset_epoch,scheduled_at,freeze_until,map_revision,server_digest,frame_digest,cleanup_enabled,clean_protection_zones)
  SELECT e.world_id,e.reset_epoch,scheduled,scheduled+interval '1 minute',e.map_revision,e.server_digest,e.frame_digest,p_cleanup,p_protection
  FROM game_world_reset_active a JOIN game_world_reset_epochs e USING (world_id,reset_epoch)
  WHERE a.world_id=p_world AND a.reset_epoch=p_epoch AND e.calendar='TIBIA_SERVER_SAVE_BERLIN_06'
    AND e.activated_at<=scheduled
+   AND NOT (e.legacy_six_am AND game_server_save_day(e.activated_at,TRUE)>=game_server_save_day(observed))
  ON CONFLICT (world_id,scheduled_at) DO NOTHING;
 END $$;
 

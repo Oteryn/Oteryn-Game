@@ -72,30 +72,30 @@ async fn exercise(h: &Harness, june: bool) -> TestResult {
     // Crystal 201189f8 data-global/scripts/lib/a_piece_of_cake_config.lua:121-124,547-553,
     // https://www.tibia.com/news/?subtopic=eventcalendar (Halloween),
     // https://www.tibiawiki.com.br/index.php?oldid=431702 (Christmas).
-    // The accepted calendar binds these dates to 06:00 Europe/Berlin.
+    // The accepted calendar binds these dates to 10:00 Europe/Berlin.
     let mut saves = vec![
-        ("2025-02-20 06:00 Europe/Berlin", None),
-        ("2025-02-21 06:00 Europe/Berlin", Some("piece_of_cake")),
-        ("2025-02-26 06:00 Europe/Berlin", Some("piece_of_cake")),
-        ("2025-02-27 06:00 Europe/Berlin", None),
-        ("2025-10-30 06:00 Europe/Berlin", None),
-        ("2025-10-31 06:00 Europe/Berlin", Some("halloween")),
-        ("2025-11-02 06:00 Europe/Berlin", Some("halloween")),
-        ("2025-11-03 06:00 Europe/Berlin", None),
-        ("2025-12-11 06:00 Europe/Berlin", None),
-        ("2025-12-12 06:00 Europe/Berlin", Some("christmas")),
-        ("2025-12-30 06:00 Europe/Berlin", Some("christmas")),
-        ("2025-12-31 06:00 Europe/Berlin", None),
+        ("2025-02-20 10:00 Europe/Berlin", None),
+        ("2025-02-21 10:00 Europe/Berlin", Some("piece_of_cake")),
+        ("2025-02-26 10:00 Europe/Berlin", Some("piece_of_cake")),
+        ("2025-02-27 10:00 Europe/Berlin", None),
+        ("2025-10-30 10:00 Europe/Berlin", None),
+        ("2025-10-31 10:00 Europe/Berlin", Some("halloween")),
+        ("2025-11-02 10:00 Europe/Berlin", Some("halloween")),
+        ("2025-11-03 10:00 Europe/Berlin", None),
+        ("2025-12-11 10:00 Europe/Berlin", None),
+        ("2025-12-12 10:00 Europe/Berlin", Some("christmas")),
+        ("2025-12-30 10:00 Europe/Berlin", Some("christmas")),
+        ("2025-12-31 10:00 Europe/Berlin", None),
     ];
     if june {
-        saves.push(("2026-06-15 06:00 Europe/Berlin", None));
+        saves.push(("2026-06-15 10:00 Europe/Berlin", None));
     }
     // Only the clock is supplied by the fixture. The reset writer decides and
     // persists the seasonal keys in its own transaction.
     sqlx::query("CREATE TABLE fixture_seasonal_saves(epoch numeric PRIMARY KEY, saved_at timestamptz NOT NULL)")
         .execute(&h.pool)
         .await?;
-    sqlx::query("INSERT INTO fixture_seasonal_saves VALUES (0, '2025-02-19 06:00 Europe/Berlin')")
+    sqlx::query("INSERT INTO fixture_seasonal_saves VALUES (0, '2025-02-19 10:00 Europe/Berlin')")
         .execute(&h.pool)
         .await?;
     for (index, (instant, _)) in saves.iter().enumerate() {

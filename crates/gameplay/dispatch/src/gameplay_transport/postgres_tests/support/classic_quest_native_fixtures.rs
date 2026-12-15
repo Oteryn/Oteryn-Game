@@ -44,6 +44,22 @@ const CRUSADER_GATE: Position = p(32475, 31946, 13);
 const CRUSADER_CHEST: Position = p(32427, 31943, 14);
 const CRYSTAL_WAND_GATE: Position = p(32483, 31722, 15);
 const CRYSTAL_WAND_PARCHMENT: Position = p(32478, 31611, 15);
+const DEMONA_RINGS: [Position; 2] = [p(32504, 31596, 14), p(32515, 31596, 14)];
+const DOUBLE_HERO_CHESTS: [Position; 2] = [p(33109, 31679, 13), p(33110, 31679, 13)];
+const DOUBLET_BARREL: Position = p(32084, 32181, 8);
+const DRUID_AMULET_DOOR: Position = p(32939, 31775, 9);
+const DRUID_CHAIN: Position = p(32939, 31776, 9);
+const EDRON_GOBLIN_CHESTS: [Position; 2] = [p(33095, 31800, 10), p(33095, 31801, 10)];
+const ELEPHANT_TUSK_CHEST: Position = p(32922, 32755, 7);
+const EXPLORER_BROOCH_BODY: Position = p(32636, 31873, 10);
+const GRIFFIN_SHIELD_CHESTS: [Position; 3] =
+    [p(32498, 31721, 15), p(32500, 31721, 15), p(32503, 31724, 15)];
+const HEAVEN_BLOSSOM_BARREL: Position = p(33104, 32154, 8);
+const HEAVEN_BLOSSOM_START: Position = p(33058, 32157, 7);
+const EXPLORER_BROOCH_START: Position = p(32636, 31874, 9);
+const EXPLORER_BROOCH_GRATE: Position = p(32635, 31873, 9);
+const HUNTER_HAT_DOOR: Position = p(32369, 32796, 10);
+const HUNTER_CROSSBOW: Position = p(32369, 32795, 10);
 const MEDUSA_GATE: Position = p(33037, 32398, 11);
 const MEDUSA_CHEST: Position = p(33049, 32399, 10);
 const VAMPIRE_GATE: Position = p(33190, 31684, 14);
@@ -65,6 +81,15 @@ fn start(route: &str) -> TestResult<Position> {
         "black-knight-journey" => p(32800, 31960, 7),
         "crusader-helmet-journey" => p(32475, 31947, 13),
         "crystal-wand-journey" => p(32482, 31722, 15),
+        "demona-ring-journey" | "griffin-shield-journey" => p(32482, 31722, 15),
+        "double-hero-journey" => p(33115, 31674, 13),
+        "doublet-journey" => p(32081, 32181, 7),
+        "druid-outfits-journey" => p(32939, 31774, 9),
+        "edron-goblin-journey" => p(33101, 31822, 9),
+        "elephant-tusk-journey" => p(32922, 32756, 7),
+        "explorer-brooch-journey" => EXPLORER_BROOCH_START,
+        "heaven-blossom-journey" => HEAVEN_BLOSSOM_START,
+        "hunter-outfits-journey" => p(32369, 32797, 10),
         "medusa-shield-journey" => p(32988, 32405, 12),
         "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
@@ -225,6 +250,30 @@ pub(super) fn world(
             (32483, 31666),
             (CRYSTAL_WAND_PARCHMENT.x, CRYSTAL_WAND_PARCHMENT.y),
         ],
+        "demona-ring-journey" => &[
+            (CRYSTAL_WAND_GATE.x, CRYSTAL_WAND_GATE.y),
+            (32483, 31666),
+            (32504, 31577),
+            (DEMONA_RINGS[1].x, DEMONA_RINGS[1].y),
+        ],
+        "double-hero-journey" => &[(DOUBLE_HERO_CHESTS[0].x, DOUBLE_HERO_CHESTS[0].y)],
+        "doublet-journey" => &[(DOUBLET_BARREL.x, DOUBLET_BARREL.y)],
+        "druid-outfits-journey" => &[(DRUID_CHAIN.x, DRUID_CHAIN.y)],
+        "edron-goblin-journey" => &[(33101, 31822), (EDRON_GOBLIN_CHESTS[0].x, EDRON_GOBLIN_CHESTS[0].y)],
+        "elephant-tusk-journey" => &[(ELEPHANT_TUSK_CHEST.x, ELEPHANT_TUSK_CHEST.y)],
+        "explorer-brooch-journey" => &[
+            (EXPLORER_BROOCH_START.x, EXPLORER_BROOCH_START.y),
+            (EXPLORER_BROOCH_BODY.x, EXPLORER_BROOCH_BODY.y),
+        ],
+        "griffin-shield-journey" => &[
+            (CRYSTAL_WAND_GATE.x, CRYSTAL_WAND_GATE.y),
+            (GRIFFIN_SHIELD_CHESTS[2].x, GRIFFIN_SHIELD_CHESTS[2].y),
+        ],
+        "heaven-blossom-journey" => &[
+            (HEAVEN_BLOSSOM_START.x, HEAVEN_BLOSSOM_START.y),
+            (HEAVEN_BLOSSOM_BARREL.x, HEAVEN_BLOSSOM_BARREL.y),
+        ],
+        "hunter-outfits-journey" => &[(HUNTER_CROSSBOW.x, HUNTER_CROSSBOW.y)],
         "medusa-shield-journey" => &[
             (32987, 32405),
             (MEDUSA_GATE.x, MEDUSA_GATE.y),
@@ -852,6 +901,16 @@ pub(super) async fn exercise(
         "black-knight-journey" => black_knight(owner, admitted, h).await?,
         "crusader-helmet-journey" => crusader_helmet(owner, admitted, h).await?,
         "crystal-wand-journey" => crystal_wand(owner, admitted, h).await?,
+        "demona-ring-journey" => demona_ring(owner, admitted, h).await?,
+        "double-hero-journey" => double_hero(owner, admitted, h).await?,
+        "doublet-journey" => doublet(owner, admitted, h).await?,
+        "druid-outfits-journey" => druid_outfits(owner, admitted, h).await?,
+        "edron-goblin-journey" => edron_goblin(owner, admitted, h).await?,
+        "elephant-tusk-journey" => elephant_tusk(owner, admitted, h).await?,
+        "explorer-brooch-journey" => explorer_brooch(owner, admitted, h).await?,
+        "griffin-shield-journey" => griffin_shield(owner, admitted, h).await?,
+        "heaven-blossom-journey" => heaven_blossom(owner, admitted, h).await?,
+        "hunter-outfits-journey" => hunter_outfits(owner, admitted, h).await?,
         "medusa-shield-journey" => medusa_shield(owner, admitted, h).await?,
         "noble-armor-journey" => noble_armor(owner, admitted, h).await?,
         "orc-fortress-journey" => orc_fortress(owner, admitted, h).await?,
@@ -1069,6 +1128,388 @@ async fn crystal_wand(
         assert_eq!(completed(owner, admitted, QUEST).await?, finishes);
     }
     assert_minted(h, &["oteryn:item.tibia.i11609", "oteryn:item.tibia.i3068"]).await
+}
+
+async fn quest_tracks(h: &Harness, quest: &str) -> TestResult<Vec<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT track_key, value FROM game_character_quest_tracks
+          WHERE quest_key=$1 ORDER BY track_key LIMIT 32",
+    )
+    .bind(quest)
+    .fetch_all(&h.pool)
+    .await?)
+}
+
+fn claimed(markers: &[&str]) -> Vec<(String, i64)> {
+    markers
+        .iter()
+        .map(|marker| (format!("oteryn:quest-progress/kv/{marker}/claimed"), 1))
+        .collect()
+}
+
+/// Walk to each reward in order and claim it once; the quest completes with the last one
+/// only when `completes`.
+async fn claim_in_order(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    quest: &str,
+    rewards: &[Position],
+    ordinal: u8,
+    completes: bool,
+) -> TestResult {
+    assert!(!completed(owner, admitted, quest).await?);
+    for (index, reward_at) in rewards.iter().enumerate() {
+        walk_to(owner, admitted, *reward_at, 1).await?;
+        reward(owner, admitted, *reward_at, ordinal).await?;
+        assert_eq!(
+            completed(owner, admitted, quest).await?,
+            completes && index + 1 == rewards.len(),
+            "{quest} after the claim at {reward_at:?}"
+        );
+    }
+    Ok(())
+}
+
+/// A single-claim quest: the claim mints its reward and writes no quest state.
+async fn single_claim(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    quest: &str,
+    reward_at: Position,
+    ordinal: u8,
+    minted: &[(&str, i64)],
+) -> TestResult {
+    claim_in_order(owner, admitted, quest, &[reward_at], ordinal, false).await?;
+    assert_minted_quantities(h, minted).await?;
+    assert_eq!(quest_tracks(h, quest).await?, vec![]);
+    Ok(())
+}
+
+async fn assert_minted_quantities(h: &Harness, expected: &[(&str, i64)]) -> TestResult {
+    let keys: Vec<&str> = expected.iter().map(|(key, _)| *key).collect();
+    let items: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, r.quantity
+           FROM game_reward_claim_mint_receipts r
+           JOIN game_item_instances i USING (item_instance_id)
+          WHERE i.definition_production_key = ANY($1)
+          ORDER BY i.definition_production_key",
+    )
+    .bind(&keys)
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        items,
+        expected
+            .iter()
+            .map(|(key, quantity)| (key.to_string(), *quantity))
+            .collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+async fn demona_ring(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.demona_ring_quest";
+    cross_expertise_door(owner, admitted, CRYSTAL_WAND_GATE, 1, 60).await?;
+    claim_in_order(owner, admitted, QUEST, &DEMONA_RINGS, 1, true).await?;
+    assert_minted(h, &["oteryn:item.tibia.i3049", "oteryn:item.tibia.i3051"]).await?;
+    assert_eq!(
+        quest_tracks(h, QUEST).await?,
+        claimed(&["demonaring1", "demonaring2"])
+    );
+    Ok(())
+}
+
+async fn double_hero(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.double_hero_quest";
+    claim_in_order(owner, admitted, QUEST, &DOUBLE_HERO_CHESTS, 1, true).await?;
+    assert_minted(h, &["oteryn:item.tibia.i3039", "oteryn:item.tibia.i3093"]).await?;
+    assert_eq!(
+        quest_tracks(h, QUEST).await?,
+        claimed(&["doublehero1", "doublehero2"])
+    );
+    Ok(())
+}
+
+async fn doublet(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    // Crystal's chest.lua binds the doublet's unique id to the wooden floor (item 408) under
+    // the barrel, so the claim is the tile's ground.
+    // The trapdoor west of the start drops onto the cellar ladder.
+    step(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, p(32080, 32181, 8));
+    single_claim(
+        owner,
+        admitted,
+        h,
+        "oteryn:quest.doublet_quest",
+        DOUBLET_BARREL,
+        0,
+        &[("oteryn:item.tibia.i3379", 1)],
+    )
+    .await
+}
+
+async fn outfit_npc(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: &str,
+    offset: (i32, i32),
+    phrases: &[&str],
+) -> TestResult {
+    use super::classic_quests_fixtures::{install_with_offsets, talk};
+    use oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1;
+
+    let mut selected = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    selected.push(CAPABILITY_NPC_SERVICE_V1);
+    selected.sort_unstable();
+    selected.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &selected,
+        )
+        .ok_or("outfit NPC talk capability")?;
+    let [npc] = install_with_offsets(owner, admitted, [npc], Some([offset])).await?;
+    for (index, phrase) in phrases.iter().enumerate() {
+        talk(owner, admitted, npc, 50 + u64::try_from(index)?, phrase).await?;
+    }
+    Ok(())
+}
+
+async fn druid_outfits(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const ADDONS: &str = "oteryn:quest.outfit_and_addon_quests";
+    const HAT: &str = "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon";
+    const DOOR: &str = "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_amulet_door";
+    assert_eq!(
+        use_object(owner, admitted, DRUID_AMULET_DOOR, 1).await?,
+        UseDisposition::Locked,
+        "the amulet door stays shut before Ceiron's task"
+    );
+    // Ceiron's chain task follows the completed hat errands.
+    super::rottin_rewards_fixtures::seed_tracks(h, owner, admitted, &[(HAT, 6)]).await?;
+    outfit_npc(owner, admitted, "oteryn:npc.ceiron", (0, -1), &["hi", "task", "yes"]).await?;
+    assert_eq!(
+        quest_tracks(h, ADDONS).await?,
+        vec![(DOOR.to_owned(), 1), (HAT.to_owned(), 7)]
+    );
+    assert_eq!(
+        use_object(owner, admitted, DRUID_AMULET_DOOR, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(at(owner, admitted).await?, DRUID_AMULET_DOOR);
+    outfit_chest(owner, admitted, h, DRUID_CHAIN, "oteryn:item.tibia.i5940").await?;
+    assert_eq!(
+        quest_tracks(h, ADDONS).await?,
+        vec![
+            (DOOR.to_owned(), 1),
+            (HAT.to_owned(), 7),
+            (
+                "oteryn:quest-progress/quest/u7_8/druid_outfits/wolf_tooth_chain".to_owned(),
+                1
+            ),
+        ]
+    );
+    assert!(!completed(owner, admitted, "oteryn:quest.druid_outfits_quest").await?);
+    Ok(())
+}
+
+/// Crystal's chest.lua outfit chests are once-only storage callbacks: the first USE mints the
+/// item, a repeat fails the storage guard.
+async fn outfit_chest(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    chest: Position,
+    item: &str,
+) -> TestResult {
+    walk_to(owner, admitted, chest, 1).await?;
+    assert_eq!(
+        use_object(owner, admitted, chest, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_object(owner, admitted, chest, 1).await?,
+        UseDisposition::Rejected,
+        "the outfit chest at {chest:?} pays once"
+    );
+    let minted: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_instances WHERE definition_production_key=$1",
+    )
+    .bind(item)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(minted, 1, "{item}");
+    Ok(())
+}
+
+async fn edron_goblin(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.edron_goblin_quest";
+    // The hole east of the start drops into the goblin cave.
+    step(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, p(33102, 31822, 10));
+    claim_in_order(owner, admitted, QUEST, &EDRON_GOBLIN_CHESTS, 1, true).await?;
+    assert_minted(h, &["oteryn:item.tibia.i3054", "oteryn:item.tibia.i3409"]).await
+}
+
+async fn elephant_tusk(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    single_claim(
+        owner,
+        admitted,
+        h,
+        "oteryn:quest.elephant_tusk_quest",
+        ELEPHANT_TUSK_CHEST,
+        1,
+        &[("oteryn:item.tibia.i3044", 2)],
+    )
+    .await
+}
+
+async fn explorer_brooch(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    // Crystal's sewer grate USE descends one floor into the closed sewer passage.
+    assert_eq!(
+        use_object(owner, admitted, EXPLORER_BROOCH_GRATE, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        at(owner, admitted).await?,
+        p(EXPLORER_BROOCH_GRATE.x, EXPLORER_BROOCH_GRATE.y, 10)
+    );
+    single_claim(
+        owner,
+        admitted,
+        h,
+        "oteryn:quest.explorer_brooch_quest",
+        EXPLORER_BROOCH_BODY,
+        1,
+        &[("oteryn:item.tibia.i4871", 1)],
+    )
+    .await
+}
+
+async fn griffin_shield(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.griffin_shield_quest";
+    cross_expertise_door(owner, admitted, CRYSTAL_WAND_GATE, 1, 60).await?;
+    claim_in_order(owner, admitted, QUEST, &GRIFFIN_SHIELD_CHESTS, 1, true).await?;
+    assert_minted(
+        h,
+        &[
+            "oteryn:item.tibia.i3313",
+            "oteryn:item.tibia.i3323",
+            "oteryn:item.tibia.i3433",
+        ],
+    )
+    .await?;
+    assert_eq!(
+        quest_tracks(h, QUEST).await?,
+        claimed(&["griffinshield1", "griffinshield2", "griffinshield3"])
+    );
+    Ok(())
+}
+
+async fn heaven_blossom(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    single_claim(
+        owner,
+        admitted,
+        h,
+        "oteryn:quest.heaven_blossom_quest",
+        HEAVEN_BLOSSOM_BARREL,
+        1,
+        &[("oteryn:item.tibia.i5921", 1)],
+    )
+    .await
+}
+
+async fn hunter_outfits(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const ADDONS: &str = "oteryn:quest.outfit_and_addon_quests";
+    assert_eq!(
+        use_object(owner, admitted, HUNTER_HAT_DOOR, 2).await?,
+        UseDisposition::Locked,
+        "the crossbow door stays shut before Elane's task"
+    );
+    outfit_npc(
+        owner,
+        admitted,
+        "oteryn:npc.elane",
+        (0, 1),
+        &["hi", "addon", "task", "yes", "yes"],
+    )
+    .await?;
+    assert_eq!(
+        quest_tracks(h, ADDONS).await?,
+        vec![
+            ("oteryn:quest-progress/outfit_quest/default_start".to_owned(), 1),
+            (
+                "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon".to_owned(),
+                1
+            ),
+        ]
+    );
+    assert_eq!(
+        use_object(owner, admitted, HUNTER_HAT_DOOR, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(at(owner, admitted).await?, HUNTER_HAT_DOOR);
+    outfit_chest(owner, admitted, h, HUNTER_CROSSBOW, "oteryn:item.tibia.i5947").await?;
+    assert_eq!(
+        quest_tracks(h, ADDONS).await?,
+        vec![
+            ("oteryn:quest-progress/outfit_quest/default_start".to_owned(), 1),
+            (
+                "oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow".to_owned(),
+                1
+            ),
+            (
+                "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon".to_owned(),
+                1
+            ),
+        ]
+    );
+    assert!(!completed(owner, admitted, "oteryn:quest.hunter_outfits_quest").await?);
+    Ok(())
 }
 
 async fn cross_expertise_door(

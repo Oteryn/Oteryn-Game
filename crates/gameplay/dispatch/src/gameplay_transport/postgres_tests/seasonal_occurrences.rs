@@ -69,7 +69,7 @@ fn scenario(
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE FUNCTION seasonal_occurrences_test_clock() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
-                    NEW.activated_at = (({date_expression}) + TIME '06:00') AT TIME ZONE 'Europe/Berlin';
+                    NEW.activated_at = (({date_expression}) + TIME '10:00') AT TIME ZONE 'Europe/Berlin';
                     NEW.reset_month = to_char(NEW.activated_at AT TIME ZONE 'Europe/Berlin', 'YYYY-MM');
                     RETURN NEW;
                 END $$"

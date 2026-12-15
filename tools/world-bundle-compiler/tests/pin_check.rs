@@ -212,6 +212,12 @@ fn derive_identity_takes_each_field_from_its_source_and_refuses_bad_sources() {
     for entry in lock["entries"].as_array().unwrap() {
         summary += &format!("/{}", entry["package_provenance_digest"].as_str().unwrap());
     }
+    // The pinned Crystal collision table is a compiler input after the content lock.
+    let collision = fs::read(dir.path("content/world/terrain/crystal-item-collision.bin")).unwrap();
+    summary += &format!(
+        "/crystal-item-collision:{}",
+        oteryn_world_bundle::npc::hex(&<sha2::Sha256 as sha2::Digest>::digest(&collision))
+    );
     assert_eq!(identity["provenance_summary"], json!(summary));
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),

@@ -264,7 +264,7 @@ async fn scenario(
             use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
             let rule = oteryn_gameplay_world_change::rounds::bewitched()?;
             let starts_at: i64 = sqlx::query_scalar(
-                "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '06:00') AT TIME ZONE 'Europe/Berlin')::bigint",
+                "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint",
             ).bind(rule.start_month).bind(rule.start_day).fetch_one(&h.pool).await?;
             let schedule = Schedule::parse(r#"{"events":[]}"#).map_err(debug)?;
             Some((rule, starts_at, test_clock::set(schedule, rule.end(starts_at))))

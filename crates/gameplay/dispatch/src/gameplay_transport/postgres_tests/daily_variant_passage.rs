@@ -42,7 +42,7 @@ fn run(key: &'static str) -> TestResult {
         let (epoch, selected, definition, portal) = selection;
         let metadata = [7_u8; 32];
         let mut tx = h.pool.begin().await?;
-        sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'1970-01-01T06:00:00Z','1970-01')")
+        sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'1970-01-01T09:00:00Z','1970-01')")
             .bind(deps.admitted.world_id.as_bytes().as_slice()).bind(epoch.to_string()).bind(metadata.as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2::text::numeric)")
             .bind(deps.admitted.world_id.as_bytes().as_slice()).bind(epoch.to_string()).execute(&mut *tx).await?;

@@ -162,7 +162,7 @@ impl<'a> Scene<'a> {
             (world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,
              calendar,calendar_revision,activated_at,reset_month)
             SELECT encode($1,'hex')::uuid,0,$2,$3,$2,$2,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,
-              t,to_char((t AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM')
+              t,to_char(game_server_save_day(t),'YYYY-MM')
             FROM (SELECT statement_timestamp()-interval '2 days' AS t) old_epoch")
             .bind(id(42).as_slice()).bind(SERVER_DIGEST.as_slice()).bind(EPOCH_MAP).bind(FRAME.as_slice())
             .execute(&mut *tx).await?;
@@ -225,7 +225,7 @@ impl<'a> Scene<'a> {
 
     async fn slot(&self, open: bool) -> TestResult<String> {
         // Controlled database clock boundary for the crash cases. The publisher's
-        // real 06:00 and duplicate-poll behavior are qualified separately.
+        // real 10:00 and duplicate-poll behavior are qualified separately.
         Ok(sqlx::query_scalar("INSERT INTO game_server_save_occurrences
           (world_id,reset_epoch,scheduled_at,freeze_until,map_revision,server_digest,frame_digest,cleanup_enabled)
           SELECT world_id,reset_epoch,clock_timestamp()-interval '1 minute',
@@ -466,7 +466,7 @@ async fn disabled(scene: &Scene<'_>) -> TestResult {
         sqlx::query_as("SELECT occurrence_id::text,cleanup_enabled,clean_protection_zones,
           to_char(scheduled_at AT TIME ZONE 'Europe/Berlin','HH24:MI:SS') FROM game_server_save_occurrences")
         .fetch_one(pool).await?;
-    assert_eq!((enabled, zones, hour.as_str()), (false, false, "06:00:00"));
+    assert_eq!((enabled, zones, hour.as_str()), (false, false, "10:00:00"));
     assert!(
         !scene
             .poll(ServerSaveCleanup {

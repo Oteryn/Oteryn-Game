@@ -10,7 +10,7 @@ pub(super) async fn record(
     let (year, month, day): (i32, i16, i16) = sqlx::query_as(
         "SELECT extract(year FROM day)::integer,extract(month FROM day)::smallint,
          extract(day FROM day)::smallint FROM (
-             SELECT activated_at AT TIME ZONE 'Europe/Berlin' AS day
+             SELECT game_server_save_event_day(activated_at,legacy_six_am) AS day
              FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid
              AND reset_epoch=$2::text::numeric
          ) AS save",
