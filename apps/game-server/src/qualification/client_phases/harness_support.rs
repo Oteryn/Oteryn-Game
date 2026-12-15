@@ -97,6 +97,7 @@ async fn assert_logout_reply<S: oteryn_dev_client::native_session::SessionStream
     Ok(outcome)
 }
 
+#[cfg(test)]
 async fn asserted_logout_on_with(
     client: &mut oteryn_dev_client::native_session::Session<
         impl oteryn_dev_client::native_session::SessionStream,
@@ -142,6 +143,7 @@ pub(super) fn require_logout_commit(terminal_without_loss: Option<bool>) -> Test
     Ok(())
 }
 
+#[cfg(test)]
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
     let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
     if !fields().any(|word| word == "event=logout_fence_recovered")
@@ -723,72 +725,6 @@ pub(in crate::qualification) async fn replay_production_path<R>(
         return Err(format!(
             "production replay left {} unread server bytes",
             unread.len()
-        )
-        .into());
-    }
-    let mut sent = outgoing.as_slice();
-    read_frame(&mut sent).await?; // Session's ClientBootstrap.
-    if sent != expected_commands {
-        return Err("production replay client commands differ from the capture".into());
-    }
-    Ok(rendered)
-}
-
-/// Captured server bytes that count how many the production Session has consumed.
-pub(in crate::qualification) struct ReplayInput<'wire> {
-    unread: &'wire [u8],
-    consumed: std::rc::Rc<std::cell::Cell<usize>>,
-}
-
-impl AsyncRead for ReplayInput<'_> {
-    fn poll_read(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-        buf: &mut tokio::io::ReadBuf<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        let before = self.unread.len();
-        let result = std::pin::Pin::new(&mut self.unread).poll_read(cx, buf);
-        self.consumed
-            .set(self.consumed.get() + before - self.unread.len());
-        result
-    }
-}
-
-pub(in crate::qualification) type CountedReplaySession<'a, 'wire> =
-    oteryn_dev_client::native_session::Session<
-        tokio::io::Join<ReplayInput<'wire>, &'a mut Vec<u8>>,
-    >;
-
-/// [`replay_production_path`] whose driver also sees how many server bytes were consumed,
-/// so it can replay idle windows up to their captured boundaries.
-pub(in crate::qualification) async fn replay_production_path_counted<R>(
-    server_wire: &[u8],
-    expected_commands: &[u8],
-    admission: oteryn_dev_client::native_session::Admission<'_>,
-    drive_ui: impl AsyncFnOnce(
-        &mut CountedReplaySession<'_, '_>,
-        &std::cell::Cell<usize>,
-    ) -> TestResult<R>,
-) -> TestResult<R> {
-    if server_wire.is_empty() || expected_commands.is_empty() {
-        return Err("production replay requires captured server frames and client commands".into());
-    }
-    let consumed = std::rc::Rc::new(std::cell::Cell::new(0));
-    let mut outgoing = Vec::new();
-    let rendered = {
-        let input = ReplayInput {
-            unread: server_wire,
-            consumed: consumed.clone(),
-        };
-        let transport = tokio::io::join(input, &mut outgoing);
-        let mut session =
-            oteryn_dev_client::native_session::Session::admit(transport, admission).await?;
-        drive_ui(&mut session, &consumed).await?
-    };
-    if consumed.get() != server_wire.len() {
-        return Err(format!(
-            "production replay left {} unread server bytes",
-            server_wire.len() - consumed.get()
         )
         .into());
     }

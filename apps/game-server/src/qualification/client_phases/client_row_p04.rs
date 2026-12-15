@@ -354,6 +354,7 @@ async fn logout_released(
     Ok(())
 }
 
+#[cfg(test)]
 fn logout_ack_write_time(
     log: &str,
     session_id: &str,
@@ -1168,8 +1169,8 @@ async fn verify_boundary_transcript(
     session_id: [u8; 16],
     snapshot_sequence: u64,
     capabilities: &[u32],
-    level: u32,
-    carried: u64,
+    // The admitted level and the carried weight at admission.
+    (level, carried): (u32, u64),
     commands: &[(oteryn_dev_client::client_ui::task_board::FullIntent, &GatedCommandResult)],
 ) -> TestResult {
     use oteryn_dev_client::{client_runtime::raw_feature, client_ui::task_board as ui};
@@ -1390,7 +1391,7 @@ async fn verify_boundary(
     }
     verify_boundary_transcript(
         request, wire, *session.as_bytes(), snapshot_sequence, &capabilities,
-        case.level, carried_at_admission, &replay_commands,
+        (case.level, carried_at_admission), &replay_commands,
     ).await?;
     let locked = locked_frame.map_or_else(String::new, |frame| {
         format!(";locked={},{}", frame.command_id, frame.server_sequence)
@@ -1644,9 +1645,10 @@ mod tests {
         legacy.remove(&28568);
         legacy.remove(&43859);
         legacy.insert(3509, (50, 50));
-        let message = verify_delivery_pool(&oracle, &legacy)
-            .unwrap_err()
-            .to_string();
+        let Err(error) = verify_delivery_pool(&oracle, &legacy) else {
+            return Err("legacy delivery pool was accepted".into());
+        };
+        let message = error.to_string();
         for id in ["28568", "43859", "3509"] {
             assert!(message.contains(id), "{message}");
         }
@@ -1668,7 +1670,7 @@ mod tests {
         let mut debited = before.clone();
         debited[0].5 -= 1;
         assert!(verify_durable_carried(&before, &debited).is_err());
-        verify_durable_carried(&before, &before[..0].to_vec()).unwrap_err();
+        assert!(verify_durable_carried(&before, &before[..0].to_vec()).is_err());
         Ok(())
     }
 

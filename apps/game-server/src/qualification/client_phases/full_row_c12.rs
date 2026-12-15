@@ -599,10 +599,10 @@ pub(super) fn committed_cast_clock(path: &Path, offset: u64, marker: &str) -> Te
     file.seek(SeekFrom::Start(offset))?;
     let mut clock = None;
     for line in BufReader::new(file.take(512 * 1024)).lines() {
-        if let Some(value) = line?.strip_prefix(marker) {
-            if clock.replace(value.parse()?).is_some() {
-                return Err("duplicate C12 applied cast clock".into());
-            }
+        if let Some(value) = line?.strip_prefix(marker)
+            && clock.replace(value.parse()?).is_some()
+        {
+            return Err("duplicate C12 applied cast clock".into());
         }
     }
     clock.ok_or_else(|| format!("missing C12 applied cast clock for {marker}").into())
@@ -2497,6 +2497,7 @@ pub(super) async fn prepare_client_capture(
     })
 }
 
+#[cfg(test)]
 fn use_holder_wait(log: &str, purpose_prefix: &str) -> bool {
     log.lines().any(|line| {
         line.split_ascii_whitespace()
@@ -2521,6 +2522,7 @@ fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) ->
     Ok(())
 }
 
+#[cfg(test)]
 #[test]
 fn c12_rejects_success_after_holder_contention() {
     let log = "event=use_holder_wait purpose=stone_travel waited_ms=12 outcome=retry_finished";

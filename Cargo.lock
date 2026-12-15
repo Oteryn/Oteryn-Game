@@ -4965,7 +4965,6 @@ dependencies = [
  "oteryn-client-domain",
  "oteryn-client-runtime",
  "oteryn-input-actions",
- "oteryn-protocol-oteryn",
  "oteryn-renderer",
  "serde_json",
  "sha2",

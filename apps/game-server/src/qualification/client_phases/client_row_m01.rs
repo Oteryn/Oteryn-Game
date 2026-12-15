@@ -723,6 +723,7 @@ fn server_evidence_fields<'a>(line: &'a str, event: &str) -> Option<&'a str> {
 
 // Server commits are timed on one monotonic clock. Wire receipt order alone
 // cannot distinguish paced landings from a burst of already committed moves.
+#[cfg(test)]
 fn verify_commit_pacing(log: &str, session: &str, landings: &[i32]) -> TestResult {
     let session = format!("session={session}");
     if let Some(failure) = log.lines().find(|line| {
@@ -797,6 +798,7 @@ fn verify_commit_pacing(log: &str, session: &str, landings: &[i32]) -> TestResul
     Ok(())
 }
 
+#[cfg(test)]
 fn verify_walk_cancellation(log: &str, session: &str, command_id: u64) -> TestResult {
     let prefix = format!("session={session} command_id={command_id} ");
     let mut matches = log.lines().filter_map(|line| {
@@ -1101,6 +1103,7 @@ async fn journey(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     capture.finish()
 }
 
+#[cfg(test)]
 #[test]
 fn m01_rejects_consistent_but_wrong_marble_duration() -> TestResult {
     verify_step_duration(400, 400, 400)?;
@@ -1113,6 +1116,7 @@ fn m01_rejects_consistent_but_wrong_marble_duration() -> TestResult {
     Ok(())
 }
 
+#[cfg(test)]
 #[test]
 fn m01_rejects_hidden_internal_step_refusals() -> TestResult {
     let commits = concat!(
@@ -1142,6 +1146,7 @@ fn m01_rejects_hidden_internal_step_refusals() -> TestResult {
     Ok(())
 }
 
+#[cfg(test)]
 #[test]
 fn m01_rejects_matching_but_impossible_duration() -> TestResult {
     verify_step_duration(400, 400, 400)?;
@@ -1158,6 +1163,7 @@ fn m01_rejects_matching_but_impossible_duration() -> TestResult {
     Ok(())
 }
 
+#[cfg(test)]
 #[test]
 fn m01_rejects_commit_hidden_by_delayed_handler_completion() -> TestResult {
     let log = concat!(
@@ -1176,6 +1182,7 @@ fn m01_rejects_commit_hidden_by_delayed_handler_completion() -> TestResult {
     Ok(())
 }
 
+#[cfg(test)]
 #[test]
 fn m01_rejects_immediate_step_and_burst_autowalk_commits() -> TestResult {
     let landings = [32237, 32236, 32235, 32234, 32233, 32232];
@@ -1196,6 +1203,7 @@ fn m01_rejects_immediate_step_and_burst_autowalk_commits() -> TestResult {
     Ok(())
 }
 
+#[cfg(test)]
 #[test]
 fn m01_rejects_overlong_uninterrupted_autowalk() -> TestResult {
     let landings = [32235, 32234, 32233, 32232, 32233];
@@ -1223,6 +1231,7 @@ fn m01_rejects_overlong_uninterrupted_autowalk() -> TestResult {
     Ok(())
 }
 
+#[cfg(test)]
 #[test]
 fn m01_rejects_noop_stop_after_route_expiry() -> TestResult {
     let proof = "event=qualification_walk_cancel trace=connection session=ours command_id=8 x=32369 y=32234 floor=7 goal_x=32369 goal_y=32232 goal_floor=7 remaining=2 cleared=true";

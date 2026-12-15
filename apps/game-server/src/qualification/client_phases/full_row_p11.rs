@@ -1348,14 +1348,14 @@ mod tests {
     }
 
     #[test]
-    fn p11_uses_only_the_authored_annihilator_reward_position() {
+    fn p11_uses_only_the_authored_annihilator_reward_position() -> super::TestResult {
         let source = include_str!("full_row_p11.rs");
-        let Some((_, granter)) = source.split_once("async fn authored_granter(") else {
-            panic!("missing P11 granter");
-        };
-        let Some((granter, _)) = granter.split_once("\n}") else {
-            panic!("missing P11 granter body");
-        };
+        let (_, granter) = source
+            .split_once("async fn authored_granter(")
+            .ok_or("missing P11 granter")?;
+        let (granter, _) = granter
+            .split_once("\n}")
+            .ok_or("missing P11 granter body")?;
         assert!(granter.contains("(REWARD_CHEST.x, REWARD_CHEST.y, REWARD_CHEST.floor)"));
         assert!(granter.contains("fixed_chest(REWARD_CHEST.x)"));
         assert!(granter.contains("fixed_chest(33229)"));
@@ -1364,6 +1364,7 @@ mod tests {
         );
         assert!(granter.contains("claims.next().is_some()"));
         assert!(granter.contains("corridor_step(client, StepDirection::North, interaction.x, y)"));
+        Ok(())
     }
     #[test]
     fn p11_serializes_fixture_logouts_before_party_staging() -> super::TestResult {

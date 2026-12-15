@@ -112,8 +112,8 @@ async fn await_weekly_reset(
     };
     let points = (75 * deliveries + 25 * kills) * multiplier;
     if completed == 0
-        || u64::from(before.weekly.pending_points) != points
-        || u64::from(before.weekly.pending_soulseals) != completed
+        || before.weekly.pending_points != points
+        || before.weekly.pending_soulseals != completed
     {
         return Err(format!("P04 pending weekly rewards differ from Global: completed={completed} points={points} before={before:?}").into());
     }
@@ -240,9 +240,9 @@ async fn run(
     let task = &weekly.deliveries[index];
     let item_index = provisioning::item_index()?;
     let reference = delivery_reference(&item_index, task.item, client.selected_capabilities())?;
-    let required = u32::from(task.required);
+    let required = task.required;
     let bag = provisioning::item_reference(&item_index, DELIVERY_BAG)?;
-    let inventory_before = u32::from(task.current);
+    let inventory_before = task.current;
     let (key, _) = item_index.definition_at(reference).ok_or("P04 definition absent")?;
     let legacy_id: u16 = key.strip_prefix("oteryn:item.tibia.i").ok_or("P04 legacy ID absent")?.parse()?;
     let &(minimum, maximum) = client_row_p04::delivery_oracle()?
@@ -265,7 +265,7 @@ async fn run(
     if !funded.weekly.deliveries.get(index).is_some_and(|funded| {
         funded.item == task.item
             && funded.required == task.required
-            && u32::from(funded.current) == inventory_funded
+            && funded.current == inventory_funded
             && !funded.delivered
     }) {
         return Err("weekly-delivery did not recognize the exact carried fixture items".into());
@@ -371,7 +371,7 @@ async fn run(
         .into_iter()
         .find(|offer| offer.index == 23 && offer.price == 100)
         .ok_or("P04 Global first promotion point price absent")?;
-    if !reset.shop.iter().any(|actual| *actual == offer) {
+    if !reset.shop.contains(&offer) {
         return Err("P04 first promotion point offer differs from Global".into());
     }
     let bought = send(&mut client, 16, offer.index).await?;

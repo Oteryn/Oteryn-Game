@@ -374,6 +374,7 @@ async fn await_loyalty_projection(
     }
 }
 
+#[cfg(test)]
 /// Observe the node's production scheduler via committed heads. The row never
 /// takes the projection-role writer or nudges the scheduler's clock.
 async fn await_publication(clients: &SeamClients<'_>, prior: i64) -> TestResult<(u64, i64, u64)> {

@@ -5,7 +5,7 @@ use harness_support::{CapacityAssertions, CapacityChange};
 use oteryn_dev_client::client_ui::cyclopedia_character::{
     self as panel, CyclopediaCharacterPanel, Intent, TabExtensions,
 };
-use oteryn_dev_client::native_session::{Admission, Session, SessionStream};
+use oteryn_dev_client::native_session::{Session, SessionStream};
 use oteryn_dev_client::{DevClientSession, SessionEvent, WireCapture};
 use oteryn_protocol_oteryn::actor_spell::ActorVitals;
 use oteryn_protocol_oteryn::analyser::AnalyserFact;
@@ -14,6 +14,17 @@ use sha2::{Digest, Sha256};
 use sqlx::Connection;
 
 const CREATURE: &str = "oteryn:creature.dragon";
+/// Death receipt experience/level columns, killer creature and name, and occurrence id.
+type DeathReceiptRow = (
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    Option<String>,
+    Option<String>,
+    String,
+);
 // Level 8 retains the Global item-loss exemption (D120). Both XP values are
 // above the Newhaven mainland floor.
 const BEFORE: (u64, u32) = (4200, 8);
@@ -444,16 +455,7 @@ async fn capture_journey(
     .bind(fresh_session.as_bytes().as_slice())
     .fetch_one(&mut db)
     .await?;
-    let receipt: Vec<(
-        i64,
-        i64,
-        i64,
-        i64,
-        i64,
-        Option<String>,
-        Option<String>,
-        String,
-    )> = sqlx::query_as(
+    let receipt: Vec<DeathReceiptRow> = sqlx::query_as(
         "SELECT d.experience_before::bigint,d.level_before::bigint,
                 d.experience_after::bigint,d.level_after::bigint,d.experience_lost::bigint,
                 k.creature_key,k.name,replace(d.death_occurrence_id::text,'-','')

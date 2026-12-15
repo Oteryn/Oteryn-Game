@@ -680,12 +680,11 @@ fn synthetic_replay() -> Result<(), BoxError> {
         own_row: Some(row(2, "Bo", "Druid", 95, 4_500_000)),
     };
     let payload = wire::encode_highscores_result(&page).map_err(|error| format!("{error:?}"))?;
-    let mut panel = HighscoresPanel {
-        selected: true,
-        category: 1,
-        vocation: 0,
-        ..HighscoresPanel::default()
-    };
+    // The panel keeps its query bookkeeping private; set only the public selection.
+    let mut panel = HighscoresPanel::default();
+    panel.selected = true;
+    panel.category = 1;
+    panel.vocation = 0;
     let command = request(&mut panel, Action::Refresh).ok_or("s11 query command not produced")?;
     assert_eq!(command.capability, wire::CAPABILITY_HIGHSCORES_V1);
     assert!(panel.pending);

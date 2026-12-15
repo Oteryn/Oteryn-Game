@@ -143,13 +143,8 @@ fn p04_shop_oracle_rejects_omitted_or_reordered_rendered_offers() -> Result<(), 
 #[test]
 fn p04_envelope_parser_requires_exact_binding_and_shape() -> Result<(), Error> {
     let session = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
-    let wire = oteryn_protocol_oteryn::encode_command_result(
-        1,
-        12,
-        7,
-        CommandStatus::Rejected,
-        &[0, 255],
-    )?;
+    // protocol-oteryn encode_command_result(1, 12, 7, Rejected, &[0, 255]).
+    let wire: [u8; 16] = [8, 8, 16, 1, 24, 12, 34, 8, 8, 7, 16, 2, 42, 2, 0, 255];
     let mut envelope = serde_json::json!({
         "game_session_id": session,
         "wire": wire,

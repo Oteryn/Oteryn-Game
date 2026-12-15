@@ -286,10 +286,6 @@ fn parse_live_result(
     command_id: u64,
     server_sequence: u64,
 ) -> Result<GatedCommandResult, Error> {
-    use oteryn_protocol_oteryn::{
-        Direction, MessageType, decode_command_result, decode_wire_envelope,
-    };
-
     let capture: serde_json::Value = serde_json::from_slice(bytes)?;
     if capture.as_object().is_none_or(|object| object.len() != 2)
         || capture["game_session_id"].as_str() != Some(session)
@@ -297,24 +293,15 @@ fn parse_live_result(
         return Err("P04 capture did not match the live session".into());
     }
     let wire: Vec<u8> = serde_json::from_value(capture["wire"].clone())?;
-    let envelope = decode_wire_envelope(&wire)?;
-    envelope.validate(Direction::ServerToClient, true)?;
-    if envelope.message_type() != MessageType::CommandResult
-        || server_sequence == 0
-        || envelope.server_sequence() != server_sequence
-    {
+    // Validates a server-to-client CommandResult envelope before decoding its payload.
+    let (_, result) = GatedCommandResult::decode_wire_frame(&wire)?;
+    if server_sequence == 0 || result.server_sequence != server_sequence {
         return Err("P04 frame did not match the live result sequence".into());
     }
-    let result = decode_command_result(envelope.payload())?;
     if command_id == 0 || result.command_id != command_id {
         return Err("P04 result did not match the live command".into());
     }
-    Ok(GatedCommandResult {
-        command_id,
-        status: result.status,
-        server_sequence,
-        payload: result.payload.to_vec(),
-    })
+    Ok(result)
 }
 
 fn value<'a>(expected: &'a str, key: &str) -> Result<&'a str, Error> {

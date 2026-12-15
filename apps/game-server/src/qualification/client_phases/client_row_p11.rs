@@ -265,7 +265,7 @@ fn e2e_p11_original_frame_replay() -> TestResult {
                 supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
                 deadline: Duration::from_secs(20),
             };
-            let mut session = Session::admit(stream, admission.clone()).await?;
+            let mut session = Session::admit(stream, admission).await?;
             let replay = observe(&mut session).await?;
             if command_envelopes(&transcript, replay.session)? != envelopes
                 || provenance(&transcript, &replay, &character, &envelopes, &malformed)? != expected
@@ -276,7 +276,7 @@ fn e2e_p11_original_frame_replay() -> TestResult {
                 );
             }
             let negative_stream = || tokio::io::join(Cursor::new(malformed.as_slice()), tokio::io::sink());
-            let mut refusal = Session::admit(negative_stream(), admission.clone()).await?;
+            let mut refusal = Session::admit(negative_stream(), admission).await?;
             use oteryn_dev_client::client_runtime::account_achievements::Response;
             use oteryn_dev_client::SessionError;
             let empty = Response::Page(wire::AccountAchievementsResult::default());

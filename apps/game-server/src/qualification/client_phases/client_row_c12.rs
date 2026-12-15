@@ -259,12 +259,15 @@ async fn capture_cast(
     let frames = serde_json::to_vec(&frames)?;
     use sha2::{Digest, Sha256};
     let item_dictionary = serde_json::to_vec(&item_pin)?;
-    let sent = sent
-        .lock()
-        .map_err(|_| "C12 outgoing capture lock unavailable")?;
-    let commands = frame_capture::command_frames(&sent)
-        .map_err(|error| error as Box<dyn std::error::Error>)?
-        .concat();
+    // Release the capture lock before the awaited durable checks below.
+    let commands = {
+        let sent = sent
+            .lock()
+            .map_err(|_| "C12 outgoing capture lock unavailable")?;
+        frame_capture::command_frames(&sent)
+            .map_err(|error| error as Box<dyn std::error::Error>)?
+            .concat()
+    };
     let status =
         serde_json::to_vec(&serde_json::json!({"scenario": scenario, "status": "CAPTURED"}))?;
     for (name, data) in [
@@ -432,7 +435,7 @@ async fn capture_cast(
     )?;
     full_row_c12::equip_right(&mut fresh, definition).await?;
     let mut fresh = verify_individual_perks(
-        fresh, clients, &world, definition, catalyst, target, position,
+        fresh, clients, world, definition, catalyst, target, position,
     )
     .await?;
     full_row_c12::logout(&mut fresh, clients.url, false).await?;
