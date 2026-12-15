@@ -254,6 +254,14 @@ pub(super) enum CarpetResult {
 }
 
 pub(super) fn run_case(case: Case) -> TestResult {
+    run_house_case(case, false)
+}
+
+pub(super) fn run_decoration_replay(case: Case) -> TestResult {
+    run_house_case(case, true)
+}
+
+fn run_house_case(case: Case, replay_decoration: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         eprintln!("W19 POSTGRES_CASE_COMPLETED status=SKIPPED no_admin_url");
         return Ok(());
@@ -271,7 +279,7 @@ pub(super) fn run_case(case: Case) -> TestResult {
                 } else {
                     Harness::create_with_admission_seed(admin, "house_balloon", true, false).await?
                 };
-                let result = scenario(&h, case).await;
+                let result = scenario(&h, case, replay_decoration).await;
                 h.cleanup().await?;
                 eprintln!("W18_PG_CASE {case:?} elapsed={:?}", started.elapsed());
                 result

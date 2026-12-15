@@ -4,7 +4,7 @@ const PROFICIENCY_RECEIPT_SELECTION: &[u32] = &[4, 6, 86, 195, 448, 736];
 #[path = "family_replay.rs"]
 mod family_replay;
 
-pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
+pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -> TestResult {
     super::super::reset();
     let recovering_move = matches!(
         case,
@@ -934,11 +934,11 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         ).map_err(debug)?;
         Ok(owner)
     };
-    if let Case::BedKit(831) = case {
-        return super::super::house_base_decorations::bed_scenario(&owner, h, admitted, 831).await;
-    }
-    if matches!(case, Case::BedKit(_) | Case::Decoration(39446 | 22737, _)) {
+    if replay_decoration {
         return family_replay::use_and_replay(h, &owner, new_replay_owner()?, admitted, case).await;
+    }
+    if let Case::BedKit(kit) = case {
+        return super::super::house_base_decorations::bed_scenario(&owner, h, admitted, kit).await;
     }
     if let Case::ResidentEquip(Some(fault)) = case {
         return super::super::house_resident_reads_fixtures::recover_equipment_move(
