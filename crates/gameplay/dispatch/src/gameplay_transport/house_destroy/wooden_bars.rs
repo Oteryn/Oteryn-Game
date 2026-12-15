@@ -14,6 +14,11 @@ use crate::map::view::{EntryFacts, MapFacts};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use sha2::{Digest, Sha256};
 
+pub enum Source {
+    Instance([u8; 16]),
+    Definition(std::num::NonZeroU32),
+}
+
 pub enum Target {
     Object(WorldObjectTarget),
     Handle(ItemKey),
@@ -110,12 +115,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-        source: ItemKey,
+        source: Source,
         target: Target,
     ) -> Option<UseOutcome> {
-        let ItemKey::Instance(weapon) = source else {
-            return None;
-        };
         let fence = command.item_fence?;
         if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
             || fence.game_session_id != command.game_session_id
@@ -148,7 +150,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map(|entry| &entry.item),
             )
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
-            .find(|item| item.item_instance_id == weapon)?
+            .find(|item| match source {
+                Source::Instance(id) => item.item_instance_id == id,
+                Source::Definition(reference) => {
+                    native
+                        .item_index()
+                        .and_then(|index| index.definition_at(reference))
+                        == Some((
+                            item.definition.production_key.as_str(),
+                            item.definition.revision_ref.as_str(),
+                        ))
+                }
+            })?
             .definition;
         if !is_destroy_weapon(item_id(definition)?) {
             return None;

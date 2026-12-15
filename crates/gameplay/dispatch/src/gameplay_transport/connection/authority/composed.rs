@@ -1866,7 +1866,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-        source: ItemKey,
+        source: house_destroy::wooden_bars::Source,
         target: house_destroy::wooden_bars::Target,
     ) -> std::pin::Pin<Box<dyn Future<Output = Option<UseOutcome>> + Send + '_>> {
         Box::pin(self.destroy_map_bars_impl(actor, command, source, target))
