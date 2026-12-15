@@ -536,7 +536,7 @@ pub(super) async fn wire_conversation(
     .await
 }
 
-async fn wire_conversation_with_prefix_refusal(
+pub(super) async fn wire_conversation_with_prefix_refusal(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     npc: EntityRef,

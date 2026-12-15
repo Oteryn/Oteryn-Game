@@ -408,13 +408,14 @@ async fn exercise(
     let terminal = terminal.ok_or("terminal Chester hand-in")?;
     // Every wire_conversation replays its last command. This new connection
     // offers a fresh command after the reward has already been committed.
-    let (refusal, _, _) = super::qengine_rewards_fixtures::wire_conversation(
+    let (refusal, _, _) = super::qengine_rewards_fixtures::wire_conversation_with_prefix_refusal(
         owner,
         admitted,
         chester,
         terminal,
         false,
         vec!["hi", "mission", "yes"],
+        Some(1), // The completed mission no longer offers a confirmation topic.
     )
     .await?;
     assert_eq!(refusal, NpcIntentDisposition::Rejected);
