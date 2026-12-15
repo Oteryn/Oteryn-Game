@@ -548,6 +548,148 @@ fn auto_track_catalogue_keeps_incoming_platinum_at_capacity()
     Ok(())
 }
 
+fn queue_unresolved_platinum_drop(panel: &mut Panel, threshold: u64, seconds: u64) {
+    use oteryn_client_runtime::analyser::AnalyserItemCount;
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    panel.auto_track_value = threshold;
+    apply_at(
+        panel,
+        &[AnalyserFact::KillLoot {
+            race: None,
+            corpse_items: vec![AnalyserItemCount {
+                item_type: NonZeroU32::MIN,
+                count: NonZeroU16::MIN,
+            }],
+            gold: 0,
+        }],
+        seconds,
+    );
+}
+
+fn resolve_platinum_drop(panel: &mut Panel) -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{ItemInfo, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+
+    assert!(super::protocol::catalogue_request(panel).is_some());
+    assert!(super::protocol::catalogue_result(
+        panel,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 3,
+            status: CommandStatus::Accepted,
+            payload: encode_reply(&[ItemInfo {
+                item_type: 1,
+                name: "Platinum coin".into(),
+                coin_worth: 100,
+            }])?,
+        },
+    ));
+    Ok(())
+}
+
+#[test]
+fn loot_tracker_delayed_reply_uses_each_drops_threshold() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut panel = Panel {
+        selected: true,
+        ..Default::default()
+    };
+    queue_unresolved_platinum_drop(&mut panel, 1_000, 1);
+    queue_unresolved_platinum_drop(&mut panel, 100, 10);
+    resolve_platinum_drop(&mut panel)?;
+
+    assert_eq!(
+        (panel.pending_drop_alerts.len(), panel.tracked_loot_receipts),
+        (1, 1)
+    );
+    let history = super::tracking::text(&panel, Duration::from_secs(70));
+    assert!(history.contains("+1s · #1 × 1"));
+    assert!(!history.contains("+10s · #1 × 1"));
+    Ok(())
+}
+
+#[test]
+fn loot_tracker_delayed_reply_does_not_alert_at_the_drop_deadline()
+-> Result<(), Box<dyn std::error::Error>> {
+    let start = std::time::Instant::now()
+        .checked_sub(Duration::from_secs(60))
+        .ok_or("clock start")?;
+    let mut panel = Panel {
+        selected: true,
+        clock: start.into(),
+        ..Default::default()
+    };
+    queue_unresolved_platinum_drop(&mut panel, 100, 0);
+    resolve_platinum_drop(&mut panel)?;
+
+    assert!(panel.pending_drop_alerts.is_empty());
+    assert_eq!(panel.tracked_loot_receipts, 0);
+    assert!(panel.loot_tracked.contains(&1));
+    assert!(!super::tracking::text(&panel, Duration::from_secs(60)).contains("+0s · #1 × 1"));
+    queue_unresolved_platinum_drop(&mut panel, 100, 60);
+    assert_eq!(panel.pending_drop_alerts.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn loot_tracker_overflow_replay_counts_only_unexpired_receipts()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::analyser::AnalyserItemCount;
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let start = std::time::Instant::now()
+        .checked_sub(Duration::from_secs(60))
+        .ok_or("clock start")?;
+    let mut panel = Panel {
+        selected: true,
+        clock: start.into(),
+        ..Default::default()
+    };
+    queue_unresolved_platinum_drop(&mut panel, 100, 0);
+    queue_unresolved_platinum_drop(&mut panel, 100, 50);
+
+    let filler = AnalyserFact::KillLoot {
+        race: None,
+        corpse_items: vec![AnalyserItemCount {
+            item_type: NonZeroU32::new(2).ok_or("filler item")?,
+            count: NonZeroU16::MIN,
+        }],
+        gold: 0,
+    };
+    for _ in 0..super::tracking::MAX_RECENT {
+        apply_at(&mut panel, std::slice::from_ref(&filler), 51);
+    }
+
+    // Resolve only the platinum page so the filler receipts stay unresolved.
+    panel.catalogue_pending = vec![1];
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{ItemInfo, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    assert!(super::protocol::catalogue_result(
+        &mut panel,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 3,
+            status: CommandStatus::Accepted,
+            payload: encode_reply(&[ItemInfo {
+                item_type: 1,
+                name: "Platinum coin".into(),
+                coin_worth: 100,
+            }])?,
+        },
+    ));
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    assert_eq!(panel.pending_drop_alerts.len(), 1);
+    assert!(panel.loot_tracked.contains(&1));
+    Ok(())
+}
+
 #[test]
 fn auto_track_nonconsecutive_receipts_keep_their_arrival_order()
 -> Result<(), Box<dyn std::error::Error>> {
