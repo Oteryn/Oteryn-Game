@@ -705,8 +705,9 @@ fn scenario_case(
             })
             .then(|| Arc::clone(&embedded_catalogue));
         phase("quest_catalogue");
+        let hunter = retained.is_some() && unique == 6191;
         let cells = world
-            .movement_cells(if matches!(case, Case::ChoiceDoor) {
+            .movement_cells(if hunter || matches!(case, Case::ChoiceDoor) {
                 activated_pin.qualified_room().movement_cells()
             } else {
                 deps.room.movement_cells()
@@ -816,7 +817,7 @@ fn scenario_case(
                     .base()
                     .tile(x, chest.1, chest.2)
                     .ok_or("live chest tile")?;
-                if committed && unique == 6310 {
+                if (committed && unique == 6310) || (retained.is_some() && unique == 6191) {
                     // This source UID binds through the shipped alias on a wholly untagged tile.
                     let ordinal = super::qc_pinned_world::ordinal(tile, source.appearance, None)?;
                     assert!(tile.unique(ordinal).is_none());
@@ -829,7 +830,7 @@ fn scenario_case(
                                 .iter()
                                 .find(|p| (p.cell.x, p.cell.y, p.cell.floor) == chest)
                         })
-                        .ok_or("Ghostsilver source alias")?;
+                        .ok_or("untagged source alias")?;
                     assert_eq!(
                         oteryn_world_bundle::bundle::placement_key(chest.2, x, chest.1, ordinal),
                         Some(bound.bundle_placement_key),
@@ -1254,8 +1255,14 @@ fn scenario_case(
                 owner.admit_quest_session(&admitted).await;
                 deps.initialize(&owner).await;
                 let collect_retry = || -> TestResult<Option<std::time::Instant>> {
-                    Ok(owner.states.quest_sessions.lock().map_err(debug)?
-                        .get(&admitted.game_session_id).ok_or("admitted quest session")?.retry_at)
+                    Ok(owner
+                        .states
+                        .quest_sessions
+                        .lock()
+                        .map_err(debug)?
+                        .get(&admitted.game_session_id)
+                        .ok_or("admitted quest session")?
+                        .retry_at)
                 };
                 let retry_before = collect_retry()?;
                 assert_eq!(
@@ -1272,7 +1279,11 @@ fn scenario_case(
                     ]
                 );
                 if matches!(case, Case::FullNoCollectRetry) {
-                    assert_eq!(collect_retry()?, retry_before, "a refused chest schedules no Collect retry");
+                    assert_eq!(
+                        collect_retry()?,
+                        retry_before,
+                        "a refused chest schedules no Collect retry"
+                    );
                 }
             }
             let counts:(i64,i64,i64) = sqlx::query_as("SELECT \
@@ -1285,7 +1296,10 @@ fn scenario_case(
                 (0, 0, 0),
                 "room/weight refusal must leave no partial or pending reward"
             );
-            assert_eq!(super::quest_collect_owed_fixtures::outcome_count(&harness).await?, 0);
+            assert_eq!(
+                super::quest_collect_owed_fixtures::outcome_count(&harness).await?,
+                0
+            );
         } else if catalogue.is_some_and(|chest| !chest.servable) {
             // A Canary-only UID cannot acquire a Crystal World binding just
             // because its numeric value matches. This negative source-alias
@@ -1428,6 +1442,9 @@ fn scenario_case(
                     continue;
                 }
                 let outfox = claim == super::source_quest_rewards_fixtures::OUTFOX_CLAIM;
+                if hunter && !cold_replay {
+                    enter_crossbow_room(&mut owner, &mut admitted).await?;
+                }
                 if !cold_replay && outfox {
                     super::source_quest_rewards_fixtures::accept_outfox_mission(
                         &mut owner,
@@ -1511,6 +1528,11 @@ fn scenario_case(
                     (SELECT count(*) FROM game_item_audit_outbox WHERE item_instance_id=encode($2,'hex')::uuid OR item_instance_id IN (SELECT item_instance_id FROM game_item_nested_entries WHERE parent_item_instance_id=encode($2,'hex')::uuid)), \
                     (SELECT count(DISTINCT created_xact_id::text) FROM game_item_audit_outbox WHERE item_instance_id=encode($2,'hex')::uuid OR item_instance_id IN (SELECT item_instance_id FROM game_item_nested_entries WHERE parent_item_instance_id=encode($2,'hex')::uuid))")
                     .bind(claim).bind(root.item_instance_id.as_slice()).fetch_one(&harness.pool).await?;
+                if hunter {
+                    let track: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key='oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow'")
+                        .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
+                    assert_eq!(track, 1);
+                }
                 assert_eq!(counts, (1, 1, 1 + expected.len() as i64, 1));
                 if paradox_reward {
                     let completed: bool = sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.the_paradox_tower_quest'")
@@ -1734,4 +1756,62 @@ fn scenario_case(
         phase("cleanup");
         cleaned
     })
+}
+
+// Crystal 201189f8 storages.lua:722 maps door action 40793 to HunterHatAddon.
+async fn enter_crossbow_room(
+    owner: &mut super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+    let [elane] = super::classic_quests_fixtures::install_with_offsets(
+        owner,
+        admitted,
+        ["oteryn:npc.elane"],
+        Some([(1, 0)]),
+    )
+    .await?;
+    for (id, word) in [
+        (9000, "hi"),
+        (9001, "addon"),
+        (9002, "task"),
+        (9003, "yes"),
+        (9004, "yes"),
+    ] {
+        assert_eq!(
+            super::qengine_rewards_fixtures::talk(owner, admitted, elane, id, word).await?,
+            NpcIntentDisposition::Ok,
+            "{word}"
+        );
+    }
+    let map = owner.bundle_map().ok_or("crossbow map")?;
+    let mut placement = map.overlay.base().digest().to_vec();
+    let key =
+        oteryn_world_bundle::bundle::placement_key(-10, 32369, 32796, 2).ok_or("crossbow door")?;
+    placement.extend_from_slice(&key.to_be_bytes());
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|_| "quest fence")?
+        .ok_or("quest fence")?;
+    let result = owner
+        .use_object(
+            admitted.runtime_actor.ok_or("actor")?,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 9005,
+                item_fence: Some(fence.item_fence()),
+            },
+            WorldObjectTarget {
+                placement,
+                expected_revision: 0,
+            },
+        )
+        .await;
+    assert_eq!(
+        result.disposition,
+        UseDisposition::Committed,
+        "crossbow door"
+    );
+    Ok(())
 }
