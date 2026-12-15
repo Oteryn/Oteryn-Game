@@ -469,3 +469,26 @@ fn depot_inbox_button_sends_the_received_mail_container_command() -> TestResult 
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn depot_picker_only_offers_towns_with_shipped_depot_bindings() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    commands.try_recv()?;
+    outbox.bevy_depot_cross_town();
+    outbox.bevy_depot_result(Some(reply()));
+    app.update();
+    let offered: std::collections::BTreeSet<_> = app
+        .world_mut()
+        .query::<&Control>()
+        .iter(app.world())
+        .filter_map(|control| match control.kind {
+            Kind::Request(oteryn_client_ui::depot::Intent::BrowseTown(Some(town))) => Some(town),
+            _ => None,
+        })
+        .collect();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let bound = oteryn_client_assets::world::depot_town_ids(&root)?;
+    assert!(offered.contains(&6));
+    assert!(offered.is_subset(&bound));
+    Ok(())
+}
