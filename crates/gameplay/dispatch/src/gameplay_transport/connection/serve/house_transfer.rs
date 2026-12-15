@@ -938,6 +938,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             // An original that entered its route keeps the recovery binding (the
             // unissued Move receipt below) instead of a discardable guard.
             let mut dispatch_entered = false;
+            #[cfg(feature = "qualification-clock")]
+            let mut logout_release = None;
             let mut effects = None;
             let mut replayed_stash = None;
             let mut second_logout = false;
@@ -1094,6 +1096,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         )
                         .await;
                         write = logout_write;
+                        #[cfg(feature = "qualification-clock")]
+                        {
+                            logout_release = outcome.release;
+                        }
                         second_logout = outcome.second;
                         lost_while_logging_out = outcome.lost;
                         outcome.dispatch
@@ -1378,6 +1384,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 admission.record_activity(&mut admitted.continuity);
             }
             authority.observe_gameplay_idle(admitted);
+            #[cfg(feature = "qualification-clock")]
+            if matches!(effects, Some(Dispatch::Logout(LogoutResult::Accepted))) {
+                step_clock_trace::logout_released(admitted, command.command_id, logout_release, sequence);
+            }
             if matches!(
                 effects,
                 Some(

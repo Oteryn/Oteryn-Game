@@ -40,6 +40,8 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
 }
 
 pub(super) struct CommandOutcome {
+    #[cfg(feature = "qualification-clock")]
+    pub(super) logout_release: Option<tokio::time::Instant>,
     pub(super) second_logout: bool,
     pub(super) lost_while_logging_out: bool,
     pub(super) npc_relocation: Option<WorldSpatialObservation>,
@@ -1138,6 +1140,8 @@ where
         npc_relocation,
         training_logged_out: false,
         refresh_capacity: false,
+        #[cfg(feature = "qualification-clock")]
+        logout_release: None,
     };
     let mut before_use =
         if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT {
@@ -1207,6 +1211,8 @@ where
             None,
         )
     } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
+        #[cfg(feature = "qualification-clock")]
+        let previous = session.pacer.next_due();
         match crate::durability::with_holder_deadline(
             execution_deadline,
             Box::pin(route::step(
@@ -1268,7 +1274,14 @@ where
             )) if tokio::time::Instant::now() >= execution_deadline => {
                 Dispatch::Interrupted(crate::gameplay_transport::WriteState::not_issued())
             }
-            route::StepAction::Dispatch(dispatch) => dispatch,
+            route::StepAction::Dispatch(dispatch) => {
+                #[cfg(feature = "qualification-clock")]
+                if matches!(&dispatch, Dispatch::Step(step, _) if step.disposition == StepDisposition::TooEarly)
+                {
+                    step_clock_trace::refused(session, command.command_id, received_at, previous);
+                }
+                dispatch
+            }
         }
     } else if routing::npc_trade::packed_command(&session.selected_capabilities, command) {
         routing::npc_trade::retain_packed_trade(authority, &session.admitted, command)
@@ -1925,6 +1938,8 @@ pub(super) async fn finish_unavailable(
             npc_relocation: None,
             training_logged_out: false,
             refresh_capacity: false,
+            #[cfg(feature = "qualification-clock")]
+            logout_release: None,
         },
     )
     .await
