@@ -169,13 +169,14 @@ pub(crate) async fn exchange(
 ) -> Result<(), Error> {
     assert_eq!(
         oteryn_session::read_frame(stream).await?,
-        wire::encode_client_command(
+        wire::encode_client_command_for_session(
             1,
             &wire::ClientCommandValue {
                 command_id: 7 + index,
                 command_type: kind,
                 payload,
-            }
+            },
+            &identity(1),
         )?
     );
     oteryn_session::write_frame(
