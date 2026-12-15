@@ -33,7 +33,7 @@ review is requested on a head, the head has:
   PR that merges on its own, a train unit merged through its own PR included,
   is reviewed on its candidate head before CI (§5);
 - the author's self-review, at effort high for a Claude author (owner decision
-  2026-11-25) and at the packet effort (`gpt-6.3-astra` low) for a Codex worker: the
+  2026-11-25) and at the packet effort (`gpt-6.2-sol` high) for a Codex worker: the
   whole diff against `docs/agents/review/CODEX-CHECKLIST.md` and, when it
   touches a subsystem, that subsystem's invariant file
   (`docs/architecture/subsystems/<id>.md`, consumers and guard tests
