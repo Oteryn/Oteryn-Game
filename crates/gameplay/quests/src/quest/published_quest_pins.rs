@@ -607,11 +607,14 @@ const NEW_FRONTIER_SOURCE_PIN: DefinitionHash =
     hash(b"e947f2485cdf2c3094ba301e71369a208d98b017d08aef8e727705a992b6f0be");
 // The Mortal Combat arena sequence follows the authored passage pin.
 const NEW_FRONTIER_AUTHORED_PIN: DefinitionHash =
+    hash(b"56e5e990d1691edac9b156855775e00c1fef5d3cb4fd0292e0bef6169ce9b35e");
+// Before the Mission 8 Ztiss and Mission 10 Chrak and Ongulf writers.
+const NEW_FRONTIER_PRE_HORIZONS_PIN: DefinitionHash =
     hash(b"681e73c68604d4488d59e5b6007e1db4aa297a234a7820b9b1d6bbe79f517407");
 const NEW_FRONTIER_PRE_ARENA_PIN: DefinitionHash =
     hash(b"01379af8fd71e9cd2d6fcdc60ded0350a0e24dac00136fa09a5a736d8eab6963");
 const NEW_FRONTIER_NATIVE_PIN: DefinitionHash =
-    hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0");
+    hash(b"bf0e2174f7fc88a14bc30274b1fb20fbffa3f0acad041dd400831a09e12cd775");
 const BATTLE_MAGE_TRAIN_PIN: DefinitionHash =
     hash(b"bf24b693b8465b1fec5abb34015bfba0de01da69addd023156ec598fdf14ebb7");
 const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
@@ -620,7 +623,11 @@ const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
 const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
     "oteryn:quest.the_new_frontier_quest",
     hash(b"61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f"),
-    &[NEW_FRONTIER_SOURCE_PIN],
+    &[
+        NEW_FRONTIER_SOURCE_PIN,
+        // The native route before the Mission 10 Chrak and Ongulf track bounds.
+        hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0"),
+    ],
 );
 
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
@@ -1667,6 +1674,7 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             hash(b"af6dcf481c46b3e06577bd6ba47cb37fa06aca9e37b48b21c36b6159b3b4d462"),
             hash(b"cb5d7d7008e10821fc65677dec2475d278235b7f5c82ac1f99a2e615873b9e1c"),
             NEW_FRONTIER_PRE_ARENA_PIN,
+            NEW_FRONTIER_PRE_HORIZONS_PIN,
         ],
     ),
 ];

@@ -1213,7 +1213,9 @@ def build():
             "cael",
             ["yes"],
             [
-                storage(frontier + "questline", 27, 27, preserve=True),
+                # The donor asks for the Warmaster outfit, which questline 27 stands for;
+                # Chrak and Ongulf move the questline on to 28 and 29 after it.
+                storage(frontier + "questline", 27, 27, 29, preserve=True),
                 storage(frontier + "warmaster_addon_" + str(bit), -1, 1, 0),
             ],
             take=[(item, 1)],

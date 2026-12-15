@@ -114,6 +114,7 @@ fn scenario_case(
         name,
         new_frontier_journey_fixtures::NAME
             | new_frontier_journey_fixtures::BAIT_RECOVERY
+            | new_frontier_journey_fixtures::HORIZONS
             | new_frontier_journey_fixtures::POLISHER_RETRY
     );
     let sarina_vine = name.starts_with("thieves-guild-sarina-vine-");
