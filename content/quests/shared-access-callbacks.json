@@ -675,7 +675,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:ab6bb8025c278e8d9555031d3f2fb467893103e0272cc83ead826d3cf5ad8ccc",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:01bfb14ac3c1fd5486c20c9f6c223906fb7aeed210c1053d4ff301bb44e7cc20",
         "https://tibia.fandom.com/index.php?curid=23373",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
@@ -712,7 +712,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:ab6bb8025c278e8d9555031d3f2fb467893103e0272cc83ead826d3cf5ad8ccc",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:01bfb14ac3c1fd5486c20c9f6c223906fb7aeed210c1053d4ff301bb44e7cc20",
         "https://tibia.fandom.com/index.php?curid=29702",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
@@ -4022,650 +4022,6 @@
       "requires_world_admission": true
     },
     {
-      "key": "oteryn:quest-callback/qm03/pits",
-      "quest": "oteryn:quest.the_pits_of_inferno_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32791,
-          "y": 32331,
-          "floor": -10
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 354,
-        "native": {
-          "position": {
-            "x": 32791,
-            "y": 32331,
-            "floor": -10
-          },
-          "ordinal": 0,
-          "appearance": 354
-        }
-      },
-      "admission": {
-        "premium": true
-      },
-      "minimum_level": 80,
-      "effects": [],
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s1",
-          "minimum": 0,
-          "maximum": 1,
-          "set": 1,
-          "at_least": true
-        }
-      ],
-      "requires_world_admission": true,
-      "offerings": [],
-      "return_on_failure": true,
-      "failure_message": "You do not meet the entrance requirements.",
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_holy_tible_tile.lua:1-4",
-        "OTERYN_CHOSEN_ADMISSION:recipe.requirements;initial-entry-only",
-        "OTERYN_CHOSEN_ENTRANCE:retained-source-destination"
-      ],
-      "track_initials": {
-        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s1": 0
-      }
-    },
-    {
-      "key": "oteryn:quest-callback/rafzan-swamp-gas-33026-32183",
-      "quest": "oteryn:quest.goblin_merchant_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33026,
-          "y": 32183,
-          "floor": -7
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 17681
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/questpc7/goblin/odours",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 2
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17681",
-        "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277",
-        "content/world/placements/region-z07-x129-y125.b3"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i17672",
-        "count": 1,
-        "replacement": "oteryn:item.tibia.i17673",
-        "target_replacement": null,
-        "selected_instance": true
-      }
-    },
-    {
-      "key": "oteryn:quest-callback/rafzan-swamp-gas-33067-32121",
-      "quest": "oteryn:quest.goblin_merchant_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33067,
-          "y": 32121,
-          "floor": -7
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 17681
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/questpc7/goblin/odours",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 2
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17681",
-        "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277",
-        "content/world/placements/region-z07-x129-y125.b3"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i17672",
-        "count": 1,
-        "replacement": "oteryn:item.tibia.i17673",
-        "target_replacement": null,
-        "selected_instance": true
-      }
-    },
-    {
-      "key": "oteryn:quest-callback/rafzan-swamp-gas-33092-32061",
-      "quest": "oteryn:quest.goblin_merchant_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33092,
-          "y": 32061,
-          "floor": -7
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 17681
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/questpc7/goblin/odours",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 2
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17681",
-        "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277",
-        "content/world/placements/region-z07-x129-y125.b3"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i17672",
-        "count": 1,
-        "replacement": "oteryn:item.tibia.i17673",
-        "target_replacement": null,
-        "selected_instance": true
-      }
-    },
-    {
-      "key": "oteryn:quest-callback/scale-armor-well-32353",
-      "quest": "oteryn:quest.scale_armor_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 32353,
-          "y": 32131,
-          "floor": -8
-        },
-        "unique": null,
-        "action": 102,
-        "appearance": 1930
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32354,
-        "y": 32131,
-        "floor": -9
-      },
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/down_floor.lua:1-11"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/scale-armor-well-32354",
-      "quest": "oteryn:quest.scale_armor_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 32354,
-          "y": 32131,
-          "floor": -8
-        },
-        "unique": null,
-        "action": 102,
-        "appearance": 1931
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32355,
-        "y": 32131,
-        "floor": -9
-      },
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/down_floor.lua:1-11"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/thais-lighthouse-plate",
-      "quest": "oteryn:quest.thais_lighthouse_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32225,
-          "y": 32268,
-          "floor": -9
-        },
-        "unique": 25010,
-        "action": null,
-        "appearance": 431
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [
-        {
-          "position": {
-            "x": 32225,
-            "y": 32282,
-            "floor": -9
-          },
-          "appearance": 429,
-          "replacement": 7767
-        }
-      ],
-      "teleport": null,
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": 430,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/thais_lighthouse/movement-stair.lua:6-16"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/thais-lighthouse-plate-out",
-      "quest": "oteryn:quest.thais_lighthouse_quest",
-      "trigger": "step_out",
-      "selector": {
-        "position": {
-          "x": 32225,
-          "y": 32268,
-          "floor": -9
-        },
-        "unique": 25010,
-        "action": null,
-        "appearance": 431
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [
-        {
-          "position": {
-            "x": 32225,
-            "y": 32282,
-            "floor": -9
-          },
-          "appearance": 429,
-          "replacement": 7767
-        }
-      ],
-      "teleport": null,
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": 431,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/thais_lighthouse/movement-stair.lua:24-33"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/thais-lighthouse-portals",
-      "quest": "oteryn:quest.thais_lighthouse_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 32225,
-          "y": 32285,
-          "floor": -10
-        },
-        "unique": 30005,
-        "action": null,
-        "appearance": 2772
-      },
-      "lever": [
-        2772,
-        2773
-      ],
-      "reversible": true,
-      "passages": [],
-      "teleport": null,
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": {
-          "appearance": 1949,
-          "lifetime_us": null,
-          "portals": [
-            {
-              "position": {
-                "x": 32232,
-                "y": 32276,
-                "floor": -9
-              },
-              "destination": {
-                "x": 32225,
-                "y": 32274,
-                "floor": -10
-              }
-            },
-            {
-              "position": {
-                "x": 32225,
-                "y": 32276,
-                "floor": -10
-              },
-              "destination": {
-                "x": 32230,
-                "y": 32276,
-                "floor": -9
-              }
-            }
-          ]
-        },
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/thais_lighthouse/action-lever.lua:17-46"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/triangle-tower-lever",
-      "quest": "oteryn:quest.triangle_tower_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 32573,
-          "y": 32121,
-          "floor": -7
-        },
-        "unique": 30034,
-        "action": null,
-        "appearance": 2772
-      },
-      "lever": [
-        2772,
-        2773
-      ],
-      "reversible": true,
-      "passages": [],
-      "teleport": null,
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": {
-          "position": {
-            "x": 32566,
-            "y": 32119,
-            "floor": -7
-          },
-          "remove": 1270,
-          "create": 1025
-        },
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/triangle_tower_quest/actions_triangle_tower_lever.lua:3-18"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/waterfall-cave-entry",
-      "quest": "oteryn:quest.waterfall_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32968,
-          "y": 32629,
-          "floor": -7
-        },
-        "unique": null,
-        "action": 50022,
-        "appearance": null
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32968,
-        "y": 32631,
-        "floor": -8
-      },
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": "south",
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/waterfall/movements_waterfall.lua:16-32"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/waterfall-cave-exit",
-      "quest": "oteryn:quest.waterfall_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32967,
-          "y": 32630,
-          "floor": -8
-        },
-        "unique": null,
-        "action": 50022,
-        "appearance": null
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32971,
-        "y": 32620,
-        "floor": -8
-      },
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": "east",
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/waterfall/movements_waterfall.lua:16-32"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/waterfall-cliff",
-      "quest": "oteryn:quest.waterfall_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32966,
-          "y": 32626,
-          "floor": -5
-        },
-        "unique": null,
-        "action": 50022,
-        "appearance": null
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32968,
-        "y": 32626,
-        "floor": -5
-      },
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": {
-          "position": {
-            "x": 32968,
-            "y": 32626,
-            "floor": -5
-          },
-          "effect": 54
-        },
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/waterfall/movements_waterfall.lua:16-32"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/waterfall-splash",
-      "quest": "oteryn:quest.waterfall_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32968,
-          "y": 32630,
-          "floor": -7
-        },
-        "unique": null,
-        "action": 50022,
-        "appearance": null
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": {
-          "position": {
-            "x": 32968,
-            "y": 32630,
-            "floor": -7
-          },
-          "effect": 54
-        },
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/waterfall/movements_waterfall.lua:16-32"
-      ]
-    },
-    {
       "key": "oteryn:quest-callback/q115/pits-check-apocalypse",
       "quest": "oteryn:quest.the_pits_of_inferno_quest",
       "trigger": "step_in",
@@ -5829,6 +5185,650 @@
       "track_initials": {
         "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2": 0
       }
+    },
+    {
+      "key": "oteryn:quest-callback/qm03/pits",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32791,
+          "y": 32331,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 354,
+        "native": {
+          "position": {
+            "x": 32791,
+            "y": 32331,
+            "floor": -10
+          },
+          "ordinal": 0,
+          "appearance": 354
+        }
+      },
+      "admission": {
+        "premium": true
+      },
+      "minimum_level": 80,
+      "effects": [],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s1",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You do not meet the entrance requirements.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_holy_tible_tile.lua:1-4",
+        "OTERYN_CHOSEN_ADMISSION:recipe.requirements;initial-entry-only",
+        "OTERYN_CHOSEN_ENTRANCE:retained-source-destination"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s1": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rafzan-swamp-gas-33026-32183",
+      "quest": "oteryn:quest.goblin_merchant_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33026,
+          "y": 32183,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 17681
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/goblin/odours",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17681",
+        "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277",
+        "content/world/placements/region-z07-x129-y125.b3"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i17672",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i17673",
+        "target_replacement": null,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rafzan-swamp-gas-33067-32121",
+      "quest": "oteryn:quest.goblin_merchant_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33067,
+          "y": 32121,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 17681
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/goblin/odours",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17681",
+        "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277",
+        "content/world/placements/region-z07-x129-y125.b3"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i17672",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i17673",
+        "target_replacement": null,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rafzan-swamp-gas-33092-32061",
+      "quest": "oteryn:quest.goblin_merchant_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33092,
+          "y": 32061,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 17681
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/goblin/odours",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:item-17681",
+        "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277",
+        "content/world/placements/region-z07-x129-y125.b3"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i17672",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i17673",
+        "target_replacement": null,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/scale-armor-well-32353",
+      "quest": "oteryn:quest.scale_armor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32353,
+          "y": 32131,
+          "floor": -8
+        },
+        "unique": null,
+        "action": 102,
+        "appearance": 1930
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32354,
+        "y": 32131,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/down_floor.lua:1-11"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/scale-armor-well-32354",
+      "quest": "oteryn:quest.scale_armor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32354,
+          "y": 32131,
+          "floor": -8
+        },
+        "unique": null,
+        "action": 102,
+        "appearance": 1931
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32355,
+        "y": 32131,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/down_floor.lua:1-11"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/thais-lighthouse-plate",
+      "quest": "oteryn:quest.thais_lighthouse_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32225,
+          "y": 32268,
+          "floor": -9
+        },
+        "unique": 25010,
+        "action": null,
+        "appearance": 431
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 32225,
+            "y": 32282,
+            "floor": -9
+          },
+          "appearance": 429,
+          "replacement": 7767
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": 430,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/thais_lighthouse/movement-stair.lua:6-16"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/thais-lighthouse-plate-out",
+      "quest": "oteryn:quest.thais_lighthouse_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32225,
+          "y": 32268,
+          "floor": -9
+        },
+        "unique": 25010,
+        "action": null,
+        "appearance": 431
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 32225,
+            "y": 32282,
+            "floor": -9
+          },
+          "appearance": 429,
+          "replacement": 7767
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": 431,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/thais_lighthouse/movement-stair.lua:24-33"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/thais-lighthouse-portals",
+      "quest": "oteryn:quest.thais_lighthouse_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32225,
+          "y": 32285,
+          "floor": -10
+        },
+        "unique": 30005,
+        "action": null,
+        "appearance": 2772
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": {
+          "appearance": 1949,
+          "lifetime_us": null,
+          "portals": [
+            {
+              "position": {
+                "x": 32232,
+                "y": 32276,
+                "floor": -9
+              },
+              "destination": {
+                "x": 32225,
+                "y": 32274,
+                "floor": -10
+              }
+            },
+            {
+              "position": {
+                "x": 32225,
+                "y": 32276,
+                "floor": -10
+              },
+              "destination": {
+                "x": 32230,
+                "y": 32276,
+                "floor": -9
+              }
+            }
+          ]
+        },
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/thais_lighthouse/action-lever.lua:17-46"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/triangle-tower-lever",
+      "quest": "oteryn:quest.triangle_tower_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32573,
+          "y": 32121,
+          "floor": -7
+        },
+        "unique": 30034,
+        "action": null,
+        "appearance": 2772
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": {
+          "position": {
+            "x": 32566,
+            "y": 32119,
+            "floor": -7
+          },
+          "remove": 1270,
+          "create": 1025
+        },
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/triangle_tower_quest/actions_triangle_tower_lever.lua:3-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/waterfall-cave-entry",
+      "quest": "oteryn:quest.waterfall_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32968,
+          "y": 32629,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 50022,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32968,
+        "y": 32631,
+        "floor": -8
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": "south",
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/waterfall/movements_waterfall.lua:16-32"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/waterfall-cave-exit",
+      "quest": "oteryn:quest.waterfall_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32967,
+          "y": 32630,
+          "floor": -8
+        },
+        "unique": null,
+        "action": 50022,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32971,
+        "y": 32620,
+        "floor": -8
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": "east",
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/waterfall/movements_waterfall.lua:16-32"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/waterfall-cliff",
+      "quest": "oteryn:quest.waterfall_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32966,
+          "y": 32626,
+          "floor": -5
+        },
+        "unique": null,
+        "action": 50022,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32968,
+        "y": 32626,
+        "floor": -5
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": {
+          "position": {
+            "x": 32968,
+            "y": 32626,
+            "floor": -5
+          },
+          "effect": 54
+        },
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/waterfall/movements_waterfall.lua:16-32"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/waterfall-splash",
+      "quest": "oteryn:quest.waterfall_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32968,
+          "y": 32630,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 50022,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": {
+          "position": {
+            "x": 32968,
+            "y": 32630,
+            "floor": -7
+          },
+          "effect": 54
+        },
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/waterfall/movements_waterfall.lua:16-32"
+      ]
     }
   ]
 }

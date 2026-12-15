@@ -212,6 +212,7 @@ impl QuestWorldContext {
                 }),
                 projected_source: None,
             }),
+            survey: None,
         })
     }
 

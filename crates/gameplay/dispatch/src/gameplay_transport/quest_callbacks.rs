@@ -68,9 +68,9 @@ pub(super) mod temporary_portal;
 pub(super) mod threatened_dreams;
 mod timed_encounter;
 mod timed_passages;
-mod vintage;
 pub(super) mod timira;
 mod timira_bonus;
+mod vintage;
 
 use super::paced_movement::underwater_drown::underwater;
 use crate::durability::{
@@ -3511,10 +3511,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut gate_failure_message = None;
             if requires_encounter_copy(callback) {
                 let Some(fence) = fence else {
-                    return (UseDisposition::Rejected, None, None);
+                    return (UseDisposition::Rejected, None, None, None);
                 };
                 if !self.prepare_encounter_quest_copy(fence).await {
-                    return (UseDisposition::Rejected, None, None);
+                    return (UseDisposition::Rejected, None, None, None);
                 }
             }
             let read_only_gate = if callback.is_read_only() {

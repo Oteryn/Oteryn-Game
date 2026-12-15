@@ -156,7 +156,6 @@ impl ChannelRuntimeV1 {
     }
 }
 
-
 impl ChannelRuntimeV1 {
     pub fn absorb_mimar_soul(
         &mut self,
