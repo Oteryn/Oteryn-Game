@@ -1456,6 +1456,7 @@ fn load_callback_documents(
     native_callbacks.extend(super::ice_seal_paint::callbacks()?);
     native_callbacks.push(super::source_world_objects::uneasy_crystal());
     native_callbacks.extend(super::rotten_blood::flames::callbacks());
+    native_callbacks.extend(super::nimmersatt::callbacks()?);
     native_callbacks.extend(super::rottin_walls::callbacks());
     native_callbacks.extend(super::source_world_objects::lions_amphora());
     native_callbacks.extend(super::source_world_objects::lions_flowers());
@@ -2448,7 +2449,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                                 .and_then(|key| key.split_once('/'))
                                 .is_some_and(|(program, _)| program == gate)
                         }))
-                        || phase::authored_source(callback, source)
+                                                || super::nimmersatt::admitted_source(callback, source)
+|| phase::authored_source(callback, source)
                         || (source == super::bewitched::SOURCE
                             && callback.quest == super::bewitched::QUEST
                             && super::bewitched::contribution(&callback.key))

@@ -990,6 +990,22 @@
       "hold_kind": "NATIVE_IMPLEMENTATION_GAP; no missing donor fact identified for basic gates"
     },
     {
+      "key": "nimmersatts_lair",
+      "title": "Nimmersatt's Lair",
+      "quest": "oteryn:quest.authored.nimmersatt_s_lair",
+      "status": "QUALIFIED",
+      "evidence": [
+        {
+          "path": "tools/content-schema/quest-authoring/wiki_quest_facts.json",
+          "locator": "EN 1082105/1058810"
+        }
+      ],
+      "reason": "World-owned invasion, shared wall hits and per-occurrence reward settlement.",
+      "binding": {
+        "callbacks": "content/quests/world-callbacks/nimmersatt-lair.json"
+      }
+    },
+    {
       "key": "nomads",
       "title": "Nomads Mini World Change",
       "quest": "oteryn:quest.authored.nomads_mini_world_change",
@@ -1047,7 +1063,7 @@
       "key": "noodles_is_gone",
       "title": "Noodles is Gone Mini World Change",
       "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
-      "status": "HELD",
+      "status": "READY",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1084,10 +1100,7 @@
           "url": "https://tibia.fandom.com/index.php?curid=76254&oldid=1122443"
         }
       ],
-      "reason": "W 15 fixes 92 permille. Retained Noodles mutations are PostmanMission 06; Dog Collar escort, disappearance/return and next-save Dog Lady transition are absent.",
-      "missing_facts": [
-        "W 15 fixes 92 permille. Retained Noodles mutations are PostmanMission 06; Dog Collar escort, disappearance/return and next-save Dog Lady transition are absent."
-      ],
+      "reason": "W15 fixes 92 permille. A saved disappearance relocates Noodles, carried Dog Collar use starts the escort, and the return schedules Dog Lady for the next save.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 92,
@@ -1646,7 +1659,7 @@
       "key": "steamship",
       "title": "Steamship World Change",
       "quest": "oteryn:quest.steamship_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1679,10 +1692,17 @@
           "url": "https://tibia.fandom.com/index.php?curid=54769&oldid=772277"
         }
       ],
-      "reason": "200 sharedCoal and Junkar destinations/prices are known. Coal custody/debit, shared unlock transition and transport gate are absent; savecoal dialogue is not a debit.",
-      "missing_facts": [
-        "200 sharedCoal and Junkar destinations/prices are known. Coal custody/debit, shared unlock transition and transport gate are absent; savecoal dialogue is not a debit."
-      ]
+      "reason": "Junkar in Thais accepts carried Coal against the shared 200-item goal. The next server save opens the one-way Kazordoon passage; Robson's Isle also requires Awash.",
+      "trigger": {
+        "kind": "shared_item_contribution"
+      },
+      "binding": {
+        "resource": "coal",
+        "item": "oteryn:item.tibia.i12600",
+        "npc": "oteryn:npc.junkar_thais",
+        "keyword": "coal",
+        "goal": 200
+      }
     },
     {
       "key": "swamp_fever",

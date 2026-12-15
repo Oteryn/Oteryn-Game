@@ -211,7 +211,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(()) => return None,
         }
         if let Some(outcome) = self
-            .use_shared_callback_handle(actor, command, source, target)
+            .use_shared_callback_handle(actor, command, source, target, Some(&intent))
             .await
         {
             return Some(outcome);

@@ -2171,7 +2171,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, None, None)
+            .use_carried_quest_item_with_visibility(
+                actor,
+                command,
+                &intent,
+                source,
+                None,
+                None,
+                visible_target,
+            )
             .await
             .map_err(legacy_error)?
         {

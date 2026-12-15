@@ -139,6 +139,10 @@ OR convert_from(c.proof,'UTF8')::jsonb #> '{context,selected_tool,source}'=to_js
                         OR (c.location_kind='ground'
                           AND convert_from(c.proof,'UTF8')::jsonb #>> '{callback,effects,survey,role}'='probe'))
                    UNION ALL
+                   SELECT e.proof,e.item_instance_id,NULL::bytea FROM game_world_change_escort_actions e
+                    WHERE e.character_id=encode($1,'hex')::uuid AND e.cause_id=encode($2,'hex')::uuid
+                      AND e.cause_ordinal=$3::text::numeric AND NOT e.returned
+                   UNION ALL
                    SELECT r.proof,r.item_instance_id,NULL::bytea FROM game_quest_world_tool_reads r
                     WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid
                       AND r.cause_ordinal=$3::text::numeric

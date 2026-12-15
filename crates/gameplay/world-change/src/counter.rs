@@ -17,8 +17,9 @@ pub enum CounterKind {
     PoacherCaves,
     Thornfire,
     Roshamuul,
+    Nimmersatt,
 }
-pub const COUNTER_COUNT: usize = 11;
+pub const COUNTER_COUNT: usize = 12;
 
 impl CounterKind {
     pub const COUNT: usize = COUNTER_COUNT;
@@ -34,6 +35,7 @@ impl CounterKind {
         Self::PoacherCaves,
         Self::Thornfire,
         Self::Roshamuul,
+        Self::Nimmersatt,
     ];
     pub const fn key(self) -> &'static str {
         match self {
@@ -47,6 +49,7 @@ impl CounterKind {
             Self::TheirMastersVoice => "their_masters_voice",
             Self::Roshamuul => "roshamuul",
             Self::PoacherCaves => "poacher_caves",
+            Self::Nimmersatt => crate::breach::NIMMERSATT_KEY,
             Self::Thornfire => "thornfire",
         }
     }
@@ -93,6 +96,7 @@ impl PopulationCycle {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Credit {
+    BreachHit,
     Kill(u8),
     Task(u8),
     TrappedWolves(u32),
@@ -142,6 +146,7 @@ impl CounterState {
             stage: match kind {
                 CounterKind::DemonWars => 3,
                 CounterKind::FireEarth => earth_active as u8,
+                CounterKind::Nimmersatt => crate::breach::NIMMERSATT.stage_at_reset(epoch),
                 _ => 1,
             },
             phase_version: 1,
@@ -155,6 +160,10 @@ impl CounterState {
     }
     pub fn validate(self, kind: CounterKind) -> Result<(), CounterError> {
         let valid = match kind {
+            CounterKind::Nimmersatt => {
+                crate::breach::NIMMERSATT.valid(self.stage, self.counts[0])
+                    && self.counts[1..] == [0, 0]
+            }
             CounterKind::DemonWars => (1..=5).contains(&self.stage),
             CounterKind::MagesTower => (1..=4).contains(&self.stage),
             CounterKind::TheirMastersVoice => {
@@ -222,7 +231,8 @@ impl CounterState {
                 .ok_or(CounterError::Overflow)?;
             next.entered_epoch = next.epoch;
         }
-        if (kind == CounterKind::PoacherCaves && next.stage != self.stage)
+        if (kind == CounterKind::Nimmersatt && next.epoch != self.epoch)
+            || (kind == CounterKind::PoacherCaves && next.stage != self.stage)
             || (kind == CounterKind::FireFeathered && self.stage == 3 && next.stage == 1)
             || (kind == CounterKind::TheirMastersVoice
                 && (next.stage != self.stage || next.counts[1] != self.counts[1]))
@@ -307,6 +317,11 @@ impl CounterState {
             }
             (CounterKind::TheirMastersVoice, Credit::VoiceMage) if next.stage == 3 => {
                 next.stage = 4;
+            }
+            (CounterKind::Nimmersatt, Credit::BreachHit) => {
+                (next.stage, next.counts[0]) = crate::breach::NIMMERSATT
+                    .hit(self.stage, self.counts[0])
+                    .ok_or(CounterError::InvalidCredit)?;
             }
             (CounterKind::Thornfire, Credit::Kill(home)) if next.stage == 1 => {
                 next.counts[0] |=
@@ -478,6 +493,10 @@ impl CounterState {
                     next.stage = next.stage % 3 + 1;
                     next.counts = [0; 3];
                 }
+            }
+            CounterKind::Nimmersatt => {
+                next.stage = crate::breach::NIMMERSATT.stage_at_reset(epoch);
+                next.counts = [0; 3];
             }
             CounterKind::Thornfire => {
                 next.stage = crate::phase::at_save(self.stage, self.counts);

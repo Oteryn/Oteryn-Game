@@ -203,3 +203,147 @@ BEGIN
     EXECUTE replace(body, anchor, anchor || '''oteryn:item.tibia.i11590'',');
 END
 $heoni$;
+
+-- A World item contribution reuses the existing counted carried-source audit.
+DO $migration$
+DECLARE name text; prior text; body text; start_at integer; old text;
+BEGIN
+ FOREACH name IN ARRAY ARRAY['game_item_action_count_shape','game_item_consume_transform_parent_capacity_check'] LOOP
+  SELECT pg_get_expr(conbin,conrelid) INTO STRICT prior FROM pg_constraint
+   WHERE conrelid='game_item_consume_transform_records'::regclass AND conname=name;
+  EXECUTE format('ALTER TABLE game_item_consume_transform_records DROP CONSTRAINT %I',name);
+  EXECUTE format(
+   'ALTER TABLE game_item_consume_transform_records ADD CONSTRAINT %I CHECK ((%s) OR recipe=''oteryn:world-change.contribution'')',
+   name,prior);
+ END LOOP;
+
+ body:=pg_get_functiondef('game_item_consume_transform_complete(uuid)'::regprocedure);
+ old:='r.recipe IN(''oteryn:dispenser.fill'',''oteryn:cake.baker-substances'')';
+ IF strpos(body,old)=0 THEN RAISE EXCEPTION 'missing counted action completion boundary'; END IF;
+ EXECUTE replace(body,old,'r.recipe IN(''oteryn:dispenser.fill'',''oteryn:cake.baker-substances'',''oteryn:world-change.contribution'')');
+
+ body:=pg_get_functiondef('game_item_instance_guard()'::regprocedure);
+ start_at:=regexp_instr(body,E'\\mBEGIN\\M',1,1,0,'i');
+ IF start_at=0 THEN RAISE EXCEPTION 'missing action instance guard boundary'; END IF;
+ EXECUTE overlay(body placing E'BEGIN\n'||$arm$
+ IF TG_OP='UPDATE' AND EXISTS(
+   SELECT 1 FROM game_item_consume_transform_records r
+   WHERE r.recipe='oteryn:world-change.contribution' AND r.created_xact_id=pg_current_xact_id()
+    AND r.transaction_id=NEW.last_transaction_id AND r.source_item_instance_id=OLD.item_instance_id
+    AND r.before_item=to_jsonb(OLD) AND NEW.quantity=OLD.quantity-r.source_count
+ ) THEN
+  IF NEW.lifecycle<>(CASE WHEN NEW.quantity=0 THEN 2 ELSE 1 END)
+    OR (to_jsonb(NEW)-ARRAY['quantity','lifecycle','last_transaction_id']) IS DISTINCT FROM
+       (to_jsonb(OLD)-ARRAY['quantity','lifecycle','last_transaction_id'])
+  THEN RAISE EXCEPTION 'World contribution changes only its declared stack' USING ERRCODE='23514'; END IF;
+  RETURN NEW;
+ END IF;
+$arm$ from start_at for 5);
+END $migration$;
+
+ALTER TABLE game_item_consume_transform_records ADD CONSTRAINT game_item_world_contribution_shape CHECK(
+ recipe<>'oteryn:world-change.contribution' OR (
+  consume_source AND source_kind IN (1,4) AND source_count BETWEEN 1 AND 100
+  AND source_count<=(before_item->>'quantity')::bigint
+  AND source_count=(effects->>'accepted')::bigint
+  AND before_item->>'definition_production_key'=effects->>'item'
+  AND secondary_item_instance_id=source_item_instance_id
+  AND outputs='[]'::jsonb AND extra_inputs='[]'::jsonb
+ ) IS TRUE
+);
+
+CREATE FUNCTION game_item_world_contribution_proven() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NOT EXISTS (
+  SELECT 1 FROM game_world_change_contributions c
+  WHERE c.world_id=NEW.world_id AND c.reset_epoch=(NEW.effects->>'reset_epoch')::numeric
+   AND c.operation_id=uuid_send(NEW.transaction_id)
+   AND c.resource=NEW.effects->>'resource' AND c.amount=NEW.source_count
+   AND c.resulting_tally=(NEW.effects->>'after')::numeric
+   AND c.xmin=pg_current_xact_id()::xid
+ ) THEN
+  RAISE EXCEPTION 'World contribution requires its atomic tally receipt' USING ERRCODE='23514';
+ END IF;
+ RETURN NULL;
+END $$;
+
+CREATE CONSTRAINT TRIGGER game_item_world_contribution_proven
+ AFTER INSERT ON game_item_consume_transform_records DEFERRABLE INITIALLY DEFERRED
+ FOR EACH ROW WHEN (NEW.recipe='oteryn:world-change.contribution')
+ EXECUTE FUNCTION game_item_world_contribution_proven();
+
+DO $$ BEGIN
+ EXECUTE format('ALTER FUNCTION game_item_world_contribution_proven() SET search_path=pg_catalog,%I,pg_temp',current_schema());
+END $$;
+REVOKE ALL ON FUNCTION game_item_world_contribution_proven() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_item_world_contribution_proven() TO oteryn_game_runtime;
+
+-- Each saved World occurrence admits one escort and at most one return.
+CREATE TABLE game_world_change_escort_actions (
+    world_id UUID NOT NULL,
+    reset_epoch NUMERIC(20,0) NOT NULL,
+    change_key TEXT NOT NULL CHECK (octet_length(change_key) BETWEEN 1 AND 128),
+    returned BOOLEAN NOT NULL,
+    character_id UUID NOT NULL,
+    cause_id UUID NOT NULL,
+    cause_ordinal NUMERIC(20,0) NOT NULL CHECK (cause_ordinal BETWEEN 1 AND 18446744073709551615),
+    transition_key TEXT NOT NULL,
+    item_instance_id UUID REFERENCES game_item_instances(item_instance_id),
+    proof BYTEA,
+    created_xact_id XID8 NOT NULL DEFAULT pg_current_xact_id(),
+    PRIMARY KEY (world_id, reset_epoch, change_key, returned),
+    UNIQUE (character_id, cause_id, cause_ordinal, transition_key),
+    FOREIGN KEY (world_id, reset_epoch) REFERENCES game_world_change_days(world_id, reset_epoch),
+    FOREIGN KEY (character_id, cause_id, cause_ordinal, transition_key)
+        REFERENCES game_character_quest_receipts(character_id, cause_id, cause_ordinal, transition_key)
+        DEFERRABLE INITIALLY DEFERRED,
+    CHECK ((returned AND item_instance_id IS NULL AND proof IS NULL)
+        OR (NOT returned AND item_instance_id IS NOT NULL AND octet_length(proof) BETWEEN 1 AND 16384 AND proof IS NOT NULL))
+);
+CREATE INDEX game_world_change_escort_item ON game_world_change_escort_actions(item_instance_id);
+CREATE TRIGGER game_world_change_escort_immutable
+    BEFORE UPDATE OR DELETE ON game_world_change_escort_actions
+    FOR EACH ROW EXECUTE FUNCTION game_world_reset_history_immutable();
+CREATE TRIGGER game_world_change_escort_no_truncate
+    BEFORE TRUNCATE ON game_world_change_escort_actions
+    FOR EACH STATEMENT EXECUTE FUNCTION game_item_reject_truncate();
+CREATE FUNCTION game_world_change_escort_complete() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.created_xact_id <> pg_current_xact_id() OR NOT EXISTS (
+        SELECT 1 FROM game_character_quest_receipts q
+        WHERE (q.character_id,q.cause_id,q.cause_ordinal,q.transition_key) =
+              (NEW.character_id,NEW.cause_id,NEW.cause_ordinal,NEW.transition_key)
+          AND q.created_xact_id = pg_current_xact_id() AND q.cause_kind = 'command'
+    ) THEN
+        RAISE EXCEPTION 'World escort lacks its atomic quest receipt' USING ERRCODE='23514';
+    END IF;
+    IF NEW.returned AND NOT EXISTS (
+        SELECT 1 FROM game_world_change_escort_actions a
+        WHERE (a.world_id,a.reset_epoch,a.change_key,a.character_id) =
+              (NEW.world_id,NEW.reset_epoch,NEW.change_key,NEW.character_id)
+          AND NOT a.returned
+    ) THEN
+        RAISE EXCEPTION 'World escort return must match its claimant' USING ERRCODE='23514';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER game_world_change_escort_complete
+    AFTER INSERT ON game_world_change_escort_actions
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_world_change_escort_complete();
+DO $migration$ BEGIN
+    EXECUTE format('ALTER FUNCTION game_world_change_escort_complete() SET search_path=pg_catalog,%I,pg_temp',current_schema());
+END $migration$;
+REVOKE ALL ON FUNCTION game_world_change_escort_complete() FROM PUBLIC;
+REVOKE ALL ON game_world_change_escort_actions FROM PUBLIC;
+GRANT SELECT, INSERT ON game_world_change_escort_actions TO oteryn_game_runtime;
+GRANT SELECT ON game_world_change_escort_actions TO oteryn_game_control;
+
+ALTER TABLE game_world_change_counters DROP CONSTRAINT game_world_change_counters_change_key_check;
+ALTER TABLE game_world_change_counters ADD CONSTRAINT game_world_change_counters_change_key_check
+ CHECK(change_key IN ('deeplings','demon_wars','fire_from_the_earth','hive_born','nimmersatts_lair','overhunting','poacher_caves','roshamuul','the_fire_feathered_serpent','the_mage_s_tower','their_masters_voice','thornfire'));
+
+INSERT INTO game_world_change_counters(world_id,change_key,reset_epoch,state)
+ SELECT world_id,'nimmersatts_lair',reset_epoch,
+ jsonb_build_object('epoch',reset_epoch,'entered_epoch',reset_epoch,'stage',0,'phase_version',1,'credit_generation',1,'revision',1,'counts',jsonb_build_array(0,0,0),'condition',false,'deadline_ms',NULL)
+ FROM game_world_reset_active
+ ON CONFLICT DO NOTHING;

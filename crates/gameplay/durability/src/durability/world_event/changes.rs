@@ -6,7 +6,7 @@ use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use oteryn_gameplay_world_change::{
     content::fury_gate_activation_permille,
     daily::{DailyCandidates, DailyWorldChanges},
-    owner::{CATALOGUE_JSON, ContributionKind, add_contribution, contribution_rule},
+    owner::{CATALOGUE_JSON, ContributionKind, add_contribution, contribution_rule,contribution_bindings},
 };
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 mod bindings;
 pub mod callbacks;
 pub mod civic;
+pub mod escort;
 pub mod counters;
 pub(crate) mod timed_hatch;
 pub mod seasonal;
@@ -67,6 +68,7 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         .as_array()
         .ok_or(DurabilityError::InvalidStoredState)?;
     let mut probabilities = [None; 3];
+    let mut noodles=None;
     let mut grimvale = false;
     let mut stampede = None;
     let mut fire_earth = None;
@@ -76,6 +78,18 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some(oteryn_gameplay_world_change::escort::NOODLES_CHANGE)
+                if noodles.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                noodles = Some(entry["trigger"]["chance_permille"].as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .ok_or(DurabilityError::InvalidStoredState)? as u16);
+                continue;
+            }
+            Some(key) if contribution_bindings().iter().any(|(binding, _)| binding == key) => {
+                continue;
+            }
+
             Some("down_the_drain") if drain.is_none() && entry["trigger"]["kind"]=="at_reset" => {
                 drain = entry["trigger"]["chance_permille"].as_u64().filter(|p|*p<=1000).map(|p|p as u16);
                 continue;
@@ -179,6 +193,7 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         voice_percent,
         trader_percent,
         stampede_permille: stampede.ok_or(DurabilityError::InvalidStoredState)?,
+        noodles_permille: noodles.unwrap_or(0),
         // Held content never enters a production daily draw.
         fire_earth_permille: fire_earth.unwrap_or(0),
         fury_gate_permille: fury_gate_activation_permille()
@@ -244,7 +259,7 @@ pub(super) async fn record(
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric",
     )
     .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
-    let mut selected = roll_on_day(world, epoch, calendar_day(month, day)?)?;
+    let mut selected = roll_on_day(world, epoch, calendar_day(month, day)?)?;selected.dog_lady=escort::settles(tx,world,epoch).await?;
     let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT reset_epoch::text, decision FROM game_world_change_days
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch<$2::text::numeric

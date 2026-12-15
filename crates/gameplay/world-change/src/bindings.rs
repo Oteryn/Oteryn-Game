@@ -138,7 +138,8 @@ impl NativeBindings {
             });
         }
         for kind in crate::counter::CounterKind::ALL {
-            if crate::owner::counter_admitted(kind)
+            if kind != crate::counter::CounterKind::Nimmersatt
+                && crate::owner::counter_admitted(kind)
                 && (kind != crate::counter::CounterKind::Thornfire || day.thornfire_stage != 0)
                 && (kind != crate::counter::CounterKind::PoacherCaves || day.poacher_caves)
             {

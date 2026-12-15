@@ -653,6 +653,21 @@ pub(crate) async fn apply(
     {
         return Ok(Err(QuestRefusal::StageMismatch));
     }
+    use super::super::world_event::changes::escort;
+    if matches!(callback.key.as_str(), escort::COLLAR | escort::CLAIM | escort::RETURN) {
+        let epoch = if callback.key == escort::CLAIM {
+            admission.creature_use.and_then(|proof| proof.npc_epoch())
+        } else {
+            admission.actor_conditions.and_then(|proof| {
+                proof.npc_epoch(fence, request, admission.native.source_digest(),
+                    oteryn_gameplay_world_change::escort::KING)
+            })
+        };
+        let Some(epoch) = epoch else { return Ok(Err(QuestRefusal::StageMismatch)); };
+        if !escort::apply(tx, fence, request, epoch, admission.carried_use).await? {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
+    }
     let mut grant_keys = Vec::new();
     if let Some(mount) = &callback.mount {
         let Some(_) = super::super::quest_mount_rewards::grant_mount(

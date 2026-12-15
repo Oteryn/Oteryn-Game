@@ -119,7 +119,11 @@ impl QuestWorldContext {
                 !matches!(decoded.target, UseTarget::Item(_))
                     || !matches!(decoded.use_with_map_item, Some(MapUseTarget::Item(_)))
             } else {
-                !direct && !matches!(decoded.use_with_map_item, Some(MapUseTarget::Object(_)))
+                !direct
+                    && !matches!(
+                        decoded.use_with_map_item,
+                        Some(MapUseTarget::Object(_) | MapUseTarget::Item(_))
+                    )
             }
         {
             return None;

@@ -615,9 +615,10 @@ impl NpcTalkBook {
                 REWARD_GREETINGS.join("\0"),
                 crate::content::npc_catalogue::healing::DATA,
                 format_args!(
-                    "{}\0{}",
+                    "{}\0{}\0{}",
                     crate::content::npc_catalogue::travel::revision_material(),
                     crate::content::npc_catalogue::travel::CRYSTAL_HELPERS,
+                    crate::content::npc_catalogue::travel::NIMMERSATT_PASSAGE,
                 ),
                 YASIR_SOURCE,
                 YASIR_GREET,
@@ -1101,7 +1102,7 @@ impl NpcTalkBook {
                     (!lines.is_empty()).then(|| lines.join(" ")),
                     Vec::new(),
                 )
-            } else if !travel_routes.is_empty() {
+            } else if !travel_routes.is_empty() && reference.key != "oteryn:npc.rascalio" {
                 let mut greeting = format!("Greetings, I am {}.", npc.name);
                 let mut farewell = "Farewell.".to_owned();
                 if matches!(

@@ -27,6 +27,8 @@ mod dispenser;
 mod ground;
 #[path = "consume_transform_planting.rs"]
 mod planting;
+mod world_contribution;
+pub use world_contribution::WorldContributionContext;
 pub use ground::{GroundActionContext, GroundActionSource};
 #[path = "consume_transform_house.rs"]
 mod house;
@@ -121,6 +123,8 @@ pub(super) struct ExtraInput {
 
 #[derive(Clone, Copy, Default)]
 enum ActionContext<'a> {
+    WorldContribution(&'a WorldContributionContext),
+
     #[default]
     Carried,
     CrystalPackage,
@@ -424,7 +428,10 @@ impl DurabilityRoot {
                     ActionContext::CarriedDemand(profile, action) => recipe == carried_demand::RECIPE
                         && effects["quest"].as_str() == Some(profile.quest)
                         && effects["returning"].as_bool() == Some(matches!(action, carried_demand::DemandAction::Return)),
-                    _ => recipe != cake::RECIPE && recipe != carried_demand::RECIPE,
+                    ActionContext::WorldContribution(caller) => recipe == world_contribution::RECIPE
+                        && effects.get("npc_key").and_then(Value::as_str) == Some(caller.npc_key.as_str()),
+
+                    _ => recipe != world_contribution::RECIPE && recipe != cake::RECIPE && recipe != carried_demand::RECIPE,
                 };
                 let result = if caller_matches && intent == request.intent && character == fence.character_id.as_bytes() {
                     ConsumeTransformResult { disposition: UseDisposition::Committed, fresh: false, effects, recipe: Some(recipe.clone()) }
@@ -517,8 +524,8 @@ async fn write<C: ItemLoopContent>(
     };
     // Seed use keeps its exact operand in the already proven extra-input slot, so
     // main and nested leaves share the same custody proof without widening rust.
-    let cake_plan = if let ActionContext::CakeBaker(context) = ground {
-        match cake::prepare(
+    let npc_plan = match ground {
+        ActionContext::CakeBaker(context) => cake::prepare(
             tx,
             fence,
             request,
@@ -527,18 +534,15 @@ async fn write<C: ItemLoopContent>(
             context,
             source.try_get::<i32, _>("custody")? == 2,
         )
-        .await?
-        {
-            Some(plan) => Some(plan),
-            None => {
-                return Ok(ConsumeTransformResult::refused(
-                    UseDisposition::NothingToUse,
-                ));
-            }
-        }
-    } else {
-        None
+        .await?,
+        ActionContext::WorldContribution(context) => world_contribution::prepare(
+            tx, fence, request, &definition, &source, context, ground_fences.recovery,
+        ).await?,
+        _ => None,
     };
+    if npc_plan.is_none() && matches!(ground, ActionContext::CakeBaker(_) | ActionContext::WorldContribution(_)) {
+        return Ok(ConsumeTransformResult::refused(UseDisposition::NothingToUse));
+    }
     let targeted_plan = if matches!(ground, ActionContext::SecretAgentJam) {
         let session = *fence.game_session_id.as_bytes();
         let command = request.command.command_id().get();
@@ -581,8 +585,8 @@ async fn write<C: ItemLoopContent>(
             return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
         };
         Some(plan)
-    } else if cake_plan.is_some() {
-        cake_plan
+    } else if npc_plan.is_some() {
+        npc_plan
     } else if matches!(ground, ActionContext::Carried)
         && request.target.is_some()
         && oteryn_gameplay_items::item_cosmetics::rule(&definition.production_key)
@@ -777,7 +781,7 @@ async fn write<C: ItemLoopContent>(
         conversion.source_count = 0;
     }
     if !equipped_lantern
-        && conversion.recipe != cake::RECIPE
+        && conversion.recipe != world_contribution::RECIPE && conversion.recipe != cake::RECIPE
         && (require_head != (source_kind == 2) || (source_kind == 2 && conversion.consume_source))
     {
         return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
@@ -786,7 +790,7 @@ async fn write<C: ItemLoopContent>(
     let source_ordinal: String = source.try_get("ordinal")?;
     let source_location: Value = source.try_get("source_location")?;
     let parent: Option<Vec<u8>> = source.try_get("parent")?;
-    if conversion.recipe == cake::RECIPE {
+    if matches!(conversion.recipe.as_str(), cake::RECIPE | world_contribution::RECIPE) {
         let capacity = if let Some(parent) = &parent {
             let bag = sqlx::query("SELECT definition_family,definition_production_key,definition_revision_ref FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE")
                 .bind(parent).fetch_one(&mut ***tx).await?;
@@ -910,7 +914,7 @@ async fn write<C: ItemLoopContent>(
         .and_then(|f| f.container_capacity)
         .unwrap_or(0);
     let capacity = if event_reward
-        || conversion.recipe == cake::RECIPE
+        || conversion.recipe == world_contribution::RECIPE || conversion.recipe == cake::RECIPE
         || conversion.recipe == carried_demand::RECIPE
         || conversion.recipe.starts_with("oteryn:novelty-item.")
         || conversion.recipe.starts_with("oteryn:item-cosmetic.")
@@ -1142,7 +1146,9 @@ async fn persist_action(
         return Err(DurabilityError::InvalidStoredState);
     }
     let world = fence.runtime_scope.world_id();
-    let (transaction, event, occurred): (String, String, i64) = sqlx::query_as("SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut ***tx).await?;
+    let operation = plan.effects.get("operation").and_then(Value::as_str)
+        .filter(|_| plan.recipe == world_contribution::RECIPE);
+    let (transaction, event, occurred): (String, String, i64) = sqlx::query_as("SELECT coalesce($1::uuid,game_character_uuid_v7())::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").bind(operation).fetch_one(&mut ***tx).await?;
     let tuple = tx.tuple();
     let extra_inputs = plan.extra_inputs.iter().map(|input| json!({
         "item": uuid_text(input.item), "before": input.before,

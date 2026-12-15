@@ -1,6 +1,7 @@
 //! World-owned credits join one existing semantic transaction. A receipt and all
 //! affected counters commit together; callbacks never commit the caller's transaction.
 pub mod benevola;
+pub(crate) mod breach;
 mod fire_earth;
 pub(crate) mod fire_feathered;
 pub mod ordered_use;
@@ -264,6 +265,7 @@ pub async fn credit(
             ) | (
                 2,
                 Credit::Task(_)
+                    | Credit::BreachHit
                     | Credit::HeartDestroyed
                     | Credit::SoulNetDestroyed
                     | Credit::CoralPathCompleted
@@ -319,8 +321,8 @@ pub async fn credit(
     // Preserve the binding digest of previously sealed receipts. An appended
     // generation participates only in receipts that credit its population or a later one.
     let credits = |counter: CounterKind| event.credits.iter().any(|(kind, _)| *kind == counter);
-    let generation_count = if credits(CounterKind::Roshamuul) {
-        COUNTER_COUNT
+    let generation_count = if credits(CounterKind::Nimmersatt){COUNTER_COUNT}else if credits(CounterKind::Roshamuul) {
+        CounterKind::Nimmersatt.index()
     } else if credits(CounterKind::Thornfire) {
         CounterKind::Roshamuul.index()
     } else if credits(CounterKind::PoacherCaves) {
@@ -580,6 +582,13 @@ impl DurabilityRoot {
                     let Some(mut day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
                         return Ok(false);
                     };
+                    if day.noodles_anchor.is_some() {
+                        day.noodles_state = Some(super::escort::state(
+                            &mut tx, scope.world_id(), epoch,
+                            oteryn_gameplay_world_change::escort::NOODLES_CHANGE,
+                        ).await?);
+                    }
+
                     let (phase, reward_until) = super::super::timed_objects::status(&mut tx, scope.world_id(), oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?;
                     day.lightbearer_active = phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
                     day.lightbearer_reward_until_ms = reward_until;
