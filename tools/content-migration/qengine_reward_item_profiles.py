@@ -200,6 +200,8 @@ IDS |= {22082}
 IDS |= {3443}
 # M44: source flower harvest and the two remaining native pagoda offerings.
 IDS |= {21389, 21466}
+# Chester Kahs hands out the suspicious signet ring for the Coldfinger mission.
+IDS |= {349}
 IDS |= questl2_ready.ITEMS
 # Crystal 201189f8 Explorer Society tools and terminal backpack. The callback
 # provider owns the timed sample and filled sample weights, and the corpse
