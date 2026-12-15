@@ -649,7 +649,7 @@ async fn assert_durable_field_immunity(
     // The callback depends on live Item identity at the cell, independent of origin.
     let field = fixture::id(71);
     {
-        let permit = owner.spell_lane_permit().await.ok_or("field lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("field lane")?;
         let receipt = owner
             .root
             .commit_item_loop_move(
@@ -685,7 +685,7 @@ async fn assert_durable_field_immunity(
         (900, 900)
     );
     {
-        let permit = owner.spell_lane_permit().await.ok_or("field pickup lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("field pickup lane")?;
         let receipt = owner
             .root
             .commit_item_loop_move(
@@ -724,7 +724,7 @@ async fn commit_fixture_hit(
     let fence = admitted.item_fence.ok_or("Instance fence")?;
     let player = admitted.runtime_actor.ok_or("Instance participant")?;
     let _permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("Herald combat lane")?;
     let now = owner.owner_now();

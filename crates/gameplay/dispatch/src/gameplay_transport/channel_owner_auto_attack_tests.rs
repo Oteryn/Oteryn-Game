@@ -439,6 +439,7 @@ fn quiver_selection_expires_on_level_change_before_the_next_swing() {
         crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
     let content = controller.active().unwrap().native_gameplay().unwrap();
     let item = |slot, id| EquippedItem {
+        wear: None,
         tier: 0,
         slot,
         item_instance_id: [slot; 16],

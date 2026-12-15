@@ -333,7 +333,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let before = owner.observe_quest_log(deps.actor, session, None).await;
     let mut continuity = admitted.continuity.quest_log;
     let (mut journal, _) =
-        QuestLogState::snapshot(&mut continuity, before.clone(), false).map_err(debug)?;
+        QuestLogState::snapshot(&mut continuity, before.clone(), false, false).map_err(debug)?;
     let listed = journal
         .query(&mut continuity, &QuestLogQuery::List, before)
         .ok_or("journal list")?
