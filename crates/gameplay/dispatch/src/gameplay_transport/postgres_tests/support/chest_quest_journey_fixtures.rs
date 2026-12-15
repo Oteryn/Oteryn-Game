@@ -507,7 +507,7 @@ async fn clear_defenders(
             .await,
         "capture the admitted hunter's current party presence"
     );
-    // Save healing for the lower half of the hunter’s health pool.
+    // Keep a quarter of the hunter’s health in reserve for the final defender.
     let heal_at_missing = {
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
@@ -516,7 +516,8 @@ async fn clear_defenders(
             .ok_or("hunter state")?
             .character_facts()
             .max_health
-            / 2
+            * 3
+            / 4
     };
     for (index, &(cell, creature)) in hunt.defenders.iter().enumerate() {
         let target = {
