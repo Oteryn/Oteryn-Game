@@ -13,14 +13,15 @@
 //!    this is the player-observable buy-escrow refund path owned by market settlement.
 //! 6. Log out, obtain a fresh admission, walk back to the locker, and re-check My Offers and
 //!    History so the ended offer and refund outcome are shown to be durable.
-//! 7. Having driven the real settlement path, require independent scheduled expiry. The current
-//!    node runs a scheduler, but real offer expiry exceeds the qualification budget.
+//! 7. Leave a second offer uncancelled, let the scheduler expire it while offline, and
+//!    verify the refund through fresh-admission history and the bank resource reply.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::market::{self as wire, MarketReply, MarketRequest};
 use std::collections::BTreeSet;
 
-const GAP: &str = "step=scheduled-expiry need=uncancelled-offer-reaching-natural-expiry-and-observed-refund source:crates/gameplay/durability/src/durability/market/settlement.rs:236";
+#[path = "market_scheduled_expiry.rs"]
+mod scheduled_expiry;
 
 pub(super) async fn command(
     client: &mut DevClientSession,
@@ -76,7 +77,7 @@ pub(super) async fn bank_balance(clients: &SeamClients<'_>, index: usize) -> Tes
     Ok(u64::try_from(amount)?)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -86,6 +87,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0xe6, 1).await?;
+    character_prep::grant_premium(&client).await?;
+    scheduled_expiry::seed_gold(clients).await?;
     at_market(&mut client, world).await?;
 
     let mut definitions = Vec::new();
@@ -214,7 +217,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
         return Err("E06 step 6: refunded balance changed after fresh admission".into());
     }
     evidence("E06_CHECK step=6 status=PASS durable-ended-offer-and-refunded-balance");
-    Ok(GAP)
+    Box::pin(scheduled_expiry::journey(clients, world, definitions[0])).await
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -223,10 +226,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
             .await;
     match result {
-        Ok(Ok(gap)) => {
-            evidence(&format!("E06_GAP {gap}"));
+        Ok(Ok(())) => {
             evidence(&format!(
-                "e2e_all scenario=E06.full status=FAIL seconds={:.3} evidence=scheduled-expiry-unproven",
+                "e2e_all scenario=E06.full status=PASS seconds={:.3} evidence=scheduled-expiry-and-refund-after-relog",
                 started.elapsed().as_secs_f64()
             ));
         }

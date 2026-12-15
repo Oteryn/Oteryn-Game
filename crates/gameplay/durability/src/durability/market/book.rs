@@ -41,7 +41,7 @@ pub struct EscrowEntry {
 impl LockedBook<'_, '_> {
     async fn now(&mut self) -> Result<i64> {
         Ok(sqlx::query_scalar(
-            "SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint",
+            "SELECT public.game_market_now_us()",
         )
         .fetch_one(&mut **self.tx)
         .await?)

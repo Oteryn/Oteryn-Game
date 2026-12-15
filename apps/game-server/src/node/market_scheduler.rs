@@ -11,6 +11,8 @@ use crate::foundation::WorldId;
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
 
+pub(crate) const POLL_INTERVAL: Duration = Duration::from_secs(60);
+
 pub(super) async fn run(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -20,11 +22,7 @@ pub(super) async fn run(
 ) {
     workers::started(Worker::Market);
     loop {
-        let mut pass = pass(
-            Worker::Market,
-            "market_world_pass",
-            Some(Duration::from_secs(60)),
-        );
+        let mut pass = pass(Worker::Market, "market_world_pass", Some(POLL_INTERVAL));
         let mut advanced = 0_u64;
         let mut failed = false;
         for _ in 0..100 {
@@ -47,12 +45,9 @@ pub(super) async fn run(
         }
         pass.span.field("advanced", advanced);
         pass.finish(!failed);
-        if super::cancellation::first(
-            tokio::time::sleep(Duration::from_secs(60)),
-            stop.cancelled(),
-        )
-        .await
-        .is_none()
+        if super::cancellation::first(tokio::time::sleep(POLL_INTERVAL), stop.cancelled())
+            .await
+            .is_none()
         {
             return;
         }
