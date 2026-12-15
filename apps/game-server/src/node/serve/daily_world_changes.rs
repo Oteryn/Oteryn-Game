@@ -630,7 +630,11 @@ pub(crate) mod tests {
         ))
         .expect("layers");
         let mut appearances: BTreeSet<u16> = (12059..=12065).chain([432, 486]).collect();
-        let grounds: BTreeSet<u16> = (12059..=12065).chain([408, 432, 464, 486, 494]).collect();
+        let mut grounds: BTreeSet<u16> = (12059..=12065).chain([408, 432, 464, 486, 494]).collect();
+        let variant_ground = [231, 352, 4402, 4515, 9524, 9527, 9529];
+        appearances.extend(variant_ground);
+        appearances.extend([3682, 7958]);
+        grounds.extend(variant_ground);
         for layer in layers["layers"].as_array().expect("layer array") {
             if !layer["key"]
                 .as_str()
@@ -650,7 +654,9 @@ pub(crate) mod tests {
         // resolve their references from the active Item catalogue, not a test-only palette.
         let palette: Vec<_> = appearances
             .into_iter()
-            .filter(|id| grounds.contains(id) && !(12059..=12063).contains(id))
+            .filter(|id| {
+                matches!(id, 3682 | 7958) || (grounds.contains(id) && !(12059..=12063).contains(id))
+            })
             .map(|id| PaletteEntry {
                 family: Family::Item,
                 id: u32::from(id),
@@ -670,6 +676,9 @@ pub(crate) mod tests {
             (33305, 33305, 31847, 31847, -9, 12065),
             (33370, 33370, 31847, 31847, -9, 12065),
             (33306, 33306, 31847, 31847, -8, 12065),
+            (32414, 32414, 31699, 31699, -7, 4515),
+            // Bibby retains the base tile at his authored home.
+            (32622, 32622, 31826, 31826, -7, 432),
         ] {
             let index = palette
                 .iter()
@@ -701,6 +710,21 @@ pub(crate) mod tests {
                 }
             }
         }
+        // Chip's clearing starts with a standing fir on grass.
+        let tree = sectors
+            .get_mut(&(-7, 31699 / 32, 32414 / 32))
+            .and_then(|sector| {
+                sector
+                    .tiles
+                    .iter_mut()
+                    .find(|tile| (tile.x, tile.y) == (32414, 31699))
+            })
+            .expect("lumberjack tile");
+        tree.items.push(Item {
+            palette: palette.iter().position(|p| p.id == 3682).expect("fir") as u32,
+            depth: 0,
+            attrs: Attrs::default(),
+        });
         for (x, y, z) in oteryn_gameplay_world_change::daily::THAWING_ICE_FLOWERS {
             let floor = -z;
             let index = palette.iter().position(|p| p.id == 432).expect("ground") as u32;
@@ -747,7 +771,7 @@ pub(crate) mod tests {
                 min_y: 31000,
                 max_x: 34000,
                 max_y: 33000,
-                floors: (-9..=-1).collect(),
+                floors: (-15..=-1).collect(),
             },
             palette,
             draft_areas: Vec::new(),
@@ -792,7 +816,15 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn boot_physical(changes: &DailyWorldChanges) -> crate::map::boot::BundleWorld {
-        prepare_map(physical_bundle(), world(), changes)
+        let bundle = physical_bundle();
+        let bundle = if changes.recipes.installed() {
+            bundle
+                .compose_epoch_admitted_layers(changes.reset_epoch, &[], &[])
+                .expect("variant epoch")
+        } else {
+            bundle
+        };
+        prepare_map(bundle, world(), changes)
             .expect("daily projection")
             .boot(
                 world(),

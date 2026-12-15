@@ -36,15 +36,21 @@ fn roster<'a>(map: &'a BundleWorld, key: &str) -> Vec<&'a str> {
 
 #[test]
 fn daily_variant_reset_rotates_jungle_camp() -> TestResult {
-    let enabled = ["jungle_camp"];
-    let first = boot_physical(&day(41, &enabled, &["chakoya_iceberg", "spider_nest"])?);
+    // Camp rotation changes the roster. Lumberjack independently changes Chip's clearing.
+    let mut first_day = day(41, &["jungle_camp"], &["chakoya_iceberg", "spider_nest"])?;
+    first_day.lumberjack = true;
+    let first = boot_physical(&first_day);
     let rotated = boot_physical(&day(42, &["jungle_camp"], &["jungle_camp", "chakoya_iceberg", "spider_nest"])?);
     assert_eq!(roster(&first, "jungle_camp"), ["oteryn:creature.hunter"; 2]);
     assert_eq!(
         roster(&rotated, "jungle_camp"),
         ["oteryn:creature.dworc_fleshhunter", "oteryn:creature.dworc_venomsniper"]
     );
-    assert_ne!(appearances(&first, 32417, 31695, -7), appearances(&rotated, 32417, 31695, -7));
+    let felled = appearances(&first, 32414, 31699, -7);
+    let standing = appearances(&rotated, 32414, 31699, -7);
+    assert_ne!(felled, standing);
+    assert_eq!(felled, [4515, 7958]);
+    assert_eq!(standing, [4515, 3682]);
     Ok(())
 }
 

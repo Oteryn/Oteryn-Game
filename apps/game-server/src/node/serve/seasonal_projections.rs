@@ -147,13 +147,7 @@ fn seasonal_occurrences_place_casper_once_and_leave_offseason_channels_empty() -
         let mut spawns = TimedNpcSpawns::from_boot(Some(&boot)).with_seasonal(
             Some(&boot),
             &keys,
-            |tile| {
-                tile == TilePos {
-                    x: 33261,
-                    y: 32363,
-                    floor: -7,
-                }
-            },
+            |tile| tile == position,
             None,
         );
         for _ in 0..2 {
