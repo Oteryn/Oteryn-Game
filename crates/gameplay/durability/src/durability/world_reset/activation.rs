@@ -18,10 +18,23 @@ impl DurabilityRoot {
         source: &QualifiedNativeEntryRoom,
         target: &QualifiedNativeEntryRoom,
     ) -> std::result::Result<Option<u64>, DecayRetireError> {
-        content_preflight::check(self, *reset, source, target).await?;
+        self.finish_world_reset_for_map(authority, node, reset, source, target, None).await
+    }
+
+    /// Complete a reset on a bundle whose map revision and digest were checked at boot.
+    pub async fn finish_world_reset_for_map(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        reset: &RetiringWorldReset,
+        source: &QualifiedNativeEntryRoom,
+        target: &QualifiedNativeEntryRoom,
+        bundle: Option<(&str, [u8; 32])>,
+    ) -> std::result::Result<Option<u64>, DecayRetireError> {
+        let map = content_preflight::check(self, *reset, source, bundle, target).await?;
         // Reconcile a completed commit first; historical evidence grants no
         // current authority. Empty resets can finish in this same transaction.
-        if let Some(epoch) = activate(self, node, *reset, target).await? {
+        if let Some(epoch) = activate(self, node, *reset, target, map.clone()).await? {
             return Ok(Some(epoch));
         }
         if !self
@@ -30,7 +43,7 @@ impl DurabilityRoot {
         {
             return Ok(None);
         }
-        Ok(activate(self, node, *reset, target).await?)
+        Ok(activate(self, node, *reset, target, map).await?)
     }
 }
 
@@ -39,16 +52,11 @@ async fn activate(
     node: &NodeIncarnationProof,
     reset: RetiringWorldReset,
     target: &QualifiedNativeEntryRoom,
+    map: String,
 ) -> Result<Option<u64>> {
     let world_changes = crate::durability::world_event::prepare_catalogue()?;
     let owner = root.clone();
     let node = node.clone();
-    let map = target
-        .movement_cells()
-        .scope()
-        .map_revision
-        .as_str()
-        .to_owned();
     let server = target.compiled().server_digest();
     let client = target.compiled().client_digest();
     let frame = target.frame_binding().digest();

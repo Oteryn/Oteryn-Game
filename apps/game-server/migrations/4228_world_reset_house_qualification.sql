@@ -49,6 +49,8 @@ DECLARE
  definition TEXT;
  old_guard TEXT;
  new_guard TEXT;
+ old_target CONSTANT TEXT := 'IF p_target IS DISTINCT FROM p_server OR p_revision IS NULL';
+ new_target CONSTANT TEXT := 'IF (p_target IS DISTINCT FROM p_server AND (p_house_tiles = ''[]''::jsonb OR p_target IS DISTINCT FROM e.target_digest)) OR p_revision IS NULL';
  old_lock CONSTANT TEXT := 'LOCK TABLE game_item_house_interior_locations IN SHARE MODE;';
  new_lock CONSTANT TEXT := 'LOCK TABLE game_house_properties,game_house_ownership,game_house_tiles,game_item_house_interior_locations IN SHARE MODE;';
 BEGIN
@@ -64,8 +66,8 @@ BEGIN
    old_guard := $guard$IF p_house_tiles IS DISTINCT FROM '[]'::jsonb OR EXISTS(SELECT 1 FROM game_item_house_interior_locations WHERE world_id=p_world)
   OR EXISTS(SELECT 1 FROM game_house_ownership WHERE world_id=p_world) THEN$guard$;
    new_guard := $guard$IF NOT game_world_reset_house_qualified(p_world,p_house_tiles)
-  OR (p_house_tiles<>'[]'::jsonb AND (e.map_revision,e.server_digest,e.client_digest,e.frame_digest)
-      IS DISTINCT FROM (p_map,p_server,p_client,p_frame)) THEN$guard$;
+  OR (p_house_tiles<>'[]'::jsonb AND (e.target_digest,e.map_revision,e.server_digest,e.client_digest,e.frame_digest)
+      IS DISTINCT FROM (p_target,p_map,p_server,p_client,p_frame)) THEN$guard$;
   ELSE
    old_guard := $guard$IF j.target_house_tiles<>'[]'::jsonb OR EXISTS(SELECT 1 FROM game_item_house_interior_locations WHERE world_id=p_world)
   OR EXISTS(SELECT 1 FROM game_house_ownership WHERE world_id=p_world) THEN$guard$;
@@ -73,12 +75,16 @@ BEGIN
   OR (j.target_house_tiles<>'[]'::jsonb AND NOT EXISTS(
       SELECT 1 FROM game_world_reset_epochs predecessor
        WHERE predecessor.world_id=p_world AND predecessor.reset_epoch=p_epoch
-       AND (predecessor.map_revision,predecessor.server_digest,predecessor.client_digest,predecessor.frame_digest)
-       =(p_map,p_server,p_client,p_frame))) THEN$guard$;
+       AND (predecessor.target_digest,predecessor.map_revision,predecessor.server_digest,predecessor.client_digest,predecessor.frame_digest)
+       =(p_target,p_map,p_server,p_client,p_frame))) THEN$guard$;
   END IF;
   IF strpos(definition,new_guard)>0 AND strpos(definition,new_lock)>0 THEN CONTINUE; END IF;
   IF strpos(definition,old_guard)=0 OR strpos(definition,old_lock)=0 THEN
    RAISE EXCEPTION 'unexpected World reset House guard in %',procedure;
+  END IF;
+  IF procedure='game_world_reset_publish(uuid,numeric,bytea,text,bytea,bytea,bytea,jsonb,numeric)'::regprocedure THEN
+   IF strpos(definition,old_target)=0 THEN RAISE EXCEPTION 'unexpected World reset target guard in %',procedure; END IF;
+   definition := replace(definition,old_target,new_target);
   END IF;
   EXECUTE replace(replace(definition,old_guard,new_guard),old_lock,new_lock);
  END LOOP;

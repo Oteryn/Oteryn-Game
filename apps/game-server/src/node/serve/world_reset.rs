@@ -125,25 +125,28 @@ pub(super) async fn recover_retiring(
             .or_else(|| source_manifest.clone());
         let source = qualify_room(material.world, source_manifest.as_deref())?;
         let target = qualify_room(material.world, target_manifest.as_deref())?;
-        if material.config.world_bundle.is_some() {
-            // The entry room cannot prove House absence for a bundle World.
-            let qualification = with_retries(
-                root,
-                (Step::ResetRecord, BootErrorKind::ReadinessFailed),
-                material.config.boot_pass_deadline(),
-                boot_step_retryable,
-                root_busy,
-                || root.preflight_world_reset_content(&reset, &source, &target),
-            )
-            .await;
-            require_bundle_house_qualification(qualification.ok()).map_err(BootError::Readiness)?;
-        }
+        // The bundle gate has already verified both pins against the loaded bytes.
+        let bundle = material
+            .config
+            .world_bundle
+            .as_ref()
+            .map(|bundle| {
+                let digest = bundle
+                    .digest_bytes()
+                    .ok_or(BootError::Readiness("World reset bundle digest"))?;
+                let map = crate::map::overlay::internal_map_revision(
+                    &material.config.readiness.map_revision,
+                );
+                Ok::<_, BootError>((map, digest))
+            })
+            .transpose()?;
+        let bundle = bundle.as_ref().map(|(map, digest)| (map.as_str(), *digest));
         let started = std::time::Instant::now();
         let wait_until = tokio::time::Instant::now()
             + Duration::from_millis(material.config.scope.assignment_wait_ms);
         loop {
             match root
-                .finish_world_reset(authority, node, &reset, &source, &target)
+                .finish_world_reset_for_map(authority, node, &reset, &source, &target, bundle)
                 .await
             {
                 Ok(Some(epoch)) => {
@@ -173,15 +176,6 @@ pub(super) async fn recover_retiring(
         .await
         .map_err(|_| BootError::Readiness("World reset active epoch"))?
         .unwrap_or(0))
-}
-
-const fn require_bundle_house_qualification(
-    qualified_houses: Option<bool>,
-) -> Result<(), &'static str> {
-    match qualified_houses {
-        Some(true) => Ok(()),
-        None | Some(false) => Err("World reset House qualification"),
-    }
 }
 
 fn qualify_room(

@@ -10,7 +10,7 @@ use crate::item_transfer_postgres_cases::{
 use oteryn_gameplay_content::content::qualify_native_entry_room;
 use serde_json::{Value, json};
 
-const PUBLISH: &str = "SELECT game_world_reset_publish(world_id,reset_epoch,server_digest,map_revision,server_digest,client_digest,frame_digest,$2,calendar_revision)
+const PUBLISH: &str = "SELECT game_world_reset_publish(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,$2,calendar_revision)
     FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=0";
 const ACTIVATE: &str = "SELECT game_world_reset_activate(world_id,reset_epoch,retirement_binding,target_digest,target_map_revision,
     target_server_digest,target_client_digest,target_frame_digest,encode($2,'hex')::uuid,$3::text::numeric)
@@ -23,7 +23,11 @@ fn world_reset_qualified_house_publication_and_activation_preserve_custody() -> 
         return Ok(());
     };
     run(admin, "reset_house_custody", async |harness| {
-        let tiles = seed(harness).await?;
+        let pin: Value = serde_json::from_str(include_str!(
+            "../../../../../content/world/pins/oteryn.json"
+        ))?;
+        let digest = pin["digest"].as_str().ok_or("World bundle pin digest")?;
+        let tiles = seed(harness, Some(digest)).await?;
         let before = custody(harness).await?;
         assert!(
             !before["locations"]
@@ -46,9 +50,11 @@ fn world_reset_qualified_house_publication_and_activation_preserve_custody() -> 
         assert_eq!(activate(harness).await?.as_deref(), Some("NEW_EPOCH"));
         assert_eq!(activate(harness).await?.as_deref(), Some("HISTORICAL"));
         assert_eq!(custody(harness).await?, before);
-        let active: String = sqlx::query_scalar("SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid")
+        let active: (String, String) = sqlx::query_as("SELECT a.reset_epoch::text,encode(e.target_digest,'hex')
+            FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch)
+            WHERE a.world_id=encode($1,'hex')::uuid")
             .bind(id(WORLD).as_slice()).fetch_one(&harness.pool).await?;
-        assert_eq!(active, "1");
+        assert_eq!(active, ("1".into(), digest.into()));
         eprintln!(
             "World reset PostgreSQL verified publication, activation, replay and House custody"
         );
@@ -62,7 +68,7 @@ fn world_reset_refuses_malformed_or_unqualified_house_metadata() -> TestResult {
         return Ok(());
     };
     run(admin, "reset_house_refusal", async |harness| {
-        let tiles = seed(harness).await?;
+        let tiles = seed(harness, None).await?;
         let first = tiles.get(0).ok_or("fixture House tile")?;
         let stale_position = json!([{
             "house_key": first["house_key"], "spatial_position": "ff"
@@ -121,7 +127,7 @@ fn run(
     Ok(())
 }
 
-async fn seed(harness: &Harness) -> TestResult<Value> {
+async fn seed(harness: &Harness, bundle_digest: Option<&str>) -> TestResult<Value> {
     placed_podiums(harness).await?;
     let world = id(WORLD);
     let channel = id(CHANNEL);
@@ -134,10 +140,14 @@ async fn seed(harness: &Harness) -> TestResult<Value> {
         .bind(world.as_slice()).bind(channel.as_slice())
         .bind(room.compiled().server_digest().as_slice()).bind(room.compiled().client_digest().as_slice())
         .bind(room.frame_binding().digest().as_slice()).execute(&mut *tx).await?;
-    let initialized: bool = sqlx::query_scalar("SELECT game_world_reset_initialize(world_id,server_artifact_digest,$3,
+    let map = bundle_digest.map_or_else(
+        || room.movement_cells().scope().map_revision.as_str().to_owned(),
+        |digest| format!("sha256:{digest}"),
+    );
+    let initialized: bool = sqlx::query_scalar("SELECT game_world_reset_initialize(world_id,coalesce(decode($4,'hex'),server_artifact_digest),$3,
                  server_artifact_digest,client_artifact_digest,frame_binding_digest,'TIBIA_SERVER_SAVE_BERLIN_06',1)
                  FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND activation_sequence=1")
-        .bind(world.as_slice()).bind(channel.as_slice()).bind(room.movement_cells().scope().map_revision.as_str())
+        .bind(world.as_slice()).bind(channel.as_slice()).bind(&map).bind(bundle_digest)
         .fetch_one(&mut *tx).await?;
     assert!(initialized);
     tx.commit().await?;
