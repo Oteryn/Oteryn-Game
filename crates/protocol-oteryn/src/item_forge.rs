@@ -36,6 +36,8 @@ pub enum RefusalReason {
     MaximumDustLimit = 20,
     DustLimitChanged = 21,
     Uncertain = 22,
+    Cooldown = 23,
+    CapacityExhausted = 24,
 }
 
 impl RefusalReason {
@@ -73,6 +75,8 @@ impl RefusalReason {
             20 => Self::MaximumDustLimit,
             21 => Self::DustLimitChanged,
             22 => Self::Uncertain,
+            23 => Self::Cooldown,
+            24 => Self::CapacityExhausted,
             _ => return None,
         })
     }
@@ -235,15 +239,17 @@ mod tests {
             RefusalReason::MaximumDustLimit,
             RefusalReason::DustLimitChanged,
             RefusalReason::Uncertain,
+            RefusalReason::Cooldown,
+            RefusalReason::CapacityExhausted,
         ];
-        for (code, reason) in (1..=22).zip(reasons) {
+        for (code, reason) in (1..=24).zip(reasons) {
             assert_eq!(reason.encode(), [0xf6, code]);
             assert_eq!(RefusalReason::decode(&reason.encode()), Some(reason));
         }
         assert_eq!(RefusalReason::decode(&[]), None);
         assert_eq!(RefusalReason::decode(&[0, 1]), None);
         assert_eq!(RefusalReason::decode(&[REFUSAL_PREFIX, 1, 0]), None);
-        assert_eq!(RefusalReason::decode(&[REFUSAL_PREFIX, 23]), None);
+        assert_eq!(RefusalReason::decode(&[REFUSAL_PREFIX, 25]), None);
     }
 
     #[test]
