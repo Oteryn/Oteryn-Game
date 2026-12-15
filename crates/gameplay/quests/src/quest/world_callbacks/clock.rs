@@ -18,7 +18,18 @@ impl Callback {
                             && tail.as_bytes()[0].is_ascii_digit()
                             && tail.as_bytes()[0] <= b'7'
                     })
-                || self.is_tattered_feather_step())
+                || self.is_tattered_feather_step()
+                || (self.quest == "oteryn:quest.what_a_foolish_quest"
+                    && self
+                        .key
+                        .starts_with("oteryn:quest-callback/what-a-foolish/confiscate-pies-")
+                    && self.selector.native.is_some()
+                    && self.item_on_target.as_ref().is_some_and(|item| {
+                        item.on_step && item.item == "oteryn:item.tibia.i119" && item.count == 1
+                    })
+                    && self.effects.item_reward.as_ref().is_some_and(|reward| {
+                        reward.item == "oteryn:item.tibia.i3135" && reward.count == 1
+                    })))
     }
 
     fn is_tattered_feather_step(&self) -> bool {

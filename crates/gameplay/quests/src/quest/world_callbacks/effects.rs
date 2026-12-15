@@ -3163,3 +3163,42 @@ mod encounter_deployment_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[test]
+fn foolish_guards_confiscate_only_a_carried_pie_box() -> Result<(), String> {
+    let callbacks = super::load()?;
+    for x in 33190..=33192 {
+        let key = format!("oteryn:quest-callback/what-a-foolish/confiscate-pies-{x}");
+        let guard = callbacks
+            .iter()
+            .find(|c| c.key == key)
+            .ok_or("missing pie guard")?;
+        assert!(guard.has_fenced_step_reward());
+        assert_eq!(
+            guard
+                .selector
+                .native
+                .as_ref()
+                .ok_or("guard tile")?
+                .position
+                .x,
+            x
+        );
+        assert_eq!(
+            guard.item_on_target.as_ref().ok_or("pie box")?.item,
+            "oteryn:item.tibia.i119"
+        );
+        assert_eq!(
+            guard.effects.item_reward.as_ref().ok_or("empty box")?.item,
+            "oteryn:item.tibia.i3135"
+        );
+        assert!(
+            guard
+                .storage
+                .iter()
+                .any(|s| s.track.ends_with("/pie_box_timer") && s.minimum == 1 && s.set == 0)
+        );
+    }
+    Ok(())
+}
