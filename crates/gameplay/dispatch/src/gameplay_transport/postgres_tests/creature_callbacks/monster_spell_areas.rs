@@ -223,10 +223,7 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
         None
     };
     let caster_x = if heal.is_some() { 0 } else { 1 };
-    let mut placements = vec![(caster_x, caster)];
-    if heal.is_some() {
-        placements.extend([(1, RECIPIENT), (5, RECIPIENT)]);
-    }
+    let placements = [(caster_x, caster)];
     let spawns = placements
         .into_iter()
         .map(|(x, key)| {
@@ -246,17 +243,16 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
             .realized,
         count
     );
+    // Use masterless opponents without respawn points. Forge promotion on a
+    // population tick would refill a wounded wild spawn independently of the cast.
     let mut recipients = std::collections::BTreeMap::new();
-    for entry in runtime.visible_entities().creatures {
-        if runtime.matches_live_creature_identity(entry.actor, RECIPIENT.as_bytes()) {
-            let at = runtime
-                .read_actor_position(entry.actor)
-                .map_err(debug)?
-                .position();
-            runtime
-                .set_test_creature_health(entry.actor, 1)
-                .map_err(debug)?;
-            recipients.insert(at.x, entry.actor);
+    if heal.is_some() {
+        for x in [1, 5] {
+            let actor = runtime.spawn_arena_opponent(
+                RECIPIENT, MovementLocalPosition { x, y, floor: 7 }, |_, _| Some(true),
+            ).map_err(debug)?;
+            runtime.set_test_creature_health(actor, 1).map_err(debug)?;
+            recipients.insert(x, actor);
         }
     }
     deps.runtime = tokio::sync::Mutex::new(runtime);

@@ -224,8 +224,14 @@ async fn seed(
     window: (i64, i64),
 ) -> TestResult {
     let world = owner.world_id.as_bytes().as_slice();
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
-        .bind(world).bind(digest.as_slice()).execute(&h.pool).await?;
+    let content = owner.runtime.lock().await.content_pin().clone();
+    let revision = crate::map::overlay::map_revision(owner.bundle_map().ok_or("source map")?.overlay.base());
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
+        .bind(world).bind(digest.as_slice()).bind(revision)
+        .bind(content.server_artifact_digest().as_slice())
+        .bind(content.client_artifact_digest().as_slice())
+        .bind(content.frame_binding_digest().as_slice())
+        .execute(&h.pool).await?;
     sqlx::query("UPDATE game_world_reset_active SET reset_epoch=1 WHERE world_id=encode($1,'hex')::uuid")
         .bind(world)
         .execute(&h.pool)
