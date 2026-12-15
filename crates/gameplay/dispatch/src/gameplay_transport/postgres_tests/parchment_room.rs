@@ -217,7 +217,9 @@ async fn exercise_parchment(
     );
     assert!(matches!(
         owner.committed_loop_move(deps.actor, command).await,
-        super::super::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
+        crate::gameplay_transport::ReceiptOutcome::Committed(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
+        )
     ));
     assert_eq!(
         owner
