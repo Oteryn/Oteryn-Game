@@ -648,7 +648,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|source| {
                 let to = destination(runtime, cells, actor, session, origin, direction, blocking)
                     .ok()?;
-                bundle_environment_contact(cells, runtime, source, to)
+                bundle_environment_contact(cells, runtime, source, to).or_else(|| {
+                    crate::gameplay_transport::quest_callbacks::atrad::contact(self, to)
+                })
             });
         let result = states.step_with_non_player_field_contact(
             runtime,
@@ -919,6 +921,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             match validation {
                 Ok((contact, player)) => {
+                    let contact = contact.or_else(|| if player.is_none() { crate::gameplay_transport::quest_callbacks::atrad::contact(owner,destination) } else {None});
                     let entry = if let Some(contact) = player {
                         let damage_room = owner.rooms().gate_periodic_damage()
                             .ok_or(DurabilityError::Unavailable)?;
