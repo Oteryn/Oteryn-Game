@@ -103,6 +103,7 @@ impl ResultSchemaRevision {
         if Self::from_envelope(&body)? != Self::V1 {
             return Err("expected a v1 receipt".into());
         }
+        self.validate_payload(&body)?;
         let code = body
             .pointer("/error/code")
             .cloned()
@@ -126,18 +127,79 @@ impl ResultSchemaRevision {
     }
 
     /// Verify the exact wire frame before deserializing the closed envelope.
-    pub fn decode(self, mut body: Value, key: &VerifyingKey) -> Result<Response, WireError> {
-        if Self::from_envelope(&body)? != self {
-            return Err("unexpected ADM result schema revision".into());
-        }
+    pub fn decode(self, body: Value, key: &VerifyingKey) -> Result<Response, WireError> {
         let signature = body["signature"]
             .as_str()
             .ok_or("missing result signature")?;
         verify_signature(&body, signature, key)?;
+        self.parse_retained(body)
+    }
+
+    /// Decode trusted journal storage after the caller has established its
+    /// provenance. The returned signature still covers the original frame.
+    pub fn parse_retained(self, mut body: Value) -> Result<Response, WireError> {
+        if Self::from_envelope(&body)? != self {
+            return Err("unexpected ADM result schema revision".into());
+        }
+        self.validate_payload(&body)?;
         body.as_object_mut()
             .ok_or("result must be an object")?
             .remove(Self::FIELD);
         Ok(serde_json::from_value(body)?)
+    }
+
+    fn validate_payload(self, body: &Value) -> Result<(), WireError> {
+        let staff = body["result"].get("staff_result").is_some();
+        let account_pending = body["progress"]["text"] == PLATFORM_ACCOUNT_ENFORCEMENT;
+        if self == Self::V1 && (staff || account_pending) {
+            return Err("staff results require ADM result revision 2".into());
+        }
+        if account_pending
+            && (body["status"] != "in_progress"
+                || !is_platform_account_pending(body)
+                || !body["result"].is_null()
+                || !body["error"].is_null()
+                || !body["dry_run_preview"].is_null()
+                || !body["completed_at"].is_null()
+                || !body["game_ledger_id"].is_string())
+        {
+            return Err("invalid pending Platform account receipt".into());
+        }
+        if staff
+            && (body["status"] != "succeeded"
+                || !body["error"].is_null()
+                || !body["dry_run_preview"].is_null()
+                || !body["completed_at"].is_string())
+        {
+            return Err("invalid completed staff receipt".into());
+        }
+        Ok(())
+    }
+}
+
+/// A closed revision 2 result nested unchanged in the effect ledger proof.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "Value", into = "Value")]
+pub struct RevisionTwoReceipt(Value);
+
+impl RevisionTwoReceipt {
+    pub fn response(&self) -> Result<Response, WireError> {
+        ResultSchemaRevision::V2.parse_retained(self.0.clone())
+    }
+}
+
+impl TryFrom<Value> for RevisionTwoReceipt {
+    type Error = WireError;
+
+    fn try_from(body: Value) -> Result<Self, Self::Error> {
+        ResultSchemaRevision::V2.parse_retained(body.clone())?;
+        Ok(Self(body))
+    }
+}
+
+impl From<RevisionTwoReceipt> for Value {
+    fn from(receipt: RevisionTwoReceipt) -> Self {
+        receipt.0
     }
 }
 
@@ -145,6 +207,7 @@ impl ResultSchemaRevision {
 pub enum PendingAccountResult {
     Accepted,
     InProgress(Progress),
+    PlatformAccountEnforcement,
 }
 
 impl PendingAccountResult {
@@ -167,6 +230,23 @@ impl PendingAccountResult {
             return Err("expected an account command".into());
         }
         let (status, progress) = match self {
+            Self::PlatformAccountEnforcement
+                if request.target.character_id.is_none()
+                    && is_platform_account_operation(request)
+                    && game_ledger_id.is_some() =>
+            {
+                (
+                    Status::InProgress,
+                    Some(Progress {
+                        step: 1,
+                        of: 2,
+                        text: PLATFORM_ACCOUNT_ENFORCEMENT.into(),
+                    }),
+                )
+            }
+            Self::PlatformAccountEnforcement => {
+                return Err("expected a recorded account enforcement request".into());
+            }
             Self::Accepted => (Status::Accepted, None),
             Self::InProgress(progress) if progress.of > 0 && progress.step <= progress.of => {
                 (Status::InProgress, Some(progress))
@@ -192,4 +272,27 @@ impl PendingAccountResult {
         response.signature = sign(&response, key)?;
         Ok(response)
     }
+}
+
+/// The closed v2 pending code carried in the existing progress fields.
+pub const PLATFORM_ACCOUNT_ENFORCEMENT: &str = "Platform account enforcement applies";
+
+pub fn is_platform_account_pending(body: &Value) -> bool {
+    body["progress"]["text"] == PLATFORM_ACCOUNT_ENFORCEMENT
+        && body["progress"]["step"] == 1
+        && body["progress"]["of"] == 2
+}
+
+/// The ADM-01 aliases that used to own account restrictions in Game.
+pub fn is_legacy_account_enforcement(request: &Request) -> bool {
+    match request.operation.as_str() {
+        "sanction.ban.account" => true,
+        "sanction.revoke" => request.params["profile"] == "ban_account",
+        _ => false,
+    }
+}
+
+pub fn is_platform_account_operation(request: &Request) -> bool {
+    matches!(request.operation.as_str(), "staff.ban" | "staff.unban")
+        || is_legacy_account_enforcement(request)
 }

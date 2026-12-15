@@ -26,6 +26,8 @@ pub(crate) mod http_fixture;
 mod adm_g18_migrations;
 mod incident;
 
+mod staff;
+
 pub const PREFIX: &str = "/internal/v1/admin-control";
 const RESULT_RETRY_CAPACITY: usize = 32;
 
@@ -296,6 +298,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         {
             operations.insert(Operation::DbMigrationsApply.name().into());
         }
+        operations.retain(|name| {
+            !staff::needs_revision_two(name)
+                || (self.config.negotiate_wire_versions
+                    && self.config.environment_trust.is_some()
+                    && self.policy.operations.contains_key(name))
+        });
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
@@ -673,6 +681,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if !retain {
             return Ok(response);
         }
+        if self.config.negotiate_wire_versions
+            && is_legacy_account_enforcement(r)
+            && (self.result_schema_revision()? != ResultSchemaRevision::V2
+                || self.config.environment_trust.is_none())
+        {
+            return Err(E::AdmPreconditionFailed.into());
+        }
         if r.kind == Kind::Query {
             self.journal(r, &replay_digest, deadline).await?;
         }
@@ -690,6 +705,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)
                 .map_err(FinishError::NotIssued)?;
             let commit = crate::store::CommandCommit {
+                negotiated: self.config.negotiate_wire_versions,
                 request: r,
                 replay_digest: &params_digest,
                 response: &response,
@@ -1021,6 +1037,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     fn legacy_pair(pair: &OperationVersion) -> bool {
+        if staff::needs_revision_two(&pair.operation) {
+            return false;
+        }
         match Operation::parse(&pair.operation) {
             Some(Operation::AdminLedgerQuery | Operation::PlayerInventoryGet) => pair.version == 1,
             Some(
@@ -1041,6 +1060,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             && version == 2
             && self.result_schema_revision()? != ResultSchemaRevision::V2
         {
+            return Err(E::AdmUnknownOperation);
+        }
+        if op.is_staff_write() && self.result_schema_revision()? != ResultSchemaRevision::V2 {
             return Err(E::AdmUnknownOperation);
         }
         match &self.negotiated {
@@ -1196,6 +1218,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             None => serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
         };
         let revision = self.result_schema_revision()?;
+        if ResultSchemaRevision::from_envelope(&body).map_err(|_| E::AdmInvalidParams)?
+            == ResultSchemaRevision::V2
+        {
+            revision
+                .decode(body.clone(), &self.signing_key.verifying_key())
+                .map_err(|_| E::AdmInvalidParams)?;
+            return Ok(body);
+        }
         if close_read_body(op, &mut body) {
             if self.config.environment_trust.is_some() || revision == ResultSchemaRevision::V2 {
                 return Err(E::AdmInvalidParams);
@@ -1227,10 +1257,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         trust.contains(self.clock.now())
             && body["agent_id"] == self.config.agent_id
             && delivery_ids_match(request, body)
-            && body["completed_at"]
-                .as_str()
-                .and_then(crate::policy::timestamp)
-                .is_some_and(|completed| trust.contains(completed))
+            && staff::receipt_time(request, revision, body).is_some_and(|time| trust.contains(time))
             && body["signature"]
                 .as_str()
                 .is_some_and(|sig| verify_signature(body, sig, &trust.public_key).is_ok())
@@ -1563,6 +1590,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         match (proof.status, &proof.receipt) {
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Agent(receipt))) => {
                 Ok((**receipt).clone())
+            }
+            (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::RevisionTwo(receipt))) => {
+                receipt.response().map_err(|_| E::AdmTargetUnavailable)
             }
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Node(receipt))) => {
                 let op = Operation::parse(&request.operation).ok_or(E::AdmUnknownOperation)?;

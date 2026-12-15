@@ -323,8 +323,16 @@ impl FreshAdmissionStore {
             super::admission_journal::commit_pass_transaction(tx, deadline).await?;
             return Ok(FreshAdmissionDurableOutcomeV1::ExistingCommitted(receipt));
         }
-        let service_blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle IN(3,4))")
-            .bind(checked(b.initial_commit())?.character_id().as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+        let initial = checked(b.initial_commit())?;
+        let service_blocked: bool = sqlx::query_scalar(
+            "SELECT game_admin_enforcement_banned($1::uuid,encode($2,'hex')::uuid)
+                 OR EXISTS(SELECT FROM game_character_roots
+                           WHERE character_id=encode($2,'hex')::uuid AND lifecycle IN(3,4))",
+        )
+        .bind(&b.account_id)
+        .bind(initial.character_id().as_bytes().as_slice())
+        .fetch_one(&mut *tx)
+        .await?;
         if service_blocked { return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority); }
         if let Some(revalidate) = revalidate {
             match revalidate(&mut tx).await?.into() {
@@ -340,7 +348,6 @@ impl FreshAdmissionStore {
         if store.receipt_locked(&mut tx, &replay).await?.is_some() {
             return Ok(FreshAdmissionDurableOutcomeV1::RejectedReplayConflict);
         }
-        let initial = checked(b.initial_commit())?;
         let use_state = session_use_state(&mut tx, initial.character_id()).await?;
         if !use_state.complete { return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority); }
         let used: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_durability_session_use_memberships WHERE game_session_id = encode($1,'hex')::uuid)")
@@ -386,9 +393,21 @@ impl FreshAdmissionStore {
         {
             return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority);
         }
-        let minimum: Option<i64> = sqlx::query_scalar("SELECT native_security_generation FROM game_security_revocation_floors WHERE account_id=$1::text::uuid")
-            .bind(&b.account_id).fetch_optional(&mut *tx).await?;
-        if minimum.is_some_and(|minimum| u128::from(b.signed_security_generation) < minimum as u128) {
+        let (minimum, account_ban_at): (Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT (SELECT native_security_generation FROM game_security_revocation_floors WHERE account_id=$1::uuid),
+                    (SELECT effective_at_ms FROM game_security_revocations WHERE account_id=$1::uuid AND cause=3
+                     ORDER BY effective_at_ms DESC LIMIT 1)",
+        )
+        .bind(&b.account_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if minimum.is_some_and(|minimum| u128::from(b.signed_security_generation) < minimum as u128)
+            || account_ban_at.is_some_and(|banned_at| {
+                super::platform_streams::security_revocation::account_ban_covers_grant(
+                    Some(b.credential_times.0), banned_at,
+                )
+            })
+        {
             return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority);
         }
         // All relation protection and conflict/history observations precede L.

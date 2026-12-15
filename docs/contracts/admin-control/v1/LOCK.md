@@ -390,7 +390,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
 | `result.schema.json` | `f1b88d5e3fa1da7e0498d40bc09c2bab0cf9bf696a6a0020ebdef01bc2df3ec4` |
-| `revisions/2/result.schema.json` | `1ca459875f430ab7421168c7fae5817c66375964b6e4ec32bafcfc067717b659` |
+| `revisions/2/result.schema.json` | `d5424ca225a836c14ee806d6221a76caf4eda2d0ae3d9fe237a99f831bb4d68d` |
 | `sanction.ban.account.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
 | `sanction.ban.account.result.schema.json` | `db1ccfd7b14ad506d116c87986f83a1840bb39e8a353ee90bc7729f16e2b8850` |
 | `sanction.ban.character.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |

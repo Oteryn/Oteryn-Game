@@ -78,10 +78,9 @@ fn phase_two_signed_vectors_cover_every_schema_pair() -> Result<(), WireError> {
     let backups = contract_dir().join("fixtures/adm-g7");
     let mut expected_backups = BTreeSet::new();
     let mut expected_files = BTreeSet::new();
-    for op in Operation::ALL
-        .into_iter()
-        .filter(|op| op.phase() == 2 && *op != Operation::CharacterTransferPlacement)
-    {
+    for op in Operation::ALL.into_iter().filter(|op| {
+        op.phase() == 2 && !op.is_staff_write() && *op != Operation::CharacterTransferPlacement
+    }) {
         if op == Operation::AnalyticsQuery {
             for query in ECONOMY_QUERY_IDS {
                 check_vector_pair(&root, op, Some(query), &mut expected_files)?;

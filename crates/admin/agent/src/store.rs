@@ -1,6 +1,6 @@
 use oteryn_admin_contracts::{
     EffectLedgerEvidence, EffectLedgerReceipt, ErrorCode as E, Preview, Request, Response,
-    SignedEffectLedger, Status, Target, digest, signed_bytes,
+    ResultSchemaRevision, SignedEffectLedger, Status, Target, digest, signed_bytes,
 };
 use oteryn_gameplay_durability::admin_effects::{
     Attempt, AttemptError, AuthorityError, EffectLedgerRead, authority_deadline_elapsed,
@@ -14,6 +14,7 @@ mod adm_g18_migrations;
 mod reconcile;
 mod sanctions;
 pub use adm_g18_migrations::MigrationRoute;
+mod staff;
 pub use reconcile::PendingResult;
 #[cfg(test)]
 pub(crate) use sanctions::finish_sanction_projection;
@@ -30,6 +31,7 @@ pub trait NonceStore {
     ) -> impl Future<Output = Result<bool, E>> + Send;
 }
 pub struct CommandCommit<'a> {
+    pub negotiated: bool,
     pub request: &'a Request,
     pub replay_digest: &'a str,
     pub response: &'a Response,
@@ -284,6 +286,13 @@ impl IdempotencyStore for PostgresStore {
         &mut self,
         commit: CommandCommit<'_>,
     ) -> Result<Response, FinishError> {
+        if oteryn_admin_contracts::Operation::parse(&commit.request.operation)
+            .is_some_and(oteryn_admin_contracts::Operation::is_staff_write)
+            || (commit.negotiated
+                && oteryn_admin_contracts::is_legacy_account_enforcement(commit.request))
+        {
+            return finish_prepared(commit.deadline, self.prepare_staff(&commit)).await;
+        }
         finish_prepared(commit.deadline, self.prepare_sanction(&commit)).await
     }
 
@@ -413,10 +422,7 @@ impl IdempotencyStore for PostgresStore {
         row.map(|r| {
             let digest = r.try_get("params_digest").map_err(|_| E::AdmInternal)?;
             let result: serde_json::Value = r.try_get("result").map_err(|_| E::AdmInternal)?;
-            Ok((
-                digest,
-                serde_json::from_value(result).map_err(|_| E::AdmInternal)?,
-            ))
+            Ok((digest, retained_response(result)?))
         })
         .transpose()
     }
@@ -443,9 +449,7 @@ impl IdempotencyStore for PostgresStore {
         if prior != binding || node_command != result.is_none() {
             return Err(E::AdmIdempotencyConflict);
         }
-        result
-            .map(|body| serde_json::from_value(body).map_err(|_| E::AdmInternal))
-            .transpose()
+        result.map(retained_response).transpose()
     }
     async fn trusted_effect_preview(&self, request: &Request) -> Result<Option<String>, E> {
         let Some(digest) = request
@@ -549,6 +553,12 @@ async fn resolve_attempt(
         .await?;
     }
     Ok(StoredEffect::Evidence(proof))
+}
+
+fn retained_response(body: serde_json::Value) -> Result<Response, E> {
+    ResultSchemaRevision::from_envelope(&body)
+        .and_then(|revision| revision.parse_retained(body))
+        .map_err(|_| E::AdmInternal)
 }
 
 async fn finish_prepared(
@@ -798,6 +808,9 @@ enum LedgerEffect<'a> {
     },
     SanctionDecision {
         result: &'a oteryn_admin_contracts::OperationResult,
+    },
+    StaffDecision {
+        effect: &'a oteryn_gameplay_durability::durability::platform_streams::enforcement::staff::StaffEffect,
     },
 }
 
