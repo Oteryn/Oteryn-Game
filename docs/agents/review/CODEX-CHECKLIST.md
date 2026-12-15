@@ -7,7 +7,7 @@ Every item below is a class that Codex has actually flagged on Oteryn PRs (P1/P2
 
 ## Severity rubric (owner decision 2026-11-25)
 
-Every reviewer (Codex sol and astra, Claude review, a person) grades with this
+Every reviewer (Codex, Claude review, a person) grades with this
 table. The grade follows the effect on a real caller, not the size of the code.
 
 | Grade | What it is | Examples |
