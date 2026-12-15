@@ -717,6 +717,7 @@ impl BundleWorld {
             facts: self.map.facts.fresh_for_test(),
             floors: self.map.floors.clone(),
             spell_tiles: Arc::new(self.map.spell_tiles.fork_without_phases()),
+            herald_rune_fields: Default::default(),
         }
         .bind_phase_owner()?;
         Ok(Self {
