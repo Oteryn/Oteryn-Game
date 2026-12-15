@@ -197,7 +197,7 @@ async fn journey(h: &Harness) -> TestResult {
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_premium(id(40), admitted.game_session_id);
     owner.admit_quest_session(&admitted).await;
-    super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 50).await?;
+    // The production context already sets the seeded level 50 character to its XP threshold.
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
