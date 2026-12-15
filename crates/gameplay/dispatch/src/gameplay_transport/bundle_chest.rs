@@ -165,6 +165,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             reset_epoch: self.reset_epoch,
         };
         let (claim, bound) = resolve_reward_chest(&source, target, &report)?;
+        if claim.requires_premium
+            && !self
+                .session_premium_gate(command.game_session_id)
+                .await
+                .premium_current()
+        {
+            return Some(outcome(UseDisposition::Rejected));
+        }
         // The tower's authored final USE owns this same once claim and its progress.
         if claim.key.as_str()
             == oteryn_gameplay_quests::quest::world_callbacks::SERPENTINE_PEARL_CLAIM

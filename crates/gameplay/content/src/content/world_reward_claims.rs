@@ -148,6 +148,7 @@ pub struct RewardContainerItem {
 /// A claim whose native placements are all bound.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServedClaim {
+    pub requires_premium: bool,
     pub key: ProductionKey,
     pub revision: DefinitionRevisionRef,
     pub authority_digest: [u8; 32],
@@ -324,6 +325,7 @@ fn bind_reward_claims_with_aliases(
 }
 
 struct Candidate {
+    requires_premium: bool,
     revision: String,
     placements: Vec<CandidatePlacement>,
 }
@@ -419,7 +421,8 @@ fn candidate(
             || (reconciled && key == "native_contents")
             || (key_variant && KEY_VARIANT_FIELDS.contains(&key.as_str()))
     }) && claim.is_some_and(|claim| {
-        only(claim, &["per", "repeat"])
+        only(claim, &["per", "repeat", "requires_premium"])
+            && claim.get("requires_premium").is_none_or(Value::is_boolean)
             && claim.get("per").and_then(Value::as_str) == Some("character")
             && claim
                 .get("repeat")
@@ -480,6 +483,7 @@ fn candidate(
     }
     Ok(Ok(Candidate {
         revision: revision.to_owned(),
+        requires_premium: whole["claim"]["requires_premium"] == true,
         placements: parsed,
     }))
 }
@@ -1234,6 +1238,7 @@ fn bind_candidate(
             .all(|placement| placement.reason == UnboundReason::NoCrystalUniqueId)
     {
         report.served.push(ServedClaim {
+            requires_premium: candidate.requires_premium,
             key: ProductionKey::new(key)?,
             revision: DefinitionRevisionRef::new(&candidate.revision)?,
             authority_digest,
@@ -1566,6 +1571,18 @@ mod container_tests {
         );
         assert_eq!(power.placements[0].count, 1);
         assert_eq!(power.placements[0].root_charges_remaining, None);
+    }
+
+    #[test]
+    fn premium_is_bound_per_chest_source() -> Result<(), String> {
+        for (key, expected) in [("kv.bananapremium", true), ("kv.powerring1", false)] {
+            let source = authored(key).ok_or("missing source")?;
+            let claim = candidate(source.as_object().ok_or("claim definition")?, &|_| true)
+                .map_err(|error| format!("{error:?}"))?
+                .map_err(|reason| format!("{reason:?}"))?;
+            assert_eq!(claim.requires_premium, expected, "{key}");
+        }
+        Ok(())
     }
 
     #[test]

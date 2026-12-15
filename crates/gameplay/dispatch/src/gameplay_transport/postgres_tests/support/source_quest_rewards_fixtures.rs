@@ -78,12 +78,26 @@ pub(super) fn legacy_world_owned(claim: &str) -> TestResult<bool> {
     Ok(false)
 }
 
+pub(super) fn premium_chest(claim: &str) -> bool {
+    matches!(
+        claim,
+        "oteryn:reward-claim.kv.bananapremium"
+            | "oteryn:reward-claim.kv.honeyflower"
+            | "oteryn:reward-claim.kv.stealhring1"
+            | "oteryn:reward-claim.kv.stealhring2"
+            | "oteryn:reward-claim.kv.trollcave1"
+            | "oteryn:reward-claim.kv.weddingring1"
+            | "oteryn:reward-claim.kv.weddingring2"
+    )
+}
+
 pub(super) async fn reward_premium(
     h: &super::fixture::Harness,
     claim: &str,
 ) -> TestResult<Option<SpellPremiumCoordinator>> {
     if claim != "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_oasis"
         && claim != "oteryn:reward-claim.quest.u7_8.hunter_outfits.elane_crossbow"
+        && !premium_chest(claim)
         && !paradox_reward(claim)
         && !claim.starts_with("oteryn:reward-claim.quest.u7_8.the_shattered_isles.")
         && !claim.starts_with("oteryn:reward-claim.quest.u8_54.the_new_frontier.")

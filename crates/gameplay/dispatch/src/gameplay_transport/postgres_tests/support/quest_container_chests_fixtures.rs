@@ -1054,14 +1054,46 @@ fn scenario_case(
             return cleaned;
         }
         let paradox_reward = super::source_quest_rewards_fixtures::paradox_reward(claim);
-        let paradox_premium = if paradox_reward {
+        let premium_chest = super::source_quest_rewards_fixtures::premium_chest(claim);
+        let early_premium = if paradox_reward || premium_chest {
             super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
         } else {
             None
         };
+        if premium_chest {
+            let free = super::premium_claim_fixtures::free_account(&harness);
+            let mut owner = deps.owner(&harness, &authority);
+            owner.premium_coordinator = Some(&free);
+            owner.active_generation = Some(generation);
+            owner.movement_cells = (&cells).into();
+            owner.quest_catalogue = Some(std::sync::Arc::clone(&embedded_catalogue));
+            owner.admit_progression_session(&mut admitted).await;
+            owner.admit_quest_session(&admitted).await;
+            deps.initialize(&owner).await;
+            owner.admit_premium(id(40), admitted.game_session_id);
+            assert!(
+                !owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
+            let before = super::premium_claim_fixtures::snapshot(&harness).await?;
+            assert_eq!(
+                wire_uses(&owner, admitted, &[1], &target).await?,
+                [UseDisposition::Rejected]
+            );
+            assert_eq!(
+                super::premium_claim_fixtures::snapshot(&harness).await?,
+                before,
+                "{claim}"
+            );
+        }
         {
             let mut owner = deps.owner(&harness, &authority);
-            owner.premium_coordinator = paradox_premium.as_ref();
+            owner.premium_coordinator = early_premium.as_ref();
+            if premium_chest {
+                owner.admit_premium(id(40), admitted.game_session_id);
+            }
             if let Some(shard) = &authored_shard {
                 assert!(
                     owner
@@ -1348,8 +1380,8 @@ fn scenario_case(
                 } else {
                     target.clone()
                 };
-            let premium = if paradox_reward {
-                paradox_premium
+            let premium = if paradox_reward || premium_chest {
+                early_premium
             } else {
                 super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
             };

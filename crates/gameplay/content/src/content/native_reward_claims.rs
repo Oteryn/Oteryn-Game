@@ -63,6 +63,7 @@ pub(super) fn candidate(
     }
     Ok(Ok(Candidate {
         revision: revision.to_owned(),
+        requires_premium: false,
         placements: parsed,
     }))
 }
