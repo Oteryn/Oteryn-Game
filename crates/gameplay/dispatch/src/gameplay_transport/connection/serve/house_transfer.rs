@@ -361,8 +361,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         (FrameReader::default(), Liveness::new(policy), cadence)
     });
-    let mut queue = house_hireling::step::Queue::with_frames(frames)
-        .bound_to(admitted, require_session_binding);
+    let mut queue = house_hireling::step::Queue::with_frames(frames);
     let run = async {
         let mut service_cadence = tokio::time::interval_at(
             tokio::time::Instant::now() + std::time::Duration::from_secs(1),

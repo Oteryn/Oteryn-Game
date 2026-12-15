@@ -11,11 +11,15 @@ impl<S: SessionStream> Session<S> {
         &self,
         command: &ClientCommandValue<'_>,
     ) -> Result<Vec<u8>, FoundationProtocolError> {
-        oteryn_protocol_oteryn::encode_client_command_for_session(
-            self.connection_generation,
-            command,
-            self.join_snapshot.game_session_id.as_bytes(),
-        )
+        if self.activity_scope.is_some() {
+            oteryn_protocol_oteryn::encode_client_command_for_session(
+                self.connection_generation,
+                command,
+                self.join_snapshot.game_session_id.as_bytes(),
+            )
+        } else {
+            encode_client_command(self.connection_generation, command)
+        }
     }
 
     pub fn activity_scope(&self) -> Option<&ActivityScopeSnapshot> {

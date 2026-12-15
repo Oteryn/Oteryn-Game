@@ -674,7 +674,6 @@ where
                 Ok(next) => next,
                 Err(end) => return *end,
             };
-            require_session_binding = true;
             // The House exit is a new destination bootstrap on the same socket.
             join_deadline =
                 Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
@@ -964,7 +963,6 @@ where
                         session.activity_ack.take(),
                     ));
                     admitted = *next;
-                    require_session_binding = true;
                     // The source snapshot consumed its deadline before this House handoff.
                     join_deadline =
                         Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);

@@ -182,11 +182,7 @@ impl WaitingCommands<'_> {
     ) -> Result<bool, ServeEnd> {
         let Some(command) = waiting_command(frame, *self.admitted, self.require_session_binding)
         else {
-            // Discard stale input before it can occupy a held slot.
-            return Ok(matches!(
-                command_session_matches(frame, *self.admitted, self.require_session_binding),
-                Ok(false)
-            ));
+            return Ok(false);
         };
         if command.command_id >= self.commands.next_command_id() {
             return Ok(false);
