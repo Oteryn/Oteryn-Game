@@ -236,17 +236,20 @@ async fn step(
     let actor = admitted.runtime_actor.ok_or("step actor")?;
     let session = admitted.game_session_id;
     next_tick(owner)?;
-    let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
-    let (result, _) = within_operation(deadline, async {
-        // The direct owner call uses Rejected as a placeholder for a parked checkout.
-        AdmissionRetryBudget::for_command(owner.root)
-            .retry_command_guard(async || {
-                owner.root.await_ready().await?;
-                detect_parked_command(owner.paced_step(actor, session, direction))
-                    .await
-                    .map_err(DurabilityError::HolderBusy)
-            })
-            .await
+    let (result, _) = drive_command(async {
+        let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
+        within_operation(deadline, async {
+            // The direct owner call uses Rejected as a placeholder for a parked checkout.
+            AdmissionRetryBudget::for_command(owner.root)
+                .retry_command_guard(async || {
+                    owner.root.await_ready().await?;
+                    detect_parked_command(owner.paced_step(actor, session, direction))
+                        .await
+                        .map_err(DurabilityError::HolderBusy)
+                })
+                .await
+        })
+        .await
     })
     .await??;
     assert_eq!(result.disposition, StepDisposition::Moved, "{direction:?}");
@@ -312,11 +315,40 @@ async fn use_object(
 ) -> TestResult<UseDisposition> {
     next_tick(owner)?;
     let target = target(owner, p, ordinal)?;
-    let payload =
-        oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?;
     let command = admitted.continuity.next_command_id;
-    let body = wire(owner, admitted, command, 2, payload).await?;
-    oteryn_protocol_oteryn::world_object::decode_use_result(&body).map_err(debug)
+    let results = use_targets(owner, admitted, &[(command, &target)]).await?;
+    let [(_, disposition)] = results.as_slice() else {
+        return Err("expected one USE result".into());
+    };
+    Ok(*disposition)
+}
+
+async fn use_targets(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: &[(u64, &WorldObjectTarget)],
+) -> TestResult<Vec<(oteryn_protocol_oteryn::CommandStatus, UseDisposition)>> {
+    drive_command(super::quest_callbacks_fixtures::wire_use_targets_retained(
+        owner, admitted, commands,
+    ))
+    .await
+}
+
+// Projecting the two-region map in a debug build can take a command window
+// in one poll. Advance the scenario clock between polls while SQL runs.
+async fn drive_command<T>(command: impl std::future::Future<Output = T>) -> T {
+    tokio::time::pause();
+    let clock = tokio::spawn(async {
+        loop {
+            tokio::task::yield_now().await;
+            tokio::time::advance(Duration::from_micros(1)).await;
+        }
+    });
+    let result = Box::pin(command).await;
+    clock.abort();
+    let _ = clock.await;
+    tokio::time::resume();
+    result
 }
 
 async fn use_key(
@@ -615,14 +647,14 @@ pub(super) async fn exercise(
     hidden_journal(owner, admitted).await?;
 
     walk(owner, admitted, position(32036, 31642, -8)).await?;
-    use_key(owner, admitted, FOLDA_LOCK, 4503).await?;
+    drive_command(use_key(owner, admitted, FOLDA_LOCK, 4503)).await?;
     expected.tracks[0] = 3;
     expected.assert(owner, h, "Folda lock").await?;
     hidden_journal(owner, admitted).await?;
     walk(owner, admitted, FOLDA_LOCK).await?;
 
     walk(owner, admitted, position(32039, 31636, -8)).await?;
-    use_pick(owner, admitted).await?;
+    drive_command(use_pick(owner, admitted)).await?;
     expected.tracks[0] = 4;
     expected
         .assert(owner, h, "Folda shaft and reusable pick")
@@ -653,7 +685,7 @@ pub(super) async fn exercise(
 
     // The donor map puts a blocking minotaur statue west of this approach.
     walk(owner, admitted, position(32107, 31569, -9)).await?;
-    use_key(owner, admitted, VAULT_LOCK, 4502).await?;
+    drive_command(use_key(owner, admitted, VAULT_LOCK, 4502)).await?;
     expected.tracks[0] = 6;
     expected.assert(owner, h, "vault lock").await?;
     hidden_journal(owner, admitted).await?;
@@ -721,12 +753,7 @@ pub(super) async fn exercise(
     next_tick(owner)?;
     let sword = target(owner, SWORD, 1)?;
     let use_id = admitted.continuity.next_command_id;
-    let results = super::quest_callbacks_fixtures::wire_use_targets_retained(
-        owner,
-        admitted,
-        &[(use_id, &sword), (use_id, &sword)],
-    )
-    .await?;
+    let results = use_targets(owner, admitted, &[(use_id, &sword), (use_id, &sword)]).await?;
     assert_eq!(
         results,
         [
