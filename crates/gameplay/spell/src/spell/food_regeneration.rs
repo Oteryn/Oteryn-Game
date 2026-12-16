@@ -711,13 +711,20 @@ mod tests {
     }
 
     #[test]
-    fn food_time_adds_up_to_the_cap_then_refuses_without_change() {
+    fn food_fullness_threshold_applies_after_the_first_meal() {
         let mut state = actor(Vocation::Knight);
-        eat_food(&mut state, 1_000, 0).expect("eat");
+        assert!(eat_food(&mut state, 1_000, 0).is_ok());
         let before = state.clone();
         assert!(eat_food(&mut state, 200, 0).is_err());
         assert_eq!(state, before);
+        assert!(eat_food(&mut state, 0, 0).is_ok());
+        assert_eq!(state, before);
+
+        let mut state = actor(Vocation::Knight);
+        assert!(eat_food(&mut state, 1_201, 0).is_ok());
+        let before = state.clone();
         assert!(eat_food(&mut state, 0, 0).is_err());
+        assert!(eat_food(&mut state, 1, 0).is_err());
         assert_eq!(state, before);
     }
 }
