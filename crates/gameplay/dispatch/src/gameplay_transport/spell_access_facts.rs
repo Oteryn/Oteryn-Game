@@ -1074,14 +1074,12 @@ mod progression_dispatch_tests {
                 .vitals();
             let fed_seconds = if fed { second.min(6) } else { 0 };
             let hungry_seconds = second - fed_seconds;
-            // Fed ticks every 3 s (health) and 5 s (mana), hungry every 4 s
-            // (health) and 6 s (mana); progress carries across the food change. Knight
-            // 185 max health: 10 bp is below the Global floor of 1 HP / 6 s, so
-            // each tick credits half a point. 200 max mana: 8 bp is below the
-            // floor of 2 mana / 6 s, so each tick credits one point.
-            let health_ticks = fed_seconds / 3 + (hungry_seconds + fed_seconds % 3) / 4;
+            // The fed health floor pays one point each period. Hungry health
+            // and both mana clocks retain the vocation's legacy rate.
+            let fed_health_ticks = fed_seconds / 3;
+            let hungry_health_ticks = (hungry_seconds + fed_seconds % 3) / 4;
             let mana_ticks = fed_seconds / 5 + (hungry_seconds + fed_seconds % 5) / 6;
-            let expected = (100 + health_ticks / 2, 100 + mana_ticks);
+            let expected = (100 + fed_health_ticks + hungry_health_ticks / 2, 100 + mana_ticks);
             assert_eq!(
                 (u64::from(vitals.health), u64::from(vitals.mana)),
                 expected,
