@@ -1207,9 +1207,7 @@ async fn prepare_p04_delivery(
         |error| {
             matches!(
                 error,
-                crate::durability::item_use::ItemUseError::Unavailable(
-                    DurabilityError::RootUnavailable
-                )
+                crate::durability::item_use::ItemUseError::Unavailable(error) if error.is_holder_unavailable()
             )
         },
         async || root.read_item_use_inventory(authority, proof, fence).await,
@@ -1251,7 +1249,8 @@ async fn prepare_p04_delivery(
         });
     let count = *delivery_item
         .ok_or("P04 item is not in the active delivery catalogue")?
-        .quantity.end();
+        .quantity
+        .end();
     let item = generation_item_facts(
         native,
         &TypedDefinitionRef {
@@ -1857,11 +1856,15 @@ mod tests {
         };
         for sequence in 1..=repetitions {
             let mut busy = (match root.checkout_ready().checkout_outcome() {
-                oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
+                    Ok(value)
+                }
                 oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
                     Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
                 }
-                oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                    Err(error)
+                }
             })?;
             assert!(!root.has_ready_demand());
             let request = format!(
@@ -1892,11 +1895,14 @@ mod tests {
                 PoolConnectionReturnDisposition::ReturnedToIdle
             );
             // Try the later owner before polling spawn again so the race has a fixed order.
-            let competing =
-                DurabilityRoot::with_holder_owner(async { root.checkout_ready().checkout_outcome() })
-                    .await;
+            let competing = DurabilityRoot::with_holder_owner(async {
+                root.checkout_ready().checkout_outcome()
+            })
+            .await;
             if !matches!(competing, crate::durability::CheckoutOutcome::Busy(_)) {
-                return Err("the later owner took the returned holder before the waiting spawn".into());
+                return Err(
+                    "the later owner took the returned holder before the waiting spawn".into(),
+                );
             }
 
             let reply = spawn.await;
