@@ -137,13 +137,12 @@ fn cults_zarcorix_reflects_spell_damage_and_preserves_the_original_hit() {
     assert_eq!(received, primary + secondary);
     // combatBlockHit's native 300% species reflection, capped at 1% of the
     // caster's maximum HP, precedes the Lua callback that returns the full hit.
-    // The caster's own block and armor then reduce the returned physical part.
+    // The fixture's active 15% Avatar reduction (wheel.rs, rounded up) then
+    // lowers the returned hit: 185 max HP caps it at 2 and the caster loses 1.
     let native = (primary * 3).min(i64::from(before.max_health.div_ceil(100)));
-    let returned = i64::from(before.health - after.health) - received;
-    assert!(
-        returned > 0 && returned <= native,
-        "native reflection {returned} outside 1..={native}"
-    );
+    let returned = native - (native * 15 + 99) / 100;
+    assert_eq!(returned, 1);
+    assert_eq!(i64::from(before.health - after.health), received + returned);
     let replay = f
         .runtime
         .stage_spell_batch(&lowered.batch)
