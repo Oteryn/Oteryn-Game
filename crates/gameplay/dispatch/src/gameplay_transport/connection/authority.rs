@@ -2483,4 +2483,4 @@ pub trait FreshAdmissionAuthority {
 }
 
 #[cfg(test)]
-pub(super) use composed::{TRANSFER_GUARD_BARRIER, TransferGuard};
+pub(in crate::gameplay_transport) use composed::{TRANSFER_GUARD_BARRIER, TransferGuard};
