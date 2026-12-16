@@ -43,7 +43,7 @@ fn expected_records() -> Result<[Value; 2], String> {
             "quest": evidence["quest_key"],
             "actor_kind": "player",
             "trigger": "step_in",
-            "selector": {"position": position(&route["from"])?, "appearance": [977, 976][index]},
+            "selector": {"position": position(&route["from"])?, "appearance": ([977, 976][index])},
             "lever": null,
             "reversible": false,
             "passages": [],
