@@ -9,6 +9,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::{CollisionClass, LogicalCell};
+use crate::map::view::MapFacts;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, LogoutReply, SessionContinuity};
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{

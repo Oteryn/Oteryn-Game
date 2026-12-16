@@ -181,50 +181,6 @@ pub(super) fn resolves_thieves_book(quest: &Value, hold: &Value) -> bool {
         .is_some_and(|proof| proof.matches(quest, hold))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn complete_native_container_evidence_is_exact_and_never_partial() -> Result<(), String> {
-        let mut found = None;
-        for (_, document) in super::super::NATIVE_CLAIM_SHARDS {
-            let shard: Value = serde_json::from_str(document).map_err(|error| error.to_string())?;
-            for row in shard["records"].as_array().ok_or("claim records")? {
-                if row["definition"]["identity"]["key"] == "oteryn:reward-claim.kv.draconia1" {
-                    found = Some(row["definition"].clone());
-                }
-            }
-        }
-        let definition = found.ok_or("Draconia native container")?;
-        let digest: String = Sha256::digest(SOURCE.as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let source: Value = serde_json::from_str(SOURCE).map_err(|error| error.to_string())?;
-        assert!(proof(&definition, &digest, &source["revision"]).is_some());
-        for mutation in 0..7 {
-            let mut invalid = definition.clone();
-            match mutation {
-                0 => invalid["data_holds"] = serde_json::json!([{"category":"item"}]),
-                1 => invalid["quest"]["key"] = "canary:quest/other".into(),
-                2 => invalid["native_contents"]["source_sha256"] = "0".repeat(64).into(),
-                3 => {
-                    invalid["native_contents"]["placements"][0]["contents"] = serde_json::json!([])
-                }
-                4 => invalid["native_contents"]["placements"][0]["unique_id"] = 0.into(),
-                5 => invalid["native_contents"]["placements"][0]["contents"][0]["count"] = 2.into(),
-                _ => invalid["provenance"]["pilot_key"] = "canary:reward-claim/other".into(),
-            }
-            assert!(
-                proof(&invalid, &digest, &source["revision"]).is_none(),
-                "accepted mutation {mutation}"
-            );
-        }
-        Ok(())
-    }
-}
-
 /// Dreamer's Challenge uses these existing reward owners for side chests.
 /// The source definition keeps its historical holds for the source inventory.
 pub(super) fn resolves_dreamer_auxiliary(quest: &Value, hold: &Value) -> bool {
@@ -404,4 +360,48 @@ fn dreamer_placement_matches(
                     item.get("text").is_none() && item.get("fluid_subtype").is_none()
                 }
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn complete_native_container_evidence_is_exact_and_never_partial() -> Result<(), String> {
+        let mut found = None;
+        for (_, document) in super::super::NATIVE_CLAIM_SHARDS {
+            let shard: Value = serde_json::from_str(document).map_err(|error| error.to_string())?;
+            for row in shard["records"].as_array().ok_or("claim records")? {
+                if row["definition"]["identity"]["key"] == "oteryn:reward-claim.kv.draconia1" {
+                    found = Some(row["definition"].clone());
+                }
+            }
+        }
+        let definition = found.ok_or("Draconia native container")?;
+        let digest: String = Sha256::digest(SOURCE.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let source: Value = serde_json::from_str(SOURCE).map_err(|error| error.to_string())?;
+        assert!(proof(&definition, &digest, &source["revision"]).is_some());
+        for mutation in 0..7 {
+            let mut invalid = definition.clone();
+            match mutation {
+                0 => invalid["data_holds"] = serde_json::json!([{"category":"item"}]),
+                1 => invalid["quest"]["key"] = "canary:quest/other".into(),
+                2 => invalid["native_contents"]["source_sha256"] = "0".repeat(64).into(),
+                3 => {
+                    invalid["native_contents"]["placements"][0]["contents"] = serde_json::json!([])
+                }
+                4 => invalid["native_contents"]["placements"][0]["unique_id"] = 0.into(),
+                5 => invalid["native_contents"]["placements"][0]["contents"][0]["count"] = 2.into(),
+                _ => invalid["provenance"]["pilot_key"] = "canary:reward-claim/other".into(),
+            }
+            assert!(
+                proof(&invalid, &digest, &source["revision"]).is_none(),
+                "accepted mutation {mutation}"
+            );
+        }
+        Ok(())
+    }
 }

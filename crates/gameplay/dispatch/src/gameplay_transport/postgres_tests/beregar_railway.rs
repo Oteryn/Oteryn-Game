@@ -185,7 +185,7 @@ impl Journey<'_, '_, '_, '_> {
             .owner
             .spell_lane_permit()
             .await
-            .ok_or("Beregar movement lane")?;
+            .map_err(debug)?;
         let actor = self.admitted.runtime_actor.ok_or("Beregar player")?;
         let mut runtime = self.owner.runtime.lock().await;
         let current = runtime.read_actor_position(actor).map_err(debug)?;

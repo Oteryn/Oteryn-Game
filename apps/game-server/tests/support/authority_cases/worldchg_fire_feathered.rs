@@ -18,5 +18,5 @@ fn worldchg_postgres_fire_feathered_guardian_completion_waits_for_quara_reset()
     })?.join().map_err(|_|"FireFeathered PG thread failed")?.map_err(Into::into)
 }
 include!(
-    "../../../../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/fire_feathered_guardian_case.rs"
+    "../../../../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/fire_feathered/guardian_case.rs"
 );
