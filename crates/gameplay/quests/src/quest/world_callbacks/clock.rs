@@ -2,7 +2,7 @@
 use super::Callback;
 
 impl Callback {
-    /// The native amphora ring and tattered feathers grant through fenced movement.
+    /// Native rewards issued by a fenced movement command.
     pub fn has_fenced_step_reward(&self) -> bool {
         self.trigger == super::Trigger::StepIn
             && self.actor_kind == super::ActorKind::Player
@@ -18,7 +18,32 @@ impl Callback {
                             && tail.as_bytes()[0].is_ascii_digit()
                             && tail.as_bytes()[0] <= b'7'
                     })
-                || self.is_tattered_feather_step())
+                || self.is_tattered_feather_step()
+                || self.is_foolish_pie_confiscation())
+    }
+
+    pub(super) fn is_foolish_pie_confiscation(&self) -> bool {
+        self.quest == "oteryn:quest.what_a_foolish_quest"
+            && self.selector.native.as_ref().is_some_and(|anchor| {
+                anchor.ordinal == 0
+                    && anchor.appearance == 103
+                    && anchor.position.floor == -7
+                    && anchor.position.y == 31787
+                    && matches!(
+                        (anchor.position.x, self.key.as_str()),
+                        (33190, "oteryn:quest-callback/foolish-confiscate-pies-33190")
+                            | (33191, "oteryn:quest-callback/foolish-confiscate-pies-33191")
+                            | (33192, "oteryn:quest-callback/foolish-confiscate-pies-33192")
+                    )
+            })
+            && self.item_on_target.as_ref().is_some_and(|input| {
+                input.on_step && input.item == "oteryn:item.tibia.i119" && input.count == 1
+            })
+            && self.effects.item_reward.as_ref().is_some_and(|reward| {
+                reward.item == "oteryn:item.tibia.i3135"
+                    && reward.count == 1
+                    && reward.contents.is_empty()
+            })
     }
 
     fn is_tattered_feather_step(&self) -> bool {

@@ -2256,7 +2256,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             super::mount_taming::quest_objects::is_required_tool(tool, key)
                         })
                     })
-                    && (!direct || c.effects.direct_use_area.is_some())
+                    && (!direct
+                        || c.effects.direct_use_area.is_some()
+                        || c.direct_native_tool_anchor().is_some())
                     && (c.effects.pour_fluid.is_none() || selected_tool.is_some())
                     && (c.effects.reward_draw.is_none() || selected_tool.is_some())
                     && (selected_tool.is_some()

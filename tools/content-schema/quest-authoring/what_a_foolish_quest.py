@@ -108,7 +108,7 @@ def native_cell(root, x, y, z, appearance=None):
 
 
 def tool(root, slug, source, changed, stage, location, operand, *, output=None, reusable=False, destination=None):
-    return dict(
+    callback = dict(
         key="oteryn:quest-callback/foolish-" + slug, quest=QUEST, trigger="use",
         selector=dict(native=native_cell(root, *location)),
         requires_world_admission=True, requires_premium=True, reversible=False,
@@ -118,6 +118,9 @@ def tool(root, slug, source, changed, stage, location, operand, *, output=None, 
         item_on_target=dict(item=item(operand)["item"], count=1, selected_instance=True,
                             replacement=None if output is None else item(output)["item"], reusable=reusable),
     )
+    if destination is not None:
+        callback["use_range"] = 0
+    return callback
 
 
 def gather(root, name, stage, location, output, required_tool):
@@ -134,12 +137,31 @@ def gather(root, name, stage, location, output, required_tool):
     )
 
 
+def confiscate_pies(root, x):
+    prefix = f"crystal:{PIN}:data-global/"
+    return dict(
+        key=f"oteryn:quest-callback/foolish-confiscate-pies-{x}", quest=QUEST,
+        trigger="step_in", selector=dict(native=native_cell(root, x, 31787, 7, 103)),
+        requires_world_admission=True, requires_premium=True, reversible=False,
+        passages=[], offerings=[], return_on_failure=False,
+        storage=[state("questline", 5, 5),
+                 dict(track=TRACK + "pie_box_timer", minimum=1, maximum=9223372036854775807,
+                      set=0)],
+        item_on_target=dict(**item(119), on_step=True),
+        effects=dict(item_reward=dict(**item(3135), contents=[]), item_reward_per_use=True),
+        success_message="Stand still! These pies are confiscated!",
+        sources=[prefix + "scripts/quests/what_a_foolish_quest/movements_destroy_pies.lua:3-27",
+                 prefix + "startup/tables/tile.lua:244-252"],
+    )
+
+
 def world_callbacks(root):
     prefix = f"crystal:{PIN}:data-global/scripts/quests/what_a_foolish_quest/"
     watch = prefix + "action_watch.lua:1-25:sha256:14448e6cca3065a7bfb0a7682a2554779bde30d251cc301e909f2042a6eefe74"
     present, past = (32646, 31903, 3, 2573), (32659, 31853, 13, 2573)
     return [
         basket(root),
+        *(confiscate_pies(root, x) for x in (33190, 33191, 33192)),
         gather(root, "cut-flower", 1, (32344, 32359, 7, 3656), 102, 3469),
         gather(root, "collect-sulphur", 21, (33198, 32102, 13, 7743), 124, 3468),
         gather(root, "shave-emperor", 11, (32659, 31852, 13, 114), 113, 3469),
@@ -313,7 +335,11 @@ def npc_callbacks():
           per_occurrence_mint=True,
           state_ops=[dict(track=TRACK+"pie_box_timer", **{"from": dict(kind="any")}, effect=dict(kind="set_now"))])
     for row in rows:
-        if row["key"] == "oteryn:quest-reward/foolish-stage-05":
+        if row["key"] == "oteryn:quest-reward/foolish-stage-07-offer":
+            row["keywords"].append("wine")
+        elif row["key"] == "oteryn:quest-reward/foolish-pies-offer":
+            row["keywords"].append("12 pies")
+        elif row["key"] == "oteryn:quest-reward/foolish-stage-05":
             row["state_ops"] = [
                 dict(track=TRACK+"pie_box_timer",
                      **{"from": dict(kind="elapsed_less_than", seconds=1200)}, effect=dict(kind="set_now"))

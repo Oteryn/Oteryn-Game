@@ -170,6 +170,171 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/foolish-confiscate-pies-33190",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33190,
+            "y": 31787,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 103
+        }
+      },
+      "requires_world_admission": true,
+      "requires_premium": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_box_timer",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 0
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i119",
+        "count": 1,
+        "on_step": true
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3135",
+          "count": 1,
+          "contents": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "Stand still! These pies are confiscated!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/what_a_foolish_quest/movements_destroy_pies.lua:3-27",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:244-252"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/foolish-confiscate-pies-33191",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33191,
+            "y": 31787,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 103
+        }
+      },
+      "requires_world_admission": true,
+      "requires_premium": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_box_timer",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 0
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i119",
+        "count": 1,
+        "on_step": true
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3135",
+          "count": 1,
+          "contents": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "Stand still! These pies are confiscated!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/what_a_foolish_quest/movements_destroy_pies.lua:3-27",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:244-252"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/foolish-confiscate-pies-33192",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33192,
+            "y": 31787,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 103
+        }
+      },
+      "requires_world_admission": true,
+      "requires_premium": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_box_timer",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 0
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i119",
+        "count": 1,
+        "on_step": true
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3135",
+          "count": 1,
+          "contents": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "Stand still! These pies are confiscated!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/what_a_foolish_quest/movements_destroy_pies.lua:3-27",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:244-252"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/foolish-cut-flower",
       "quest": "oteryn:quest.what_a_foolish_quest",
       "trigger": "use",
@@ -493,7 +658,8 @@
         "selected_instance": true,
         "replacement": null,
         "reusable": true
-      }
+      },
+      "use_range": 0
     },
     {
       "key": "oteryn:quest-callback/foolish-watch-to-present",
@@ -549,7 +715,8 @@
         "selected_instance": true,
         "replacement": null,
         "reusable": true
-      }
+      },
+      "use_range": 0
     }
   ]
 }
