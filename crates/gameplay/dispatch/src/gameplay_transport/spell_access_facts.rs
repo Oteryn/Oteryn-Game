@@ -1079,7 +1079,10 @@ mod progression_dispatch_tests {
             let fed_health_ticks = fed_seconds / 3;
             let hungry_health_ticks = (hungry_seconds + fed_seconds % 3) / 4;
             let mana_ticks = fed_seconds / 5 + (hungry_seconds + fed_seconds % 5) / 6;
-            let expected = (100 + fed_health_ticks + hungry_health_ticks / 2, 100 + mana_ticks);
+            let expected = (
+                100 + fed_health_ticks + hungry_health_ticks / 2,
+                100 + mana_ticks,
+            );
             assert_eq!(
                 (u64::from(vitals.health), u64::from(vitals.mana)),
                 expected,
