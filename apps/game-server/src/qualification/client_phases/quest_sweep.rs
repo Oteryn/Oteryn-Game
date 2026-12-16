@@ -46,6 +46,7 @@ struct Tally {
     pass: usize,
     fail: usize,
     blocked: usize,
+    skipped: usize,
 }
 
 impl Tally {
@@ -53,6 +54,14 @@ impl Tally {
         self.blocked += 1;
         evidence(&format!(
             "e2e_all scenario=QS.{key}.{step} status=FAIL seconds=0.000 evidence=mode=seeded,blocked-by-root cause=blocked-by-QS.{key}.{root}"
+        ));
+    }
+
+    /// A step with no oracle for this quest is reported as not covered, never as PASS.
+    fn skipped(&mut self, key: &str, step: &str, reason: &str) {
+        self.skipped += 1;
+        evidence(&format!(
+            "e2e_all scenario=QS.{key}.{step} status=SKIPPED seconds=0.000 evidence=mode=seeded,content:{reason}"
         ));
     }
 
@@ -298,6 +307,46 @@ fn load_offers(root: &Path) -> TestResult<Vec<Offer>> {
         offers.extend(document.offers);
     }
     Ok(offers)
+}
+
+/// Authored callbacks also move the conversation (talk, then yes): their own topic edges.
+fn callback_offers(entries: &BTreeMap<String, Entry>) -> Vec<Offer> {
+    let mut offers = Vec::new();
+    for entry in entries.values() {
+        let Entry::Quest(quest) = entry else { continue };
+        for stage in &quest.stages {
+            for callback in stage
+                .trigger
+                .callback
+                .iter()
+                .chain(&stage.trigger.alternatives)
+            {
+                let (Some(npc), Some(topic), Some(next)) = (
+                    callback["npc"].as_str(),
+                    callback["topic"]
+                        .as_u64()
+                        .and_then(|n| u16::try_from(n).ok()),
+                    callback["next_topic"]
+                        .as_u64()
+                        .and_then(|n| u16::try_from(n).ok()),
+                ) else {
+                    continue;
+                };
+                let Ok(keywords) =
+                    serde_json::from_value::<Vec<String>>(callback["keywords"].clone())
+                else {
+                    continue;
+                };
+                offers.push(Offer {
+                    npc: npc.to_owned(),
+                    keywords,
+                    topic,
+                    next_topic: next,
+                });
+            }
+        }
+    }
+    offers
 }
 
 // The conversation owner matches an offer's current topic before advancing it
@@ -572,19 +621,48 @@ impl Journey<'_, '_> {
             y: placement.y,
             floor: placement.floor,
         };
-        self.approach(target, 3).await?;
-        self.client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.kind == oteryn_dev_client::EntityKind::Npc
-                        && entity.position.x == i32::from(target.x)
-                        && entity.position.y == i32::from(target.y)
-                        && entity.position.floor == -i16::from(target.floor)
-                })
+        let placements: Vec<TilePos> = npc
+            .placements
+            .iter()
+            .map(|p| TilePos {
+                x: p.x,
+                y: p.y,
+                floor: p.floor,
             })
-            .map(|entity| entity.entity)
-            .ok_or_else(|| "npc-not-visible".into())
+            .collect();
+        self.approach(target, 3).await?;
+        // A walking NPC is not on its placement tile: wait for the nearest one within the radius.
+        let client = &mut *self.client;
+        let mut found = None;
+        wait_until(
+            async || {
+                let seen: Vec<_> = client
+                    .world_entities()
+                    .into_iter()
+                    .flat_map(|entities| entities.iter())
+                    .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Npc)
+                    .map(|entity| {
+                        (
+                            entity.entity,
+                            entity.position.x,
+                            entity.position.y,
+                            -entity.position.floor,
+                        )
+                    })
+                    .collect();
+                found = nearest_visible(&seen, &placements, NPC_RADIUS);
+                if found.is_some() {
+                    return Ok(true);
+                }
+                client.service_liveness(Duration::from_millis(50)).await?;
+                client.take_events();
+                Ok(false)
+            },
+            Duration::from_secs(5),
+            "npc-not-visible",
+        )
+        .await?;
+        found.ok_or_else(|| "npc-not-visible".into())
     }
 
     async fn talk(
@@ -729,10 +807,22 @@ impl Journey<'_, '_> {
             if self.use_object(placement).await? != UseDisposition::Committed {
                 return Err("map-use-refused".into());
             }
-            if let Some(arrival) = arrival
-                && tile(self.client.world_spatial().actor_position)? != arrival
-            {
-                return Err("access-arrival-mismatch".into());
+            if let Some(arrival) = arrival {
+                // session_exchange.rs:437 returns at the command result, before the spatial delta.
+                let client = &mut *self.client;
+                wait_until(
+                    async || {
+                        if tile(client.world_spatial().actor_position)? == arrival {
+                            return Ok(true);
+                        }
+                        client.service_liveness(Duration::from_millis(50)).await?;
+                        client.take_events();
+                        Ok(false)
+                    },
+                    Duration::from_secs(5),
+                    "access-arrival-mismatch",
+                )
+                .await?;
             }
             Ok(Some(Replay::Use(placement)))
         }
@@ -1045,6 +1135,79 @@ impl Journey<'_, '_> {
         Ok(())
     }
 
+    /// Gives an exclusive alternative a fresh quest state: the quest's receipts, tracks, state and
+    /// shared claims are cleared while the character is offline, then the session is rebuilt.
+    async fn reset_quest(&mut self, quest: &str, claims: &[String]) -> TestResult {
+        let (result, _, _, _) = logout_retrying_busy(self.client).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err("reset-logout-refused".into());
+        }
+        wait_character_released(self.clients, self.fixture_index).await?;
+        let cleared = self.clear_quest_rows(quest, claims).await;
+        *self.client = connect_character(self.clients, 0x75, self.fixture_index).await?;
+        cleared
+    }
+
+    async fn clear_quest_rows(&mut self, quest: &str, claims: &[String]) -> TestResult {
+        let mut tx = self.db.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "DELETE FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+        )
+        .bind(self.character)
+        .bind(quest)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+        )
+        .bind(self.character)
+        .bind(quest)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+        )
+        .bind(self.character)
+        .bind(quest)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM game_reward_claims WHERE character_id=encode($1,'hex')::uuid
+             AND claim_family='RewardClaim' AND claim_production_key=ANY($2)",
+        )
+        .bind(self.character)
+        .bind(claims)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn isolate(&mut self, key: &str, quest: &Quest, check: &Check<'_>) -> TestResult {
+        self.reset_quest(key, &quest.claims).await?;
+        match &check.action {
+            Action::Stage(stage, callback) => {
+                let index = quest
+                    .stages
+                    .iter()
+                    .position(|candidate| std::ptr::eq(candidate, *stage))
+                    .unwrap_or(0);
+                if index > 0 {
+                    match self.seed_predecessors(key, &quest.stages[..index]).await {
+                        Err(error) if error.to_string() == "no-authored-predecessors-to-seed" => {}
+                        other => other?,
+                    }
+                }
+                self.stage(key, stage, callback).await
+            }
+            Action::Chest(claim, chest) => self.chest(key, claim, chest).await,
+            _ => Err("isolated-check-unsupported".into()),
+        }
+    }
+
     async fn claimed(&mut self, claim: &str) -> TestResult<bool> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_reward_claims WHERE character_id=encode($1,'hex')::uuid
@@ -1338,10 +1501,10 @@ fn outfit_grant_keys(callback: &Value) -> TestResult<Vec<String>> {
             rewards
                 .into_iter()
                 .flat_map(|reward| {
-                    (0..=2).filter_map(move |addon| {
-                        (addon == 0 || reward.addons & (1 << (addon - 1)) != 0)
-                            .then(|| reward.grant_key(addon))
-                    })
+                    (0..=2)
+                        .filter(|addon| *addon == 0 || reward.addons & (1 << (addon - 1)) != 0)
+                        .map(|addon| reward.grant_key(addon))
+                        .collect::<Vec<_>>()
                 })
                 .collect()
         })
@@ -1375,9 +1538,7 @@ fn stage_item_delta(
         }
     }
     for item in callback["take"].as_array().into_iter().flatten() {
-        if authored_item(callback).is_some() {
-            record(item, -1)?;
-        }
+        record(item, -1)?;
     }
     Ok(expected)
 }
@@ -1399,6 +1560,46 @@ fn exact_inventory_delta(
                 .checked_add_signed(delta.get(key).copied().unwrap_or(0))
                 == Some(after.get(key).copied().unwrap_or(0))
         })
+}
+
+/// How far from a placement a walking NPC may be and still be that NPC.
+const NPC_RADIUS: u16 = 6;
+
+/// The seen NPC (identity, x, y, floor) nearest to any placement on its floor within `radius`.
+fn nearest_visible<T: Copy>(
+    seen: &[(T, i32, i32, i16)],
+    placements: &[TilePos],
+    radius: u16,
+) -> Option<T> {
+    seen.iter()
+        .filter_map(|&(id, x, y, floor)| {
+            placements
+                .iter()
+                .filter(|at| i16::from(at.floor) == floor)
+                .map(|at| x.abs_diff(i32::from(at.x)).max(y.abs_diff(i32::from(at.y))))
+                .min()
+                .filter(|distance| *distance <= u32::from(radius))
+                .map(|distance| (distance, id))
+        })
+        .min_by_key(|(distance, _)| *distance)
+        .map(|(_, id)| id)
+}
+
+/// Polls `step` until it reports true or the window ends; `step` services the connection.
+async fn wait_until(
+    mut step: impl AsyncFnMut() -> TestResult<bool>,
+    window: Duration,
+    timeout: &'static str,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + window;
+    loop {
+        if step().await? {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(timeout.into());
+        }
+    }
 }
 
 async fn wait_inventory(
@@ -1473,6 +1674,15 @@ fn receipt_matches(
 struct Check<'a> {
     name: String,
     action: Action<'a>,
+    /// A mutually exclusive alternative (a stage alternative, a further placement of one shared
+    /// claim) runs on its own reset quest state, as qready1_reward_claims.rs:467-484 uses one
+    /// character per alternative.
+    isolated: bool,
+}
+
+/// The checks of one journey and the exclusive alternatives that each need their own state.
+fn split_isolated(checks: Vec<Check<'_>>) -> (Vec<Check<'_>>, Vec<Check<'_>>) {
+    checks.into_iter().partition(|check| !check.isolated)
 }
 
 enum Action<'a> {
@@ -1491,6 +1701,7 @@ fn plan<'a>(
     let mut checks = Vec::new();
     if quest.stages.is_empty() && quest.claims.is_empty() && quest.recipe_stages.is_empty() {
         checks.push(Check {
+            isolated: false,
             name: "start".into(),
             action: Action::MissingStage("missing-wire-start-binding"),
         });
@@ -1502,13 +1713,19 @@ fn plan<'a>(
                 if key == &stage.key {
                     break;
                 }
+                if quest.stages.iter().any(|other| &other.key == key) {
+                    // A later stage drives it; the authored order differs from the recipe.
+                    continue;
+                }
                 checks.push(Check {
+                    isolated: false,
                     name: key.clone(),
                     action: Action::MissingStage("missing-authored-stage-driver"),
                 });
             }
         }
         checks.push(Check {
+            isolated: false,
             name: stage.key.clone(),
             action: stage
                 .trigger
@@ -1529,6 +1746,7 @@ fn plan<'a>(
         });
         for (index, alternative) in stage.trigger.alternatives.iter().enumerate() {
             checks.push(Check {
+                isolated: true,
                 name: format!("{}.alternative-{}", stage.key, index + 1),
                 action: Action::Stage(stage, alternative),
             });
@@ -1537,6 +1755,7 @@ fn plan<'a>(
     for key in recipe {
         if !quest.stages.iter().any(|stage| &stage.key == key) {
             checks.push(Check {
+                isolated: false,
                 name: key.clone(),
                 action: Action::MissingStage("missing-authored-stage-driver"),
             });
@@ -1547,12 +1766,14 @@ fn plan<'a>(
         if let Some(placements) = claims.get(claim) {
             for (index, chest) in placements.iter().enumerate() {
                 checks.push(Check {
+                    isolated: index > 0,
                     name: format!("chest.{}.{}", row_key(name), index + 1),
                     action: Action::Chest(claim, chest),
                 });
             }
         } else {
             checks.push(Check {
+                isolated: false,
                 name: format!("chest.{}", row_key(name)),
                 action: Action::Missing("claim-not-bound-in-served-bundle"),
             });
@@ -1573,15 +1794,22 @@ fn plan<'a>(
         })
     {
         checks.push(Check {
+            isolated: false,
             name: "reward".into(),
             action: Action::Missing("missing-wire-reward-driver"),
         });
     }
     checks.push(Check {
+        isolated: false,
         name: "journal".into(),
         action: Action::Journal,
     });
     checks
+}
+
+/// The journal oracle needs the quest's own log entry; without one nothing is compared.
+fn journal_covered(log: &QuestLogContent, quest: &str) -> bool {
+    log.active().quests().iter().any(|entry| entry.key == quest)
 }
 
 fn row_key(key: &str) -> String {
@@ -1668,7 +1896,8 @@ pub(super) async fn run(
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
     let entries = census(&root)?;
-    let offers = load_offers(&root)?;
+    let mut offers = load_offers(&root)?;
+    offers.extend(callback_offers(&entries));
     let total = entries.len();
     let quests = entries
         .values()
@@ -1769,8 +1998,9 @@ pub(super) async fn run(
             // An abandoned exchange can leave its reply on the connection.
             // Close it before the next quest so the next admission starts at command one.
             drop(session.take());
-        } else if isolate_entries && let Some(mut client) = session.take() {
-            if !matches!(
+        } else if isolate_entries
+            && let Some(mut client) = session.take()
+            && !matches!(
                 logout_retrying_busy(&mut client).await,
                 Ok((
                     Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
@@ -1778,9 +2008,9 @@ pub(super) async fn run(
                     _,
                     _
                 ))
-            ) {
-                tally.row(&short, "release", Err("logout-refused"), 0.0);
-            }
+            )
+        {
+            tally.row(&short, "release", Err("logout-refused"), 0.0);
         }
     }
     let released = if let Some(mut client) = session {
@@ -1802,8 +2032,8 @@ pub(super) async fn run(
         tally.row("session", "release", Err("logout-refused"), 0.0);
     }
     evidence(&format!(
-        "quest_sweep summary total={total} start={start} selected={selected} rows_pass={} rows_fail={} rows_blocked={}",
-        tally.pass, tally.fail, tally.blocked
+        "quest_sweep summary total={total} start={start} selected={selected} rows_pass={} rows_fail={} rows_blocked={} rows_skipped={}",
+        tally.pass, tally.fail, tally.blocked, tally.skipped
     ));
     if tally.fail > 0 {
         return Err(format!("quest sweep: {} FAIL rows (see QS.*)", tally.fail).into());
@@ -1839,12 +2069,18 @@ async fn run_entry(
         Entry::Quest(quest) => {
             let mut blocked = None;
             let mut wire_root = None;
-            for check in plan(quest, claims, journey.catalogue) {
+            let (main, isolated) = split_isolated(plan(quest, claims, journey.catalogue));
+            for check in main.into_iter().chain(isolated) {
                 verdict::Harness::global().progress("quest-sweep-step");
                 let started = std::time::Instant::now();
-                let advances = matches!(&check.action, Action::Stage(..) | Action::MissingStage(_));
+                if matches!(check.action, Action::Journal) && !journal_covered(journey.log, key) {
+                    tally.skipped(short, &check.name, "no-quest-log-entry");
+                    continue;
+                }
+                let advances = !check.isolated
+                    && matches!(&check.action, Action::Stage(..) | Action::MissingStage(_));
                 let dependency = !matches!(&check.action, Action::Missing(_));
-                let seeded_final = if blocked.is_some() {
+                let seeded_final = if blocked.is_some() && !check.isolated {
                     match &check.action {
                         Action::Stage(stage, _)
                             if stage.completes && stage.trigger.callback.is_some() =>
@@ -1860,14 +2096,16 @@ async fn run_entry(
                     None
                 };
                 if dependency
-                    && let Some(root) = wire_root
+                    && let Some(root) = wire_root.as_deref().or(blocked
                         .as_deref()
-                        .or(blocked.as_deref().filter(|_| seeded_final.is_none()))
+                        .filter(|_| seeded_final.is_none() && !check.isolated))
                 {
                     tally.blocked(short, &check.name, root);
                     continue;
                 }
-                let result = if let (Some(index), Action::Stage(stage, callback)) =
+                let result = if check.isolated {
+                    bounded(journey.isolate(key, quest, &check)).await
+                } else if let (Some(index), Action::Stage(stage, callback)) =
                     (seeded_final, &check.action)
                 {
                     bounded(async {
@@ -2100,6 +2338,171 @@ mod tests {
         assert!(!join_unavailable(
             &oteryn_dev_client::SessionError::SessionUnusable
         ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wait_until_accepts_a_delayed_arrival_and_times_out_without_one() {
+        let mut calls = 0;
+        let delayed = wait_until(
+            async || {
+                calls += 1;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                Ok(calls == 3)
+            },
+            Duration::from_secs(5),
+            "access-arrival-mismatch",
+        )
+        .await;
+        assert!(delayed.is_ok());
+        assert_eq!(calls, 3);
+        let never = wait_until(
+            async || {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                Ok(false)
+            },
+            Duration::from_secs(5),
+            "access-arrival-mismatch",
+        )
+        .await;
+        assert_eq!(
+            never.err().map(|error| error.to_string()).as_deref(),
+            Some("access-arrival-mismatch")
+        );
+    }
+
+    #[test]
+    fn journal_is_not_covered_without_the_quests_own_log_entry() -> TestResult {
+        let lowered = load_embedded_quest_state(SERVED_CONTENT_REVISION)
+            .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+        let log =
+            oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
+        let authored = log
+            .active()
+            .quests()
+            .first()
+            .ok_or("no log entry")?
+            .key
+            .clone();
+        assert!(journal_covered(&log, &authored));
+        // claim-sets.json:299 has claims but no journal entry.
+        assert!(!journal_covered(&log, "oteryn:quest.skull_of_ratha_quest"));
+        Ok(())
+    }
+
+    fn stage_fixture(value: Value) -> TestResult<Stage> {
+        Ok(serde_json::from_value(value)?)
+    }
+
+    #[test]
+    fn plan_reports_recipe_keys_only_when_no_stage_drives_them() -> TestResult {
+        let lowered = load_embedded_quest_state(SERVED_CONTENT_REVISION)
+            .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+        let stage = |key: &str| {
+            stage_fixture(serde_json::json!({
+                "key": key,
+                "completes": false,
+                "trigger": {"kind": "npc_dialogue", "callback": {"key": key}},
+            }))
+        };
+        let quest = Quest {
+            stages: vec![stage("b")?, stage("a")?],
+            recipe_stages: vec!["a".into(), "b".into(), "c".into()],
+            claims: vec![],
+        };
+        let missing: Vec<_> = plan(&quest, &BTreeMap::new(), lowered.catalogue())
+            .into_iter()
+            .filter(|check| matches!(check.action, Action::MissingStage(_)))
+            .map(|check| check.name)
+            .collect();
+        assert_eq!(missing, ["c"]);
+        Ok(())
+    }
+
+    #[test]
+    fn exclusive_alternatives_are_split_into_isolated_runs() -> TestResult {
+        let lowered = load_embedded_quest_state(SERVED_CONTENT_REVISION)
+            .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+        let quest = Quest {
+            stages: vec![stage_fixture(serde_json::json!({
+                "key": "enrol",
+                "completes": false,
+                "trigger": {
+                    "kind": "npc_dialogue",
+                    "callback": {"key": "angus"},
+                    "alternatives": [{"key": "mortimer"}, {"key": "third"}],
+                },
+            }))?],
+            ..Quest::default()
+        };
+        let claims = BTreeMap::new();
+        let (main, isolated) = split_isolated(plan(&quest, &claims, lowered.catalogue()));
+        let names =
+            |checks: &[Check<'_>]| checks.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        assert!(names(&main).iter().any(|name| name == "enrol"));
+        assert!(names(&main).iter().any(|name| name == "journal"));
+        assert!(!names(&main).iter().any(|name| name.contains("alternative")));
+        assert_eq!(
+            names(&isolated),
+            ["enrol.alternative-1", "enrol.alternative-2"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn take_only_stage_counts_the_taken_item() -> TestResult {
+        let items = provisioning::item_index()?;
+        let take = serde_json::json!({"item": "oteryn:item.tibia.i3317", "count": 2});
+        let reference =
+            provisioning::item_reference(&items, item_id("oteryn:item.tibia.i3317")?)?.get();
+        let delta = stage_item_delta(&items, &serde_json::json!({"take": [take]}))?;
+        assert_eq!(delta, BTreeMap::from([(reference, -2)]));
+        Ok(())
+    }
+
+    #[test]
+    fn nearest_visible_accepts_a_walking_npc_near_a_placement() {
+        let at = |x, y, floor| TilePos { x, y, floor };
+        let placements = [at(100, 100, 7)];
+        // Off its placement tile, same floor, within the radius.
+        assert_eq!(
+            nearest_visible(&[(1u8, 103, 101, 7)], &placements, 6),
+            Some(1)
+        );
+        // Nearest of several; other floor and out of radius never match.
+        let seen = [
+            (1u8, 105, 100, 7),
+            (2, 101, 100, 7),
+            (3, 100, 100, 6),
+            (4, 120, 100, 7),
+        ];
+        assert_eq!(nearest_visible(&seen, &placements, 6), Some(2));
+        assert_eq!(nearest_visible(&seen[2..], &placements, 6), None);
+    }
+
+    #[test]
+    fn callback_edges_make_the_talk_then_yes_route_reachable() -> TestResult {
+        let callback = |keywords: Value, topic: u64, next: u64| serde_json::json!({"npc": "oteryn:npc.cheaty", "keywords": keywords, "topic": topic, "next_topic": next});
+        let stage = |key: &str, callback: Value| {
+            stage_fixture(serde_json::json!({
+                "key": key, "completes": false,
+                "trigger": {"kind": "npc_dialogue", "callback": callback},
+            }))
+        };
+        let quest = Quest {
+            stages: vec![
+                stage("offer", callback(serde_json::json!(["talk"]), 0, 1))?,
+                stage("accept", callback(serde_json::json!(["yes"]), 1, 0))?,
+            ],
+            ..Quest::default()
+        };
+        assert_eq!(offer_route(&[], "oteryn:npc.cheaty", 1), None);
+        let entries = BTreeMap::from([("oteryn:quest.cook".to_owned(), Entry::Quest(quest))]);
+        let offers = callback_offers(&entries);
+        assert_eq!(
+            offer_route(&offers, "oteryn:npc.cheaty", 1),
+            Some(vec!["talk"])
+        );
+        Ok(())
     }
 
     #[test]
