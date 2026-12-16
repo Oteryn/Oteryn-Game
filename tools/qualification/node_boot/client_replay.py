@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate node boot's selected client rows on their fresh Rust replays."""
+"""Gate selected node-boot rows on their registered fresh Rust replays."""
 
 import os
 from pathlib import Path
@@ -106,8 +106,7 @@ def replay_targets():
     for line in registry.read_text().splitlines():
         if line.strip() and not line.startswith("#"):
             row, test = line.split()
-            if row.endswith(".client"):
-                named.setdefault(row, []).append(test)
+            named.setdefault(row, []).append(test)
     wanted = {test for tests in named.values() for test in tests}
     definitions = {}
     for package in PACKAGES:
@@ -118,7 +117,7 @@ def replay_targets():
     return {
         row: [
             (test, [
-                (package, capture_names(row.removesuffix(".client").lower(), source))
+                (package, capture_names(row.split(".", 1)[0].lower(), source))
                 for package, source in definitions.get(test, [])
             ])
             for test in tests
@@ -183,15 +182,18 @@ def main(log, batch, validate=False):
     if validate:
         return validate_rows(selected, registered, server_rows)
 
-    rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
+    targets = replay_targets()
+    rows = sorted(
+        scenario for scenario in selected
+        if scenario.endswith(".client") or scenario in targets
+    )
     if not rows:
         return 0
     capture_dir = os.environ.get("E2E_ALL_CAPTURE_DIR")
     captures = Path(capture_dir) if capture_dir else None
-    targets = replay_targets()
     failed = False
     for scenario in rows:
-        row = scenario.removesuffix(".client")
+        row = scenario.split(".", 1)[0]
         for test, found in targets.get(scenario) or [(f"e2e_{row.lower()}", [])]:
             package, names = found[0] if len(found) == 1 else (None, set())
             cause = replay_cause(row, package, test, names, captures, server_rows.get(scenario), log)
