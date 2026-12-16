@@ -5,9 +5,7 @@ use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, MovementLocalPosition,
     OwnerDamageCommand,
 };
-use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
-};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -124,14 +122,6 @@ fn room_scenario(name: &'static str) -> TestResult {
                     .catalogue()
                     .clone(),
             ));
-            assert!(
-                owner
-                    .states
-                    .quest_callbacks
-                    .fixture
-                    .set(vec![callback.clone()])
-                    .is_ok()
-            );
             let mut admitted = deps.admitted;
             admitted.runtime_actor = Some(deps.actor);
             admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -193,7 +183,11 @@ fn room_scenario(name: &'static str) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             {
                 let runtime = owner.runtime.lock().await;
-                let mut states = owner.states.spell_states.lock().await;
+                let mut states = owner
+                    .states
+                    .spell_states
+                    .try_lock()
+                    .map_err(|_| "fixture spell state is busy")?;
                 assert!(
                     states
                         .initialize(
@@ -204,7 +198,7 @@ fn room_scenario(name: &'static str) -> TestResult {
                                 level: encounter.minimum_level,
                                 ..crate::gameplay_transport::actor_spell::tests::FACTS
                             },
-                            (3, 7_000_000),
+                            (0, 0),
                             owner.owner_now(),
                         )
                         .is_some()
@@ -221,21 +215,17 @@ fn room_scenario(name: &'static str) -> TestResult {
                     .ok_or("lever key")?;
             let mut placement = world.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
-            let outcome = owner
-                .use_object(
-                    deps.actor,
-                    UseCommand {
-                        game_session_id: admitted.game_session_id,
-                        command_id: 1,
-                        item_fence: admitted.item_fence,
-                    },
-                    WorldObjectTarget {
-                        placement,
-                        expected_revision: 0,
-                    },
-                )
-                .await;
-            assert_eq!(outcome.disposition, UseDisposition::Committed);
+            let outcome = super::questpc8_authored_programmes_fixtures::use_target(
+                &mut owner,
+                &mut admitted,
+                1,
+                &WorldObjectTarget {
+                    placement,
+                    expected_revision: 0,
+                },
+            )
+            .await?;
+            assert_eq!(outcome, UseDisposition::Committed);
             let terminal = encounter.monsters[0].creature.as_str();
             let boss = live_actor(&*owner.runtime.lock().await, terminal)?;
             if let Some(delay) = encounter.delayed_link_ms() {
@@ -243,7 +233,11 @@ fn room_scenario(name: &'static str) -> TestResult {
                 assert!(live_actor(&*owner.runtime.lock().await, trigger).is_err());
                 {
                     let mut runtime = owner.runtime.lock().await;
-                    let states = owner.states.spell_states.lock().await;
+                    let states = owner
+                        .states
+                        .spell_states
+                        .try_lock()
+                        .map_err(|_| "fixture spell state is busy")?;
                     let due = owner.owner_now().get() + u64::from(delay) * 1000;
                     crate::gameplay_transport::encounter_phases::tick(&mut runtime, &states, due);
                 }
@@ -343,7 +337,11 @@ async fn kill(
 ) -> TestResult {
     let queue = owner.states.attack.lock().await.kills().clone();
     let mut runtime = owner.runtime.lock().await;
-    let states = owner.states.spell_states.lock().await;
+    let states = owner
+        .states
+        .spell_states
+        .try_lock()
+        .map_err(|_| "fixture spell state is busy")?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let lease = runtime
         .bound_attacker_lease(actor, admitted.game_session_id)

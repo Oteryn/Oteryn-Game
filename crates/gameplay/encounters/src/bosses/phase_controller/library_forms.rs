@@ -8,6 +8,7 @@ pub(super) const LOKATHMOR: &str = "oteryn:creature.lokathmor";
 pub(super) const MAZZINOR: &str = "oteryn:creature.mazzinor";
 const STUCK: &str = "oteryn:creature.lokathmor_stuck";
 const SUPERCHARGED: &str = "oteryn:creature.supercharged_mazzinor";
+pub(super) const WILD_KNOWLEDGE: &str = "oteryn:creature.wild_knowledge";
 const DARK_KNOWLEDGE: &str = "oteryn:creature.dark_knowledge";
 const LOKATHMOR_ROLES: &[Role] = &[Role {
     creature: LOKATHMOR,
@@ -44,6 +45,8 @@ pub(super) struct FormFight {
     lokathmor: bool,
     form: Form,
     charge_at: u64,
+    wild_knowledge: Vec<ExactActorRef>,
+    pub(super) vortexes: Vec<(MovementLocalPosition, u64)>,
 }
 
 impl FormFight {
@@ -52,6 +55,7 @@ impl FormFight {
         boss: ExactActorRef,
         players: &[(ExactActorRef, GameSessionId)],
         now: u64,
+        actors: &[ExactActorRef],
     ) -> Result<(NativePhaseOwner, Self), CarrierError> {
         let lokathmor = runtime.matches_live_creature_identity(boss, LOKATHMOR.as_bytes());
         let (roles, protected) = if lokathmor {
@@ -62,10 +66,13 @@ impl FormFight {
         };
         let mut phase = NativePhaseOwner::bind(runtime, Plan { roles, terminal: 1 }, players)?;
         phase.attach(runtime, 0, boss)?;
-        let maximum = runtime.companion_policy(roles[0].creature)?.maximum_health;
         runtime.companion_policy(protected)?;
-        // A single opening burst reaches the first phase before it can claim a death.
-        runtime.set_encounter_damage_floor(boss, Some(health_floor(maximum, 75)))?;
+        // Lokathmor enters the trap before a burst can kill him. D25 gives
+        // vulnerable Mazzinor ordinary, attributed damage.
+        if lokathmor {
+            let maximum = runtime.companion_policy(LOKATHMOR)?.maximum_health;
+            runtime.set_encounter_damage_floor(boss, Some(health_floor(maximum, 75)))?;
+        }
         Ok((
             phase,
             Self {
@@ -73,6 +80,14 @@ impl FormFight {
                 lokathmor,
                 form: Form::Base,
                 charge_at: now.saturating_add(VULNERABLE_US),
+                wild_knowledge: actors
+                    .iter()
+                    .copied()
+                    .filter(|actor| {
+                        runtime.matches_live_creature_identity(*actor, WILD_KNOWLEDGE.as_bytes())
+                    })
+                    .collect(),
+                vortexes: Vec::new(),
             },
         ))
     }
@@ -97,6 +112,25 @@ impl FormFight {
         match self.form {
             Form::Trap { dark_knowledge, .. } => dark_knowledge,
             _ => None,
+        }
+    }
+
+    pub(super) fn tracks_wild_knowledge(&self, actor: ExactActorRef) -> bool {
+        self.wild_knowledge.contains(&actor)
+    }
+
+    pub(super) fn note_wild_knowledge_death(
+        &mut self,
+        actor: ExactActorRef,
+        at: MovementLocalPosition,
+        now: u64,
+    ) {
+        self.wild_knowledge.retain(|member| *member != actor);
+        let expires = now.saturating_add(60_000_000);
+        if let Some(entry) = self.vortexes.iter_mut().find(|(pos, _)| *pos == at) {
+            entry.1 = expires;
+        } else {
+            self.vortexes.push((at, expires));
         }
     }
 

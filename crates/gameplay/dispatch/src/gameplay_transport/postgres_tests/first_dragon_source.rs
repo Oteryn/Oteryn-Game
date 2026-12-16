@@ -20,23 +20,37 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
         run(async |admin| {
             super::reset();
             let harness = Harness::create_with_admission_seed(
-                admin, "first_dragon_source_receipt", true, false,
-            ).await?;
+                admin,
+                "first_dragon_source_receipt",
+                true,
+                false,
+            )
+            .await?;
             prepare_current_session(&harness).await?;
             let seal = harness.recovery.seal_current().map_err(debug)?;
-            let authority = harness.root.open_character_authority(&seal).await.map_err(debug)?;
+            let authority = harness
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
             let deps = Dependencies::new()?;
             let owner = deps.owner(&harness, &authority);
             let session = deps.admitted.game_session_id;
-            let fence = owner.current_quest_fence(session).await
-                .map_err(|()| "quest fence unavailable")?.ok_or("quest fence")?;
+            let fence = owner
+                .current_quest_fence(session)
+                .await
+                .map_err(|()| "quest fence unavailable")?
+                .ok_or("quest fence")?;
             let catalogue = Arc::new(
                 oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                    .map_err(debug)?.catalogue().clone(),
+                    .map_err(debug)?
+                    .catalogue()
+                    .clone(),
             );
             let rule = oteryn_gameplay_quests::quest::source_deaths::rule(
                 "oteryn:quest-transition/first-dragon/source-victory",
-            ).ok_or("generated source rule")?;
+            )
+            .ok_or("generated source rule")?;
             let [left, top, _, _, floor] = rule.room.ok_or("defeat room")?;
             let make_death = |position| NativeQuestDeath {
                 transition: rule.transition.clone(),
@@ -44,6 +58,7 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
                 observed_revision: fence.expected_character_revision.get(),
                 definition_hash: None,
                 source: NativeDeathSource::Source(SourceDeathContext {
+                    protected_victory: None,
                     scope: fence.runtime_scope,
                     scope_generation: fence.scope_ownership_generation.get(),
                     character: *fence.character_id.as_bytes(),
@@ -58,20 +73,40 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
             let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
             let death = make_death([left, top, floor + 1]);
             let occurrence = ExperienceRewardOccurrence::from_bytes(id(110)).map_err(debug)?;
-            let rejected = slot.commit_native_quest_kill_with_admission(
-                owner.root, owner.character, owner.holder, fence,
-                QuestCause::CreatureDeath(occurrence), &death, Arc::clone(&catalogue),
-                &owner.premium_coordinator, None,
-            ).await;
-            assert!(!matches!(rejected, Ok(QuestTransitionOutcome::Committed(_))));
+            let rejected = slot
+                .commit_native_quest_kill_with_admission(
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    QuestCause::CreatureDeath(occurrence),
+                    &death,
+                    Arc::clone(&catalogue),
+                    &owner.premium_coordinator,
+                    None,
+                )
+                .await;
+            assert!(!matches!(
+                rejected,
+                Ok(QuestTransitionOutcome::Committed(_))
+            ));
             let death = make_death([left, top, floor]);
             let occurrence = ExperienceRewardOccurrence::from_bytes(id(111)).map_err(debug)?;
             for replay in [false, true] {
-                let outcome = slot.commit_native_quest_kill_with_admission(
-                    owner.root, owner.character, owner.holder, fence,
-                    QuestCause::CreatureDeath(occurrence), &death, Arc::clone(&catalogue),
-                    &owner.premium_coordinator, None,
-                ).await.map_err(debug)?;
+                let outcome = slot
+                    .commit_native_quest_kill_with_admission(
+                        owner.root,
+                        owner.character,
+                        owner.holder,
+                        fence,
+                        QuestCause::CreatureDeath(occurrence),
+                        &death,
+                        Arc::clone(&catalogue),
+                        &owner.premium_coordinator,
+                        None,
+                    )
+                    .await
+                    .map_err(debug)?;
                 assert!(matches!(
                     (replay, outcome),
                     (false, QuestTransitionOutcome::Committed(_))
