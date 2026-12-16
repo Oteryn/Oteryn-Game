@@ -2054,6 +2054,7 @@ fn area_candidates(
 
 #[path = "native_combat_cast/delayed_strikes.rs"]
 pub(in crate::gameplay_transport) mod delayed_strikes;
+#[path = "native_combat_cast/empowerment.rs"]
 mod empowerment;
 /// All facts originate in the actual owner, static qualified content and the same SQL Item
 /// transaction. Missing Premium/learning/Wheel/elemental/magnitude is refused before RNG.
