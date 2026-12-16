@@ -145,6 +145,7 @@ fn scenario_case(
             | new_frontier_journey_fixtures::HORIZONS
             | new_frontier_journey_fixtures::POLISHER_RETRY
     );
+    let thieves = name == super::super::q115_thieves_guild_fixtures::NAME;
     let sarina_vine = name.starts_with("thieves-guild-sarina-vine-");
     let inquisition_ward = name == "inquisition-portal-2168";
     let vampire_coffin = super::super::inquisition_coffin_recovery_fixtures::matches(name);
@@ -982,6 +983,8 @@ fn scenario_case(
             name.strip_suffix("-level49").unwrap_or(name)
         } else if name == "giant-smithhammer-asymmetric" {
             "giant-smithhammer"
+        } else if thieves {
+            "thieves-guild-fish-room-key"
         } else if name.starts_with("authored-trader") {
             "authored-trader-package"
         } else if elemental_pin
@@ -1189,7 +1192,9 @@ fn scenario_case(
     if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
-    let world = if orcsoberfest {
+    let world = if thieves {
+        super::super::q115_thieves_guild_fixtures::world()?
+    } else if orcsoberfest {
         world(&callback, trigger)?
     } else if yakchal {
         let source = callback.selector.native.as_ref().ok_or("sarcophagus")?;
@@ -2650,6 +2655,8 @@ fn scenario_case(
                 6
             } else if name == "authored-magic-sword" {
                 9
+            } else if thieves {
+                12
             } else if name.starts_with("authored-trader") {
                 7
             } else if name == "authored-treasure-island" || curos {
@@ -3117,7 +3124,8 @@ fn scenario_case(
                 "source eligibility uses the actual durable starting level"
             );
         }
-        if barbarian
+        if thieves
+            || barbarian
             || explorer
             || classic_ice
             || classic_native == Some("nightmare-teddy")
@@ -4752,6 +4760,13 @@ fn scenario_case(
         } else if name == "authored-magic-sword" {
             // Keep each full native route's nested connection futures off this shared future.
             pin_scenario_future!(super::super::questpc8_magic_sword_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+            ))
+            .await?;
+        } else if thieves {
+            pin_scenario_future!(super::super::q115_thieves_guild_fixtures::journey(
                 &mut owner,
                 &mut admitted,
                 &h,
