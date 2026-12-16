@@ -1443,6 +1443,13 @@ stage() { # name prerequisite... -- function
     report_character_authority_failures "$name"
     echo "--- session close events"
     grep -E 'event=(serve_end|serve_command_end|command_guard_failed|join_prepare_failed)( |$)' "$node_log" 2>/dev/null | tail -n 40 || true
+    # Keep only the closed typed labels, even when generic tails are saturated.
+    echo "--- classified session failures"
+    grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=store_command_unresolved platform_answer=(none|awaiting_response|platform_disabled|accepted|other_platform_refusal|local_invalid_input|transport|rate_limited|no_terminal_answer) answer_persist=(none|holder_busy|root_not_ready|deadline|commit_unknown|commit_timeout|authority_rejected|binding_conflict|other) fixed_retry_window=(elapsed|remaining|not_scoped)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=store_command_unresolved /event=store_command_unresolved /' | tail -n 4 || true
+    grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=store_receipt_required source=(parked_command_exit|buffered_original)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=store_receipt_required /event=store_receipt_required /' | tail -n 4 || true
+    grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=target_move_tick_end cause=(operation_deadline|activity_switch_read|step_effect)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=target_move_tick_end /event=target_move_tick_end /' | tail -n 4 || true
+    grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=join_sessions_refused stage=(container_views|quest_log|prepare_chat|chat_revision|guild_chat|npc_conversation|npc_trade_window|expert_modes|expert_revision|combat_observe|combat_encode) holder_deadline_elapsed=(true|false)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=join_sessions_refused /event=join_sessions_refused /' | tail -n 4 || true
+    grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=logout_unknown stage=operation_timeout last_stage=(preflight|paid_quest_callbacks|release_attempt|release_retry_settle|release_retry_lifted|release_retire) known_lifted=(true|false)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=logout_unknown /event=logout_unknown /' | tail -n 4 || true
     echo "--- last node events"; durability_report_lines < "$node_log" 2>/dev/null | grep -v 'DURABILITY_' | tail -n 40 || true
     # Repeated background-pass retries hide the event that took the root down.
     echo "--- node events without background retries"
