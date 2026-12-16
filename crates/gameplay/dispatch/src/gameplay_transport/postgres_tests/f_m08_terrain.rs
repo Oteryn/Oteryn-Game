@@ -24,6 +24,7 @@ enum Setup {
     Donor(DonorCase),
     Jammed { tool: u16, successor: u16 },
     NativeClient,
+    NativeMapRotation,
     LostHarvestAck,
 }
 
@@ -505,7 +506,10 @@ fn scenario(
                 prove_harvest_recovery(&owner, &harness, admitted, &intent, reference).await?;
             }
             Setup::NativeClient => {
-                native_client_harvest(&owner, admitted, &intent, reference, false).await?;
+                native_client_use(&owner, admitted, &intent, reference, false, None).await?;
+            }
+            Setup::NativeMapRotation => {
+                native_client_use(&owner, admitted, &intent, reference, false, Some(&harness)).await?;
             }
             _ => {}
         }
@@ -818,12 +822,13 @@ fn expected_wire_replies(mut frames: &[u8], lose_ack: bool) -> TestResult {
     Ok(())
 }
 
-async fn native_client_harvest(
+async fn native_client_use(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: super::AdmittedSession,
     intent: &UseIntent,
     reference: impl Fn(&str) -> Option<std::num::NonZeroU32>,
     lose_ack: bool,
+    rotation_harness: Option<&Harness>,
 ) -> TestResult<(super::AdmittedSession, Vec<u8>, u64)> {
     use crate::gameplay_transport::{
         connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted},
@@ -871,7 +876,9 @@ async fn native_client_harvest(
         };
         let capture = std::mem::take(&mut server.sent);
         drop(server);
-        expected_wire_replies(&capture, lose_ack)?;
+        if rotation_harness.is_none() {
+            expected_wire_replies(&capture, lose_ack)?;
+        }
         match end {
             ConnectionEnd::AdmittedThenDisconnected(retained) => {
                 Ok::<_, Box<dyn std::error::Error>>(retained)
@@ -894,6 +901,9 @@ async fn native_client_harvest(
             },
         )
         .await?;
+        if let Some(harness) = rotation_harness {
+            return native_map_rotation(&mut session, owner, harness, &reference).await;
+        }
         let inventory = session.inventory().ok_or("admitted inventory")?.clone();
         let map = session.world_map_snapshot().ok_or("admitted map")?;
         let Some(MapUseTarget::Object(target)) = &intent.use_with_map_item else {
@@ -1016,6 +1026,113 @@ fn m08_lost_harvest_ack_replays_once_and_fences_the_old_connection() -> TestResu
     )
 }
 
+async fn native_map_rotation(
+    session: &mut oteryn_dev_client::native_session::Session<tokio::io::DuplexStream>,
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    reference: impl Fn(&str) -> Option<std::num::NonZeroU32>,
+) -> TestResult<(Vec<u8>, u64)> {
+    use oteryn_dev_client::{SessionEvent, client_runtime::raw_feature::CommandStatus};
+    use oteryn_protocol_oteryn::world_map::{MapDefinition, MapItem, MapOrigin};
+    use std::time::Duration;
+
+    let map = owner.bundle_map().ok_or("I09 real compiled bundle")?;
+    let snapshot = session.world_map_snapshot().ok_or("I09 initial domain 17")?;
+    let tile = snapshot.tiles.iter().find(|tile| {
+        tile.position.x == 7 && tile.position.y == 0 && tile.position.floor == 7
+    }).ok_or("I09 initial chair tile")?;
+    let position = tile.position;
+    let before = reference("oteryn:item.tibia.i2358").ok_or("I09 original definition")?;
+    let after = reference("oteryn:item.tibia.i2359").ok_or("I09 successor definition")?;
+    let original = tile.items.iter().find(|item| item.appearance_id == 2358)
+        .ok_or("I09 initial chair")?.clone();
+    assert_eq!(original.definition, MapDefinition::Item(before));
+    let MapOrigin::BaseOrdinal { ordinal, object_revision: 0 } = original.origin else {
+        return Err("I09 initial chair must be a base object at revision 0".into());
+    };
+    let local = crate::map::overlay::TilePos { x: 7, y: 0, floor: -7 };
+    let key = crate::map::view::placement_key(local, ordinal).ok_or("I09 chair placement")?;
+    let mut placement = map.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::WorldObject(WorldObjectTarget {
+            placement: placement.clone(),
+            expected_revision: 0,
+        }),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }).map_err(debug)?;
+    let _ = session.take_events();
+    let reply = session.world_context_use(&payload).await?;
+    assert_eq!(reply.status, CommandStatus::Accepted, "I09 wire reply {reply:?}");
+    assert_eq!(
+        oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload),
+        Ok(UseDisposition::Committed),
+        "I09 wire reply {reply:?}"
+    );
+
+    let persisted = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT object_revision, state_item_id FROM game_terrain_tool_transforms
+         WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
+           AND placement=$3 AND reset_epoch=0",
+    )
+    .bind(id(42).as_slice())
+    .bind(id(43).as_slice())
+    .bind(placement.as_slice())
+    .fetch_all(&harness.pool)
+    .await?;
+    assert_eq!(persisted, vec![(1, 2359)], "I09 durable projection row");
+
+    let facts = map.facts().pinned();
+    assert_eq!(facts.object_revision(key), 1, "I09 live map revision");
+    let live_tile = crate::map::view::compose_tile(&map.overlay, &facts, local)
+        .map_err(debug)?.ok_or("I09 live map tile")?;
+    assert!(
+        live_tile.entries.iter().any(|entry| {
+            entry.source.key() == crate::map::view::MapEntryKey::Base(key)
+                && entry.facts.appearance_id == 2359
+                && entry.facts.definition == MapDefinition::Item(after)
+        }),
+        "I09 live map item did not match persisted successor"
+    );
+    let wanted = MapItem {
+        origin: MapOrigin::BaseOrdinal { ordinal, object_revision: 1 },
+        definition: MapDefinition::Item(after),
+        appearance_id: 2359,
+        ..original
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            for event in session.take_events() {
+                if let SessionEvent::WorldMap(delta) = event
+                    && delta.server_sequence > reply.server_sequence
+                    && let Some(tile) = delta.value.tiles.iter().find(|tile| tile.position == position)
+                {
+                    if !tile.items.contains(&wanted) {
+                        return Err(format!("I09 domain 17 after USE: expected {wanted:?}, got {tile:?}").into());
+                    }
+                    return Ok::<_, Box<dyn std::error::Error>>(());
+                }
+            }
+            session.service_liveness(Duration::from_millis(20)).await?;
+        }
+    })
+    .await.map_err(|_| "I09 no domain 17 tile delta after committed USE")??;
+    Ok((payload, reply.server_sequence))
+}
+
+#[test]
+fn i09_native_map_rotation_persists_installs_and_sends_delta() -> TestResult {
+    run_case(
+        "i09_native_map_rotation_persists_installs_and_sends_delta",
+        6,
+        2358,
+        Setup::NativeMapRotation,
+        &[],
+    )
+}
+
 #[test]
 fn m08_native_client_consumes_one_use_result_and_projects_only_the_harvest() -> TestResult {
     run_case(
@@ -1057,7 +1174,7 @@ async fn prove_harvest_recovery(
     )
     .ok_or("second wheat placement")?;
     let (lost, payload, sequence) =
-        native_client_harvest(owner, admitted, intent, &reference, true).await?;
+        native_client_use(owner, admitted, intent, &reference, true, None).await?;
     assert_eq!(
         map.facts.pinned().object_revision(first),
         0,

@@ -2,6 +2,11 @@ name: Server Seam physical qualification
 
 on:
   workflow_dispatch:
+    inputs:
+      focused_i09:
+        description: Run only the compact PostgreSQL map-rotation diagnostic
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       revision:
@@ -18,11 +23,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: gameplay-server-seam-${{ inputs.revision != '' && github.run_id || github.ref }}
+  group: gameplay-server-seam-${{ inputs.revision != '' && github.run_id || github.ref }}${{ inputs.focused_i09 == true && '-i09' || '' }}
   cancel-in-progress: true
 
 jobs:
   composed-qualification:
+    if: ${{ inputs.focused_i09 != true }}
     name: Server Seam / real owners over TCP+TLS
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -121,3 +127,48 @@ jobs:
           WP5_QUALIFICATION=seam bash tools/qualification/wp5_s3b/run.sh | tee "$evidence"
           grep -Fxq 'S3B_RESULT=SEAM_PASS' "$evidence"
           grep -E '^(S3B_EVIDENCE |SEAM_EVIDENCE |S3B_RESULT=)' "$evidence" >> "$GITHUB_STEP_SUMMARY" || true
+
+  focused-i09:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.focused_i09 == true }}
+    name: I09 diagnostic / PostgreSQL to live map to native client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_BUILD_JOBS: "2"
+    services:
+      postgres:
+        image: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
+        env:
+          POSTGRES_USER: oteryn_test_admin
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oteryn_test_admin -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out exact diagnostic source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact candidate and install pinned Rust
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          rustup toolchain install 1.100.1 --profile minimal
+      - name: Run the single real PostgreSQL map-rotation case
+        env:
+          OTERYN_TEST_POSTGRES_ADMIN_URL: postgresql://oteryn_test_admin:ci-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
+        run: |
+          set -euo pipefail
+          test -n "$OTERYN_TEST_POSTGRES_ADMIN_URL"
+          cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --lib \
+            i09_native_map_rotation_persists_installs_and_sends_delta -- --nocapture \
+            | tee "$RUNNER_TEMP/i09-postgres.log"
+          grep -Fx 'POSTGRES_CASE_COMPLETED i09_native_map_rotation_persists_installs_and_sends_delta' "$RUNNER_TEMP/i09-postgres.log"
