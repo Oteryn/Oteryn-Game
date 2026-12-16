@@ -176,7 +176,7 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         Some(h.root.clone()),
     );
     if through_disassembly {
-        level(h, native, 75).await?;
+        level(h, 75).await?;
         owner.premium_coordinator = Some(&premium);
         super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
             h,

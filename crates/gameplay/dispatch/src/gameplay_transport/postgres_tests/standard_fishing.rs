@@ -1414,6 +1414,7 @@ fn gathering_scenario(
                 door: false,
             })
         };
+        let map_revision = boot_pins.map_revision.clone();
         let checked = crate::map::boot::check(bytes, boot_pins).map_err(debug)?;
         let checked = if desert {
             checked
@@ -1488,13 +1489,7 @@ fn gathering_scenario(
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
         if lake {
-            seed_day(
-                &harness,
-                deps.admitted.world_id,
-                target_id,
-                &boot_pins.map_revision,
-            )
-            .await?;
+            seed_day(&harness, deps.admitted.world_id, target_id, &map_revision).await?;
         }
         if target_id == 9582 {
             super::item_look_fixtures::seed_main_backpack(&harness, &[(rod, 1)]).await?;

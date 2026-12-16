@@ -651,6 +651,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     passable: true,
                     payment: None,
                     reuse_existing: true,
+                    destination: None,
                 }],
                 remove_self: false,
                 source_reset: Some((due, original)),
