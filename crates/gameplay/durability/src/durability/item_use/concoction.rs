@@ -7,19 +7,19 @@
 //! and terminal stamps (migration 0596). The 24-hour cooldown stays on the wall clock
 //! (`concoctions.lua:181`).
 
-use crate::durability::db::commit_semantic_read;
-use super::super::db::{begin_semantic_transaction};
 use super::super::character_build::{
-    BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence, DurableBuildState,
-    apply_build_in_transaction,
+    BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence,
+    apply_build_in_transaction, load_build_for_update,
 };
 use super::super::character_progression::{CurrentCharacterGameplayFence, assert_session_fence};
+use super::super::db::begin_semantic_transaction;
 use super::super::offline_training_state::{self, OfflineChange};
 use super::*;
-use oteryn_gameplay_characters::stamina::MAX_STAMINA_MINUTES;
-use oteryn_gameplay_items::concoctions::Concoction;
 use crate::domain::CharacterId;
 use crate::durability::command_replay::encode_receipt_fence;
+use crate::durability::db::commit_semantic_read;
+use oteryn_gameplay_characters::stamina::MAX_STAMINA_MINUTES;
+use oteryn_gameplay_items::concoctions::Concoction;
 
 pub mod kooldown_aid;
 
@@ -198,9 +198,7 @@ pub(super) async fn extend_stamina(
     }
     let minutes_after = stamina_extension_after(minutes_before);
     if minutes_after > minutes_before {
-        let row = sqlx::query("SELECT * FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid")
-            .bind(character.as_slice()).fetch_one(&mut **tx).await?;
-        let build = DurableBuildState::stored(&row, "vocation", "")?;
+        let build = load_build_for_update(tx, item.character_id).await?;
         let fence = CurrentCharacterGameplayFence {
             character_id: item.character_id,
             game_session_id: item.game_session_id,

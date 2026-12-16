@@ -1,9 +1,12 @@
 //! Carried USE exercises the same item burn and Character build transaction as a player.
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
-use crate::durability::character_build::BuildOccurrence;
+use crate::durability::character_build::{
+    BuildCause, BuildChangeRequest, BuildOccurrence, convert_vocation,
+};
 use crate::gameplay_transport::connection::UseCommand;
 use crate::gameplay_transport::item_view::ItemKey;
+use crate::spell::mana_training::CompiledTrainingFormula;
 use oteryn_gameplay_items::concoctions::Concoction;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -18,6 +21,14 @@ fn stamina_extension_use_burns_once_and_caps_live_and_durable_stamina() -> TestR
         return Ok(());
     };
     on_big_stack(admin, 2500, 2520, Case::Cap)
+}
+
+#[test]
+fn stamina_extension_use_preserves_legacy_mana_and_persists_stamina() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_big_stack(admin, 2300, 2360, Case::LegacyMana)
 }
 
 #[test]
@@ -48,6 +59,7 @@ fn stamina_extension_consumed_handle_replays_through_use_intent() -> TestResult 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Cap,
+    LegacyMana,
     Cooldown,
     PendingDefinition,
     PendingHandle,
@@ -111,6 +123,60 @@ async fn scenario(admin: String, before: u16, after: u16, case: Case) -> TestRes
         )
         .await
         .map_err(debug)?;
+    let character = fence.character_id;
+    if case == Case::LegacyMana {
+        let formula = CompiledTrainingFormula::from_profile(
+            include_bytes!(
+                "../../../../../../tools/content-schema/native-gameplay/build-training.json"
+            ),
+            &crate::bestiary_postgres_harness::context().content,
+        )
+        .map_err(debug)?;
+        let before = h
+            .root
+            .read_character_build_state(&authority, character)
+            .await?;
+        let after = convert_vocation(&formula, &before, "monk")?;
+        let current = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(debug)?
+            .ok_or("vocation fence")?;
+        h.root
+            .commit_character_build(
+                &authority,
+                owner.holder,
+                current,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(id(181))?,
+                    cause: BuildCause::VocationChoice,
+                    before,
+                    after,
+                    pruned_stance: None,
+                },
+                &formula,
+            )
+            .await?;
+        let current = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(debug)?
+            .ok_or("legacy training fence")?;
+        super::legacy_mana_fixture::training(
+            (&h.root, &authority, owner.holder),
+            &h.pool,
+            current,
+            BuildOccurrence::from_bytes(id(182))?,
+            &formula,
+            (1, 2040),
+        )
+        .await?;
+    }
+    let build_before = h
+        .root
+        .read_character_build_state(&authority, character)
+        .await?;
+    assert_eq!(build_before.legacy_mana(), case == Case::LegacyMana);
     {
         let runtime = owner.runtime.lock().await;
         owner
@@ -180,6 +246,10 @@ async fn scenario(admin: String, before: u16, after: u16, case: Case) -> TestRes
     assert_eq!(use_item(900, FIRST).await, UseDisposition::Committed);
     assert_eq!(custody(&h, FIRST).await?, (0, false));
     assert_stamina(after).await?;
+    assert_eq!(
+        h.root.read_character_build_state(&authority, character).await?,
+        build_before
+    );
     let receipt: (i32, i32, bool, bool) = sqlx::query_as(
         "SELECT e.stamina_before,e.stamina_after,e.created_xact_id=u.created_xact_id, \
                 b.created_xact_id=u.created_xact_id \

@@ -3,7 +3,9 @@ use super::fixture::{Harness, debug, id, run};
 use super::store_fixtures::{FakePlatform, Ledger, uuid};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::CommandStatus;
-use crate::gameplay_transport::store::{RuntimeCatalogue, execute_with_catalogue};
+use crate::gameplay_transport::store::{
+    RuntimeCatalogue, active_catalogue_revision, execute, execute_with_catalogue,
+};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::native_admission_source::store::StoreClient;
 use oteryn_protocol_oteryn::store as wire;
@@ -258,14 +260,6 @@ fn catalogue() -> TestResult<RuntimeCatalogue> {
         "schema":"OTERYN_STORE_RUNTIME_CATALOGUE/v1",
         "source":{"crystal":"201189f871d23597b82caf88fd611454a2ddefb8"},
         "offers":[{
-            "key":PACK_FIVE, "category":"extras.useful-things", "title":"5 Prey Wildcards",
-            "price":25, "currency":"TIBIA_COIN", "source_line":6536,
-            "service":{"kind":"prey_wildcards","count":5}
-        }, {
-            "key":PACK_TWENTY, "category":"extras.useful-things", "title":"20 Prey Wildcards",
-            "price":100, "currency":"TIBIA_COIN", "source_line":6536,
-            "service":{"kind":"prey_wildcards","count":20}
-        }, {
             "key":XP_TIER_ONE, "category":"boosts", "title":"XP Boost",
             "price":30, "currency":"TIBIA_COIN", "source_line":6485,
             "service":{"kind":"xp_boost","tier":1}
@@ -335,16 +329,41 @@ async fn wildcards(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    let catalogue = catalogue()?;
     for (index, (seed, pack, price, expected)) in [
         (60, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
         (60, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
         (61, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
-        (62, PACK_TWENTY, 100, wire::StorePurchaseCode::OfferUnavailable),
+        (
+            62,
+            PACK_TWENTY,
+            100,
+            wire::StorePurchaseCode::OfferUnavailable,
+        ),
         (63, PACK_FIVE, 25, wire::StorePurchaseCode::Accepted),
         (64, PACK_FIVE, 25, wire::StorePurchaseCode::Accepted),
-    ].into_iter().enumerate() {
-        let result = buy(owner, admitted, &catalogue, (index + 1) as u64, seed, (pack, price)).await?;
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let payload = wire::encode_purchase_request(&wire::StorePurchaseRequest {
+            requested_name: None,
+            purchase_request_id: id(seed),
+            offer_key: pack.into(),
+            catalog_revision: active_catalogue_revision().into(),
+            price,
+            currency: "TIBIA_COIN".into(),
+        })
+        .map_err(debug)?;
+        let (status, bytes) = execute(
+            owner,
+            admitted,
+            (index + 1) as u64,
+            wire::COMMAND_TYPE_STORE_PURCHASE,
+            &payload,
+        )
+        .await;
+        assert_eq!(status, CommandStatus::Accepted);
+        let result = wire::decode_purchase_result(&bytes).map_err(debug)?;
         assert_eq!(result.code, expected);
     }
     let settled: (i16, i64, i64, i64) = sqlx::query_as(

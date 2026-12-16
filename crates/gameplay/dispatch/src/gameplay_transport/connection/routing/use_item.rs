@@ -222,8 +222,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             command_id: command.command_id,
             item_fence: admitted.item_fence,
         };
-        // A committed Cube may have consumed the last source unit. Probe its
-        // receipt even if the original handle no longer resolves.
+        // A committed Stamina Extension may have consumed the last source unit.
+        // Probe its receipt even if the original handle no longer resolves.
         let source = match intent.target {
             UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
             _ => None,
@@ -237,34 +237,43 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         {
             return Ok(Dispatch::Use(outcome));
         }
-        let receipt = ledger.zip(reference);
-        if let Some((ledger, reference)) = receipt {
-            ledger.set_use_receipt(
-                reference,
-                Some(transport::session_ingress::UseReceipt::Drome),
-            );
-        }
-        let timed = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            authority.use_drome_cube(actor, use_command, intent.clone(), source),
-        )
-        .await;
-        // Drop the cancelled owner future and its guards before reading its gate.
-        let outcome = match timed {
-            Ok(outcome) => outcome,
-            Err(_) => authority.drome_use_after_timeout(actor, use_command).await,
-        };
-        match outcome {
-            Ok(Some(outcome)) => return Ok(Dispatch::Use(outcome)),
-            Ok(None) => {
-                if let Some((ledger, reference)) = receipt {
-                    ledger.set_use_receipt(reference, None);
-                }
+        // The Cube and Kooldown preflights use Channel custody. Named-House
+        // item uses continue to the House owner after the shared trade check.
+        if !admitted.item_fence.is_some_and(|fence| {
+            matches!(
+                fence.runtime_scope,
+                crate::foundation::RuntimeScopeRefV1::Instance { .. }
+            )
+        }) {
+            let receipt = ledger.zip(reference);
+            if let Some((ledger, reference)) = receipt {
+                ledger.set_use_receipt(
+                    reference,
+                    Some(transport::session_ingress::UseReceipt::Drome),
+                );
             }
-            Err(()) => {
-                transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
-                // The owner cannot prove whether this occurrence reached the writer.
-                return Err(issued_unknown);
+            let timed = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                authority.use_drome_cube(actor, use_command, intent.clone(), source),
+            )
+            .await;
+            // Drop the cancelled owner future and its guards before reading its gate.
+            let outcome = match timed {
+                Ok(outcome) => outcome,
+                Err(_) => authority.drome_use_after_timeout(actor, use_command).await,
+            };
+            match outcome {
+                Ok(Some(outcome)) => return Ok(Dispatch::Use(outcome)),
+                Ok(None) => {
+                    if let Some((ledger, reference)) = receipt {
+                        ledger.set_use_receipt(reference, None);
+                    }
+                }
+                Err(()) => {
+                    transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
+                    // The owner cannot prove whether this occurrence reached the writer.
+                    return Err(issued_unknown);
+                }
             }
         }
     }

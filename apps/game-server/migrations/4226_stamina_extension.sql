@@ -45,7 +45,10 @@ BEGIN
          JOIN game_item_use_records u ON u.transaction_id=b.build_occurrence_id
          WHERE b.build_occurrence_id=NEW.transaction_id AND b.character_id=NEW.character_id
            AND b.cause='resting_stamina' AND b.created_xact_id=pg_current_xact_id()
-           AND b.command_binding=u.request_binding
+           -- Build binding v3 prefixes the digest with the before/after mana flags.
+           -- Resting stamina preserves the policy: either both bits are clear or both are set.
+           AND b.command_binding IN (decode('0300','hex') || u.request_binding,
+                                     decode('0303','hex') || u.request_binding)
            AND b.build_occurrence_id=s.last_build_occurrence_id
            AND b.stamina_minutes_before=NEW.stamina_before AND b.stamina_minutes_after=NEW.stamina_after
        ))
