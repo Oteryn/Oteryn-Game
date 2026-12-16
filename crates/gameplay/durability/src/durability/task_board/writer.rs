@@ -134,7 +134,10 @@ impl DurabilityRoot {
             lock_admission_relations(&mut tx).await?;
             lock_command(&mut tx, fence.character_id, request.cause).await?;
             match state::replay(&mut tx, fence, &request, &binding).await {
-                Ok(Some(previous)) => { tx.commit(deadline).await?; return Ok(Ok(previous)); }
+                Ok(Some(previous)) => {
+                    return Ok(super::super::db::commit_semantic_read(tx.into_inner(), deadline)
+                        .await.map(|()| previous).map_err(Error::TaskBoardReadFailed));
+                }
                 Ok(None) => {}
                 Err(error) => return Ok(Err(error)),
             }
@@ -148,7 +151,10 @@ impl DurabilityRoot {
             }
             if let Some(delivery) = &expansion_delivery {
                 match expansion::replay(&mut tx, fence, &delivery.reference).await {
-                    Ok(Some(previous)) => { tx.commit(deadline).await?; return Ok(Ok(previous)); }
+                    Ok(Some(previous)) => {
+                        return Ok(super::super::db::commit_semantic_read(tx.into_inner(), deadline)
+                            .await.map(|()| previous).map_err(Error::TaskBoardReadFailed));
+                    }
                     Ok(None) => {}
                     Err(error) => return Ok(Err(error)),
                 }

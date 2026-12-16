@@ -373,10 +373,8 @@ fn party_loot_backlog_cannot_block_staff_raid_or_personal_notices() -> TestResul
     assert!(hub.send_current(busy, personal.clone()));
     assert!(hub.send_team_finder(busy, 1, "Team Finder feedback"));
     let soulpit = ServerMessage::Advance("Soulpit complete".into());
-    assert_eq!(
-        hub.send_soulpit_completion(busy, 1, id(30), &soulpit),
-        Ok(())
-    );
+    hub.send_soulpit_completion(busy, 1, id(30), &soulpit)
+        .map_err(|()| "soulpit completion refused due to loot backlog")?;
 
     assert_eq!(
         hub.take(busy, 1),

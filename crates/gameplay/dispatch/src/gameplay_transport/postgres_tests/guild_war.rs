@@ -95,9 +95,13 @@ fn finisher_paging_scenario() -> TestResult {
             .map_err(debug)?;
         let outcome: (i16, Option<i16>) =
             sqlx::query_as("SELECT state,ended_reason FROM game_guild_wars WHERE war_id=$1::uuid")
-                .bind(due)
+                .bind(&due)
                 .fetch_one(&h.pool)
                 .await?;
+        let notices: (i64, i64) = sqlx::query_as(
+            "SELECT count(DISTINCT guild_id), count(*) FILTER (WHERE message LIKE '%ended in a draw. Final score: 0-0.') FROM game_guild_war_notices WHERE war_id=$1::uuid",
+        ).bind(&due).fetch_one(&h.pool).await?;
+        assert_eq!(notices, (2, 2));
         drop(authority);
         drop(seal);
         h.cleanup().await?;

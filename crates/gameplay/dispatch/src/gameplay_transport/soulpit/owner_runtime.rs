@@ -495,9 +495,15 @@ impl<'a, 'o, 'f, 's> ActivityHandoffOwnerRuntime for Owner<'a, 'o, 'f, 's> {
         phase: EncounterPhase,
     ) -> Result<(), SoulpitRuntimeError> {
         if phase == EncounterPhase::Completed {
+            // A survivor's full notice queue is a deadline for this room, like a
+            // full return destination, so the owner pass still drives later rooms.
             self.admission
                 .queue_committed_soulpit_completion(self.binding)
-                .await?;
+                .await
+                .map_err(|error| match error {
+                    SoulpitRuntimeError::AdapterUnavailable => error.at("return_due_activity"),
+                    other => other,
+                })?;
         }
         return_members(self.admission.clone(), self.members.to_vec()).await
     }
@@ -652,53 +658,49 @@ pub(super) async fn cleanup_terminal<'a, 'f, 's>(
         .map_err(|_| SoulpitRuntimeError::AdapterUnavailable.at("reset_soulpit_obelisk"))
 }
 
-pub(super) async fn leave_registered<'a, 'f, 's>(
-    admission: &ComposedFreshAdmission<'a, 'f, 's>,
-    registered: &RegisteredRuntime<'a>,
-    binding: SoulpitActivityBinding,
-    members: &[SoulpitMembership],
-    slot: u8,
-    now: u64,
-) -> Result<(), SoulpitRuntimeError> {
-    let view = admission.runtime_view(registered);
-    let mut owner = Owner {
-        admission: &view,
-        binding,
-        members,
-        species: None,
-        now,
-        visible: Vec::new(),
-    };
-    let stored = owner.read_encounter().await?;
-    if stored.encounter.snapshot().phase == EncounterPhase::Completed {
-        let member = members
-            .iter()
-            .find(|member| member.slot == slot)
-            .ok_or(SoulpitRuntimeError::InvalidState)?;
-        return view.queue_soulpit_completion_for(&stored, Some(member.session));
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn leave_soulpit(
+        &self,
+        binding: SoulpitActivityBinding,
+        members: &[SoulpitMembership],
+        member: SoulpitMembership,
+        now: u64,
+    ) -> Result<(), SoulpitRuntimeError> {
+        let mut owner = Owner {
+            admission: self,
+            binding,
+            members,
+            species: None,
+            now,
+            visible: Vec::new(),
+        };
+        let stored = owner.read_encounter().await?;
+        let snapshot = stored.encounter.snapshot();
+        if !snapshot.surviving_slots.contains(&member.slot) {
+            return Ok(());
+        }
+        if snapshot.phase == EncounterPhase::Completed {
+            // The exit command can run between cadence retries. Queue this
+            // survivor's notice before its Instance connection is transferred.
+            return self.queue_soulpit_completion_for(&stored, Some(member.session));
+        }
+        if snapshot.phase.is_terminal() {
+            return Ok(());
+        }
+        owner.refresh_survivors().await?;
+        let survivors = owner
+            .survivors()?
+            .into_iter()
+            .filter(|fence| fence.character_id != member.character)
+            .collect();
+        let step = super::runtime::request(
+            binding,
+            &stored,
+            now,
+            SoulpitAction::Leave { slot: member.slot },
+            survivors,
+        )?;
+        owner.commit_progress(step).await?;
+        Ok(())
     }
-    if stored.encounter.snapshot().phase.is_terminal()
-        || !stored.encounter.snapshot().surviving_slots.contains(&slot)
-    {
-        return Ok(());
-    }
-    owner.refresh_survivors().await?;
-    let survivors = owner
-        .survivors()?
-        .into_iter()
-        .filter(|fence| {
-            !members
-                .iter()
-                .any(|member| member.slot == slot && member.character == fence.character_id)
-        })
-        .collect();
-    let step = super::runtime::request(
-        binding,
-        &stored,
-        now,
-        SoulpitAction::Leave { slot },
-        survivors,
-    )?;
-    owner.commit_progress(step).await?;
-    Ok(())
 }

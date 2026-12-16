@@ -10,7 +10,5 @@ pub(super) fn committed_reply_payload(
         CommittedCommandReply::Market(reply) => {
             super::market::encode_mutation_reply(selected, reply).map(|payload| (false, payload))
         }
-        CommittedCommandReply::WorldEvent(payload) => Some((false, payload.clone())),
-        CommittedCommandReply::TeamFinder(accepted) => Some((!*accepted, Vec::new())),
     }
 }

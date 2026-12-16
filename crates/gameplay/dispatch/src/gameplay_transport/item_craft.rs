@@ -907,8 +907,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     return fish_refusal(RefusalDetail::FishingMissingBait);
                 };
-                let now =
-                    u64::try_from(self.clock_origin.elapsed().as_micros()).unwrap_or(u64::MAX);
+                let now = self.owner_now().get();
                 let skill = {
                     let runtime = self.runtime.lock().await;
                     let states = self.states.spell_states.lock().await;
@@ -918,22 +917,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .and_then(|value| u16::try_from(value).ok())
                         .unwrap_or(10)
                 };
-                let digest = Sha256::new()
-                    .chain_update(b"oteryn.fishing.catch.v1")
-                    .chain_update(command.game_session_id.as_bytes())
-                    .chain_update(command.command_id.to_be_bytes())
-                    .chain_update(&request.intent)
-                    .finalize();
-                let mut occurrence = [0; 16];
-                occurrence.copy_from_slice(&digest[..16]);
-                let draw = deterministic_decision_u64(
-                    &GameplayDecisionRoot::from_bytes(native.source_digest()),
-                    DecisionOccurrenceId::from_bytes(occurrence),
-                    "fishing.catch",
-                    0,
-                )
-                .ok()?;
-                let roll = u32::try_from(crate::spell::uniform_draw(draw, 1, 100_000)).ok()?;
+                let rolls = fishing_rolls(
+                    native.source_digest(),
+                    command.game_session_id,
+                    command.command_id,
+                    &request.intent,
+                )?;
+                let roll = rolls.catch;
                 catch_roll = roll;
                 fishing_skill = skill;
                 attempt.fishing_try = Some(Arc::new(FishingTry {
@@ -1358,3 +1348,28 @@ pub(in crate::gameplay_transport) use crate::durability::item_craft::gathering_r
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_craft_crystal_parity_tests.rs"]
 mod crystal_parity_tests;
+pub(super) struct FishingRolls {
+    pub(super) catch: u32,
+}
+
+pub(super) fn fishing_rolls(
+    source_digest: [u8; 32],
+    session: crate::foundation::GameSessionId,
+    command_id: u64,
+    intent: &[u8],
+) -> Option<FishingRolls> {
+    let digest = Sha256::new()
+        .chain_update(b"oteryn.fishing.catch.v1")
+        .chain_update(session.as_bytes())
+        .chain_update(command_id.to_be_bytes())
+        .chain_update(intent)
+        .finalize();
+    let mut occurrence = [0; 16];
+    occurrence.copy_from_slice(&digest[..16]);
+    let occurrence = DecisionOccurrenceId::from_bytes(occurrence);
+    let root = GameplayDecisionRoot::from_bytes(source_digest);
+    let catch = deterministic_decision_u64(&root, occurrence, "fishing.catch", 0).ok()?;
+    Some(FishingRolls {
+        catch: u32::try_from(crate::spell::uniform_draw(catch, 1, 100_000)).ok()?,
+    })
+}

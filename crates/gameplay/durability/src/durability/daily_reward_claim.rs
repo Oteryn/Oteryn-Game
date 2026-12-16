@@ -20,6 +20,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::CommandRef;
 #[cfg(test)]
 use crate::foundation::RuntimeScopeRefV1;
+use oteryn_gameplay_content::content::daily_reward::DailyRewardContent;
 use oteryn_gameplay_foundation::scheduled_events::rates_at;
 use oteryn_gameplay_progression::daily_reward::{
     DailyRewardSet, advance_daily_reward, daily_reward_reset_day,
@@ -150,7 +151,7 @@ pub(super) async fn write_claim(
     // will publish this history after its durable reset protocol commits.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:world-reset:' || (encode($1,'hex')::uuid)::text,0))")
                 .bind(world_id.as_bytes().as_slice()).execute(&mut **tx).await?;
-    let reset = sqlx::query("SELECT reset_epoch::text, reset_day, reset_at_unix_ms, legacy_six_am, (local_time::date - DATE '1970-01-01')::bigint AS civil_day, floor(extract(epoch FROM local_time::time))::bigint AS local_seconds FROM (SELECT reset_epoch,reset_day,reset_at_unix_ms,legacy_six_am,to_timestamp(reset_at_unix_ms/1000.0) AT TIME ZONE 'Europe/Berlin' AS local_time FROM public.game_world_reset_history WHERE world_id=encode($1,'hex')::uuid ORDER BY reset_epoch DESC LIMIT 1) h")
+    let reset = sqlx::query("SELECT reset_epoch::text, reset_day, to_char(DATE '1970-01-01' + reset_day::integer, 'YYYYMMDD')::integer AS reset_date, reset_at_unix_ms, legacy_six_am, (local_time::date - DATE '1970-01-01')::bigint AS civil_day, floor(extract(epoch FROM local_time::time))::bigint AS local_seconds FROM (SELECT reset_epoch,reset_day,reset_at_unix_ms,legacy_six_am,to_timestamp(reset_at_unix_ms/1000.0) AT TIME ZONE 'Europe/Berlin' AS local_time FROM public.game_world_reset_history WHERE world_id=encode($1,'hex')::uuid ORDER BY reset_epoch DESC LIMIT 1) h")
                 .bind(world_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     let Some(reset) = reset else {
         return Err(Error::ResetWindowUnavailable);
@@ -190,17 +191,18 @@ pub(super) async fn write_claim(
                 .bind(fence.character_id.as_bytes().as_slice()).bind(world_id.as_bytes().as_slice())
                 .bind(i16::from(advance.next.lane_day)).bind(i32::try_from(advance.next.streak).map_err(|_| DurabilityError::InvalidStoredState)?)
                 .bind(epoch.to_string()).bind(day).execute(&mut **tx).await?;
-    let reward =
-        oteryn_gameplay_progression::daily_reward::reward_for_day(receipt.lane_day, premium)
-            .ok_or(DurabilityError::InvalidStoredState)?
-            .with_promotion(
-                rates_at(
-                    reset
-                        .try_get::<i64, _>("reset_at_unix_ms")?
-                        .div_euclid(1000),
-                )
-                .double_daily_rewards,
-            );
+    let reset_date: i32 = reset.try_get("reset_date")?;
+    let reward = DailyRewardContent::catalogue()
+        .and_then(|content| content.reward_on_reset(receipt.lane_day, premium, reset_date))
+        .ok_or(DurabilityError::InvalidStoredState)?
+        .with_promotion(
+            rates_at(
+                reset
+                    .try_get::<i64, _>("reset_at_unix_ms")?
+                    .div_euclid(1000),
+            )
+            .double_daily_rewards,
+        );
     let specification = serde_json::to_string(&[
         reward.cosmetic_tokens,
         reward.prey_wildcards,

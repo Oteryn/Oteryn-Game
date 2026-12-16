@@ -3,7 +3,6 @@
 //! Crystal 201189f game.cpp:1422-1426 ends the advertisement on logout. The
 //! retained template is durable; PR #2767 Q3B requires a new upsert after relog.
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
-use crate::durability::command_replay::{CommittedCommandFamily, CommittedCommandKey};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, team_finder};
 use crate::foundation::{CommandId, CommandRef, GameSessionId};
 use oteryn_protocol_oteryn::team_finder::{CAPABILITY_TEAM_FINDER_LEADER_V1, LeaderListing};
@@ -70,23 +69,14 @@ pub(super) struct TeamFinderNotice {
 }
 
 impl TeamFinderNotice {
-    pub(super) fn publish(
-        self,
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        admitted: AdmittedSession,
-    ) {
+    pub(super) fn publish(self, owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: AdmittedSession) {
         let hub = &owner.states.server_messages;
         let mut notified = false;
         for target in self.peers {
-            notified |=
-                hub.send_team_finder(target.session, target.connection_generation, self.peer_text);
+            notified |= hub.send_team_finder(target.session, target.connection_generation, self.peer_text);
         }
         if !self.actor_text.is_empty() {
-            hub.send_team_finder(
-                admitted.game_session_id,
-                admitted.continuity.connection_generation,
-                self.actor_text,
-            );
+            hub.send_team_finder(admitted.game_session_id, admitted.continuity.connection_generation, self.actor_text);
         }
         if !notified && let Some((session, text)) = self.legacy {
             owner.states.chat.push_party_spell_feedback(session, text);
@@ -112,97 +102,51 @@ pub(super) async fn execute(
     let content = owner.active_generation?.native_gameplay()?;
     let permit = super::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    let key = CommittedCommandKey {
-        command,
-        fence,
-        family: CommittedCommandFamily::TeamFinderLeader,
-    };
-    owner
-        .states
-        .command_ingress
-        .retain_committed_receipt(&admitted, key);
     let pass = super::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
     let mut context = owner;
-    let outcome = pass
-        .run_with_context(&mut context, move |holder, deadline, owner| {
-            Box::pin(async move {
-                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                if matches!(
-                    fence.runtime_scope,
-                    crate::foundation::RuntimeScopeRefV1::Channel { .. }
-                ) && let Some(receipt) =
-                    team_finder::read_leader_receipt(&mut tx, fence.character_id, command, listing)
-                        .await
-                        .map_err(|_| DurabilityError::Unavailable)?
-                {
-                    permit
-                        .check_scope(fence.runtime_scope)
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                    item_tx::observe_spell_item_replay(
-                        &mut tx,
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        &fence,
-                        command,
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline)
-                        .await?;
-                    return Ok((receipt.accepted, None));
-                }
-                let authority = item_tx::assert_spell_item_authority_in_transaction(
-                    &mut tx,
-                    &permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    &fence,
-                    command,
-                    content.source_digest(),
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                let outcome = team_finder::apply_leader_listing_in_transaction(
-                    &mut tx,
-                    &authority,
-                    listing,
-                    || owner.team_finder_premium_current(admitted.game_session_id),
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                let notice = outcome.changed.then(|| {
-                    let text = if listing.is_some() {
-                        "The team listing was updated."
-                    } else {
-                        "The team listing was removed."
-                    };
-                    TeamFinderNotice {
-                        actor_text: text,
-                        peer_text: text,
-                        peers: outcome.applicants,
-                        legacy: None,
-                    }
-                });
-                owner.states.command_ingress.remember_team_finder_notice(
-                    &admitted,
-                    key,
-                    notice.clone(),
-                );
-                crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline)
-                    .await?;
-                Ok((outcome.accepted, notice))
-            })
+    let outcome = pass.run_with_context(&mut context, move |holder, deadline, owner| {
+        Box::pin(async move {
+            let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+            if matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
+                && let Some(receipt) = team_finder::read_leader_receipt(&mut tx, fence.character_id, command, listing).await.map_err(|_| DurabilityError::Unavailable)?
+            {
+                permit.check_scope(fence.runtime_scope).map_err(|_| DurabilityError::Unavailable)?;
+                item_tx::observe_spell_item_replay(&mut tx, owner.root, owner.character, owner.holder, &fence, command)
+                    .await.map_err(|_| DurabilityError::Unavailable)?;
+                crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+                return Ok((receipt.accepted, None));
+            }
+            let authority = item_tx::assert_spell_item_authority_in_transaction(
+                &mut tx,
+                &permit,
+                owner.root,
+                owner.character,
+                owner.holder,
+                &fence,
+                command,
+                content.source_digest(),
+            )
+            .await
+            .map_err(|_| DurabilityError::Unavailable)?;
+            let outcome = team_finder::apply_leader_listing_in_transaction(
+                &mut tx, &authority, listing,
+                || owner.team_finder_premium_current(admitted.game_session_id),
+            )
+            .await
+            .map_err(|_| DurabilityError::Unavailable)?;
+            let notice = outcome.changed.then(|| {
+                let text = if listing.is_some() { "The team listing was updated." } else { "The team listing was removed." };
+                TeamFinderNotice { actor_text: text, peer_text: text, peers: outcome.applicants, legacy: None }
+            });
+            owner.states.command_ingress.remember_team_finder_notice(admitted, command_id, notice.clone());
+            crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+            Ok((outcome.accepted, notice))
         })
-        .await
-        .ok()?;
+    })
+    .await
+    .ok()?;
     let (accepted, notice) = outcome;
-    if let Some(notice) = owner
-        .states
-        .command_ingress
-        .take_team_finder_notice(key)
-        .or(notice)
+    if let Some(notice) = owner.states.command_ingress.take_team_finder_notice(admitted, command_id).or(notice)
         && accepted
     {
         notice.publish(owner, admitted);
@@ -277,8 +221,7 @@ pub(super) async fn retire_lapsed(
                 owner.holder,
                 &fence,
                 || {
-                    owner
-                        .premium_coordinator
+                    owner.premium_coordinator
                         .is_some_and(|premium| premium.premium_entitlement_ended(account))
                 },
             )

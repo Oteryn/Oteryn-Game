@@ -315,7 +315,14 @@ Any output is a P0 for the PR that merged second.
 
 1. Confirm the run belongs to the current head (`head_sha` of the check run).
    A red result from an older head says nothing about the current one.
-2. Open the leaf job log. A PostgreSQL partition prints the failing test near
+2. Open the leaf job log. The independent checks of the `item-authoring`,
+   `governance` and `rust_policy` jobs run on after an earlier one failed
+   (`if: !cancelled()` and their setup step succeeded), and Strict Clippy
+   lints every crate (`--keep-going`) before it fails, so one run lists every
+   failure: read every red step, not only the first. A step that a failed
+   setup skipped proves nothing. The routing-contract job and the repository
+   tool test loop keep their pinned form and still stop at their first error.
+   A PostgreSQL partition prints the failing test near
    `FAIL` / `panicked at` / `TIMEOUT`; the log tail is usually only cluster
    shutdown, so search the whole log, not the last lines.
 3. Ask whether `main` has the same failure (latest post-merge run on `main`).

@@ -260,14 +260,12 @@ impl DurabilityRoot {
     ) -> NativeResult<Option<IssuedForgeReceipt>> {
         #[cfg(feature = "test-support")]
         before_forge_receipt_read()?;
-        let Some(request) = Request::decode(key.payload) else {
-            return Ok(None);
-        };
+        let request = Request::decode(key.payload).ok_or(DurabilityError::InvalidStoredState)?;
         if request.operation == Operation::QueryHistory
             || key.command_type != oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_ITEM_FORGE
             || key.command.game_session_id() != fence.game_session_id
         {
-            return Ok(None);
+            return Err(DurabilityError::InvalidStoredState);
         }
         let command = key.command;
         let wire = key.payload.to_vec();
@@ -282,14 +280,16 @@ impl DurabilityRoot {
             storage::lock(&mut tx, fence.character_id, request.occurrence).await?;
             let evidence = match storage::read_command(&mut tx, fence, command, &wire).await? {
                 Some(CommandReceipt::Forge(Ok(reply))) => Some(IssuedForgeReceipt::Reply(reply)),
-                None if storage::prepared_command_matches(&mut tx, fence, command, &wire).await?
-                    == Some(true) =>
-                {
-                    let reservation = storage::load(&mut tx, fence.character_id, request.occurrence)
-                        .await?.ok_or(DurabilityError::InvalidStoredState)?;
-                    Some(IssuedForgeReceipt::Prepared(Box::new(reservation)))
-                }
-                _ => None,
+                None => match storage::prepared_command_matches(&mut tx, fence, command, &wire).await? {
+                    Some(true) => {
+                        let reservation = storage::load(&mut tx, fence.character_id, request.occurrence)
+                            .await?.ok_or(DurabilityError::InvalidStoredState)?;
+                        Some(IssuedForgeReceipt::Prepared(Box::new(reservation)))
+                    }
+                    Some(false) => return Err(DurabilityError::InvalidStoredState),
+                    None => None,
+                },
+                Some(_) => return Err(DurabilityError::InvalidStoredState),
             };
             finish_receipt_read(tx, deadline).await?;
             Ok(evidence)

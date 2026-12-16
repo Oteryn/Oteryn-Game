@@ -514,6 +514,39 @@ impl CatalogueRaid {
                     };
                     entry.area_choices[selected].bound()?
                 };
+                // The Kazordoon mapper marks an approximate location. Preserve the
+                // source cell and let the live zone selector exclude occupied,
+                // blocked and House tiles before drawing the single Hare.
+                let (area, mode) = if self.key == "oteryn:raid.kazordoon_raids.the_halloween_hare"
+                    && entry.spawn_mode == CatalogueSpawnMode::Single
+                    && area.from == area.to
+                {
+                    let mut zone = area;
+                    zone.from.x = zone
+                        .from
+                        .x
+                        .checked_sub(1)
+                        .ok_or(RaidError::InvalidDefinition)?;
+                    zone.from.y = zone
+                        .from
+                        .y
+                        .checked_sub(1)
+                        .ok_or(RaidError::InvalidDefinition)?;
+                    zone.to.x = zone
+                        .to
+                        .x
+                        .checked_add(1)
+                        .ok_or(RaidError::InvalidDefinition)?;
+                    zone.to.y = zone
+                        .to
+                        .y
+                        .checked_add(1)
+                        .ok_or(RaidError::InvalidDefinition)?;
+                    zone.validate()?;
+                    (zone, CatalogueSpawnMode::Zone)
+                } else {
+                    (area, entry.spawn_mode)
+                };
                 if areas
                     .insert(anchor.clone(), area)
                     .is_some_and(|existing| existing != area)
@@ -525,7 +558,7 @@ impl CatalogueRaid {
                 } else {
                     entry.amount.max
                 };
-                spawn_modes.insert((wave_index, entry_index), entry.spawn_mode);
+                spawn_modes.insert((wave_index, entry_index), mode);
                 if entry.boss {
                     boss_entries.insert((wave_index, entry_index));
                 }
@@ -742,6 +775,28 @@ mod tests {
         ));
         assert!(orc_sam.active);
         orc_sam.select([1; 32], [2; 16])?.definition.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn halloween_hare_searches_adjacent_tiles_around_the_mapper_landmark()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = RaidCatalogue::embedded()?;
+        let key = ProductionKey::new("oteryn:raid.kazordoon_raids.the_halloween_hare")?;
+        let selected = catalogue
+            .get(&key)
+            .ok_or("Halloween Hare")?
+            .select([1; 32], [2; 16])?;
+        assert_eq!(
+            selected.spawn_modes.get(&(0, 0)),
+            Some(&CatalogueSpawnMode::Zone)
+        );
+        let area = selected.areas.values().next().ok_or("Hare zone")?;
+        assert_eq!(
+            (area.from.x, area.from.y, area.from.floor),
+            (32623, 32017, 7)
+        );
+        assert_eq!((area.to.x, area.to.y, area.to.floor), (32625, 32019, 7));
         Ok(())
     }
 

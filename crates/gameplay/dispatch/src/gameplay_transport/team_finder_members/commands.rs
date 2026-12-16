@@ -123,9 +123,7 @@ pub(in crate::gameplay_transport) async fn execute(
     let fence = admitted.item_fence?;
     let actor = admitted.runtime_actor?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    let permit = crate::gameplay_transport::flag_lane_checkout(
-        owner.try_spell_lane_permit().await.checkout_outcome(),
-    )?;
+    let permit = crate::gameplay_transport::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
     #[cfg(test)]
     let _ = super::RUNTIME_WAIT.try_with(|notify| notify.notify_one());
     let runtime = owner.runtime.lock().await;
@@ -149,21 +147,7 @@ pub(in crate::gameplay_transport) async fn execute(
     hash.update(command_type.to_be_bytes());
     hash.update(payload);
     let binding = hash.finalize().into();
-    use crate::durability::command_replay::{CommittedCommandFamily, CommittedCommandKey};
-    let key = CommittedCommandKey {
-        command,
-        fence,
-        family: CommittedCommandFamily::TeamFinderMember,
-    };
-    if !intent.query() {
-        owner
-            .states
-            .command_ingress
-            .retain_committed_receipt(&admitted, key);
-    }
-    let pass = crate::gameplay_transport::flag_lane_checkout(
-        owner.root.checkout_semantic_pass().checkout_outcome(),
-    )?;
+    let pass = crate::gameplay_transport::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
     let mut context = (owner, runtime.as_deref());
     let outcome = pass.run_with_context(&mut context, move |holder, deadline, context| {
         Box::pin(async move {
@@ -236,18 +220,14 @@ pub(in crate::gameplay_transport) async fn execute(
             };
             let notice = member_notice(&result, intent, target);
             if matches!(&result, DatabaseResult::Mutation(receipt) if !receipt.replayed) {
-                owner.states.command_ingress.remember_team_finder_notice(&admitted, key, notice.clone());
+                owner.states.command_ingress.remember_team_finder_notice(admitted, command_id, notice.clone());
             }
             crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
             Ok((result, notice))
         })
     }).await.ok()?;
     let (outcome, notice) = outcome;
-    if let Some(notice) = owner
-        .states
-        .command_ingress
-        .take_team_finder_notice(key)
-        .or(notice)
+    if let Some(notice) = owner.states.command_ingress.take_team_finder_notice(admitted, command_id).or(notice)
         && matches!(&outcome, DatabaseResult::Mutation(receipt) if receipt.accepted)
     {
         notice.publish(owner, admitted);
@@ -280,9 +260,7 @@ fn member_notice(
     };
     Some(TeamFinderNotice {
         actor_text,
-        peer_text: intent
-            .feedback()
-            .unwrap_or("A request to join your team was withdrawn."),
+        peer_text: intent.feedback().unwrap_or("A request to join your team was withdrawn."),
         peers: receipt.changed.then_some(target).into_iter().collect(),
         legacy,
     })

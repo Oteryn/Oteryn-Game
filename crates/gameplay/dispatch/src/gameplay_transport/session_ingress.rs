@@ -34,6 +34,7 @@ mod replay_visibility;
 pub(super) use replay_visibility::RetainedCommand;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
+#[path = "session_ingress/receipt_recovery.rs"]
 mod receipt_recovery;
 pub(super) use pending_use::{
     ItemMutationReceipt, MapPickupReply, RotationReply, TerrainQuestController, TimedReply,
@@ -50,10 +51,7 @@ struct SessionIngress {
     active: bool,
     activity_recovery: bool,
     pending_delivery: Option<PendingDelivery>,
-    team_finder_notice: Option<(
-        CommittedCommandKey,
-        super::team_finder_leader::TeamFinderNotice,
-    )>,
+    team_finder_notice: Option<super::team_finder_leader::TeamFinderNotice>,
     pending_owner_receipt: Option<PendingOwnerReceipt>,
     pending_use: Option<pending_use::PendingUseReceipt>,
     // The terminal USE can precede restoration of the controller needed by its quest.
@@ -88,6 +86,7 @@ struct PendingDelivery {
     command: u64,
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
+    reply_receipt: Option<crate::durability::command_receipt::ReplyReceipt>,
     committed_receipt: Option<CommittedCommandKey>,
     buffered_step: bool,
     bed_use: bool,
@@ -1174,12 +1173,14 @@ impl SessionCommandStream {
             IngressDecision::Reserved(_) => {
                 // Exhaustion is refused before domain execution; the namespace never wraps.
                 self.next = state.ingress.next_command_id().ok_or(unavailable)?.get();
+                state.team_finder_notice = None;
                 state.pending_delivery = Some(PendingDelivery {
                     generation,
                     sequence: sequence + 1,
                     command,
                     selected: self.selected,
                     proven_native: None,
+                    reply_receipt: None,
                     committed_receipt: None,
                     buffered_step: false,
                     bed_use: false,
@@ -1466,6 +1467,7 @@ impl SessionCommandStream {
                 })
                 .ok()?;
             state.pending_delivery = None;
+            state.team_finder_notice = None;
             state.pending_owner_receipt = None;
             state.pending_use = None;
             state.reconciled_sequence = None;

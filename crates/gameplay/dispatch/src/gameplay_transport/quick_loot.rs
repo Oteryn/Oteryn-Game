@@ -406,7 +406,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return refused(Refusal::Rejected);
         }
-        let result = self
+        let commit = self
             .root
             .commit_quick_loot(
                 &permit,
@@ -425,9 +425,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1,
                     ),
                 },
-            )
-            .await;
-        match result {
+            );
+        #[cfg(test)]
+        let commit = super::world_event::stall_commit(&STALL_QUICK_LOOT_COMMIT, commit);
+        match commit.await {
             Ok(Ok(result)) => {
                 #[cfg(test)]
                 if QUICK_LOOT_LOST_ACK.try_with(|()| ()).is_ok() {
@@ -455,4 +456,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => None,
         }
     }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static STALL_QUICK_LOOT_COMMIT: std::cell::Cell<bool>;
 }

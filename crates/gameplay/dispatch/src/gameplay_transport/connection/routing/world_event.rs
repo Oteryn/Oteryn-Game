@@ -10,20 +10,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> Option<Dispatch> {
-    if oteryn_protocol_oteryn::world_event::decode_world_event_query(command.payload).is_ok()
-        && let (Some(commands), Some(fence), Ok(id)) = (
-            authority.session_commands(),
-            admitted.item_fence,
-            crate::foundation::CommandId::new(command.command_id),
-        )
-    {
-        use crate::durability::command_replay::{CommittedCommandFamily, CommittedCommandKey};
-        commands.retain_committed_receipt(admitted, CommittedCommandKey {
-            command: crate::foundation::CommandRef::new(admitted.game_session_id, id),
-            fence,
-            family: CommittedCommandFamily::WorldEvent,
-        });
-    }
     Some({
         match transport::world_event::dispatch(
             authority,

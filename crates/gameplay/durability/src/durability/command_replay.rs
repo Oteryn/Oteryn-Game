@@ -43,16 +43,11 @@ pub struct CommittedCommandKey {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CommittedCommandFamily {
     Market(super::market::MarketReceiptKey),
-    TeamFinderLeader,
-    TeamFinderMember,
-    WorldEvent,
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum CommittedCommandReply {
     Market(oteryn_protocol_oteryn::market::MarketReply),
-    TeamFinder(bool),
-    WorldEvent(Vec<u8>),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -74,48 +69,6 @@ impl CommittedCommandKey {
                 .read_resume_success_locked(tx, self.command, self.fence)
                 .await
                 .map(|reply| reply.map(CommittedCommandReply::Market)),
-            family => {
-                let sql = match family {
-                    CommittedCommandFamily::TeamFinderLeader =>
-                        "SELECT accepted, ''::bytea FROM game_team_finder_leader_receipts
-                         WHERE game_session_id=$1 AND command_id=$2::text::numeric AND leader_character_id=$3",
-                    CommittedCommandFamily::TeamFinderMember =>
-                        "SELECT accepted, ''::bytea FROM game_team_finder_member_receipts
-                         WHERE game_session_id=$1 AND command_id=$2::text::numeric AND character_id=$3",
-                    CommittedCommandFamily::WorldEvent =>
-                        "SELECT true, result FROM game_world_event_query_receipts
-                         WHERE game_session_id=$1 AND command_id=$2::text::numeric AND character_id=$3 AND world_id=$4",
-                    CommittedCommandFamily::Market(_) => return Err(DurabilityError::InvalidStoredState),
-                };
-                let query = sqlx::query_as::<_, (bool, Vec<u8>)>(sql)
-                    .bind(sqlx::types::Uuid::from_bytes(
-                        *self.fence.game_session_id.as_bytes(),
-                    ))
-                    .bind(self.command.command_id().get().to_string())
-                    .bind(sqlx::types::Uuid::from_bytes(
-                        *self.fence.character_id.as_bytes(),
-                    ));
-                let row = if family == CommittedCommandFamily::WorldEvent {
-                    query
-                        .bind(sqlx::types::Uuid::from_bytes(
-                            *self.fence.runtime_scope.world_id().as_bytes(),
-                        ))
-                        .fetch_optional(&mut **tx)
-                        .await?
-                } else {
-                    query.fetch_optional(&mut **tx).await?
-                };
-                row.map(|(accepted, payload)| {
-                    if family == CommittedCommandFamily::WorldEvent {
-                        oteryn_protocol_oteryn::world_event::decode_world_event_state(&payload)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?;
-                        Ok(CommittedCommandReply::WorldEvent(payload))
-                    } else {
-                        Ok(CommittedCommandReply::TeamFinder(accepted))
-                    }
-                })
-                .transpose()
-            }
         }
     }
 }

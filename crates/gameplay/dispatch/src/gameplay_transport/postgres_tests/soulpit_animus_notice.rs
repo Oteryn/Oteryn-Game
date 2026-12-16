@@ -3,12 +3,14 @@ use super::fixture::{Harness, debug, id, run};
 use super::soulpit_shared_entry_fixtures::{admit, prepare_source};
 use super::{Dependencies, TestResult};
 use crate::domain::soulpit::{EncounterEffect, soulpit_entry_monster_name};
+use crate::durability::activity_handoff::soulpit::SoulpitMembership;
 use crate::durability::soulpit::{SoulpitAction, SoulpitStepRequest};
 use crate::foundation::GameSessionId;
 use crate::gameplay_transport::capabilities::{
     PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::soulpit::runtime::{SoulpitActivityBinding, SoulpitRuntimeError};
 use oteryn_protocol_oteryn::zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage};
 
 #[test]
@@ -16,7 +18,7 @@ fn soulpit_postgres_committed_animus_notice_reaches_only_surviving_sessions() ->
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario(admin, Delivery::Immediate)
+    scenario(admin, Delivery::Acked)
 }
 
 #[test]
@@ -43,12 +45,24 @@ fn soulpit_postgres_terminal_retry_waits_for_completion_queue_space() -> TestRes
     scenario(admin, Delivery::FullQueue)
 }
 
+#[test]
+fn soulpit_postgres_manual_exit_waits_for_completion_notice_queue_space() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, Delivery::ExitFullQueue)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Delivery { Immediate, Replay, LostAck, FullQueue }
+enum Delivery {
+    Acked,
+    Replay,
+    LostAck,
+    FullQueue,
+    ExitFullQueue,
+}
 
 fn scenario(admin: String, delivery: Delivery) -> TestResult {
-    use crate::gameplay_transport::soulpit::runtime::{SoulpitActivityBinding, SoulpitRuntimeError};
-    let replay = delivery == Delivery::Replay;
     super::kill_reward_e2e_fixtures::scenario_thread::run("soulpit-animus-notice", move || {
         run(async move |_| {
             super::reset();
@@ -147,17 +161,23 @@ fn scenario(admin: String, delivery: Delivery) -> TestResult {
 
             let queued = oteryn_gameplay_encounter_rules::raid::MAX_ANNOUNCEMENTS;
             let filler = ServerMessage::Advance("Earlier notice".into());
-            if delivery == Delivery::FullQueue {
+            if matches!(delivery, Delivery::FullQueue | Delivery::ExitFullQueue) {
                 for _ in 0..queued {
                     assert!(messages.send_current(session, filler.clone()));
                 }
             }
             let committed = if delivery == Delivery::LostAck {
                 // The database commits, but the adapter never receives the outcome.
-                owner.root.advance_soulpit(&authority, &h.node, completion.clone()).await
+                owner
+                    .root
+                    .advance_soulpit(&authority, &h.node, completion.clone())
+                    .await
             } else {
-                owner.commit_soulpit_progress(&initial.species, completion.clone()).await
-            }.map_err(debug)?;
+                owner
+                    .commit_soulpit_progress(&initial.species, completion.clone())
+                    .await
+            }
+            .map_err(debug)?;
             assert!(!committed.replayed);
             assert_eq!(
                 committed.effect,
@@ -180,6 +200,24 @@ fn scenario(admin: String, delivery: Delivery) -> TestResult {
                 scope: survivor.runtime_scope,
                 generation: survivor.scope_ownership_generation,
             };
+            if delivery == Delivery::ExitFullQueue {
+                let members = [SoulpitMembership {
+                    character: survivor.character_id,
+                    session,
+                    slot: 0,
+                }];
+                let leave =
+                    || owner.leave_soulpit(binding, &members, members[0], completion.now_micros);
+                assert!(matches!(
+                    leave().await,
+                    Err(SoulpitRuntimeError::AdapterUnavailable)
+                ));
+                for _ in 0..queued {
+                    assert_eq!(messages.take(session, generation), Some(filler.clone()));
+                }
+                leave().await.map_err(debug)?;
+                leave().await.map_err(debug)?;
+            }
             if matches!(delivery, Delivery::LostAck | Delivery::FullQueue) {
                 if delivery == Delivery::FullQueue {
                     assert!(matches!(
@@ -187,13 +225,19 @@ fn scenario(admin: String, delivery: Delivery) -> TestResult {
                         Err(SoulpitRuntimeError::AdapterUnavailable)
                     ));
                     for _ in 0..queued {
-                        assert_eq!(messages.take(session, generation), Some(filler.clone().into()));
+                        assert_eq!(messages.take(session, generation), Some(filler.clone()));
                     }
                 }
-                owner.queue_committed_soulpit_completion(binding).await.map_err(debug)?;
-                owner.queue_committed_soulpit_completion(binding).await.map_err(debug)?;
+                owner
+                    .queue_committed_soulpit_completion(binding)
+                    .await
+                    .map_err(debug)?;
+                owner
+                    .queue_committed_soulpit_completion(binding)
+                    .await
+                    .map_err(debug)?;
             }
-            let recipient = if replay {
+            let recipient = if delivery == Delivery::Replay {
                 connected
             } else {
                 // The cadence can return the player before their connection drains
@@ -208,7 +252,7 @@ fn scenario(admin: String, delivery: Delivery) -> TestResult {
             };
             assert_eq!(owner.take_server_notice(recipient), Some(expected.into()));
 
-            if replay {
+            if delivery == Delivery::Replay {
                 let retried = owner
                     .commit_soulpit_progress(&initial.species, completion)
                     .await

@@ -2,6 +2,8 @@
 //! create, My Offers, cancel and History replies; `row_text` and `panel_text` in `view.rs` project
 //! them. The command path (`oteryn_client_runtime::market::send`) decodes the same payloads.
 use super::*;
+#[path = "e05_recorded.rs"]
+mod recorded;
 
 type Error = Box<dyn std::error::Error>;
 
@@ -44,18 +46,6 @@ fn row(offer: [u8; 16], state: u8) -> market::MarketRow {
 }
 
 fn capture() -> Result<Capture, Error> {
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let root = std::path::Path::new(&root);
-        return Ok(Capture {
-            wares: std::fs::read(root.join("e05-wares.bin"))?,
-            create: std::fs::read(root.join("e05-create.bin"))?,
-            own: std::fs::read(root.join("e05-own.bin"))?,
-            cancel: std::fs::read(root.join("e05-cancel.bin"))?,
-            own_after: std::fs::read(root.join("e05-own-after.bin"))?,
-            history: std::fs::read(root.join("e05-history.bin"))?,
-            expected: std::fs::read_to_string(root.join("e05-expected.txt"))?,
-        });
-    }
     let mut offer = [0x55; 16];
     offer[6] = 0x75;
     offer[8] = 0x85;
@@ -107,6 +97,9 @@ fn response(payload: &[u8]) -> Result<MarketResponse, Error> {
 
 #[test]
 fn e05_real_server_payloads_replay_into_market_panel() -> Result<(), Error> {
+    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        recorded::replay(&recorded::Capture(std::path::Path::new(&root)))?;
+    }
     let data = capture()?;
     let definition: u32 = value(&data.expected, "definition")?.parse()?;
     let offer = unhex(value(&data.expected, "offer")?)?;

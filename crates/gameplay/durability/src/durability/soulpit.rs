@@ -256,7 +256,6 @@ fn read_completion(
     Ok(Some(SoulpitCompletion { occurrence: occurrence.into_bytes(), recipients }))
 }
 
-
 #[derive(Debug)]
 pub enum SoulpitWriteError {
     Rule(SoulpitError),

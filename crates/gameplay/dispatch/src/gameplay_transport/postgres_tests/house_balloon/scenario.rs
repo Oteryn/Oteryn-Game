@@ -1,8 +1,10 @@
 use super::*;
 
 const PROFICIENCY_RECEIPT_SELECTION: &[u32] = &[4, 6, 86, 195, 448, 736];
+#[path = "family_replay.rs"]
+mod family_replay;
 
-pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
+pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -> TestResult {
     super::super::reset();
     let recovering_move = matches!(
         case,
@@ -922,6 +924,19 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     if case == Case::StaticAqueduct {
         return super::super::house_base_decorations::aqueduct_scenario(&owner, h, admitted).await;
     }
+    let new_replay_owner = || -> TestResult<_> {
+        let mut owner = deps.owner(h, &authority);
+        owner.movement_cells = (&cells).into();
+        owner.evidence = &evidence.evidence;
+        owner.active_generation = Some(active);
+        owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
+            required, crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", offers,
+        ).map_err(debug)?;
+        Ok(owner)
+    };
+    if replay_decoration {
+        return family_replay::use_and_replay(h, &owner, new_replay_owner()?, admitted, case).await;
+    }
     if let Case::BedKit(kit) = case {
         return super::super::house_base_decorations::bed_scenario(&owner, h, admitted, kit).await;
     }
@@ -1045,13 +1060,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     // Recreate the command directory; the historical raw wire bytes contain a
     // now-obsolete handle and must replay the receipt before resolving it.
     drop(owner);
-    let mut owner = deps.owner(h, &authority);
-    owner.movement_cells = (&cells).into();
-    owner.evidence = &evidence.evidence;
-    owner.active_generation = Some(active);
-    owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-        required, crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", offers,
-    ).map_err(debug)?;
+    let owner = new_replay_owner()?;
     admitted.continuity.next_command_id = 1;
     // For a nested source, OPEN1 is executed again before the original USE2.
     // The fresh directory never invents a high-water mark or a retained result.
