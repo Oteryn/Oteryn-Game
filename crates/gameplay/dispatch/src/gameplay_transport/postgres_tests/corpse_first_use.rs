@@ -25,10 +25,18 @@ fn first_use_opens_published_rat_corpse_with_runes_selected() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-use", scenario)
+    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-use", || scenario(false))
 }
 
-fn scenario() -> TestResult {
+#[test]
+fn corpse_use_recovers_initial_durable_read_failure_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-use-retry", || scenario(true))
+}
+
+fn scenario(refuse_first_read: bool) -> TestResult {
     world_scenario!(
         "corpse_first_use",
         |h,
@@ -93,9 +101,23 @@ fn scenario() -> TestResult {
             }
             let killed = ledger(&h).await?;
             assert_eq!(killed.corpse_mints, 1);
-            let result =
-                use_published_corpse(&owner, admitted, usize::try_from(killed.corpse_entries)?)
-                    .await;
+            let custody = || {
+                sqlx::query_as::<_, (String, String)>(
+                    "SELECT item_instance_id::text, placement_ordinal::text
+                       FROM game_item_corpse_container_entries
+                      ORDER BY parent_item_instance_id, placement_ordinal",
+                )
+                .fetch_all(&h.pool)
+            };
+            let before = custody().await?;
+            let result = use_published_corpse(
+                &owner,
+                admitted,
+                usize::try_from(killed.corpse_entries)?,
+                refuse_first_read,
+            )
+            .await;
+            assert_eq!(custody().await?, before);
             drop(owner);
             drop(authority);
             drop(seal);
@@ -109,6 +131,7 @@ async fn use_published_corpse(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
     entries: usize,
+    refuse_first_read: bool,
 ) -> TestResult {
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -128,7 +151,14 @@ async fn use_published_corpse(
     );
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let serving = async {
+        let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        if refuse_first_read {
+            crate::durability::item_transfer::with_refused_first_corpse_read(serve).await
+        } else {
+            (serve.await, false)
+        }
+    };
     let drive = async {
         let mut handle = None;
         loop {
@@ -187,12 +217,13 @@ async fn use_published_corpse(
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (end, result) = tokio::time::timeout(
+    let ((end, refused), result) = tokio::time::timeout(
         Duration::from_secs(30),
         super::fixture::join_two(serving, drive),
     )
     .await?;
     result?;
+    assert_eq!(refused, refuse_first_read);
     assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
     Ok(())
 }

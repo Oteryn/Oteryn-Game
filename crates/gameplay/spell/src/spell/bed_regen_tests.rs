@@ -68,9 +68,13 @@ fn bed_regen_rest_preserves_food_and_online_periods_and_clears_on_death() -> Res
     assert_eq!(fresh.bed_rest_snapshot(9_000_000), saved);
     crate::spell::actor_conditions::clear_on_lifecycle(&mut fresh);
     assert_eq!(fresh.bed_rest_snapshot(9_000_000)[1..], [0, 0, 0]);
-    fresh
-        .restore_bed_rest([5, 1_200_000, 0, 0], 9_000_000)
-        .ok_or("cap restore")?;
-    assert_eq!(fresh.bed_rest_snapshot(9_000_000), [5, 1_200_000, 0, 0]);
+    for food_ms in [1_200_000, 7_260_000] {
+        let mut fresh = PlayerSpellState::new(facts, 0, 0).ok_or("actor")?;
+        let saved = [5, food_ms, 0, 0];
+        fresh
+            .restore_bed_rest(saved, 9_000_000)
+            .ok_or("restore full first meal")?;
+        assert_eq!(fresh.bed_rest_snapshot(9_000_000), saved);
+    }
     Ok(())
 }

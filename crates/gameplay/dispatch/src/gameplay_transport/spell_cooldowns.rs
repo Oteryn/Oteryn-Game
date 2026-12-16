@@ -17,6 +17,13 @@ type Key = (wire::ActorCooldownKind, u32);
 tokio::task_local! {
     pub(super) static TEST_PUBLICATION_DELAY_US: Arc<std::sync::atomic::AtomicU64>;
 }
+/// The command and semantic owner clock of a committed cooldown change.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CooldownCommit {
+    pub(super) command_id: u64,
+    pub(super) clock_us: u64,
+}
+
 pub type Vitals = (u64, ActorVitals);
 pub type JoinVitals = (Option<Vitals>, Option<CooldownFeed>);
 
@@ -27,6 +34,7 @@ pub struct CooldownFeed {
     snapshot: BTreeMap<Key, u64>,
     pending: Arc<Mutex<Option<CommittedCooldowns>>>,
     connection_generation: u64,
+    pub(super) game_session_id: GameSessionId,
     recovery: Arc<RecoveringTransportViews>,
 }
 
@@ -123,6 +131,8 @@ pub(super) struct PausedTransportViews(u64);
 
 #[derive(Debug, Default)]
 pub(super) struct CommittedCooldowns {
+    // Keep provenance per slot so coalesced changes retain their own command.
+    pub(super) commits: BTreeMap<Key, CooldownCommit>,
     pub(super) deadlines: Option<BTreeMap<Key, u64>>,
     pub(super) started: BTreeSet<Key>,
     pub(super) rescued: Option<Vitals>,
@@ -470,6 +480,7 @@ impl ChannelSpellStates {
             snapshot,
             pending,
             connection_generation: fence.connection_generation.get(),
+            game_session_id: session,
             recovery,
         })
     }
@@ -481,6 +492,7 @@ impl ChannelSpellStates {
         session: GameSessionId,
         before: &PlayerSpellState,
         after: &PlayerSpellState,
+        commit: Option<CooldownCommit>,
     ) {
         after.sync_timed_equipment_life(before);
         let activation = after.wheel_gift_activation();
@@ -494,9 +506,14 @@ impl ChannelSpellStates {
             &before.cooldowns,
             &after.cooldowns,
             rescued,
+            commit,
         );
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Keep the cooldown change and its provenance in one mailbox update"
+    )]
     pub(super) fn record_cooldown_changes(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -505,6 +522,7 @@ impl ChannelSpellStates {
         before: &Cooldowns,
         after: &Cooldowns,
         rescued: Option<Vitals>,
+        commit: Option<CooldownCommit>,
     ) {
         if before == after {
             return;
@@ -532,6 +550,16 @@ impl ChannelSpellStates {
             return;
         };
         if before != after {
+            pending.commits.retain(|key, _| after.contains_key(key));
+            for (key, deadline) in &after {
+                if before.get(key) != Some(deadline) {
+                    if let Some(commit) = commit {
+                        pending.commits.insert(*key, commit);
+                    } else {
+                        pending.commits.remove(key);
+                    }
+                }
+            }
             if subscriber.sparse {
                 let changes = pending.deadlines.get_or_insert_with(BTreeMap::new);
                 for (key, deadline) in &after {
@@ -628,6 +656,7 @@ impl TestReceipt {
             snapshot: BTreeMap::new(),
             pending: Arc::clone(&self.pending),
             connection_generation: admitted.continuity.connection_generation,
+            game_session_id: admitted.game_session_id,
             recovery: self.recovery.clone(),
         }
     }

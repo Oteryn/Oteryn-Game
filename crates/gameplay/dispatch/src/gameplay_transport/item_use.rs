@@ -421,11 +421,35 @@ pub(super) fn hireling_refusal(
 /// What a known commit applies.
 #[derive(Clone)]
 pub(super) enum Effect {
-    Food(u16),
+    Food {
+        seconds: u16,
+        speech: Option<&'static str>,
+    },
     Potion {
         restores: Vec<ReferencePotionRestore>,
         percent: u64,
     },
+}
+
+/// Crystal 201189f8, data/scripts/actions/items/foods.lua:101,127-133,144-154.
+/// These actions use the donor's food units (12 seconds each) and eat speech.
+fn crystal_food(definition: &TypedDefinitionRef) -> Option<Effect> {
+    if definition.family != "Item" || definition.revision_ref != "definition-r1" {
+        return None;
+    }
+    let units = match definition.production_key.as_str() {
+        "oteryn:item.tibia.i15795" => 0,
+        "oteryn:item.tibia.i48255" | "oteryn:item.tibia.i48508" => 125,
+        "oteryn:item.tibia.i48256" => 605,
+        "oteryn:item.tibia.i48273" => 185,
+        "oteryn:item.tibia.i48509" | "oteryn:item.tibia.i48511" => 120,
+        "oteryn:item.tibia.i48544" => 124,
+        _ => return None,
+    };
+    Some(Effect::Food {
+        seconds: units * 12,
+        speech: Some(if units == 0 { "Phew!" } else { "Yum." }),
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -1317,7 +1341,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return result;
         }
-        if let Some(record) = record
+        let sourced_food = crystal_food(&item.definition);
+        if sourced_food.is_none()
+            && let Some(record) = record
             && let ReferenceItemField::Known(_) = &record.semantics.fluid
         {
             if equipped {
@@ -1331,7 +1357,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             return self.drink(permit, actor, &command, fence, change).await;
         }
-        let (kind, mut effect, flask) = match record.map(|record| &record.semantics.consumption) {
+        let consumption = record.map(|record| &record.semantics.consumption);
+        let (kind, mut effect, flask) = match (sourced_food, consumption) {
+            (Some(effect), _) => (ItemUseKind::Food, Some(effect), ItemUseFlaskPlan::None),
             _ if promotion_scroll::points(
                 &item.definition.family,
                 &item.definition.production_key,
@@ -1345,24 +1373,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 (ItemUseKind::Concoction, None, ItemUseFlaskPlan::None)
             }
-            None => return Err(UseDisposition::NothingToUse),
-            Some(consumption) => match consumption {
-                ReferenceItemField::Known(ReferenceItemConsumption::Food(food))
-                    if food.regeneration_seconds > 0 =>
-                {
-                    let effect = Some(Effect::Food(food.regeneration_seconds));
-                    (ItemUseKind::Food, effect, ItemUseFlaskPlan::None)
-                }
-                ReferenceItemField::Known(ReferenceItemConsumption::Potion(potion)) => {
-                    let flask = flask_plan(native, &inventory, item, &potion.empty_flask)?;
-                    let effect = Some(Effect::Potion {
-                        restores: potion.restores.clone(),
-                        percent: 100,
-                    });
-                    (ItemUseKind::Potion, effect, flask)
-                }
-                _ => return Err(UseDisposition::NothingToUse),
-            },
+            (_, Some(ReferenceItemField::Known(ReferenceItemConsumption::Food(food))))
+                if food.regeneration_seconds > 0 =>
+            {
+                let effect = Some(Effect::Food {
+                    seconds: food.regeneration_seconds,
+                    speech: None,
+                });
+                (ItemUseKind::Food, effect, ItemUseFlaskPlan::None)
+            }
+            (_, Some(ReferenceItemField::Known(ReferenceItemConsumption::Potion(potion)))) => {
+                let flask = flask_plan(native, &inventory, item, &potion.empty_flask)?;
+                let effect = Some(Effect::Potion {
+                    restores: potion.restores.clone(),
+                    percent: 100,
+                });
+                (ItemUseKind::Potion, effect, flask)
+            }
+            _ => return Err(UseDisposition::NothingToUse),
         };
         if equipped && !matches!(kind, ItemUseKind::Food | ItemUseKind::Potion) {
             return Err(UseDisposition::NothingToUse);
@@ -1413,8 +1441,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Err(UseDisposition::RequirementNotMet);
             }
-            // FOOD-REGEN-1: eating that would reach the cap is refused; nothing is burned.
-            if let Some(Effect::Food(seconds)) = effect
+            // Crystal checks fullness only when the actor already has an active food condition.
+            if let Some(Effect::Food { seconds, .. }) = effect
                 && eat_food(&mut state.clone(), seconds, self.owner_ms()).is_err()
             {
                 return Err(UseDisposition::Full);
@@ -1620,6 +1648,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     (effect, vintage_bonus),
                     self.owner_ms(),
                 );
+            }
+            if let Some(Effect::Food {
+                speech: Some(speech),
+                ..
+            }) = effect
+                && !states.is_dead(actor)
+            {
+                self.states
+                    .chat
+                    .publish_quest_speech(&runtime, actor, session, speech);
             }
             if kind == ItemUseKind::PromotionScroll {
                 self.states.chat.push_quest_feedback(
@@ -2528,9 +2566,11 @@ fn apply_effect(
     now_ms: u64,
 ) {
     match effect {
-        Effect::Food(seconds) => {
+        Effect::Food { seconds, .. } => {
             // Checked FULL at PREPARE; with one use in flight it cannot have filled since.
-            let _ = states.apply_food(runtime, actor, session, *seconds, now_ms);
+            if *seconds > 0 {
+                let _ = states.apply_food(runtime, actor, session, *seconds, now_ms);
+            }
         }
         Effect::Potion { restores, percent } => {
             let root =
