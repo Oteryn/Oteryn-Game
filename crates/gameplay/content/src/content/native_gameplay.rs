@@ -3857,6 +3857,8 @@ mod tests {
         // (roshamuul_journey.py, Crystal actions_bone.lua:9-31).
         // Verified ordinary-creature loot corpses and carried inventory grants add 35 spell-native
         // profiles, 29 of them portable Items.
+        // The Herald field custody port adds two boss-movement profiles (i6383 and i25051,
+        // boss_movement_item_profiles.py).
         // Quest inventory grants admit seven more (inventory_grant_sources.py: i9042, i12669,
         // i12672, i12724, i12784, i28483, i31306) and the Dark Trails key i21124 one more
         // (qengine_reward_item_profiles.py).
@@ -3868,7 +3870,7 @@ mod tests {
         // i54396-i54399, i54412-i54415 and i54678-i54681 in spell-native-profiles.json.
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 7 + 1 + 23
+            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 2 + 7 + 1 + 23
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

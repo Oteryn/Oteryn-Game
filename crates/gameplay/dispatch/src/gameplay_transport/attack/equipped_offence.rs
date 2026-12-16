@@ -5,7 +5,7 @@ use super::*;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
-    EquippedOffence, FATAL_ROLL_MAX, leech_amount,
+    EquippedOffence, FATAL_ROLL_MAX, leech_amount_for_targets,
 };
 use sha2::Digest;
 
@@ -22,7 +22,12 @@ pub(super) fn attacker_offence(
         return EquippedOffence::default();
     };
     let mut offence = state.equipped_offence();
-    offence.exaltation_overload = scheduled_events::current_rates().exaltation_overload
+    let rates = scheduled_events::current_rates();
+    offence.onslaught_bonus = rates
+        .overload_profile
+        .map_or(0, |event| event.onslaught_permyriad());
+    offence.exaltation_overload = rates.overload_profile.is_none()
+        && rates.exaltation_overload
         && runtime.read_actor_position(actor).is_ok_and(|snapshot| {
             let position = snapshot.position();
             scheduled_events::exaltation_overload_allowed_at(position.x, position.y)
@@ -70,7 +75,8 @@ pub(super) fn critical_swing(
     damage: i64,
     critical_roll: u64,
 ) -> Option<(i64, bool)> {
-    let rolls_fatal = offence.weapon_tier > 0 || offence.exaltation_overload;
+    let rolls_fatal =
+        offence.weapon_tier > 0 || offence.exaltation_overload || offence.onslaught_bonus > 0;
     if damage <= 0 || (!offence.rolls_critical() && !rolls_fatal) {
         return Some((damage, false));
     }
@@ -217,7 +223,7 @@ pub(super) fn leech_hit(
     actor: ExactActorRef,
     session: GameSessionId,
     offence: &EquippedOffence,
-    damage: u32,
+    (damage, affected): (u32, usize),
     result: &crate::foundation::OwnerDamageResult,
 ) {
     if !result.applied || (offence.life_leech == 0 && offence.mana_leech == 0) {
@@ -225,8 +231,8 @@ pub(super) fn leech_hit(
     }
     let Some(next) = states.get(runtime, actor, session).and_then(|state| {
         state.after_leech(
-            leech_amount(damage, offence.life_leech),
-            leech_amount(damage, offence.mana_leech),
+            leech_amount_for_targets(damage, offence.life_leech, affected),
+            leech_amount_for_targets(damage, offence.mana_leech, affected),
         )
     }) else {
         return;
@@ -430,6 +436,39 @@ mod global_leech_tests {
     }
 
     #[test]
+    fn global_auto_leech_area_weights_and_rounds_each_committed_hit() -> Result<(), String> {
+        let (runtime, actor, session) = runtime_with_player(64);
+        let mut states = ChannelSpellStates::default();
+        let mut player = PlayerSpellState::new(FACTS, 0, 0).ok_or("character invalid")?;
+        player.restore_saved_vitals(20, 20);
+        states.actors.push((actor, session, player));
+        let offence = EquippedOffence::from_sums(0, 0, 1600, 800);
+        let receipt = crate::foundation::OwnerDamageResult {
+            applied: true,
+            health_before: 20,
+            health_after: 0,
+        };
+        let hits = [100, 300];
+        for damage in hits {
+            leech_hit(
+                &mut states,
+                &runtime,
+                actor,
+                session,
+                &offence,
+                (damage, hits.len()),
+                &receipt,
+            );
+        }
+        let after = states
+            .get(&runtime, actor, session)
+            .ok_or("caster missing")?;
+        // Formulae r1205374: the two damage values each contribute at 55%.
+        assert_eq!((after.vitals().health, after.vitals().mana), (56, 39));
+        Ok(())
+    }
+
+    #[test]
     fn global_auto_leech_uses_calculated_damage_and_rejects_unapplied_receipt() -> Result<(), String>
     {
         let (runtime, actor, session) = runtime_with_player(64);
@@ -449,7 +488,7 @@ mod global_leech_tests {
             actor,
             session,
             &offence,
-            100,
+            (100, 1),
             &receipt,
         );
         let after = states
@@ -464,7 +503,7 @@ mod global_leech_tests {
             actor,
             session,
             &offence,
-            100,
+            (100, 1),
             &receipt,
         );
         assert_eq!(states.get(&runtime, actor, session), Some(&after));

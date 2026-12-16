@@ -543,14 +543,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(true) => Ok(()),
-            Ok(false) => {
+            Ok(
+                crate::durability::activity_handoff::boss_room::BossRoomDefeatDecision::Recorded {
+                    ..
+                },
+            ) if captured.creature == "oteryn:creature.herald_of_fire" => self
+                .publish_source_death_portal(&captured.creature)
+                .await
+                .then_some(())
+                .ok_or(DurabilityError::Unavailable),
+            Ok(
+                crate::durability::activity_handoff::boss_room::BossRoomDefeatDecision::Conflict,
+            ) => {
                 operator_event(&format!(
                     "activity_defeat_deferred creature={}",
                     captured.creature
                 ));
                 Err(DurabilityError::CommitRejected)
             }
+            Ok(_) => Ok(()),
             Err(error) => Err(error),
         }
     }

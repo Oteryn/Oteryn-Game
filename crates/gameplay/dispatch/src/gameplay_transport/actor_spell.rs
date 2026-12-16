@@ -128,6 +128,7 @@ pub struct ChannelSpellStates {
     #[cfg(test)]
     pub(super) drunk_seed_fixture: Option<[u8; 32]>,
     pub(super) encounter_phases: super::encounter_phases::Registry,
+    pub(super) herald_field_schedule: super::herald_fire_fields::HeraldFieldSchedule,
     pub(super) maior_attempt: std::sync::Mutex<Option<super::quest_callbacks::maior::Attempt>>,
     pub(super) timira_ending: std::sync::Mutex<Option<super::quest_callbacks::timira::Ending>>,
     pub(super) phosphorus_trial: std::sync::Mutex<Option<super::quest_callbacks::phosphorus::Trial>>,
@@ -357,6 +358,7 @@ impl Default for ChannelSpellStates {
             #[cfg(test)]
             drunk_seed_fixture: None,
             encounter_phases: Default::default(),
+            herald_field_schedule: Default::default(),
             maior_attempt: Default::default(),
             timira_ending: Default::default(),
             phosphorus_trial: Default::default(),
@@ -998,15 +1000,16 @@ impl ChannelSpellStates {
         now: SemanticTimeMicros,
         saved: Option<(u32, u32)>,
         rest: Option<[u32; 4]>,
+        wheel_bonus: Option<(u32, u32)>,
     ) -> Option<&PlayerSpellState> {
         let created = self.index(actor, game_session_id).is_none();
         self.initialize(runtime, actor, game_session_id, facts, monk, now)?;
         let index = self.index(actor, game_session_id)?;
-        if created && let Some((health, mana)) = saved {
+        if created {
             self.actors
                 .get_mut(index)?
                 .2
-                .restore_saved_vitals(health, mana);
+                .restore_admitted_vitals(saved, wheel_bonus);
         }
         if created
             && let Some(rest) = rest
@@ -1300,6 +1303,57 @@ impl ChannelSpellStates {
         self.actors
             .iter()
             .position(|(present, session, _)| *present == actor && *session == game_session_id)
+    }
+}
+
+impl ChannelSpellStates {
+    fn has_timed_regeneration(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.get(runtime, actor, session).is_some_and(|state| {
+            state
+                .equipped_regeneration()
+                .iter()
+                .any(|clock| clock.worn.timed)
+        })
+    }
+
+    pub(super) fn settle_wear_before_movement(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        cells: &crate::content::NativeEntryMovementCells,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_us: u64,
+    ) {
+        if self.has_timed_regeneration(runtime, actor, session) {
+            let in_pz = qualified_protection_zone(runtime, cells, actor) != Some(false);
+            if let Some(state) = self.get_mut(runtime, actor, session) {
+                state.settle_equipped_wear(now_us / 1_000, in_pz);
+            }
+        }
+    }
+
+    /// Direct relocations share the outgoing eligibility sample with paced movement.
+    pub(super) fn commit_relocation(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        cells: &crate::content::NativeEntryMovementCells,
+        session: GameSessionId,
+        now_us: u64,
+        proof: impl crate::foundation::SourceStepCommitProof,
+    ) -> bool {
+        let (actor, _, _, _) = proof.parts();
+        if self.has_timed_regeneration(runtime, actor, session)
+            && !self.spell_idle(runtime, actor, session)
+        {
+            return false;
+        }
+        self.settle_wear_before_movement(runtime, cells, actor, session, now_us);
+        runtime.commit_source_step(proof).is_ok()
     }
 }
 
@@ -1601,6 +1655,80 @@ impl ChannelSpellStates {
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
             PlayerHitOrigin::DirectHealth,
             None,
+        )
+    }
+
+    /// Crystal mechanical_fishing.lua:109-112,227-235. Direct health loss and
+    /// the temporary outfit publish through the same Player state comparison.
+    pub(super) fn apply_mechanical_fishing_shock(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: u64,
+    ) -> Option<CreatureHit> {
+        use oteryn_gameplay_domain::domain::{
+            appearance::{AppearanceSelection, Colours},
+            condition::ConditionValues,
+        };
+        use oteryn_gameplay_foundation::foundation::condition::{
+            ApplicationFacts, ConditionDefinition, ConditionSourceKind,
+        };
+        use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+
+        const SOURCE: &str = "environment.mechanical_fishing_shock";
+        let outfit = ConditionDefinition::new(
+            SOURCE,
+            1,
+            ConditionValues::Outfit {
+                look_type: 33,
+                duration_ms: 4_000,
+            },
+        )?
+        .with_appearance(AppearanceSelection {
+            outfit_key: "oteryn:outfit.source.canary.look33".into(),
+            colours: Colours::default(),
+            addons: 0,
+            mount_key: None,
+        })?;
+        let decision_root =
+            GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+        let facts = ApplicationFacts {
+            now,
+            base_speed: 1,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &decision_root,
+            occurrence: DecisionOccurrenceId::from_bytes(actor.placement_identity()),
+        };
+        self.apply_player_damage_stage(
+            runtime,
+            actor,
+            session,
+            crate::player_lethal::PlayerHitKind::Undefined,
+            oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
+            None,
+            |state| {
+                let (mut after, damage) =
+                    crate::spell::actor_conditions::stage_soul_war_lua_health_loss(state, 35, now)
+                        .ok()?;
+                after
+                    .conditions
+                    .remove_type(oteryn_gameplay_domain::domain::condition::ConditionType::Outfit);
+                after
+                    .conditions
+                    .apply(
+                        &outfit,
+                        Some(SOURCE.into()),
+                        ConditionSourceKind::Field,
+                        &[],
+                        &facts,
+                    )
+                    .ok()?;
+                Some((after, damage))
+            },
         )
     }
 

@@ -3,7 +3,7 @@
 //! Court Warlock: court_warlock_fight.lua:323-329 (room players);
 //! MagmaBubbleDeath: creaturescripts_magma_bubble_death.lua:12-23 (damage map);
 //! GoblinLeaderDeath: creaturescripts_goblin_leader_kill.lua:3-8 (damaging players).
-//! Herald: Crystal 9f5a72c creaturescripts_herald_of_fire.lua:43-45, local top-damage recipient.
+//! Herald: Crystal 9f5a72c creaturescripts_herald_of_fire.lua:43-45, present top-damage player and shared-XP party.
 use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
@@ -1534,5 +1534,20 @@ fn achievement_without_encounter_source_is_only_an_arena_sequence_death() -> Res
         let rule = parse(widened)?;
         assert!(validate_rule(&rule).is_err(), "{field}");
     }
+    Ok(())
+}
+
+#[test]
+fn herald_credits_shared_party_and_excludes_unrelated_damage() -> Result<(), &'static str> {
+    let mut count = 0;
+    for rule in rules()?
+        .iter()
+        .filter(|r| r.creature == "oteryn:creature.herald_of_fire")
+    {
+        count += 1;
+        assert!(rule.recipient_with_party([32496, 32656, 15], false, true));
+        assert!(!rule.recipient_with_party([32496, 32656, 15], true, false));
+    }
+    assert_eq!(count, 3);
     Ok(())
 }

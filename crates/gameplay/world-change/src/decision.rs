@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct NativeDecision {
     epoch: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    recipes: Option<crate::recipes::Selected>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     nomads: Option<crate::variants::NomadCamp>,
     fury_gates: Option<String>,
     fury_exit: String,
@@ -30,6 +32,7 @@ impl NativeDecision {
     pub fn capture(day: &DailyWorldChanges) -> Self {
         Self {
             epoch: day.reset_epoch,
+            recipes: day.recipes.installed().then_some(day.recipes),
             nomads: day.nomads,
             fury_gates: day.fury_gates.map(str::to_owned),
             fury_exit: day.fury_exit.into(),
@@ -52,6 +55,7 @@ impl NativeDecision {
     pub fn restore(&self) -> Result<DailyWorldChanges, crate::rules::RuleError> {
         let invalid = crate::rules::RuleError::NativeBinding;
         if self.epoch == 0
+            || !self.recipes.unwrap_or_default().validate()
             || self
                 .fury_gates
                 .as_ref()
@@ -84,6 +88,7 @@ impl NativeDecision {
             return Err(invalid);
         }
         Ok(DailyWorldChanges {
+            recipes: self.recipes.unwrap_or_default(),
             spirit_grounds: self.spirit_grounds,
             reset_epoch: self.epoch,
             nomads: self.nomads,

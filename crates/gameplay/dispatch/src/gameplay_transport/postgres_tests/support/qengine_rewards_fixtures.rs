@@ -1334,7 +1334,7 @@ pub(super) async fn exercise(
         .await;
     }
     if name == "qengine-rewards-m23-last-creep" {
-        return pin_reward_fixture!(super::m23_last_creep_fixtures::exercise(owner, admitted, h))
+        return pin_reward_fixture!(super::m23_last_creep_fixtures::exercise(owner, admitted, h,true))
             .await;
     }
     if name == "qengine-rewards-srvgap-disguise" {

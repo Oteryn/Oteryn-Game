@@ -111,6 +111,15 @@ fn registry() -> Result<&'static Registry, String> {
             for transition in super::threatened_dreams::shared_transitions()? {
                 add(transition, false, false)?;
             }
+            // Scrutinon and Spectulus share the visitor track with the world shortcuts.
+            let liquid = super::liquid_black::source_state("liquid-black")?;
+            for key in [super::liquid_black::START, super::liquid_black::ACCESS] {
+                let transition = liquid
+                    .catalogue()
+                    .transition(key)
+                    .ok_or_else(|| format!("missing Liquid Black operation {key}"))?;
+                add(transition.clone(), false, false)?;
+            }
             // Jack's NPC writes share the questline with the bound Zelos passage.
             let grave_danger = super::grave_danger::source_state("grave-danger")?;
             for key in [super::grave_danger::START, super::grave_danger::ACCESS] {

@@ -285,6 +285,7 @@ async fn equipment_dispatch_scenario(
     );
     let runtime = Mutex::new(runtime);
     let owner = ComposedFreshAdmission {
+        analytics_spool: None,
         server_motd: "",
         runtime: (&runtime).into(),
         movement_cells: room.movement_cells().into(),

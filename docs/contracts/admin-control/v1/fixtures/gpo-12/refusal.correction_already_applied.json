@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "CORRECTION_ALREADY_APPLIED",
+    "retryable": false
+  },
+  "result": null
+}

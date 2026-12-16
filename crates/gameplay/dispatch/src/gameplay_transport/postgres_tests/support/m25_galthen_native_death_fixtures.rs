@@ -585,6 +585,7 @@ async fn serve_idle_successor(
                     entry_deadline: Duration::from_secs(1),
                 },
                 GameplaySeamOwners {
+                    analytics_spool: None,
                     premium_client: None,
                     platform_enforcement_enabled: false,
                     chat_relay_keys_file: None,
@@ -604,6 +605,7 @@ async fn serve_idle_successor(
                     premium_only: false,
                     required_capabilities: Arc::clone(&owner.required_capabilities),
                     runtime: &runtime,
+                    revision_sequencer: Default::default(),
                     movement_cells: &owner.movement_cells,
                     door: &owner.door,
                     chest: owner.chest,

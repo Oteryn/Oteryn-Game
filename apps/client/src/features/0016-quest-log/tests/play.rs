@@ -284,6 +284,34 @@ fn empty_mission_tracking_refusal_does_not_imply_a_tracker_limit() {
 }
 
 #[test]
+fn background_tracker_poll_preserves_cap_refusal() -> Result<(), String> {
+    use oteryn_client_runtime::quest_log::{QuestLogQuery, QuestRefusal};
+    let (link, _commands, outbox) = play_channel();
+    for automatic in [true, false] {
+        {
+            let mut mailbox = mailbox::lock(&outbox.0);
+            mailbox.quest_pending = true;
+            mailbox.quest_automatic_pending = automatic;
+            mailbox.quest.pending_query = Some(QuestLogQuery::ListOnly);
+            mailbox.quest.state.refusal = Some(QuestRefusal::LimitExceeded);
+        }
+        let list = vec![QuestListEntry { quest_index: 73, completed: false }];
+        let payload = encode_quest_log(&QuestLog {
+            view: Some(QuestLogView::List(list.clone())),
+            ..QuestLog::default()
+        }).map_err(|error| format!("{error:?}"))?;
+        outbox.quest_result(&oteryn_session::GatedCommandResult {
+            command_id: 1, server_sequence: 1,
+            status: oteryn_client_runtime::CommandStatus::Accepted, payload,
+        });
+        let panel = link.quest_panel();
+        assert_eq!(panel.state.list, list);
+        assert_eq!(panel.state.refusal, automatic.then_some(QuestRefusal::LimitExceeded));
+    }
+    Ok(())
+}
+
+#[test]
 fn step_into_the_light_shows_the_completed_guardian_trial_in_the_native_quest_panel()
 -> Result<(), String> {
     use oteryn_client_runtime::quest_log::{QuestLine, QuestLogQuery, QuestMission, decode_quest_log};

@@ -140,6 +140,7 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
     )
     .expect("facts");
     PendingKillSettlement {
+        spider_death: None,
         mummy_death: None,
         seasonal_boss: None,
         world_change: None,
@@ -184,6 +185,9 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         source_death_pending: false,
         source_drop_rates: None,
         prepared_experience: Arc::default(),
+        prepared_loot: Arc::default(),
+        boss_clock_settled: Arc::default(),
+        boss_clock_only: false,
         source_completion: None,
         no_progression_logged: false,
     }

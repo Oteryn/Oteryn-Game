@@ -144,7 +144,7 @@ class ActivityStaticTests(unittest.TestCase):
             (ROOT / "content/world/source-static-definitions.json").read_bytes()
         )
         missing.add(33276)
-        self.assertEqual(len(missing), 238)
+        self.assertEqual(len(missing), 240)
         public_traversal = {50564, 51875, 51877, 53441, 54578, 54581}
         self.assertTrue(missing.isdisjoint(public_traversal))
         self.assertEqual(

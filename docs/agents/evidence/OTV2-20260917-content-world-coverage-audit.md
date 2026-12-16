@@ -142,6 +142,7 @@ These are diagnostic assertions about a synthetic model, NOT production tests
 or an implementation of missing Oteryn behavior. A passing diagnostic confirms
 that the model omits a behavior, not that the corresponding contract is met.
 """
+
 from dataclasses import fields, replace
 import hashlib
 import json
@@ -161,7 +162,9 @@ assert hashlib.sha256(source.encode()).hexdigest() == expected_sha256
 owner = Owner()
 assert owner.apply(owner.current, Command()) == "COMMITTED"
 context_b = replace(owner.current, session="session-b")
-result_b = owner.apply(context_b, Command(session="session-b", desired="closed", expected_revision=1))
+result_b = owner.apply(
+    context_b, Command(session="session-b", desired="closed", expected_revision=1)
+)
 assert result_b == "FENCED"
 assert owner.state.opened
 
@@ -176,27 +179,39 @@ assert result_2 == "COMMITTED" and owner.state.opened and not retired_2
 
 # B3: no scope/content/incarnation is represented on a model frame.
 frame_fields = [f.name for f in fields(Frame)]
-unrepresented = [s for s in ("scope", "content", "incarnation", "owner_generation") if s not in frame_fields]
+unrepresented = [
+    s
+    for s in ("scope", "content", "incarnation", "owner_generation")
+    if s not in frame_fields
+]
 assert len(unrepresented) == 4
 
 # B4: this model remains permanently full; it cannot demonstrate cache eviction
 # plus preserved ingress high-water and subsequent acceptance in one composition.
 owner = Owner(limit=1)
 assert owner.apply(owner.current, Command()) == "COMMITTED"
-capacity_result = owner.apply(owner.current, Command(command=2, desired="closed", expected_revision=1))
+capacity_result = owner.apply(
+    owner.current, Command(command=2, desired="closed", expected_revision=1)
+)
 assert capacity_result == "NOT_ADMITTED"
 
 mutations = {
     "drop_other_spatial_contributions": (
-        "return self.static_blockers | own", "return own"),
+        "return self.static_blockers | own",
+        "return own",
+    ),
     "skip_current_authority": (
-        "if context != self.current or command.session != context.session:", "if False:"),
+        "if context != self.current or command.session != context.session:",
+        "if False:",
+    ),
     "apply_result_as_state": (
         'if frame.kind == "result":\n            self.sequence = frame.sequence',
-        'if frame.kind == "result":\n            self.opened = frame.opened\n            self.sequence = frame.sequence'),
+        'if frame.kind == "result":\n            self.opened = frame.opened\n            self.sequence = frame.sequence',
+    ),
     "skip_delta_base_revision": (
         'frame.kind != "delta" or frame.base != self.revision or frame.revision <= frame.base',
-        'frame.kind != "delta" or frame.revision <= frame.base'),
+        'frame.kind != "delta" or frame.revision <= frame.base',
+    ),
 }
 mutation_results = []
 with tempfile.TemporaryDirectory(prefix="pr641-model-mutations-") as temp:
@@ -204,12 +219,16 @@ with tempfile.TemporaryDirectory(prefix="pr641-model-mutations-") as temp:
         assert source.count(old) == 1, (name, source.count(old))
         path = Path(temp) / f"{name}.py"
         path.write_text(source.replace(old, new), encoding="utf-8")
-        run = subprocess.run([sys.executable, str(path)], text=True, capture_output=True, timeout=10)
+        run = subprocess.run(
+            [sys.executable, str(path)], text=True, capture_output=True, timeout=10
+        )
         log = run.stdout + run.stderr
         assert run.returncode != 0 and "FAILED (failures=" in log, (name, log)
         (root / f"mutation_{name}.log").write_text(log, encoding="utf-8")
         summary = next(line for line in log.splitlines() if line.startswith("FAILED ("))
-        mutation_results.append({"variant": name, "exit_code": run.returncode, "summary": summary})
+        mutation_results.append(
+            {"variant": name, "exit_code": run.returncode, "summary": summary}
+        )
 
 report = {
     "classification": "SYNTHETIC_MODEL_DIAGNOSTICS_NOT_PRODUCTION_QUALIFICATION",
@@ -218,15 +237,43 @@ report = {
     "python_version": sys.version.split()[0],
     "original_suite": {"tests": 21, "bounded_serialized_traces": 4096, "passed": True},
     "boundary_probes": [
-        {"id": "B1", "meaning": "Single Context cannot represent two simultaneously admitted sessions", "second_session_result": result_b, "door_still_open": True},
-        {"id": "B2", "meaning": "Owner and IngressWitness are not ordered-commit composition", "later_command_result": result_2, "later_command_retirement": retired_2},
-        {"id": "B3", "meaning": "Frame lacks scope/content/incarnation/owner-generation fields", "frame_fields": frame_fields, "unrepresented": unrepresented},
-        {"id": "B4", "meaning": "No-eviction receipt fixture cannot qualify bounded eviction and continued progress", "new_command_when_full": capacity_result}
+        {
+            "id": "B1",
+            "meaning": "Single Context cannot represent two simultaneously admitted sessions",
+            "second_session_result": result_b,
+            "door_still_open": True,
+        },
+        {
+            "id": "B2",
+            "meaning": "Owner and IngressWitness are not ordered-commit composition",
+            "later_command_result": result_2,
+            "later_command_retirement": retired_2,
+        },
+        {
+            "id": "B3",
+            "meaning": "Frame lacks scope/content/incarnation/owner-generation fields",
+            "frame_fields": frame_fields,
+            "unrepresented": unrepresented,
+        },
+        {
+            "id": "B4",
+            "meaning": "No-eviction receipt fixture cannot qualify bounded eviction and continued progress",
+            "new_command_when_full": capacity_result,
+        },
     ],
     "deliberate_model_mutants": mutation_results,
-    "not_run": ["Oteryn Rust", "production concurrency", "PostgreSQL", "real importer corpus", "real client/server", "Global observations"],
+    "not_run": [
+        "Oteryn Rust",
+        "production concurrency",
+        "PostgreSQL",
+        "real importer corpus",
+        "real client/server",
+        "Global observations",
+    ],
 }
-(root / "model_diagnostics.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+(root / "model_diagnostics.json").write_text(
+    json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+)
 print(json.dumps(report, indent=2, ensure_ascii=False))
 ```
 

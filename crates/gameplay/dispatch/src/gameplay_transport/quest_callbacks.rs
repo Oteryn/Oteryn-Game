@@ -8,6 +8,7 @@ mod admission;
 mod amphoras;
 mod annihilator;
 mod conditional_cells;
+mod creature_effects;
 use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
@@ -166,6 +167,7 @@ pub(super) struct PendingCallbacks {
     >,
     pub(super) elemental: std::sync::Mutex<std::collections::HashMap<[u8; 16], ExactActorRef>>,
     personal: personal_encounter::Cohorts,
+    temporary: std::sync::Mutex<Vec<creature_effects::TemporaryActor>>,
     mummy: std::sync::Mutex<std::collections::HashMap<GameSessionId, mummy::Pending>>,
     scene_item_receipts: scene_items::SceneItemReceipts,
     #[cfg(test)]
@@ -365,6 +367,13 @@ impl PendingCallbacks {
             .chain(returns)
             .chain(recovery)
             .chain(trials)
+            .chain(
+                self.temporary
+                    .lock()
+                    .ok()?
+                    .iter()
+                    .map(|entry| entry.expires_at),
+            )
             .min()
     }
 }

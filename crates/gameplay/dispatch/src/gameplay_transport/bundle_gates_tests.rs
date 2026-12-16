@@ -87,6 +87,8 @@ const INVENTORY: &[Entry] = &[
         state: COMBAT_ENABLE,
         calls: &[
             ("gameplay_transport/composed_admission/combat.rs", 2),
+            // b46-cmb-069: trade acceptance revalidates the attack-target room.
+            ("gameplay_transport/player_trade/command.rs", 1),
             ("gameplay_transport/player_trade/observation.rs", 1),
             ("gameplay_transport/player_trade/ports.rs", 1),
             (
@@ -207,6 +209,7 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/primal_callbacks.rs", 3),
             ("gameplay_transport/soul_war_cloak_blood.rs", 1),
             ("gameplay_transport/monster_ai_cycle.rs", 5),
+            ("gameplay_transport/server_save_countdown.rs", 1),
             // LIVEJOIN-1: the composed source cycle wakes for the next monster AI pass
             // only while the same live-world gate is open.
             ("gameplay_transport/source_item_cycle.rs", 1),
@@ -1174,6 +1177,8 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         2,
     ),
     ("gameplay_transport/postgres_tests/magic2_conjure.rs", 2),
+    // The map-trigger fixture supplies combat only; its qualified room stays None.
+    ("gameplay_transport/postgres_tests/map_item_triggers.rs", 1),
     ("gameplay_transport/postgres_tests/newhaven_corruptor.rs", 1),
     (
         "gameplay_transport/postgres_tests/novelty_items/scenario.rs",
@@ -1235,6 +1240,10 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     // S10 source NPC fixtures supply combat only; qualified room remains None.
     ("gameplay_transport/postgres_tests/s10_travel.rs", 1),
     ("gameplay_transport/postgres_tests/s10_wandering.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/server_save_sweep_projection.rs",
+        3,
+    ),
     // Soul War's Bundle fixture supplies combat only, never qualification.
     ("gameplay_transport/postgres_tests/soul_war.rs", 1),
     // I14 special-potion fixture supplies only combat; its qualified room stays None.
@@ -1256,6 +1265,8 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/threatened_dreams_journey.rs",
         1,
     ),
+    // The torch lifecycle fixture supplies combat only; its qualified room stays None.
+    ("gameplay_transport/postgres_tests/torch_lifecycle.rs", 1),
     (
         "gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs",
         2,

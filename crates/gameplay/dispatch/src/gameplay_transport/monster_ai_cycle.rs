@@ -223,7 +223,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         #[cfg(test)]
         trace.set("ai_uncredited");
-        if self.drain_uncredited_source_corpse(&permit).await? == KillOutcome::Worked {
+        if self.drain_uncredited_herald_defeat().await
+            || self.drain_uncredited_source_corpse(&permit).await? == KillOutcome::Worked
+        {
+            return Ok(());
+        }
+        if !Box::pin(self.drain_herald_floor_reset(&permit)).await {
+            return Ok(());
+        }
+        let monster_room = self.monster_ai_room();
+        if let Some(room) = monster_room
+            && !Box::pin(self.drain_herald_fire_field_attack(&permit, room, now.get())).await
+        {
             return Ok(());
         }
         #[cfg(test)]
@@ -801,6 +812,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             super::paced_movement::monster_trap::apply_monster_trap_steps(
                 &mut runtime,
                 &states,
+                &mut attack,
                 map,
                 now.get(),
             );

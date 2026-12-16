@@ -276,6 +276,40 @@ impl PlayerBatchPreflight {
         inputs: &[crate::gameplay_transport::item_spell_augments::leech_projection::Target],
         bounty: &[crate::gameplay_transport::task_board::bounty_talisman::SpellLeech],
     ) -> Result<(), Error> {
+        self.stage_leech(
+            runtime,
+            physical,
+            inputs,
+            bounty,
+            crate::foundation::runtime_actor_spell_types::MAX_EFFECTS,
+        )
+    }
+
+    pub(in crate::gameplay_transport) fn stage_pvp_swing_leech(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        physical: &StagedSpellBatch,
+        input: &crate::gameplay_transport::item_spell_augments::leech_projection::Target,
+    ) -> Result<(), Error> {
+        // A swing stages one player hit at a time, but its blast can include
+        // more targets than a spell batch can hold.
+        self.stage_leech(
+            runtime,
+            physical,
+            std::slice::from_ref(input),
+            &[],
+            runtime.actor_slot_capacity(),
+        )
+    }
+
+    fn stage_leech(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        physical: &StagedSpellBatch,
+        inputs: &[crate::gameplay_transport::item_spell_augments::leech_projection::Target],
+        bounty: &[crate::gameplay_transport::task_board::bounty_talisman::SpellLeech],
+        max_affected: usize,
+    ) -> Result<(), Error> {
         use oteryn_gameplay_combat_rules::resolution::equipped_offence::leech_amount_for_targets;
         if !physical.will_apply() || inputs.is_empty() {
             return Ok(());
@@ -293,10 +327,10 @@ impl PlayerBatchPreflight {
         if damage.len() != inputs.len() {
             return Err(Error::InvalidBatch);
         }
-        if inputs.iter().any(|input| {
-            input.affected == 0
-                || input.affected > crate::foundation::runtime_actor_spell_types::MAX_EFFECTS
-        }) {
+        if inputs
+            .iter()
+            .any(|input| input.affected == 0 || input.affected > max_affected)
+        {
             return Err(Error::InvalidBatch);
         }
         let mut gains = (0u32, 0u32);
@@ -1285,6 +1319,7 @@ mod tests;
 /// Current source/catalogue borrows belong to this owner turn, never to a saved timer.
 pub(in crate::gameplay_transport) struct DueCharmCommit<'a> {
     pub states: &'a mut ChannelSpellStates,
+    pub attack: &'a mut crate::gameplay_transport::attack::ChannelAttackStates,
     pub content: &'a crate::content::native_gameplay::NativeGameplayState,
     pub catalogue: &'a crate::content::charm_source::CanonicalCharmCatalogue,
 }
@@ -1297,20 +1332,14 @@ impl crate::spell::delayed_execution::DueCombatCommit for DueCharmCommit<'_> {
         batch: &OwnerCombatBatch,
     ) -> Result<CombatBatchReceipt, crate::spell::delayed_execution::Error> {
         use crate::spell::delayed_execution::{Error, TimerPayload};
-        let inputs = match payload {
+        let (inputs, magnitude) = match payload {
             TimerPayload::Strike(saved) => {
-                &saved
-                    .resolved
-                    .as_ref()
-                    .ok_or(Error::InvalidPayload)?
-                    .augments
+                let resolved = saved.resolved.as_ref().ok_or(Error::InvalidPayload)?;
+                (&resolved.augments, &resolved.magnitude)
             }
             TimerPayload::OrdinaryCombat(saved) => {
-                &saved
-                    .resolved
-                    .as_ref()
-                    .ok_or(Error::InvalidPayload)?
-                    .augments
+                let resolved = saved.resolved.as_ref().ok_or(Error::InvalidPayload)?;
+                (&resolved.augments, &resolved.magnitude)
             }
             _ => return commit_due_batch(runtime, self.states, payload, batch, None),
         };
@@ -1337,7 +1366,15 @@ impl crate::spell::delayed_execution::DueCombatCommit for DueCharmCommit<'_> {
                 .set(prepared)
                 .map_err(|_| Error::InvalidPayload)?;
         }
-        commit_due_batch(runtime, self.states, payload, batch, inputs.children.get())
+        let receipt =
+            commit_due_batch(runtime, self.states, payload, batch, inputs.children.get())?;
+        self.attack.record_committed_pve_spell_hit(
+            runtime,
+            batch,
+            &receipt,
+            magnitude.has_resisted_pve_hit(),
+        );
+        Ok(receipt)
     }
 }
 

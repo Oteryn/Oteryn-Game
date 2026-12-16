@@ -1,4 +1,5 @@
 //! MOUNTTAME: carried item USE on a current creature or map machine.
+mod music_box_cues;
 pub(super) mod quest_objects;
 
 use super::{
@@ -990,6 +991,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let attempted = result.as_ref().ok().and_then(|receipt| receipt.as_ref());
         if let Some(subject) = &retained.subject {
             let mut runtime = self.runtime.lock().await;
+            // Crystal music_box.lua: the tamed creature's cue, captured before its removal.
+            let cues = if attempted.map(|receipt| receipt.outcome) == Some(0) {
+                self.bundle_map().and_then(|map| {
+                    music_box_cues::capture(&runtime, subject.actor, rule)
+                        .map(|speech| (&map.facts, speech))
+                })
+            } else {
+                None
+            };
             if subject
                 .settle(&mut runtime, attempted.map(|receipt| receipt.outcome))
                 .is_none()
@@ -999,6 +1009,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(None);
                 }
                 return Err(reject);
+            }
+            if let Some((facts, speech)) = cues {
+                music_box_cues::publish(facts, speech);
             }
         }
         match result {

@@ -49,7 +49,7 @@ async fn latch_premium(
 }
 
 pub(crate) fn scenario(name: &str, trigger: Position, lever_fixture: bool) -> TestResult {
-    scenario_case(name, trigger, lever_fixture, None)
+    scenario_case(name, trigger, lever_fixture, None,None)
 }
 
 pub(crate) fn install_rooms<'a>(
@@ -70,14 +70,25 @@ pub(crate) fn stateless_scenario(
     trigger: Position,
     expected_destination: Position,
 ) -> TestResult {
-    scenario_case(name, trigger, false, Some(expected_destination))
+    scenario_case(name, trigger, false, Some(expected_destination),None)
+}
+
+type CustomCase = for<'a> fn(
+    &'a mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    &'a mut AdmittedSession,
+    &'a Harness,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+
+#[allow(dead_code, reason = "the caller tests are mounted in only their PostgreSQL shard")]
+pub(crate) fn npc_scenario(trigger: Position, case: CustomCase) -> TestResult {
+    scenario_case("conditional-quest-greetings", trigger, false, None, Some(case))
 }
 
 fn scenario_case(
     name: &str,
     trigger: Position,
     lever_fixture: bool,
-    stateless_destination: Option<Position>,
+    stateless_destination: Option<Position>,custom:Option<CustomCase>,
 ) -> TestResult {
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
@@ -101,6 +112,11 @@ fn scenario_case(
     let blood_brothers = name.starts_with("blood-brothers-");
     let sidec_npc = name.starts_with("sidec-");
     let name = name.strip_prefix("sidec-").unwrap_or(name);
+    let (name, offseason) = match name {
+        "authored-tinder-box-offseason" => ("authored-tinder-box", true),
+        "qengine-rewards-m23-last-creep-offseason" => ("qengine-rewards-m23-last-creep", true),
+        _ => (name, false),
+    };
     use super::super::koshei_the_deathless_journey_fixtures as koshei_cases;
     let koshei = matches!(
         name,
@@ -767,7 +783,7 @@ fn scenario_case(
                 | "questpc2-albinius-portals-exact"
                 | "questpc2-albinius-portals-combined"
                 | "classic-rottin-disrepair"
-                | "threatened-dreams-npc"
+                | "threatened-dreams-npc" | "threatened-dreams-npc-reconnect"
                 | "conditional-quest-greetings"
         );
     let rotten_purchase = name == "rotten-blood-access-purchase";
@@ -1422,7 +1438,7 @@ fn scenario_case(
         world(&callback, trigger)?
     };
     run(async |admin| {
-        let h = if blood_brothers
+        let h = if custom.is_some() || blood_brothers
             || (foolish_basket && variant == "bozo")
             || twenty_miles
             || lantern_standard
@@ -1511,7 +1527,7 @@ fn scenario_case(
                 eprintln!("POSTGRES_DATABASE_READY l6_small_ruby_native_pickup version={version}");
             }
         }
-        let recovery = if koshei || classic_native == Some("key-door-recovery") {
+        let recovery = if koshei || name == "threatened-dreams-npc-reconnect" || classic_native == Some("key-door-recovery") {
             let source = super::super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
             Some(source)
@@ -2517,7 +2533,7 @@ fn scenario_case(
                 6
             } else if name.starts_with("spring_into_life/") {
                 4
-            } else if classic_npc || qd_world {
+            }else if custom.is_some(){16}else if classic_npc || qd_world {
                 5
             } else if monk {
                 4
@@ -2717,6 +2733,7 @@ fn scenario_case(
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
         if barbarian
             || courtyard_sightline
+            || name.starts_with("threatened-dreams-npc")
             || koshei
             || alawars_vault
             || (frontier && !recover_bait)
@@ -2867,6 +2884,10 @@ fn scenario_case(
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice()).bind(activation_frame_binding.as_slice()).execute(&h.pool).await?;
+        if name == "authored-tinder-box" || last_creep {
+            let event = if last_creep { "last_creep_standing" } else { "tinder_box" };
+            Box::pin(super::super::seasonal_callbacks_fixtures::seed(&mut owner, &h, event, !offseason)).await?;
+        }
         let fresh = super::super::fresh_fixture::fresh::Source::new(0)?.request()?;
         h.root
             .initialize_admission_equipment(
@@ -4368,6 +4389,10 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if last_creep {
+            Box::pin(super::super::m23_last_creep_fixtures::exercise(
+                &mut owner, &mut admitted, &h, !offseason,
+            )).await?;
         } else if qengine_reward || shared_rewards {
             pin_scenario_future!(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,
@@ -4566,6 +4591,7 @@ fn scenario_case(
                     &mut owner,
                     &mut admitted,
                     &h,
+!offseason,
                     variant == "repeat",
                 ),
             )
@@ -4968,7 +4994,7 @@ fn scenario_case(
                 &authority,
             )
             .await?;
-        } else if name == "conditional-quest-greetings" {
+        }else if let Some(case)=custom{case(&mut owner,&mut admitted,&h).await?;} else if name == "conditional-quest-greetings" {
             pin_scenario_future!(
                 super::super::conditional_quest_greetings_fixtures::exercise(
                     &mut owner,
@@ -4978,12 +5004,16 @@ fn scenario_case(
                 ),
             )
             .await?;
-        } else if name == "threatened-dreams-npc" {
+        } else if name == "threatened-dreams-npc-reconnect" && !variant.is_empty() {
+            pin_scenario_future!(super::super::threatened_dreams_fixtures::exercise_other_reconnect(
+                &mut owner, &mut admitted, &h, variant,
+            )).await?;
+        } else if name.starts_with("threatened-dreams-npc") {
             pin_scenario_future!(super::super::threatened_dreams_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
-                &authority,
+                &authority, name == "threatened-dreams-npc-reconnect",
             ))
             .await?;
         } else if name == "classic-rottin-disrepair" {

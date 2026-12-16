@@ -14,8 +14,42 @@ pub struct HouseStepReadRequest {
     pub bundle: Option<[u8; 32]>,
 }
 
+/// Access to doors of the exact House whose property is locked for this turn.
+#[derive(Debug)]
+pub struct HouseDoorAccess {
+    all_doors: bool,
+    lists: Vec<String>,
+}
+
+impl HouseDoorAccess {
+    pub fn permits(&self, x: u16, y: u16, floor: i8) -> bool {
+        use oteryn_gameplay_housing::house_management::HouseManagementList;
+        self.all_doors
+            || (HouseManagementList::Door { x, y, floor })
+                .key()
+                .is_some_and(|key| self.lists.iter().any(|list| list == &key))
+    }
+}
+
+pub(in crate::durability) async fn read_house_door_access(
+    tx: &mut Transaction<'_, Postgres>,
+    house: &HouseId,
+    fence: &CurrentCharacterItemFence,
+) -> DbResult<HouseDoorAccess> {
+    let (all_doors, lists) = sqlx::query_as(
+        "SELECT all_doors,lists FROM game_house_door_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)",
+    )
+    .bind(house.world_id().as_bytes().as_slice())
+    .bind(house.house_key())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(HouseDoorAccess { all_doors, lists })
+}
+
 #[derive(Debug)]
 pub struct HouseStepSnapshot {
+    pub door_access: HouseDoorAccess,
     pub interior: HouseInteriorSnapshot,
     pub equipment: EquipmentSnapshot,
     pub imbuements: Vec<super::super::imbuement::EquippedImbuement>,
@@ -173,7 +207,8 @@ impl DurabilityRoot {
                     super::super::db::commit_semantic_read(tx, deadline).await?;
                     return Ok(false);
                 };
-                if operation(HouseStepSnapshot { interior, equipment, imbuements, hirelings, released_solids }, owner) {
+                let door_access = read_house_door_access(&mut tx, &request.house, &request.fence).await?;
+                if operation(HouseStepSnapshot { door_access, interior, equipment, imbuements, hirelings, released_solids }, owner) {
                     release_placed_entry(&mut tx, &node, &request.fence).await?;
                 }
                 // A failed or unknown cleanup may retain the reservation for
@@ -221,4 +256,18 @@ async fn release_placed_entry(
         | HouseReleaseOutcome::NotPlaced => Ok(()),
         _ => Err(DurabilityError::InvalidStoredState),
     }
+}
+
+#[test]
+fn house_door_access_requires_the_exact_floor_and_coordinates() {
+    let guest = HouseDoorAccess {
+        all_doors: false,
+        lists: vec!["door:32309:32804:-7".into()],
+    };
+    assert!(guest.permits(32309, 32804, -7));
+    assert!(!guest.permits(32309, 32804, -8));
+    assert!(!guest.permits(32310, 32804, -7));
+    assert!(!guest.permits(32309, 32805, -7));
+    let owner = HouseDoorAccess { all_doors: true, lists: Vec::new() };
+    assert!(owner.permits(32310, 32804, -7));
 }

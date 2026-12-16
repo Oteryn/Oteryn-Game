@@ -15,18 +15,31 @@ mod reset_fixture;
 
 #[test]
 fn f_w05d_reset_commits_seasonal_boundaries_and_rejects_invalid_query() -> TestResult {
-    const NAME: &str = "f_w05d_reset_commits_seasonal_boundaries_and_rejects_invalid_query";
+    run_calendar(false)
+}
+
+#[test]
+fn june_world_event_reports_flower_month() -> TestResult {
+    run_calendar(true)
+}
+
+fn run_calendar(june: bool) -> TestResult {
+    let name = if june {
+        "june_world_event_reports_flower_month"
+    } else {
+        "f_w05d_reset_commits_seasonal_boundaries_and_rejects_invalid_query"
+    };
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
-        eprintln!("POSTGRES_CASE_COMPLETED {NAME} route_less=true");
+        eprintln!("POSTGRES_CASE_COMPLETED {name} route_less=true");
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             run(async |admin| {
                 let h = Harness::create_with_admission_seed(admin, "w05d_calendar", true, false)
                     .await?;
-                let result = exercise(&h).await;
+                let result = exercise(&h, june).await;
                 let cleanup = h.cleanup().await;
                 result?;
                 cleanup
@@ -35,11 +48,11 @@ fn f_w05d_reset_commits_seasonal_boundaries_and_rejects_invalid_query() -> TestR
         })?
         .join()
         .map_err(|_| "seasonal reset thread panicked")??;
-    eprintln!("POSTGRES_CASE_COMPLETED {NAME}");
+    eprintln!("POSTGRES_CASE_COMPLETED {name}");
     Ok(())
 }
 
-async fn exercise(h: &Harness) -> TestResult {
+async fn exercise(h: &Harness, june: bool) -> TestResult {
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let channel = ChannelId::decode(&id(43)).map_err(debug)?;
     let (_controller, pin) =
@@ -60,7 +73,7 @@ async fn exercise(h: &Harness) -> TestResult {
     // https://www.tibia.com/news/?subtopic=eventcalendar (Halloween),
     // https://www.tibiawiki.com.br/index.php?oldid=431702 (Christmas).
     // The accepted calendar binds these dates to 10:00 Europe/Berlin.
-    let saves = [
+    let mut saves = vec![
         ("2025-02-20 10:00 Europe/Berlin", None),
         ("2025-02-21 10:00 Europe/Berlin", Some("piece_of_cake")),
         ("2025-02-26 10:00 Europe/Berlin", Some("piece_of_cake")),
@@ -74,6 +87,9 @@ async fn exercise(h: &Harness) -> TestResult {
         ("2025-12-30 10:00 Europe/Berlin", Some("christmas")),
         ("2025-12-31 10:00 Europe/Berlin", None),
     ];
+    if june {
+        saves.push(("2026-06-15 10:00 Europe/Berlin", None));
+    }
     // Only the clock is supplied by the fixture. The reset writer decides and
     // persists the seasonal keys in its own transaction.
     sqlx::query("CREATE TABLE fixture_seasonal_saves(epoch numeric PRIMARY KEY, saved_at timestamptz NOT NULL)")
@@ -114,7 +130,10 @@ async fn exercise(h: &Harness) -> TestResult {
     .await?;
     assert_eq!(
         decisions,
-        saves.map(|(_, key)| key.into_iter().collect::<Vec<_>>())
+        saves
+            .into_iter()
+            .map(|(_, key)| key.into_iter().collect::<Vec<_>>())
+            .collect::<Vec<_>>()
     );
 
     reset_fixture::admit(h, epochs + 1)
@@ -145,6 +164,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .map_err(|()| "valid seasonal query was refused")?;
     let state = decode_world_event_state(&payload).map_err(debug)?;
     assert_eq!(state.reset_epoch, epochs);
+    assert_eq!(state.announcement.contains("Flower Month"), june);
     assert!(!state.announcement.contains("Christmas"));
     let stored: Vec<u8> = sqlx::query_scalar("SELECT result FROM game_world_event_query_receipts")
         .fetch_one(&h.pool)

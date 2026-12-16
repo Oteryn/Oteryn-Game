@@ -307,6 +307,10 @@ use crate::foundation::{
 };
 #[cfg(test)]
 pub(super) use zones_nologout_transport::emit_notification as emit_test_server_notification;
+#[cfg(test)]
+pub(super) use zones_nologout_transport::{
+    drain as test_drain_server_notices, emit_notification as test_emit_server_notice,
+};
 pub(super) mod fast_reconnect_exchange;
 mod item_use_view_refresh;
 pub(in crate::gameplay_transport) use item_use_view_refresh::refresh_newhaven_inventory;
@@ -689,6 +693,7 @@ impl SessionContinuity {
             open_corpse: None,
             views_revision: 0,
             view_commands: ViewCommandWindow::EMPTY,
+            last_plain_use: None,
         },
         quest_log: QuestLogContinuity::FRESH,
         look: LookWindow::EMPTY,
@@ -923,7 +928,7 @@ struct BufferedStep {
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;
 /// at most the FND-02 outstanding-command window. Reading pauses while it is full.
-const MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP: usize = 64;
+pub(super) const MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP: usize = 64;
 
 /// The command identity of one `USE_INTENT` (C2): its FND-02 `CommandRef` parts and the
 /// admitted session's Character item fence. Never client input beyond the CommandId, which the
@@ -1827,7 +1832,10 @@ where
         }
     }
     super::listener::transport_owner(admitted);
-    let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
+    let end = crate::durability::with_holder_session(serve::start_admitted_actor(
+        stream, admitted, authority, policy, deadline,
+    ))
+    .await;
     if fresh_acceptance_pending() {
         let current = match end {
             ConnectionEnd::AdmittedThenClosed(current, _)

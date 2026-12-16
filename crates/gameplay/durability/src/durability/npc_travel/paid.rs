@@ -18,6 +18,8 @@ mod ticket;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TravelRefusal {
     UnavailableRoute,
+    HoneymoonIneligible,
+    SinbeardCheese,
     PremiumRequired,
     ScarabCheese { carpet: bool },
     CombatBlocked,
@@ -69,7 +71,7 @@ impl PaidTravelRequest {
     };
 
     pub fn is_haunted_darashia(route: &TravelRoute) -> bool {
-        route.service == "oteryn:service.travel.captain_fearless" && route.route.key == "darashia"
+        matches!(route.service.as_str(),"oteryn:service.travel.captain_fearless"|"oteryn:service.travel.captain_pelagia") && route.route.key == "darashia"
     }
 
     fn matches_destination(&self) -> bool {
@@ -84,6 +86,7 @@ async fn quote(
     tx: &mut Type2Transaction<'_>,
     fence: CurrentCharacterGameplayFence,
     route: &TravelRoute,
+    confirming: bool,
 ) -> Result<Result<u64, TravelRefusal>, DurabilityError> {
     if route.held
         || route.route.price > 1_000_000
@@ -91,11 +94,15 @@ async fn quote(
     {
         return Ok(Err(TravelRefusal::UnavailableRoute));
     }
+    if route.service == "oteryn:service.travel.ferryman_kamil" && route.route.key=="meluna" && !crate::durability::npc_marriage::eligible_for_honeymoon(tx,fence).await? {
+        return Ok(Err(TravelRefusal::HoneymoonIneligible));
+    }
+    let sinbeard=route.service=="oteryn:service.travel.captain_sinbeard";
     // The quote and settlement both run under the fenced Character root lock.
     // Global Travelling Trader Wednesday bars boats. Crystal chemar.lua:62-64
     // supplies the carpet restriction where Global is silent. The carried
     // projection includes nested bags.
-    if route.boat || (route.carpet && route.service == "oteryn:service.travel.chemar") {
+    if (route.boat && (!sinbeard || confirming)) || (route.carpet && route.service == "oteryn:service.travel.chemar") {
         let has_cheese: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1
                 FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) carried
@@ -108,6 +115,7 @@ async fn quote(
         .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
         .fetch_one(&mut ***tx)
         .await?;
+        if has_cheese && sinbeard { return Ok(Err(TravelRefusal::SinbeardCheese)); }
         if has_cheese {
             return Ok(Err(TravelRefusal::ScarabCheese { carpet: route.carpet }));
         }
@@ -291,7 +299,7 @@ impl DurabilityRoot {
                     if !permitted {
                         return Ok(Ok(Err(TravelRefusal::PremiumRequired)));
                     }
-                    let result = quote(&mut tx, fence, &route).await?;
+                    let result = quote(&mut tx, fence, &route,false).await?;
                     let introduction = if result.is_ok()
                         && route.service == "oteryn:service.travel.harlow"
                         && route.route.key == "vengoth"
@@ -424,7 +432,7 @@ impl DurabilityRoot {
                 return Ok(Ok(Ok(pending.filter(|row| row.occurrence==arrival.occurrence))));
             }
             if !permitted {return Ok(Ok(Err(TravelRefusal::PremiumRequired)));}
-            let fare = match quote(&mut tx, fence, route).await? {Ok(fare)=>fare,Err(refusal)=>return Ok(Ok(Err(refusal)))};
+            let fare = match quote(&mut tx, fence, route,true).await? {Ok(fare)=>fare,Err(refusal)=>return Ok(Ok(Err(refusal)))};
             if fare!=request.fee.fee_gold_units {return Ok(Ok(Err(TravelRefusal::StaleQuote)));}
             // The quest writer owns the next Character revision. The item-only fare
             // binds to that revision and commits with the quest receipt and arrival.

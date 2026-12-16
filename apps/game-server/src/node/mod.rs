@@ -2,10 +2,13 @@
 //! configuration, descriptor-based file checks and the operator file formats
 //! shared by `oteryn-game-server serve` and `oteryn-game-ops`.
 
+pub mod admin_outfit_correction;
 mod admin_socket;
 mod boot_report;
 pub mod broadcast;
 mod character_relocation;
+#[cfg(test)]
+pub(crate) use admin_socket::execute_adm_g12_case;
 pub mod config;
 pub mod descriptor_facts;
 mod log_file;

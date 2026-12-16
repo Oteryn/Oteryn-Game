@@ -387,7 +387,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             _ => None,
         };
         let event =
-            Box::pin(authority.use_event_item(
+            Box::pin(authority.use_event_item_with_binding(
                 actor,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
@@ -396,6 +396,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 },
                 intent.clone(),
                 source,
+                match intent.target {
+                    UseTarget::Item(handle) => admitted.continuity.item_view.plain_use_binding(command.command_id, handle),
+                    _ => None,
+                },
                 intent.use_with.is_none_or(|target| {
                     visibility.as_ref().is_some_and(|view| view.shows(target))
                 }),

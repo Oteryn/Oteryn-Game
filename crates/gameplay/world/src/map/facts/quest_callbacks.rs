@@ -3516,6 +3516,23 @@ impl BundleFacts {
         self.base_collision_blocked(base, pos, baseline, &states, &rotations, &[])
     }
 
+    pub fn house_door_is_authored_open(&self, pos: TilePos, house: u32) -> bool {
+        let Some((_, Some(key))) = self.house_door_record(pos, house) else {
+            return false;
+        };
+        self.placements
+            .binary_search_by_key(&key, |(k, _)| *k)
+            .ok()
+            .is_some_and(|index| {
+                let palette = self.placements[index].1.palette;
+                !self.blocks(palette)
+                    && super::super::door_registry::closed_of(u32::from(
+                        self.palette[palette as usize].facts.appearance_id,
+                    ))
+                    .is_some()
+            })
+    }
+
     /// Same-resident House placement may retain the exact ENTRY door.
     /// Recompute static collision with only that authored entry exempted.
     pub fn house_threshold_walkable(

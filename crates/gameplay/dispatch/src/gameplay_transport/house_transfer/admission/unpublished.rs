@@ -502,6 +502,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         crate::durability::house_transfer::HouseAdmissionRead {
                             interior: read.interior,
                             hirelings: read.hirelings,
+                            door_access: read.door_access,
                             released_solids: read.released_solids,
                         },
                     );

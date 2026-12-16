@@ -1613,7 +1613,7 @@ pub(super) async fn wire_commands(
     result
 }
 
-pub(super) use scenario::{pin_scenario_future, scenario};
+pub(super) use scenario::{npc_scenario, pin_scenario_future, scenario};
 
 #[allow(
     unused_imports,

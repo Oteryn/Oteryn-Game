@@ -10,7 +10,7 @@ pub(super) mod monster_trap;
 pub(super) mod special_movement;
 mod step_in_effect;
 use special_movement::DoorClose;
-pub(super) use special_movement::door_east_enterable;
+pub(super) use special_movement::door_step_out_destination;
 pub(super) mod underwater_drown;
 
 #[cfg(test)]
@@ -245,6 +245,7 @@ enum StepDrainResult {
 /// Output is written at the physical translation, before an acknowledgement,
 /// cancellation or intervening turn can prevent resuming its original guards.
 pub(super) struct StepPublication<'a> {
+    herald: Option<crate::content::bosses::activity_template::herald::HeraldRedFloors>,
     moved: &'a mut Option<(StepOutcome, Option<Duration>)>,
     recollect_from: &'a mut Option<(MovementPositionSnapshot, u64)>,
     transport_generation: u64,
@@ -308,6 +309,16 @@ impl StepPublication<'_> {
         duration: Duration,
         field_receipt_pending: bool,
     ) {
+        if let Some(source) = self.herald {
+            owner.stage_herald_red_floor_step(
+                runtime,
+                states,
+                source,
+                self.actor,
+                self.session,
+                translated,
+            );
+        }
         let mut step = PendingStepPublication {
             actor: self.actor,
             session: self.session,
@@ -624,18 +635,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Source-qualified blood callbacks also need this read without optional
         // field capability 30. This is only checkout routing; the locked owner
         // still proves the current runtime pin and exact scoped Ground custody.
-        let needs_field_pass = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-            .is_some_and(|native| {
-                self.bundle_map().is_none()
-                    || self
-                        .required_capabilities
-                        .effective()
-                        .binary_search(&30)
-                        .is_ok()
-                    || native.qualifies_soul_war_callbacks(native.source_digest())
-            });
+        let herald = self
+            .herald_activity_room()
+            .await
+            .and_then(|room| room.herald_red_floors());
+        let needs_field_pass = herald.is_some()
+            || self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+                .is_some_and(|native| {
+                    self.bundle_map().is_none()
+                        || self
+                            .required_capabilities
+                            .effective()
+                            .binary_search(&30)
+                            .is_ok()
+                        || native.qualifies_soul_war_callbacks(native.source_digest())
+                });
         use super::connection::AdmissionRefusal::{Rejected, Unavailable};
         use crate::durability::CheckoutOutcome;
         let source_doors = self
@@ -649,7 +665,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return super::park_step(busy);
             }
         };
-        let (permit, mut runtime, states, objects, field_pass) = loop {
+        let (permit, mut runtime, mut states, objects, field_pass) = loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
                 CheckoutOutcome::Acquired(permit) => permit,
                 CheckoutOutcome::Busy(_)
@@ -670,6 +686,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return (StepOutcome::rejected(), None);
                 }
             };
+            if herald.is_some() && !Box::pin(self.drain_herald_floor_reset(&permit)).await {
+                return movement_failure(MovementError::NotQualified);
+            }
             // A boss reservation may have begun during detached preflight.
             if self.source_boss_publishing(session) {
                 drop(permit);
@@ -814,6 +833,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (StepOutcome::rejected(), None);
         }
+        states.settle_wear_before_movement(
+            &mut runtime,
+            self.movement_cells(),
+            actor,
+            session,
+            now,
+        );
         let cardinal = match direction {
             StepDirection::North => CardinalStep::North,
             StepDirection::East => CardinalStep::East,
@@ -1016,7 +1042,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.test_owner_time.store(commit_time, Relaxed);
             }
         }
-        let ordinary_step = self.bundle_map().is_some()
+        let ordinary_step = herald.is_none()
+            && self.bundle_map().is_some()
             && !native_blood_listener
             && !(field_step_room
                 && origin.is_some_and(|origin| {
@@ -1043,6 +1070,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             objects,
         });
         let mut publication = StepPublication {
+            herald,
             moved,
             recollect_from,
             transport_generation: generation,
@@ -1146,6 +1174,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(turn);
         drop(tickets);
+        // The committed STEP stands: a lane still busy after the queued retries leaves the
+        // floor reset to the next Herald STEP's fail-closed drain; a failed checkout is
+        // reported, never erased.
+        if herald.is_some() {
+            match self.spell_lane_permit().await {
+                Ok(permit) => {
+                    let _ = Box::pin(self.drain_herald_floor_reset(&permit)).await;
+                }
+                Err(crate::durability::DurabilityError::HolderBusy(_)) => {}
+                Err(error) => crate::gameplay_transport::report_checkout_failure(&error),
+            }
+        }
         // A busy or active drain leaves the publication pending for the next STEP's
         // FIFO-queued drain; this committed STEP's outcome stands.
         if let Ok(Some(at)) =
@@ -1565,6 +1605,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     )
                                     .await;
                             } else {
+                                step.at = self
+                                    .daily_variant_step(&permit, actor, session, origin, step.at)
+                                    .await?;
                                 step.at = self
                                     .step_quest_callback(&permit, actor, session, origin, step.at)
                                     .await;

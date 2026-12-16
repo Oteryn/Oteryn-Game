@@ -102,6 +102,7 @@ mod random_outcome;
 pub use random_outcome::RandomOutcome;
 #[cfg(test)]
 mod scripted_teleport_tests;
+mod seasonal;
 #[cfg(test)]
 mod selected_tool_tests;
 mod shared_trial;
@@ -881,6 +882,14 @@ pub fn world_change_requirement(key: &str) -> Option<(&'static str, Option<u8>)>
         return Some(("hive_born", None));
     }
     match key {
+        "oteryn:quest-callback/authored-tinder-box"
+        | "oteryn:quest-callback/authored-tinder-box-bones"
+        | "oteryn:quest-callback/tinder-box-summit-entry" => Some(("tinder_box", None)),
+        "oteryn:quest-callback/last-creep-native-return"
+        | "oteryn:quest-callback/last-creep-native-exit" => None,
+        key if key.starts_with("oteryn:quest-callback/last-creep-native-") => {
+            Some(("last_creep_standing", None))
+        }
         "oteryn:quest-callback/fire-feathered-native-darkness"
         | "oteryn:quest-callback/fire-feathered-native-life"
         | "oteryn:quest-callback/fire-feathered-native-light" => {
@@ -1020,6 +1029,9 @@ fn load_callback_documents(
     counterpart_entries: &[(&str, &str)],
 ) -> Result<Vec<Callback>, String> {
     let mut callbacks = parse(EMBEDDED)?;
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/n4-yalahar-mechanisms.json"
+    ))?);
     callbacks.extend(parse(INQUISITION_WARDS)?);
     callbacks.extend(parse(
         &serde_json::json!({"schema":1,"callbacks":[court_warlock::callback()?]}).to_string(),
@@ -1296,6 +1308,11 @@ fn load_callback_documents(
     )?);
     callbacks.retain(|callback| super::in_runtime_scope(&callback.quest));
     bindings::apply(&mut callbacks)?;
+    let tinder_entry = callbacks
+        .iter()
+        .find(|callback| callback.key == "oteryn:quest-callback/authored-tinder-box")
+        .map(seasonal::tinder_box_entry);
+    callbacks.extend(tinder_entry);
     let mut native_callbacks = vec![
         super::rotten_blood::altar_callback(),
         super::schrodinger_island::callback(),

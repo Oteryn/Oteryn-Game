@@ -615,3 +615,46 @@ fn chat_speaker_join_observes_current_identity_in_one_holder_postgres() -> TestR
         })
     })
 }
+
+#[test]
+fn achievement_page_waits_for_busy_holder_postgres() -> TestResult {
+    use crate::achievement_catalogue::AccountAchievementsRequest;
+    use crate::gameplay_transport::connection::AccountAchievementsReply;
+    use oteryn_protocol_oteryn::account_achievements::{
+        AchievementCompletion, decode_account_achievements_result,
+    };
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("achievement-page-handoff", || {
+        run(async |admin| {
+            let h =
+                Harness::create_with_admission_seed(admin, "achievement_page_handoff", true, false)
+                    .await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let deps = Dependencies::new()?;
+            let owner = deps.owner(&h, &authority);
+            let request = AccountAchievementsRequest {
+                account_id: super::fixture::id(40),
+                page: 0,
+                completion: AchievementCompletion::Completed,
+                game_session_id: *deps.admitted.game_session_id.as_bytes(),
+                command_id: deps.admitted.continuity.next_command_id,
+            };
+            assert!(priority_handoff(&h.root, async {
+                matches!(owner.account_achievements(request).await, AccountAchievementsReply::Page(bytes)
+                    if decode_account_achievements_result(&bytes).is_ok_and(|page| page.page == 0))
+            }).await?);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}

@@ -6,7 +6,7 @@ mod support;
 use oteryn_client_runtime::world_interaction::{self, Action, Command, Target};
 use oteryn_session::{Session, SessionStream, read_frame, write_frame};
 use std::time::Duration;
-use support::{BoxError, envelope, field, handle, joined, message, run, scalar};
+use support::{BoxError, GAME_SESSION, envelope, field, handle, joined, message, run, scalar};
 
 struct Exchange {
     source: u64,
@@ -89,7 +89,12 @@ fn f_w19e_winning_losing_and_rust_removal_use_replies_update_client_inventory()
             assert_eq!(carried(&session)?, exchange.carried_before);
 
             let server = tokio::spawn(async move {
-                let request = message(&[scalar(1, 7), scalar(2, 2), field(4, exchange.intent)]);
+                let request = message(&[
+                    scalar(1, 7),
+                    scalar(2, 2),
+                    field(4, exchange.intent),
+                    field(16, &GAME_SESSION),
+                ]);
                 assert_eq!(read_frame(&mut peer).await?, envelope(7, 1, 0, &request));
                 let result = message(&[scalar(1, 7), scalar(2, 1), field(5, exchange.result)]);
                 write_frame(&mut peer, &envelope(8, 1, 42, &result)).await?;

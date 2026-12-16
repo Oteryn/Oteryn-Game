@@ -3,6 +3,8 @@
 //! delays, creatures and end policy are the unmodified source selection.
 #[path = "raid_live/cake.rs"]
 mod cake;
+#[path = "raid_live/operator_trigger.rs"]
+mod operator_trigger;
 #[path = "raid_live/defence.rs"]
 mod defence;
 #[path = "raid_live/salgadora.rs"]
@@ -109,6 +111,7 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
                         expected,
                         boss,
                         name == "nbhold_raid_publication",
+                        name == operator_trigger::CASE,
                         name == "salgadora_native_hit",
                     )
                     .await;
@@ -136,19 +139,7 @@ async fn seed(
     digest: [u8; 32],
     contention: bool,
 ) -> TestResult<i64> {
-    let content = owner.runtime.lock().await.content_pin().clone();
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
-        .bind(owner.world_id.as_bytes().as_slice())
-        .bind(digest.as_slice())
-        .bind(content.server_artifact_digest().as_slice())
-        .bind(content.client_artifact_digest().as_slice())
-        .bind(content.frame_binding_digest().as_slice())
-        .execute(&harness.pool)
-        .await?;
-    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
-        .bind(owner.world_id.as_bytes().as_slice())
-        .execute(&harness.pool)
-        .await?;
+    seed_reset(harness, owner, digest).await?;
     if key.as_str() == "raid:roshamuul.gaz_haragoth_opening" {
         use crate::durability::raid_schedule::{RaidScheduleCandidate, RaidSchedulerCheck};
         let catalogue = RaidCatalogue::embedded().map_err(debug)?;
@@ -236,12 +227,34 @@ async fn seed(
     Ok(0)
 }
 
+async fn seed_reset(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    digest: [u8; 32],
+) -> TestResult {
+    let content = owner.runtime.lock().await.content_pin().clone();
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
+        .bind(owner.world_id.as_bytes().as_slice())
+        .bind(digest.as_slice())
+        .bind(content.server_artifact_digest().as_slice())
+        .bind(content.client_artifact_digest().as_slice())
+        .bind(content.frame_binding_digest().as_slice())
+        .execute(&harness.pool)
+        .await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+        .bind(owner.world_id.as_bytes().as_slice())
+        .execute(&harness.pool)
+        .await?;
+    Ok(())
+}
+
 async fn scenario(
     harness: &Harness,
     key: &str,
     expected: usize,
     boss: bool,
     contention: bool,
+    operator_trigger: bool,
     defence: bool,
 ) -> TestResult {
     let fresh = prepare_current_session(harness).await?;
@@ -421,6 +434,11 @@ async fn scenario(
         super::questpc7_tokens_fixtures::prepare_earned_journey(&owner, harness).await?;
     }
     owner.reset_epoch = 1;
+    if operator_trigger {
+        return operator_trigger::commit_and_observe(
+            harness, &owner, &key, &catalogue, &selected, firing, bundle_digest,
+        ).await;
+    }
     if salgadora {
         let mut admitted = deps.admitted;
         let mayor = if defence {

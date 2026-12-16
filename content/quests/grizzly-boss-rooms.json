@@ -154,7 +154,7 @@
         32802,
         11
       ],
-      "connected_tiles": 292,
+      "connected_tiles": 294,
       "reason": null,
       "source": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua:68"
     },
@@ -242,7 +242,7 @@
         32281,
         8
       ],
-      "connected_tiles": 70,
+      "connected_tiles": 72,
       "reason": null,
       "source": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua:112"
     },
@@ -374,7 +374,7 @@
         31023,
         8
       ],
-      "connected_tiles": 226,
+      "connected_tiles": 234,
       "reason": null,
       "source": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua:178"
     },
@@ -396,7 +396,7 @@
         31027,
         2
       ],
-      "connected_tiles": 504,
+      "connected_tiles": 507,
       "reason": null,
       "source": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua:189"
     },
@@ -462,7 +462,7 @@
         32450,
         11
       ],
-      "connected_tiles": 209,
+      "connected_tiles": 219,
       "reason": null,
       "source": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua:222"
     },
@@ -484,7 +484,7 @@
         31677,
         15
       ],
-      "connected_tiles": 110,
+      "connected_tiles": 113,
       "reason": null,
       "source": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua:233"
     },
@@ -594,7 +594,7 @@
         31187,
         10
       ],
-      "connected_tiles": 273,
+      "connected_tiles": 278,
       "reason": null,
       "source": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua:288"
     },
@@ -660,13 +660,13 @@
         32588,
         4
       ],
-      "connected_tiles": 162,
+      "connected_tiles": 164,
       "reason": null,
       "source": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua:321"
     }
   ],
   "inputs_sha256": {
-    "content/items/definitions/spell-native-profiles.json": "1e9c5cbf46f1f484e04932a30e39c159b52ddad151e8ed09bbb46c7274439d76",
+    "content/items/definitions/spell-native-profiles.json": "4bc0aefa89088f4b1b396af2b732f8cb453dd035c502c42c390342c9bc6b2ede",
     "content/quests/killing-in-the-name-of.json": "954cd1b9feba72e3c01f03ed97d68ff08fcd78ab0bf8f1ae779c6abff9ce8309",
     "content/world/objects/objects-00000-00499.json": "76b4489d66b2affaa0929dc449e9a5f21c7f454d2fb66453e3a6757861f8fd9f",
     "content/world/objects/objects-00500-00999.json": "2ebd31bd6ba0bb6cd3f1561258b61893954891e9b907ef918444ddbb4206c1fb",
@@ -699,9 +699,10 @@
     "content/world/objects/objects-12917-12931.json": "f261d0a2cc18309b9fb76b1b5f3970ef800586ae5d3562e885fb1a908b4cfb69",
     "content/world/objects/objects-12932-13108.json": "1e960f7a61eccfddbf2428c40924598e4641bbb9790b0cb35305b65a8c2b4877",
     "content/world/objects/objects-13109-13114.json": "17233fbd76cd7aada02d4bd1a8c72e265fa89afea153c3a48632bbd785796159",
+    "content/world/objects/objects-13115-13115.json": "7346cab8ba548b85a5cb98fe82160bbf676fd9cbfd642ad1e4c815c39171f6c3",
     "content/world/objects/objects-13115-13125.json": "8f619466d5fdb4e37e0365b51bd1277d42d2b00474a01745a9420fef5c0efe8f",
     "content/world/objects/objects-13126-13141.json": "a846a694ad9bae80e978c2af1bf3a4bed843a01311c79697264dbdd99e5c9020",
-    "content/world/placements/index.json": "f6e96467d525c25c5a0a194047fb7ab4e4859d28eb1c3aa957cd368752e3c407",
+    "content/world/placements/index.json": "4be293b9af082f2ef33734fc38afdbd914248619cc3d0130853f82fa00a427e7",
     "content/world/placements/region-z01-x129-y121.b3": "c11e0e3ea456fbee69b320b8f4e8cacf2240e142045dacec81c91c679560d2be",
     "content/world/placements/region-z02-x125-y121.b3": "5d704484eadabaad8beca02502b161149daee492591a3369b30a0866c311a520",
     "content/world/placements/region-z02-x129-y121.b3": "203006f5b15052cb12493a3b1e52047f3859b2e5bb186a58295f4868ea1da1bf",
@@ -770,6 +771,7 @@
     "content/world/terrain/terrain-08886-08887.json": "1741e4d4b71b6ea1032e9b176afe64c9f0441f73dad934fa395eddaf2aca4c31",
     "content/world/terrain/terrain-08887-08887.json": "70d4f0851e28cca54a10ee19fca4fc13e45bdc55bbea4671fa8ab7932eceff08",
     "content/world/terrain/terrain-08888-08888.json": "158a64ef0b97ad2e81f75a62eb3763ae9d46ed4a22dc077d49e9f08b53acc2f3",
+    "content/world/terrain/terrain-08889-08889.json": "94d63730c2ec51cd11aecc775ca75eea8db15b111aec575bc3dcf5c929d110b2",
     "imports/crystalserver/spawn-reconciliation/slice-2.json": "597ec988d0df562aafe26d6d2e1a6e3315ac62f2ef0f993ee17eb9bc794999c3",
     "tools/content-schema/native-gameplay/grizzly-debris-item-profiles.json": "298342426810b1273c9afbd1d98cb97abc2d938cd02599d0637e1d7b83fa99e3"
   }

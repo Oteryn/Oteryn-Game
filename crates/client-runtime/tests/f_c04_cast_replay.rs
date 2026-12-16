@@ -129,7 +129,13 @@ fn cast_intent(command: u64) -> Vec<u8> {
         7,
         1,
         0,
-        &message(&[scalar(1, command), scalar(2, 3), field(4, &[8, 1, 16, 1])]),
+        &message(&[
+            scalar(1, command),
+            scalar(2, 3),
+            field(4, &[8, 1, 16, 1]),
+            // The admitted GameSession id from `join`'s accepted field 1.
+            field(16, &id(1)),
+        ]),
     )
 }
 

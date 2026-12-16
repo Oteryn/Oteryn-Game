@@ -290,6 +290,10 @@ pub(in crate::gameplay_transport) struct PvpBlocker<'a> {
     pub blocked: bool,
 }
 impl crate::map::floor::CellBlocker for PvpBlocker<'_> {
+    fn permits_house_door(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.permits_house_door(cell)
+    }
+
     fn releases_static_blocker(&self, cell: crate::content::LogicalCell) -> bool {
         self.inner.releases_static_blocker(cell)
     }
