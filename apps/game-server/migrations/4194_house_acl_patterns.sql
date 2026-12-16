@@ -46,19 +46,22 @@ BEGIN
  RETURN NULL;
 END $$;
 
-CREATE OR REPLACE FUNCTION game_house_management_guild_acl_advance(s UUID,c NUMERIC,generation NUMERIC,rules JSONB)
+-- 4116 made the three-argument overload authoritative (the four-argument one
+-- delegates to it), so the ordered-pattern form extends that overload.
+CREATE OR REPLACE FUNCTION game_house_management_guild_acl_advance(s UUID,c NUMERIC,rules JSONB)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE r game_house_management_receipts%ROWTYPE; p game_house_properties%ROWTYPE;
 BEGIN
  SELECT * INTO r FROM game_house_management_receipts WHERE game_session_id=s AND command_id=c;
- IF NOT FOUND OR NOT game_house_acl_session_current(s,r.character_id,r.world_id,generation) THEN
+ IF NOT FOUND OR r.connection_generation IS NULL
+  OR NOT game_house_acl_session_current(s,r.character_id,r.world_id,r.connection_generation) THEN
   RAISE EXCEPTION 'House guild ACL needs its original current session' USING ERRCODE='23514';
  END IF;
  SELECT * INTO p FROM game_house_properties WHERE world_id=r.world_id AND house_key=r.house_key FOR UPDATE;
  PERFORM game_house_management_acl_advance(s,c);
  INSERT INTO game_house_acl_guild_ranks(world_id,house_key,list_key,ownership_generation,
   acl_revision,previous_acl_revision,connection_generation,rules,raw_lines,ordered_rules,last_session_id,last_command_id)
- VALUES(r.world_id,r.house_key,r.list_key,p.ownership_generation,r.result_revision,p.acl_revision,generation,CASE WHEN jsonb_typeof(rules)='array' THEN rules ELSE rules->'rules' END,
+ VALUES(r.world_id,r.house_key,r.list_key,p.ownership_generation,r.result_revision,p.acl_revision,r.connection_generation,CASE WHEN jsonb_typeof(rules)='array' THEN rules ELSE rules->'rules' END,
   CASE WHEN rules->>'ordered'='true' AND jsonb_typeof(rules->'lines')='array' THEN
    ARRAY(SELECT line FROM jsonb_array_elements_text(rules->'lines') WITH ORDINALITY AS lines(line,n) ORDER BY n)
   END,coalesce((rules->>'ordered')::boolean,false),s,c)
@@ -166,7 +169,7 @@ $$;
 DO $$ BEGIN
  EXECUTE format('ALTER FUNCTION game_house_acl_guild_ranks_proven() SET search_path=pg_catalog,%I,pg_temp',current_schema());
  EXECUTE format('ALTER FUNCTION game_house_acl_member_lists(UUID,TEXT,UUID) SET search_path=pg_catalog,%I,pg_temp',current_schema());
- EXECUTE format('ALTER FUNCTION game_house_management_guild_acl_advance(UUID,NUMERIC,NUMERIC,JSONB) SET search_path=pg_catalog,%I,pg_temp',current_schema());
+ EXECUTE format('ALTER FUNCTION game_house_management_guild_acl_advance(UUID,NUMERIC,JSONB) SET search_path=pg_catalog,%I,pg_temp',current_schema());
  EXECUTE format('ALTER FUNCTION game_house_acl_text(UUID,TEXT,TEXT) SET search_path=pg_catalog,%I,pg_temp',current_schema());
 END $$;
 REVOKE ALL ON FUNCTION game_house_acl_name_matches(TEXT,TEXT),

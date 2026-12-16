@@ -174,8 +174,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
         } else {
             // The client hides guild-room lines once its membership snapshot is Absent.
-            ChatLine::System {
-                text: format!("[Guild War] {}", notice.message),
+            let text = format!("[Guild War] {}", notice.message);
+            if admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_CHAT_SYSTEM_MESSAGE_V1)
+            {
+                ChatLine::System { text }
+            } else {
+                // Same downgrade as the chat egress for clients without system lines.
+                ChatLine::Private {
+                    speaker_name: "Game".into(),
+                    text,
+                }
             }
         };
         Some((line, notice.id))

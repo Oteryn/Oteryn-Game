@@ -227,7 +227,7 @@ async fn apply(
             } else {
                 StreamState::Active
             };
-            sqlx::query("INSERT INTO game_platform_enforcement_streams(sanction_stream_id,decision_revision,profile,account_id,character_id,state,effective_at_ms,expires_at_ms,reason_code,policy_revision,admin_origin) VALUES($1::uuid,$2,$3,$4::uuid,$5::uuid,$6,$7,$8,$9,$10,$11) ON CONFLICT(sanction_stream_id) DO UPDATE SET decision_revision=EXCLUDED.decision_revision,state=EXCLUDED.state,effective_at_ms=EXCLUDED.effective_at_ms,expires_at_ms=EXCLUDED.expires_at_ms,reason_code=EXCLUDED.reason_code,policy_revision=EXCLUDED.policy_revision,admin_origin=EXCLUDED.admin_origin")
+            sqlx::query("INSERT INTO game_platform_enforcement_streams(sanction_stream_id,decision_revision,profile,account_id,character_id,state,effective_at_ms,expires_at_ms,reason_code,policy_revision,admin_origin,admin_staff_action) VALUES($1::uuid,$2,$3,$4::uuid,$5::uuid,$6,$7,$8,$9,$10,$11,CASE WHEN $3::text='NAMELOCK' THEN 'namelock' END) ON CONFLICT(sanction_stream_id) DO UPDATE SET decision_revision=EXCLUDED.decision_revision,state=EXCLUDED.state,effective_at_ms=EXCLUDED.effective_at_ms,expires_at_ms=EXCLUDED.expires_at_ms,reason_code=EXCLUDED.reason_code,policy_revision=EXCLUDED.policy_revision,admin_origin=EXCLUDED.admin_origin")
        .bind(c.stream).bind(c.revision).bind(c.profile).bind(c.account).bind(c.character).bind(s.wire()).bind(start).bind(end).bind(c.reason.map(i32::from)).bind(c.policy).bind(c.admin).execute(&mut **tx).await?;
             r.state = if c.intent == Intent::Apply {
                 State::Applied

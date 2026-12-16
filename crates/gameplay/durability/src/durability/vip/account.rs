@@ -38,7 +38,10 @@ pub(super) async fn execute(
     let number = write.request["number"].as_u64().unwrap_or(0);
     let text = write.request["text"].as_str().unwrap_or("").trim();
     if write.operation == Operation::FriendPublicMain {
-        return public_main(tx, text).await;
+        // Every fresh VIP operation registers recovery, so the reply is retained too.
+        let result = public_main(tx, text).await?;
+        retain_result(tx, write, &result).await?;
+        return Ok(result);
     }
     let session = write.fence.game_session_id.as_bytes().as_slice();
     let mut target = None;

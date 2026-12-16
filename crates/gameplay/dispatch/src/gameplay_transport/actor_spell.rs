@@ -3617,8 +3617,16 @@ impl ChannelSpellStates {
             }
             receipt.health_after = tick.health_after;
             let finished = tick.ticks.is_empty() || tick.health_after == 0;
+            // Each single-tick receipt numbers its ticks from zero; rebase the
+            // impacts onto the aggregated tick list.
+            let base = receipt.ticks.len();
             receipt.ticks.extend(tick.ticks);
-            receipt.impacts.extend(tick.impacts);
+            receipt
+                .impacts
+                .extend(tick.impacts.into_iter().map(|mut impact| {
+                    impact.tick_index += base;
+                    impact
+                }));
             if finished {
                 break;
             }

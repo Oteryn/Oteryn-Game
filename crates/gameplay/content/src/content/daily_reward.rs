@@ -132,8 +132,10 @@ impl DailyRewardContent {
 
 #[test]
 fn premium_day_seven_boost_respects_reset_boundaries() {
-    let Some(content) = DailyRewardContent::catalogue() else {
-        panic!("daily reward catalogue failed to load");
+    let content = DailyRewardContent::catalogue();
+    assert!(content.is_some(), "daily reward catalogue failed to load");
+    let Some(content) = content else {
+        return;
     };
     for (date, minutes) in [
         (20250228, 30),
