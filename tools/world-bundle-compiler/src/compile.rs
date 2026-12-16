@@ -12,7 +12,7 @@ use crate::bundle::{
     self, BuildClass, Extent, Family, Identity, Manifest, PaletteEntry, Sector, Terrain,
 };
 use crate::npc;
-use crate::project::{CreatureFacts, Families, LegacyPosition};
+use crate::project::{CreatureFacts, Families, LegacyPosition, SpawnOwner};
 use crate::sector::{Item, Tile};
 use crate::spawn;
 
@@ -505,11 +505,20 @@ fn spawns_with(
         }
         let mut points = Vec::with_capacity(source.points.len());
         for point in &source.points {
+            let encounter_owned = match point.owner {
+                Some(SpawnOwner::Encounter) => true,
+                Some(SpawnOwner::World) => false,
+                None => families
+                    .creatures
+                    .get(&point.creature)
+                    .is_some_and(|creature| creature.encounter_bound),
+            };
             if point.weight.is_some()
+                && point.owner != Some(SpawnOwner::Encounter)
                 && families
                     .creatures
                     .get(&point.creature)
-                    .is_none_or(|creature| creature.boss || creature.encounter_bound)
+                    .is_none_or(|creature| creature.boss || encounter_owned)
             {
                 return Err(Error::Format(format!(
                     "weighted spawn {} requires an ordinary creature: {}",
@@ -518,7 +527,7 @@ fn spawns_with(
             }
             if let Some(creature) = families.creatures.get(&point.creature)
                 && point.boss_policy.is_some()
-                && (!creature.boss || creature.encounter_bound)
+                && (!creature.boss || encounter_owned)
             {
                 return Err(Error::Format(
                     "boss policy requires an open-world boss".into(),
@@ -534,6 +543,7 @@ fn spawns_with(
                 && point.cell == (33271, 32406, 12)
                 && point.respawn_ms == 15_000;
             let reason = match families.creatures.get(&point.creature) {
+                _ if encounter_owned => Some(SpawnReason::EncounterBound),
                 None => Some(SpawnReason::UnboundCreature),
                 Some(creature)
                     if creature.boss && point.boss_policy.is_none() && !koshei_respawn =>
@@ -542,7 +552,6 @@ fn spawns_with(
                         "boss spawn requires a scheduling policy".into(),
                     ));
                 }
-                Some(creature) if creature.encounter_bound => Some(SpawnReason::EncounterBound),
                 Some(creature) => {
                     let cell = facts.get(&point.cell).copied().unwrap_or_default();
                     let reason = if !input.world.contains(x, y, native_floor(z)?) {
