@@ -675,7 +675,12 @@ mod refused_logout {
                     for _ in 0..MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP {
                         frames.push(stale_logout()?);
                     }
-                    frames.push(step_frame(logout - 1)?);
+                    // A preheld STEP is still buffered here: its retry would be a
+                    // pending retry, which ingress answers with no reply. The
+                    // retained retry is sent once the original's result is read.
+                    if !preheld {
+                        frames.push(step_frame(logout - 1)?);
+                    }
                     frames
                 }
             };
@@ -699,7 +704,10 @@ mod refused_logout {
                 )
                 .await?;
             }
-            owner.submitted.set(true);
+            let retained_after_original = preheld && extra == Extra::StaleFlood;
+            if !retained_after_original {
+                owner.submitted.set(true);
+            }
             let mut expected = vec![(1, Accepted)];
             if preheld {
                 expected.push((2, Accepted));
@@ -728,6 +736,16 @@ mod refused_logout {
                     assert_eq!((result.command_id, result.status), (command, status));
                     assert!(envelope.server_sequence() > sequence);
                     sequence = envelope.server_sequence();
+                    if retained_after_original && command == logout - 1 && status == Accepted {
+                        // The logout behind it is in flight and stays unreleased
+                        // until this retry of a retained outcome is written.
+                        crate::gameplay_transport::tcp_tls::write_frame(
+                            &mut client,
+                            &step_frame(logout - 1)?,
+                        )
+                        .await?;
+                        owner.submitted.set(true);
+                    }
                     if command == logout {
                         assert_eq!(
                             decode_logout_result(result.payload).map_err(debug)?,
