@@ -1736,30 +1736,6 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         }
         authored_items::admit(&items, sections[5], &mut admitted)?;
         let mut source_reward_items = boss_reward_bindings::qualified_records()?;
-        // These Canary bodies precede the ordinary Crystal decay stages.
-        // Validate the complete captured records through the reward policy below.
-        #[derive(Deserialize)]
-        struct RootthingBody {
-            record: ItemProfileRecord,
-        }
-        #[derive(Deserialize)]
-        struct W4Content {
-            rootthing_bodies: [RootthingBody; 2],
-        }
-        let w4: W4Content = serde_json::from_slice(include_bytes!(
-            "../../../../../imports/canary/w4-content.json"
-        ))
-        .map_err(|_| invalid("native Rootthing corpse capture"))?;
-        for body in w4.rootthing_bodies {
-            if !matches!(
-                body.record.production_binding.external_id.as_str(),
-                "48397" | "48402"
-            ) || body.record.admission.legal_destinations != [NativeItemDestination::Ground]
-            {
-                return Err(invalid("native Rootthing corpse binding"));
-            }
-            source_reward_items.push(body.record);
-        }
         for record in &source_reward_items {
             let binding = &record.production_binding;
             if admitted
@@ -3353,8 +3329,6 @@ mod tests {
             ("nomad", 18185),
             ("necromancer", 18174),
             ("tentacle10", 35136),
-            ("rootthing_amber_shaper", 48402),
-            ("rootthing_nutshell", 48397),
             ("tentacle2", 35136),
             ("tentacle3", 35136),
             ("tentacle4", 35136),

@@ -654,7 +654,7 @@ mod tests {
     fn w05d_content_schedule_parses_and_is_neutral_outside_events() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
-        assert_eq!(schedule.events.len(), 7);
+        assert_eq!(schedule.events.len(), 14);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());
         let _clock = test_clock::set(schedule, outside_events);

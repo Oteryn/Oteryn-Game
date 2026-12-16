@@ -21,7 +21,9 @@ impl ActivityHandoffOwner {
             || template.source_sha256()
                 != "59768c964e9e6319810e3c0619a1e322b8a8a2c3f03232b021667ae595927703"
             || template.issue_runtime_pin(active).is_err()
-            || !active.qualifies_primal_source_lobby(origin, template)
+            // The published World has its own pinned bundle. Only private
+            // lobbies use the captured source cells as their origin proof.
+            || (world_origin.is_none() && !active.qualifies_primal_source_lobby(origin, template))
         {
             return Ok(false);
         }

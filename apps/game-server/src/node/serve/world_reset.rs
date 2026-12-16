@@ -189,18 +189,6 @@ pub(crate) async fn recover_retiring(
         .unwrap_or(0))
 }
 
-// D's House qualification seam; staging's catalogue path supersedes it in
-// production and only `world_reset_tests.rs` still exercises it (merge of train D).
-#[cfg_attr(not(test), allow(dead_code))]
-const fn require_bundle_house_qualification(
-    qualified_houses: Option<bool>,
-) -> Result<(), &'static str> {
-    match qualified_houses {
-        Some(true) => Ok(()),
-        None | Some(false) => Err("World reset House qualification"),
-    }
-}
-
 fn qualify_room(
     world: WorldId,
     manifest: Option<&std::ffi::OsStr>,
