@@ -136,7 +136,8 @@ jobs:
     permissions:
       contents: read
     env:
-      CARGO_BUILD_JOBS: "2"
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
     services:
       postgres:
         image: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
@@ -162,13 +163,42 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           rustup toolchain install 1.100.1 --profile minimal
+      - name: Restore dispatch dependency cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: pg-cargo-deps-linux-v1-${{ hashFiles('Cargo.lock') }}
+      - name: Install the pinned CI linker
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/mold.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 30 -o "$archive" \
+            https://github.com/rui314/mold/releases/download/v2.42.1/mold-2.42.1-x86_64-linux.tar.gz
+          echo "6ff270c9bf07d2bec5c98aa324eb7c4daf6a1a4d815c05ff1708049616047855  $archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          mold_dir="$RUNNER_TEMP/mold-2.42.1-x86_64-linux"
+          "$mold_dir/bin/mold" --version
+          echo "MOLD_PRELOAD=$mold_dir/lib/mold/mold-wrapper.so" >> "$GITHUB_ENV"
       - name: Run the single real PostgreSQL map-rotation case
         env:
+          LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
           OTERYN_TEST_POSTGRES_ADMIN_URL: postgresql://oteryn_test_admin:ci-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
         run: |
           set -euo pipefail
           test -n "$OTERYN_TEST_POSTGRES_ADMIN_URL"
-          cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --lib \
-            i09_native_map_rotation_persists_installs_and_sends_delta -- --nocapture \
+          case_name=i09_native_map_rotation_persists_installs_and_sends_delta
+          test_path="gameplay_transport::monk_save::postgres_tests::f_m08_terrain::$case_name"
+          rustc_path=$(rustup which --toolchain 1.100.1 rustc)
+          shard=$(RUSTC="$rustc_path" python3 tools/repository/check_dispatch_pg_shards.py 6 --units-separate --test "$test_path")
+          [[ "$shard" =~ ^[2-6]/6$ ]]
+          echo "Focused I09: dispatch PostgreSQL shard $shard"
+          export OTERYN_DISPATCH_TEST_ARCHIVE=dedicated OTERYN_DISPATCH_PG_UNITS=separate
+          export OTERYN_DISPATCH_PG_SHARD="$shard"
+          cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --features test-support \
+            --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 \
+            --test oteryn-gameplay-dispatch "$test_path" -- --exact --nocapture \
             | tee "$RUNNER_TEMP/i09-postgres.log"
           grep -Fx 'POSTGRES_CASE_COMPLETED i09_native_map_rotation_persists_installs_and_sends_delta' "$RUNNER_TEMP/i09-postgres.log"
