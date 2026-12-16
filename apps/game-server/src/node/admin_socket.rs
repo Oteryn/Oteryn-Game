@@ -573,8 +573,9 @@ async fn execute_with_receipt(
     };
     // Leave the block before reusing the holder for a retained completion.
     let replied = 'commit: {
-        // Move the result so its holder borrow ends before any publish below.
-        let (tx, reply) = match { prepared } {
+        // Move the result into a temporary so its holder borrow ends with this
+        // statement, before any publish below.
+        let (tx, reply) = match std::convert::identity(prepared) {
             Ok(Prepared::Commit(tx, receipt)) => (tx, Node(Reply::Completed { receipt })),
             Ok(Prepared::CommitRefusal(tx, receipt)) => (tx, NoEffect(receipt)),
             Ok(Prepared::Replied(reply)) | Err(reply) => break 'commit reply,

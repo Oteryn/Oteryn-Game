@@ -356,6 +356,7 @@ async fn seed(
                     global_margin_ms: 0,
                     lua: None,
                     calendar_window: None,
+                    defeat_gate: None,
                 }],
             },
         )
