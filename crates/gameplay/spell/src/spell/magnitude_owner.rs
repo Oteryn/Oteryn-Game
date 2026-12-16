@@ -668,7 +668,10 @@ impl PreparedMagnitudeOwner {
         .map_err(|_| Error::InvalidMagnitude)
         .and_then(|percent| {
             percent
-                .checked_add(self.caster.divine_empowerment_percent(self.now_ms.saturating_mul(1000)))
+                .checked_add(
+                    self.caster
+                        .divine_empowerment_percent(self.now_ms.saturating_mul(1000)),
+                )
                 .ok_or(Error::InvalidMagnitude)
         })
     }

@@ -58,6 +58,10 @@ impl PlayerSpellState {
             .map_or(0, |field| field.bonus_percent)
     }
 
+    pub(in crate::spell) fn clear_divine_empowerment(&mut self) {
+        self.divine_empowerment = None;
+    }
+
     /// Replaces the Wheel dedication contribution without changing the Character-owned base.
     /// Lower maxima clamp the live pools; higher maxima do not grant health or mana.
     pub fn apply_wheel_maximum_bonus(
@@ -279,6 +283,7 @@ impl PlayerSpellState {
     /// The session left the actor: Harmony and the forced time are kept, and commands wait for
     /// the next [`Self::make_playable`].
     pub fn detach(&mut self) {
+        self.clear_divine_empowerment();
         if let Some(monk) = &mut self.monk {
             monk.detach();
         }
