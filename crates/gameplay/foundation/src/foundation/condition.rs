@@ -1357,6 +1357,9 @@ impl<S: Clone> ConditionStore<S> {
                     now.checked_add(total)
                         .ok_or(ConditionRefusal::TimeOverflow)?,
                 );
+                if let Some(existing) = existing.filter(|_| remaining > 0) {
+                    instance.started_at = existing.started_at;
+                }
                 instance.next_tick_at = Some(if remaining > 0 {
                     keep_timing(interval_ms)?
                 } else {

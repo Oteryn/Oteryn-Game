@@ -1686,6 +1686,7 @@ node_complete_assignment() {
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
   await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  python3 "$GAME_SOURCE/tools/qualification/node_boot/boot_stages.py" "$node_log" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   if [[ -n "$w19a" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
