@@ -71,11 +71,11 @@ fn slice_one_reconciled_points_realize_from_world_sources() -> Result<(), Box<dy
     // Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
     // Includes the fixed Renegade Orc at (33059, 31299, 7).
     // Both authored Drift Watch Warrens and both Quarry Survey Rat spawns are realized.
+    // Includes the q115 Pirate lighthouse Spectral Scum source and its five points.
+    assert_eq!((report.sources, report.points), (55_143, 88_902));
     // q115 train 2 adds the Marapur Wedding Venerable Foam Stalker at (33762, 32776, 9).
-    assert_eq!((report.sources, report.points), (55_142, 88_897));
-    // Includes the seven Inquisition seal bosses. The q115 train 2 Foam Stalker point
-    // realizes too: 86_818 realized + 2_079 dropped = 88_897 points.
-    assert_eq!(report.realized_points, 86_818);
+    // Includes the seven Inquisition seal bosses.
+    assert_eq!(report.realized_points, 86_823);
     for (source, cell) in [
         (
             "oteryn:spawn.quarry_survey.x32532_y31026_z10",

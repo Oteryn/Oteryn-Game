@@ -136,11 +136,11 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    // READY stays 2 (nomads, the mummy's curse), unchanged by q115. QUALIFIED is 20: the 12
-    // on staging plus one each from the q115 wagons poacher_caves, roshamuul, spirit_grounds,
-    // spring_into_life, thornfire and twisted_waters, and two from train 2.
-    assert_eq!((ready, qualified, contribution_services), (2, 20, 1));
-    assert_eq!(entries.len(), 44);
+    // READY: train 3's world change plus nomads and the mummy's curse. QUALIFIED: the
+    // staging 12, train 3's additions and one each from the q115 wagons poacher_caves,
+    // roshamuul, spirit_grounds, spring_into_life, thornfire and twisted_waters.
+    assert_eq!((ready, qualified, contribution_services), (3, 24, 1));
+    assert_eq!(entries.len(), 45);
     for key in [
         "river_runs_deep",
         "spider_nest",
@@ -218,8 +218,11 @@ fn worldchg_authored_candidate_probabilities_control_selection() {
                 trader_percent: percent,
                 fire_earth_permille: 199,
                 fury_gate_permille: 0,
+                river_permille: 0,
                 nomads_permille: 0,
                 stampede_permille: u16::from(percent) * 10,
+                noodles_permille: 92,
+                down_the_drain_permille: 307,
             },
             |_| u64::MAX,
         )
@@ -249,8 +252,11 @@ fn worldchg_stampede_uses_accepted_daily_gate_and_preserves_legacy_snapshots()
                 trader_percent: 0,
                 fire_earth_permille: 199,
                 fury_gate_permille: 0,
+                river_permille: 0,
                 nomads_permille: 0,
                 stampede_permille: 125,
+                noodles_permille: 92,
+                down_the_drain_permille: 307,
             },
             |purpose| {
                 if purpose == "stampede" {

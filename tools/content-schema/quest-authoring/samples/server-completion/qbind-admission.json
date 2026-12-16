@@ -6,7 +6,8 @@
           {
             "admission": {
               "minimum_level": 0,
-              "premium": true
+              "premium": true,
+              "premium_at": "oteryn:quest-reward/m01c-pilgrimage-s7"
             },
             "quest": "oteryn:quest.pilgrimage_of_ashes",
             "recipe_sha256": "d1da41340c69a2edfe1fc7adf4f01518789a9e5ebd74a876df7130126b608115",
@@ -31,19 +32,21 @@
                     "give": null,
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s1",
                     "keywords": [
-                      "pilgrimage"
+                      "pilgrimage",
+                      "quest"
                     ],
                     "next_topic": 0,
                     "npc": "oteryn:npc.guide_jonathan",
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Your visit has been recorded. Continue your pilgrimage."
+                      "Visit Norf at the Whiteflower Temple and ask about your mission."
                     ],
-                    "requires_premium": true,
+                    "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s1",
-                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.guide_jonathan"
+                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.guide_jonathan",
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
                     ],
                     "storage": [
                       {
@@ -65,10 +68,15 @@
                 "trigger": {
                   "callback": {
                     "achievement": null,
+                    "blessing_purchase": {
+                      "discount_gold": 1000,
+                      "service": "oteryn:service.blessing.the_spiritual_shielding"
+                    },
                     "completes": false,
                     "give": null,
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s2",
                     "keywords": [
+                      "mission",
                       "pilgrimage"
                     ],
                     "next_topic": 0,
@@ -76,12 +84,13 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Your visit has been recorded. Continue your pilgrimage."
+                      "Visit Humphrey near the stone circle north of Carlin."
                     ],
-                    "requires_premium": true,
+                    "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s2",
-                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.norf"
+                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.norf",
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
                     ],
                     "storage": [
                       {
@@ -103,10 +112,15 @@
                 "trigger": {
                   "callback": {
                     "achievement": null,
+                    "blessing_purchase": {
+                      "discount_gold": 1000,
+                      "service": "oteryn:service.blessing.the_embrace_of_tibia"
+                    },
                     "completes": false,
                     "give": null,
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s3",
                     "keywords": [
+                      "mission",
                       "pilgrimage"
                     ],
                     "next_topic": 0,
@@ -114,12 +128,13 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Your visit has been recorded. Continue your pilgrimage."
+                      "Visit Edala at the Suntower southeast of Ab'Dendriel."
                     ],
-                    "requires_premium": true,
+                    "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s3",
-                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.humphrey"
+                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.humphrey",
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
                     ],
                     "storage": [
                       {
@@ -141,10 +156,15 @@
                 "trigger": {
                   "callback": {
                     "achievement": null,
+                    "blessing_purchase": {
+                      "discount_gold": 1000,
+                      "service": "oteryn:service.blessing.the_fire_of_the_suns"
+                    },
                     "completes": false,
                     "give": null,
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s4",
                     "keywords": [
+                      "mission",
                       "pilgrimage"
                     ],
                     "next_topic": 0,
@@ -152,12 +172,13 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Your visit has been recorded. Continue your pilgrimage."
+                      "In Kazordoon, visit Kawill in the earth temple first."
                     ],
-                    "requires_premium": true,
+                    "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s4",
-                      "content/npcs/definitions/npcs-00000-00499.json:oteryn:npc.edala"
+                      "content/npcs/definitions/npcs-00000-00499.json:oteryn:npc.edala",
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
                     ],
                     "storage": [
                       {
@@ -179,10 +200,15 @@
                 "trigger": {
                   "callback": {
                     "achievement": null,
+                    "blessing_purchase": {
+                      "discount_gold": 0,
+                      "service": "oteryn:service.blessing.phoenix_prerequisite"
+                    },
                     "completes": false,
                     "give": null,
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s5",
                     "keywords": [
+                      "mission",
                       "pilgrimage"
                     ],
                     "next_topic": 0,
@@ -190,12 +216,13 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Your visit has been recorded. Continue your pilgrimage."
+                      "Visit Pydar in the fire temple in Kazordoon."
                     ],
-                    "requires_premium": true,
+                    "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s5",
-                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.kawill"
+                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.kawill",
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
                     ],
                     "storage": [
                       {
@@ -217,10 +244,15 @@
                 "trigger": {
                   "callback": {
                     "achievement": null,
+                    "blessing_purchase": {
+                      "discount_gold": 1000,
+                      "service": "oteryn:service.blessing.the_spark_of_the_phoenix"
+                    },
                     "completes": false,
                     "give": null,
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s6",
                     "keywords": [
+                      "mission",
                       "pilgrimage"
                     ],
                     "next_topic": 0,
@@ -228,12 +260,13 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Your visit has been recorded. Continue your pilgrimage."
+                      "Visit Eremo on his island off Cormaya."
                     ],
-                    "requires_premium": true,
+                    "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s6",
-                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.pydar"
+                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.pydar",
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
                     ],
                     "storage": [
                       {
@@ -255,10 +288,15 @@
                 "trigger": {
                   "callback": {
                     "achievement": null,
+                    "blessing_purchase": {
+                      "discount_gold": 1000,
+                      "service": "oteryn:service.blessing.the_wisdom_of_solitude"
+                    },
                     "completes": false,
                     "give": null,
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s7",
                     "keywords": [
+                      "mission",
                       "pilgrimage"
                     ],
                     "next_topic": 0,
@@ -266,12 +304,13 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Your visit has been recorded. Continue your pilgrimage."
+                      "Return to Guide Jonathan with all five blessings intact."
                     ],
                     "requires_premium": true,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s7",
-                      "content/npcs/definitions/npcs-00000-00499.json:oteryn:npc.eremo"
+                      "content/npcs/definitions/npcs-00000-00499.json:oteryn:npc.eremo",
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
                     ],
                     "storage": [
                       {
@@ -293,28 +332,43 @@
                 "trigger": {
                   "callback": {
                     "achievement": null,
+                    "blessing_turn_in": {
+                      "refund_below_level": 25,
+                      "required": [
+                        "oteryn:blessing.the_spiritual_shielding",
+                        "oteryn:blessing.the_embrace_of_tibia",
+                        "oteryn:blessing.the_fire_of_the_suns",
+                        "oteryn:blessing.the_spark_of_the_phoenix",
+                        "oteryn:blessing.the_wisdom_of_solitude"
+                      ]
+                    },
                     "completes": true,
+                    "failure_reply": [
+                      "You must hold all five blessings to complete your pilgrimage."
+                    ],
                     "give": {
                       "contents": [],
                       "count": 20,
                       "item": "oteryn:item.tibia.i3035",
-                      "premium": true
+                      "premium": false
                     },
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s8",
                     "keywords": [
-                      "pilgrimage"
+                      "pilgrimage",
+                      "quest"
                     ],
                     "next_topic": 0,
                     "npc": "oteryn:npc.guide_jonathan",
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Your pilgrimage is complete. Here are twenty platinum coins."
+                      "Your pilgrimage is complete."
                     ],
-                    "requires_premium": true,
+                    "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s8",
-                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.guide_jonathan"
+                      "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.guide_jonathan",
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
                     ],
                     "storage": [
                       {

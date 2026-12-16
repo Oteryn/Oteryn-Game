@@ -20,11 +20,11 @@ from pathlib import Path
 import earned_outfit_catalogue
 import engoutfit_m36
 import lua_tables
+import q115_dream_warden
 import qb_barbarian
 import qb_citizen_warrior
 import qengine_mounts
 import qmech_m39
-import q115_dream_warden
 import questl2_ready
 import questpc7_smith_programme
 import sea_serpent
@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PIN = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
 ORAMOND_VOTING_POINTS = "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points"
 GOLDEN_NPC_SOURCE = "data-global/npc/king_tibianus.lua"
+GOLDEN_ALTERNATE_NPCS = ("emperor_kruzak", "queen_eloise")
 PROVENANCE = "crystal-9f5a72c-quest-rewards-v1"
 DECISION = "owner:QENGINE-2:canonical-donor-outfit-and-atomic-quest-grants:2026-11-06"
 
@@ -191,6 +192,7 @@ def donor_inputs():
             "barazbaz",
             "sholley",
             "barnabas_dee",
+            "doubleday",
             "irmana",
             "percybald",
             "raymond_striker",
@@ -285,6 +287,7 @@ def donor_inputs():
         "data/XML/imbuements.xml",
         "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
     ]
+    paths += [f"data-global/npc/{npc}.lua" for npc in GOLDEN_ALTERNATE_NPCS]
     paths += qmech_m39.source_paths()
     paths = sorted(set(paths))
     result = {}
@@ -2031,6 +2034,23 @@ def build():
         requirement(dark + "mission10", -1, 0),
         requirement(dark + "oramond_task_probing", 1),
     ]
+    # Doubleday's probe report (Probing.Mission 2 -> 3) is what marks the
+    # Dark Trails probing task that Jondrin asks about. Crystal keeps the
+    # detector despite the text, so nothing is taken.
+    dark_reward(
+        "doubleday-probe-report",
+        "doubleday",
+        ["probe"],
+        [storage(dark + "oramond_task_probing", -1, 1, 1)],
+        [
+            "Very good, these readings do tell me a lot - the coloured glooth may be instable but it has some... 'interesting' effects on its surroundings. Oh - no worries, you will be perfectly safe. I will also take back my detector now, thanks. ..",
+            "Feel free to help me deploy more probes whenever you like.",
+        ],
+        "115-122",
+    )
+    callbacks[-1]["participants"] = oramond_write(
+        [storage(oramond + "probing/mission", 2, 3)]
+    )
     dark_offer(
         "jondrin",
         ["necrometer"],
@@ -2089,7 +2109,11 @@ def build():
         ["seance"],
         0,
         1,
-        [requirement(powder, 1), requirement(dark + "mission16", -1, 0)],
+        [
+            requirement(powder, 1),
+            requirement(dark + "mission15", -1, 1),
+            requirement(dark + "mission16", -1, 0),
+        ],
         ["Ah! Did you bring me the peppermoon bell pollen I asked for?"],
     )
     dark_offer(
@@ -2117,6 +2141,18 @@ def build():
     ]
     callbacks[-1]["failure_topic"] = 0
     seance = [requirement(dark + "mission15", 2)]
+    # Crystal barnabas_dee.lua:74-82 keeps the paid seance only in the talk
+    # topic, so a player who leaves after handing over the pollen could never
+    # finish Mission 15. The durable paid state (mission15 = 2) resumes the
+    # seance at its first step without taking the pollen again.
+    dark_offer(
+        "barnabas_dee",
+        ["seance"],
+        0,
+        2,
+        seance,
+        ["Ah! Well done! Now we shall proceed with the seance, yes?"],
+    )
     for topic, reply in [
         (2, ["Splendid. Let me make the final preparations... There. Are you ready, too?"]),
         (
@@ -3665,6 +3701,7 @@ def build():
         f"crystal:{PIN}:{GOLDEN_NPC_SOURCE}:131-200:sha256:{sha(inputs[GOLDEN_NPC_SOURCE])}",
         f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
     ]
+    first_callback, first_offer = len(callbacks), len(offers)
     for bit, (suffix, topic, word) in enumerate(
         [
             ("base", 3, "armor"),
@@ -3730,6 +3767,26 @@ def build():
                 "reply": ["Choose armor, boots or helmet for your golden commission."],
             }
         )
+    king_callbacks, king_offers = callbacks[first_callback:], offers[first_offer:]
+    for npc in GOLDEN_ALTERNATE_NPCS:
+        donor = f"data-global/npc/{npc}.lua"
+        if golden_source_prices(inputs[donor]) != prices:
+            raise ValueError("Golden commissioners disagree on prices")
+        identity = f"oteryn:npc.{npc}"
+        sources = [
+            f"crystal:{PIN}:{donor}:sha256:{sha(inputs[donor])}",
+            golden_sources[1],
+        ]
+        callbacks.extend(
+            {
+                **row,
+                "key": row["key"].replace("/l10-", "/questpc7-commission-") + "-" + npc,
+                "npc": identity,
+                "sources": sources,
+            }
+            for row in king_callbacks
+        )
+        offers.extend({**row, "npc": identity} for row in king_offers)
     # The pinned Crystal Phillip contains no book quest dialogue.
     between = "between_the_lines_quest"
     book_stage = prefix + "between_the_lines/phase"
@@ -5302,17 +5359,7 @@ def build():
             ],
         }
     )
-    # The sealed cave has no route to Muhad. Suppress the referral and its prompt.
-    for kind, identity, disabled in (
-        ("callbacks", "key", "oteryn:quest-reward/nomads-land-arito-referral"),
-        ("offers", "npc", "oteryn:npc.arito"),
-    ):
-        path = f"content/quests/npc-{kind}/nomads-land.json"
-        document = json.loads((ROOT / path).read_bytes())
-        document[kind] = [row for row in document[kind] if row[identity] != disabled]
-        if kind == "callbacks":
-            validate_callbacks(document)
-        generated[path] = encoded(document)
+    generated.update(nomads_land())
     generated.update(elane_gloves(inputs))
     greetings = reward_greetings(
         callbacks
@@ -5537,6 +5584,70 @@ def build():
         i for i, row in enumerate(authored["callbacks"])
         if row["key"] == "oteryn:quest-callback/authored-mastermind"
     )
+    # Dark Trails Missions 5 and 14 (Crystal 201189f8): the aid 25001 ritual
+    # tiles start Mission 5 and Quandon's uid 20001 corpse moves Mission 14 to
+    # its report. Both bind the retained native placement.
+    dark_track = "oteryn:quest-progress/quest/u10_50/dark_trails/"
+    dark_crystal = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/"
+    dark_rows = [
+        {
+            "key": f"oteryn:quest-callback/authored-dark-trails-ritual-site-{x}",
+            "quest": "oteryn:quest.dark_trails_quest",
+            "trigger": "step_in",
+            "actor_kind": "player",
+            "selector": {
+                "position": None, "unique": None, "action": None, "appearance": None,
+                "native": {"position": {"x": x, "y": 32108, "floor": -10}, "appearance": 599, "ordinal": 0},
+            },
+            "reversible": False,
+            "passages": [],
+            "storage": [
+                {"track": dark_track + "mission04", "minimum": 1, "maximum": 1, "set": 1, "preserve": True},
+                {"track": dark_track + "mission05", "minimum": -1, "maximum": 0, "set": 1},
+            ],
+            "requires_world_admission": True,
+            "offerings": [],
+            "return_on_failure": False,
+            "success_message": "A strange ritual has taken place here. Report about it to the Gloot Brothers.",
+            "sources": [
+                dark_crystal + "scripts/quests/dark_trails/movements_necrometer_tile_access.lua:9-11",
+                dark_crystal + "startup/tables/tile.lua:736-742",
+                "oteryn-authored:dark-trails:ritual-tiles:region-z10-x130-y125.b3",
+            ],
+        }
+        for x in (33418, 33419)
+    ]
+    dark_rows.append({
+        "key": "oteryn:quest-callback/authored-dark-trails-quandon-corpse",
+        "quest": "oteryn:quest.dark_trails_quest",
+        "trigger": "use",
+        "actor_kind": "player",
+        "selector": {
+            "position": None, "unique": None, "action": None, "appearance": None,
+            # Source stack [20658, 6292, 6293, 20721, 2701, 21123]: the corpse 21123 is the sixth entry (ordinal 5).
+            "native": {"position": {"x": 33574, "y": 31952, "floor": -6}, "appearance": 21123, "ordinal": 5},
+        },
+        "reversible": False,
+        "passages": [],
+        "storage": [{"track": dark_track + "mission14", "minimum": 1, "maximum": 1, "set": 2}],
+        "requires_world_admission": True,
+        "offerings": [],
+        "return_on_failure": False,
+        "success_message": "Quandon has been murdered! You should report to Sholley about it!.",
+        "sources": [
+            dark_crystal + "scripts/quests/dark_trails/actions_corpse.lua:3-6",
+            dark_crystal + "startup/tables/corpse.lua:76-79",
+            "oteryn-authored:dark-trails:quandon-corpse:region-z06-x131-y124.b3",
+        ],
+    })
+    dark_keys = {row["key"] for row in dark_rows}
+    authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] not in dark_keys]
+    before_mastermind = next(
+        i for i, row in enumerate(authored["callbacks"])
+        if row["key"] == "oteryn:quest-callback/authored-mastermind"
+    )
+    authored["callbacks"][before_mastermind:before_mastermind] = dark_rows
+    before_mastermind += len(dark_rows)
     authored["callbacks"].insert(before_mastermind, {
         "key": plans_key,
         "quest": "oteryn:quest." + machinery,
@@ -5558,10 +5669,124 @@ def build():
             machinery_source,
         ],
     })
+    # Both pinned Life Ring lever scripts move Tile:getTopCreature() in both states.
+    bridge = next(
+        c
+        for c in authored["callbacks"]
+        if c["key"] == "oteryn:quest-callback/authored-life-ring-bridge"
+    )
+    for relocation in bridge["effects"]["scene"]["relocations"]:
+        relocation["occupants"] = "top"
     authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
     generated[authored_path] = encoded(authored)
     return generated
 
+
+
+def nomads_land():
+    quest = "oteryn:quest.tibia_tales"
+    prefix = "oteryn:quest-progress/quest/u8_1/tibia_tales/"
+    arito = "oteryn:npc.arito"
+    source = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
+    parchment = {"item": "oteryn:item.tibia.i7533", "minimum": 1, "maximum": 1000000}
+
+    def state(track, minimum, maximum, value, **flags):
+        return {"track": prefix + track, "minimum": minimum, "maximum": maximum,
+                "set": value, **flags}
+
+    callbacks_path = "content/quests/npc-callbacks/nomads-land.json"
+    offers_path = "content/quests/npc-offers/nomads-land.json"
+    world_path = "content/quests/world-callbacks/nomads-land.json"
+    callbacks, offers, world = (
+        json.loads((ROOT / path).read_bytes())
+        for path in (callbacks_path, offers_path, world_path)
+    )
+
+    def upsert(document, collection, identity, rows):
+        keys = {tuple(row[k] if k != "keywords" else tuple(row[k]) for k in identity)
+                for row in rows}
+        document[collection] = [
+            row for row in document[collection]
+            if tuple(row[k] if k != "keywords" else tuple(row[k]) for k in identity) not in keys
+        ] + rows
+
+    upsert(offers, "offers", ("npc", "topic", "keywords"), [
+        {"npc": arito, "keywords": ["nomads"], "topic": 0, "next_topic": 1,
+         "storage": [state("aritos_task", 0, 0, 0)], "inventory": [parchment],
+         "requires_premium": True,
+         "reply": ["My name is on that list? They found me! Will you help me?"]},
+        {"npc": arito, "keywords": ["yes"], "topic": 0, "next_topic": 2,
+         "storage": [state("aritos_task", 2, 2, 2)], "requires_premium": True,
+         "reply": ["What did they say? Do I have to leave Ankrahmun?"]},
+    ])
+    upsert(callbacks, "callbacks", ("key",), [
+        {"key": "oteryn:quest-reward/nomads-land-arito-referral", "quest": quest,
+         "npc": arito, "keywords": ["yes"], "topic": 1, "next_topic": 0,
+         "storage": [state("aritos_task", 0, 0, 1), state("default_start", 0, 1, 1)],
+         "inventory": [parchment], "take": [], "give": None, "outfit": None,
+         "achievement": None, "requires_premium": True,
+         "reply": ["Find the rocky cave to the north. Stand in front of the rock and place a scimitar on your left.",
+                   "Pour water on the ground to your right. Find the leader and tell him that I will keep their secret."],
+         "sources": [source + "data-global/npc/arito.lua:75-96"]},
+        {"key": "oteryn:quest-reward/nomads-land-arito-acquitted", "quest": quest,
+         "npc": arito, "keywords": ["acquitted"], "topic": 2, "next_topic": 0,
+         "storage": [state("aritos_task", 2, 2, 3)], "take": [],
+         "give": {"item": "oteryn:item.tibia.i3035", "count": 100, "contents": []},
+         "outfit": None, "achievement": None, "requires_premium": True,
+         "reply": ["Thank you for bringing me such good news. Please take this reward."],
+         "sources": [source + "data-global/npc/arito.lua:97-105"]},
+    ])
+    water = {"x": 33207, "y": 32537, "floor": -6}
+    cracks = {"x": 33205, "y": 32537, "floor": -6}
+    wall = {"x": 33206, "y": 32536, "floor": -6}
+    vessel, *alternatives = [
+        f"oteryn:item.tibia.i{item}" for item in
+        (2524, 2873, 2874, 2875, 2876, 2877, 2879, 2880, 2881, 2882, 2885,
+         2893, 2901, 2902, 2903, 2904, 3465, 3477, 3478, 3479, 3480)
+    ]
+    upsert(world, "callbacks", ("key",), [{
+        "key": "oteryn:quest-callback/nomads-land-entrance", "quest": quest, "trigger": "use",
+        "selector": {"native": {"position": water, "ordinal": 0, "appearance": 7356}},
+        "requires_world_admission": True, "lever": None, "reversible": False,
+        "passages": [], "teleport": None,
+        "storage": [state("aritos_task", 1, 3, 1, preserve=True),
+                    state("nomads_land_entrance_opened", 0, 1, 1, at_least=True)],
+        "track_initials": {prefix + "nomads_land_entrance_opened": 0},
+        "item_on_target": {"item": vessel, "alternatives": alternatives, "count": 1,
+                           "selected_instance": True, "reusable": True},
+        "offerings": [{"position": cracks, "item": "oteryn:item.tibia.i3307", "count": 1}],
+        "return_on_failure": False, "failure_message": "The passage remains closed.",
+        "effects": {"pour_fluid": 1, "target_transform": {
+            "position": wall, "from": 1085, "to": 7181, "reset_after_ms": 120000},
+            "magic": {"position": wall, "effect": 3}},
+        "sources": [source + "data-global/scripts/movements/others/nomad_entrance.lua:1-78",
+                    source + "data-global/scripts/actions/other/fluids.lua:171-185",
+                    "content/world/placements/region-z06-x129-y127.b3"],
+    }])
+    # The retained 1949 teleport reaches the isolated western floor-8 cave.
+    # Use the original contact and a walkable landing on Muhad's side of the
+    # quest door, whose lock still belongs to the existing assignment.
+    upsert(world, "callbacks", ("key",), [{
+        "key": "oteryn:quest-callback/nomads-land-cave-passage", "quest": quest, "trigger": "step_in",
+        "selector": {"native": {"position": {"x": 33205, "y": 32531, "floor": -7},
+                                "ordinal": 1, "appearance": 1949}},
+        "lever": None, "reversible": False, "passages": [],
+        "teleport": {"x": 33248, "y": 32534, "floor": -8},
+        "effects": {"native_teleport_from": {"x": 33205, "y": 32530, "floor": -8}},
+        "storage": [state("aritos_task", 1, 3, 1, read_only=True)],
+        "offerings": [], "return_on_failure": True, "failure_message": None,
+        "sources": [
+            "https://raw.githubusercontent.com/Lavovskii/grimorio/dbeee0138a54b30a74dd690c4a7e6fab514c8db0/_questski/tools/briefs/aritos-task-quest.md",
+            source + "data-global/startup/tables/door_quest.lua:617-620",
+            "content/world/placements/region-z07-x129-y127.b3",
+            "content/world/placements/region-z08-x129-y127.b3",
+        ],
+    }])
+    world["callbacks"].sort(key=lambda row: row["key"])
+    validate_callbacks(callbacks)
+    return {p: encoded(d) for p, d in zip(
+        (callbacks_path, offers_path, world_path), (callbacks, offers, world)
+    )}
 
 def validate_callbacks(document, world_callbacks=()):
     schema = json.loads(

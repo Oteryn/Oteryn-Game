@@ -466,7 +466,7 @@ mod tests {
             1,
             1,
             "runtime-scope-assignment:1",
-            2,
+            4,
             pin,
         )
         .unwrap();
@@ -914,8 +914,8 @@ mod tests {
     }
 
     #[test]
-    fn scripted_scene_group_revalidates_census_and_rolls_back_projection_failure() {
-        use crate::map::floor::{SceneEvacuation, prepare_source_scene};
+    fn scripted_scene_relocations_revalidate_census_and_move_only_top_when_requested() {
+        use crate::map::floor::{SceneEvacuation, SceneOccupants, prepare_source_scene};
         let (mut runtime, room, actor, session) = owner();
         let safe = |p: MovementLocalPosition| {
             tile(room.movement_cells(), p)
@@ -983,7 +983,7 @@ mod tests {
             from,
             players_to: to,
             creatures_to: to,
-            all: true,
+            occupants: SceneOccupants::All,
         };
         let closed = std::collections::BTreeSet::new();
         let stale =
@@ -997,7 +997,7 @@ mod tests {
         assert_eq!(runtime.read_actor_position(actor).unwrap(), before);
         let creature_before = runtime.read_actor_position(creature).unwrap();
         let ambiguous = SceneEvacuation {
-            all: false,
+            occupants: SceneOccupants::Single,
             ..source
         };
         assert!(
@@ -1027,6 +1027,29 @@ mod tests {
         let empty =
             prepare_source_scene(&runtime, room.movement_cells(), vec![source], &closed).unwrap();
         assert!(empty.moves().is_empty());
+        let top_only = SceneEvacuation {
+            occupants: SceneOccupants::Top,
+            ..source
+        };
+        let lower = runtime.admit_pinned_test_creature(from).unwrap();
+        let stale =
+            prepare_source_scene(&runtime, room.movement_cells(), vec![top_only], &closed).unwrap();
+        let top = runtime.admit_pinned_test_creature(from).unwrap();
+        assert!(
+            runtime
+                .commit_source_scene_relocations(stale, || panic!("stale top must not publish"))
+                .is_err()
+        );
+        let proof =
+            prepare_source_scene(&runtime, room.movement_cells(), vec![top_only], &closed).unwrap();
+        assert_eq!(proof.observations().len(), 1);
+        assert_eq!(proof.observations()[0].0, top);
+        let moved = runtime
+            .commit_source_scene_relocations(proof, || true)
+            .unwrap();
+        assert_eq!(moved.len(), 1);
+        assert_eq!(runtime.read_actor_position(top).unwrap().position(), to);
+        assert_eq!(runtime.read_actor_position(lower).unwrap().position(), from);
     }
 }
 

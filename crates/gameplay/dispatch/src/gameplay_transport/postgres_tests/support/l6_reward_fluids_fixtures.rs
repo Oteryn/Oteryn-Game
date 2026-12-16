@@ -41,6 +41,7 @@ pub(super) async fn exercise(
     };
     let fence = admitted.item_fence.ok_or("current Item fence")?;
     let request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
         root_charges_remaining: None,
         root_fluid_subtype: None,

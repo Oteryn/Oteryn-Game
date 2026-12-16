@@ -182,7 +182,7 @@ pub fn with_cyclopedia_offer(
     active: Option<&crate::content::ActiveGeneration>,
     cells: &crate::content::NativeEntryMovementCells,
 ) -> &'static [OfferedCapability] {
-    if super::cyclopedia::content::admit_entry(active, cells).is_none() {
+    if super::cyclopedia::content::admit_world(active, cells).is_none() {
         return base;
     }
     type Set = &'static [OfferedCapability];

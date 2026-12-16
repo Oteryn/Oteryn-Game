@@ -29,14 +29,15 @@ mod dispenser;
 mod ground;
 #[path = "consume_transform_planting.rs"]
 mod planting;
-mod world_contribution;
-pub use world_contribution::WorldContributionContext;
 mod mimar;
 mod talisman;
+mod world_contribution;
+pub use world_contribution::WorldContributionContext;
 pub use ground::{GroundActionContext, GroundActionSource};
 #[path = "consume_transform_house.rs"]
 mod house;
 pub(super) use house::house_action_current_in_transaction;
+pub(in crate::durability) use house::{completion_kit, transform_allowed};
 pub(super) use house::native_rotation_key;
 pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext, is_placed_house_rotatable};
 
@@ -133,8 +134,8 @@ enum ActionContext<'a> {
     SecretAgentJam,
     MimarCannon(oteryn_protocol_oteryn::world_spatial_entities::EntityRef),
     CakeBaker(&'a CakeBakerContext),
-    WorldContribution(&'a WorldContributionContext),
     CarriedDemand(&'a oteryn_gameplay_quests::quest::carried_demand::SeasonalItem, carried_demand::DemandAction),
+    WorldContribution(&'a WorldContributionContext),
     Ground(&'a GroundActionContext),
     DispenserTarget(&'a GroundActionContext),
     DispenserMapTarget(&'a super::map_item_mint::FrozenMint),

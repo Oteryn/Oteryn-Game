@@ -25,6 +25,13 @@ import q115_dream_warden
 import questl2_ready
 
 IDS = {
+    27263,
+    27264,
+    27265,
+    27266,
+    27267,
+    27268,
+    27269,
     21897,
     21898,
     21899,
@@ -202,6 +209,8 @@ IDS |= {22082}
 IDS |= {3443}
 # M44: source flower harvest and the two remaining native pagoda offerings.
 IDS |= {21389, 21466}
+# Galthen's tree mints a portable satchel with the artefact box inside it.
+IDS |= {36810, 36813}
 IDS |= questl2_ready.ITEMS
 # Crystal 201189f8 Explorer Society tools and terminal backpack. The callback
 # provider owns the timed sample and filled sample weights, and the corpse

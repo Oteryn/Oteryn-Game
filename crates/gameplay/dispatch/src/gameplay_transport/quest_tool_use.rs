@@ -314,6 +314,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Ordinary carried quest tools borrow the same fenced quest/value owner as
     /// NPC exchanges. The selected instance and ingress remain in its input proof.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn use_carried_quest_item(
         &self,
         actor: ExactActorRef,
@@ -322,6 +323,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         corpse: Option<[u8; 16]>,
         views: Option<&super::item_view::SessionItemView>,
+        visible_target: bool,
     ) -> Result<Option<UseOutcome>, ()> {
         use crate::durability::character_progression::CharacterProgressionError;
         use crate::durability::quest_state::{
@@ -598,7 +600,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // A queued duplicate may have probed before the first use committed.
         // Reconcile again after serialization, while its former target can be absent.
-        if (callback.capture_creature || callback.temporary_creature.is_some())
+        if (callback.capture_creature
+            || callback.temporary_creature.is_some()
+            || callback.npc_tool_target().is_some())
             && let Some(matches) = self
                 .root
                 .reconcile_quest_carried_use(
@@ -644,27 +648,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Reserve only the participants during the Character commit.
         let mut revision = self.revision_sequencer.acquire(fence.character_id).await;
+        let npc_tool = callback.npc_tool_target().is_some();
+        let npc_snapshot = if npc_tool {
+            if !visible_target {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            let (runtime, states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
+            if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
+            {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            let Some(proof) = QuestCreatureUseProof::read_current(
+                &runtime,
+                actor,
+                fence,
+                command_ref,
+                &callback,
+                intent,
+            )
+            .and_then(QuestCreatureUseProof::into_npc_snapshot) else {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            };
+            Some(proof)
+        } else {
+            None
+        };
         let native = self
             .active_generation
             .and_then(|g| g.native_gameplay())
             .ok_or(())?;
-        let creature = match CreatureTurn::acquire(
-            self,
-            QuestCreatureRequest {
-                actor,
-                fence,
-                command: command_ref,
-                callback: &callback,
-                intent,
-            },
-            corpse,
-            None,
-            &permit,
-        )
-        .await
-        {
-            Ok(turn) => turn,
-            Err(disposition) => return Ok(Some(outcome(disposition))),
+        let creature = if npc_tool {
+            None
+        } else {
+            match CreatureTurn::acquire(
+                self,
+                QuestCreatureRequest {
+                    actor,
+                    fence,
+                    command: command_ref,
+                    callback: &callback,
+                    intent,
+                },
+                corpse,
+                None,
+                &permit,
+            )
+            .await
+            {
+                Ok(turn) => turn,
+                Err(disposition) => return Ok(Some(outcome(disposition))),
+            }
         };
         let weights = NativeItemWeights(native).for_admission(self);
         let use_ = QuestCarriedUse {
@@ -708,7 +743,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fee_payment: None,
                     actor_conditions: None,
                     carried_use: Some(&use_),
-                    creature_use: creature.as_ref().and_then(|turn| turn.proof()),
+                    creature_use: creature
+                        .as_ref()
+                        .and_then(|turn| turn.proof())
+                        .or(npc_snapshot.as_ref()),
                     peer_use: peer.as_ref(),
                 },
                 &self.premium_coordinator,

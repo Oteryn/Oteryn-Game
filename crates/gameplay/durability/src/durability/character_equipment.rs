@@ -2439,3 +2439,9 @@ async fn unhosted_timed_item<C: EquipmentMoveContent>(
         .bind(item.as_slice()).bind(key).bind(revision).fetch_one(&mut **tx).await?;
     Ok(!hosted)
 }
+
+impl EquipmentAuthority {
+    pub(super) fn character_revision(&self) -> u64 {
+        self.character_revision
+    }
+}

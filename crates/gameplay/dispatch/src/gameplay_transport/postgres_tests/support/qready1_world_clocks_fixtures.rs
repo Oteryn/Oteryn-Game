@@ -104,7 +104,9 @@ pub(super) async fn exercise(
     }
     let mint_lines = i64::from(callback.effects.item_reward.is_some());
     let position = callback.selector.position.ok_or("source position")?;
+    use oteryn_gameplay_world::world_clock::{WorldClockSource, SUNRISE_START, TIBIAN_MINUTE_MS};
     let map = owner.bundle_map().ok_or("map")?;
+    let light_period = oteryn_gameplay_quests::quest::world_callbacks::light_period::owns(callback);
     let tile = crate::gameplay_transport::quest_callbacks::tile(position);
     let key = if raven {
         world_period(owner, 1_080).await?;
@@ -122,17 +124,17 @@ pub(super) async fn exercise(
             return Err("clock-owned bush".into());
         };
         id.get()
+    } else if light_period {
+        oteryn_gameplay_items::event_planting::world_change_item_key(
+            callback.selector.appearance.ok_or("source appearance")?,
+            position.x, position.y, u8::try_from(-i16::from(position.floor))?,
+        )
+        .ok_or("source key")?
     } else {
         oteryn_world_bundle::bundle::placement_key(position.floor, position.x, position.y, 1)
             .ok_or("source key")?
     };
-    let mut placement = owner
-        .bundle_map()
-        .ok_or("map")?
-        .overlay
-        .base()
-        .digest()
-        .to_vec();
+    let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     let mut target = WorldObjectTarget {
         placement,
@@ -173,6 +175,24 @@ pub(super) async fn exercise(
             super::quest_world_callbacks_fixtures::input_item(owner, fence, input, 101 + i as u64, false)
                 .await?;
         }
+    }
+    if light_period {
+        // Re-borrow the map after the Captain branch resets the chest world.
+        let map = owner.bundle_map().ok_or("map")?;
+        let clock = WorldClockSource::new(0);
+        let tick = |minute| {
+            clock.project_light_period(map.overlay.base(), &map.facts, u64::from(minute) * TIBIAN_MINUTE_MS)
+        };
+        tick(0)?;
+        assert!(map.facts.movement_item(key).is_some());
+        target.expected_revision = map.facts.object_revision(key);
+        tick(SUNRISE_START)?;
+        assert!(map.facts.movement_item(key).is_none());
+        assert_eq!(use_command(owner, admitted, &target, 1).await?, UseDisposition::Rejected);
+        assert_eq!(snapshot(h, callback).await?, (-1, 0, 0, 0));
+        tick(oteryn_protocol_oteryn::world_clock::TIBIAN_MINUTES_PER_DAY)?;
+        assert!(map.facts.movement_item(key).is_some());
+        target.expected_revision = map.facts.object_revision(key);
     }
     assert_eq!(
         use_command(owner, admitted, &target, first_use).await?,

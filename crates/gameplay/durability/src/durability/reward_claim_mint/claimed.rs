@@ -67,6 +67,7 @@ impl DurabilityRoot {
             .await?
     }
 
+
     /// Current fenced presence of one exact RewardClaim. This read writes no row.
     pub async fn reward_claim_is_claimed(
         &self,

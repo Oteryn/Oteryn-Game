@@ -82,6 +82,27 @@ fn pinned_server_save_calendar_selects_daily_gate_variants_and_keeps_closed_retu
         } else {
             vec![nightmare]
         };
+        // q115 train 3's daily draws follow: admitted encounters (Spider Nest),
+        // River Runs Deep and Down the Drain, each from its committed selection.
+        active.extend(
+            oteryn_gameplay_world_change::owner::encounters::definitions()
+                .iter()
+                .filter_map(|encounter| encounter.layer(changes.encounters)),
+        );
+        active.extend(changes.river_flowing.map(|flowing| {
+            if flowing {
+                "river_runs_deep/flowing"
+            } else {
+                "river_runs_deep/dry"
+            }
+        }));
+        active.extend(changes.down_the_drain.map(|drained| {
+            if drained {
+                "down_the_drain/drained"
+            } else {
+                "down_the_drain/flooded"
+            }
+        }));
         // Spirit Grounds opens one rotating passage on every committed reset.
         let spirit = changes
             .spirit_grounds_binding()

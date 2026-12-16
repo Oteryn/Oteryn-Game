@@ -10,6 +10,7 @@ use oteryn_gameplay_items::novelty_items::{self, GroundEffect};
 
 #[path = "consume_transform_house/decorations.rs"]
 mod decorations;
+pub(in crate::durability) use decorations::{completion_kit, transform_allowed};
 #[path = "consume_transform_house/timed_decorations.rs"]
 mod timed_decorations;
 

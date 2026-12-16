@@ -5,34 +5,35 @@ use std::collections::BTreeMap;
 const TASK: &str = "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task";
 
 #[test]
-fn no_reward_dialogue_starts_aritos_task_while_the_cave_is_sealed() -> Result<(), String> {
+fn only_aritos_referral_starts_the_peace_task() -> Result<(), String> {
     let loaded =
         load_embedded_quest_state("nomads-referral").map_err(|error| format!("{error:?}"))?;
     let catalogue = loaded.catalogue();
-    assert!(
-        catalogue
-            .transition("oteryn:quest-reward/nomads-land-arito-referral")
-            .is_none()
-    );
+    let key = "oteryn:quest-reward/nomads-land-arito-referral";
+    let referral = catalogue.transition(key).ok_or("Arito's referral")?;
+    assert!(catalogue.evaluate(referral, &BTreeMap::new(), 0).is_ok());
     let callbacks = reward_callbacks::offered_for(catalogue)?;
-    for callback in callbacks {
-        assert!(
-            callback.storage.iter().all(|write| write.track != TASK
-                || write.preserve
-                || !(write.minimum..=write.maximum).contains(&0)),
-            "{} can advance Arito's Task from fresh progress",
-            callback.key
-        );
-    }
+    let starters: Vec<_> = callbacks
+        .iter()
+        .filter(|callback| {
+            callback.storage.iter().any(|write| {
+                write.track == TASK
+                    && !write.preserve
+                    && (write.minimum..=write.maximum).contains(&0)
+            })
+        })
+        .map(|callback| callback.key.as_str())
+        .collect();
+    assert_eq!(starters, [key]);
     Ok(())
 }
 
 #[test]
-fn aritos_journal_starts_after_the_blocked_negotiation() -> Result<(), String> {
+fn aritos_journal_includes_the_referral_and_both_later_stages() -> Result<(), String> {
     use oteryn_gameplay_quests::quest::log::{QuestJournal, loader::load_embedded_quest_log};
 
-    let state = load_embedded_quest_state("nomads-sealed-entrance")
-        .map_err(|error| format!("{error:?}"))?;
+    let state =
+        load_embedded_quest_state("nomads-entrance").map_err(|error| format!("{error:?}"))?;
     let log = load_embedded_quest_log(&state)?;
     let mission = log
         .content
@@ -42,11 +43,11 @@ fn aritos_journal_starts_after_the_blocked_negotiation() -> Result<(), String> {
         .find(|quest| quest.key == "oteryn:quest.tibia_tales")
         .and_then(|quest| quest.missions.iter().find(|mission| mission.track == TASK))
         .ok_or("Arito's Task journal")?;
-    assert_eq!((mission.start_value, mission.end_value), (2, 3));
+    assert_eq!((mission.start_value, mission.end_value), (1, 3));
     let QuestJournal::PerStage(stages) = &mission.journal else {
         return Err("Arito's Task must keep the journals for later stages".into());
     };
-    assert_eq!(stages.keys().copied().collect::<Vec<_>>(), [2, 3]);
+    assert_eq!(stages.keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
     Ok(())
 }
 

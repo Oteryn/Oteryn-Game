@@ -27,6 +27,7 @@ pub(super) fn needs_marker(callback: &Callback, published: &BTreeSet<String>) ->
             .as_ref()
             .is_some_and(|reward| !reward.backpack_outputs.is_empty());
     (callback.effects.item_reward.is_some()
+        && callback.effects.mount_filtered_rewards.is_none()
         && (!published.contains(&callback.key) || new_value_terms))
         || callback.effects.reward_draw.is_some()
         || callback.completes

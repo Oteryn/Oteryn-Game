@@ -13,7 +13,9 @@ mod first_dragon;
 
 #[path = "activity_template/galthen.rs"]
 mod galthen;
-pub use galthen::{BossCallbackSourceClosure, QualifiedBossExitTeleporter};
+pub use galthen::{
+    BossCallbackSourceClosure, QualifiedBossExitTeleporter, SAPLING_PROFILE, YSELDA,
+};
 mod kilmaresh;
 pub mod library;
 mod outburst;
@@ -195,6 +197,7 @@ pub struct QualifiedActivityRoomTemplate {
     source_path: String,
     source_sha256: String,
     room: QualifiedNativeEntryRoom,
+    protected_positions: Vec<LogicalCell>,
     source_levers: Vec<LogicalCell>,
     entries: Vec<LogicalCell>,
     boss_position: LogicalCell,
@@ -215,6 +218,10 @@ pub struct QualifiedActivityRoomTemplate {
 }
 
 impl QualifiedActivityRoomTemplate {
+    pub fn protected_positions(&self) -> &[LogicalCell] {
+        &self.protected_positions
+    }
+
     pub fn spite_source_setup(&self) -> Option<&super::spite_closure::QualifiedSpiteClosure> {
         self.spite_source_setup.as_ref()
     }
@@ -548,6 +555,7 @@ impl ActiveGeneration {
             source_path: PATH.into(),
             source_sha256: SOURCE.into(),
             room: room.clone(),
+            protected_positions: Vec::new(),
             source_levers: levers,
             entries,
             boss_position: boss,
@@ -744,6 +752,7 @@ impl ContentActivationController {
         let exit = project(exit)?;
         let galthen = galthen::exact_closure(candidate);
         let herald = candidate.herald_closure();
+        let yselda = galthen::yselda(candidate);
         if (candidate.source_callback_closure.is_some()
             || candidate.source_exit_teleporter.is_some())
             && !galthen
@@ -844,6 +853,13 @@ impl ContentActivationController {
         // Only this exact captured source world proves the entry cleanup empty.
         // A bundle map cannot borrow that proof from a different map capture.
         let spite = source.and_then(|_| super::spite_closure::qualify(native, candidate));
+        let prepare_reward = (source.is_none())
+            .then(|| {
+                native
+                    .policies()
+                    .native_death_events(creature, "definition-r1")
+            })
+            .flatten();
         if (matches!(
             creature,
             "oteryn:creature.ahau" | "oteryn:creature.mitmah_vanguard"
@@ -854,7 +870,7 @@ impl ContentActivationController {
                         .as_ref()
                         .is_none_or(|closure| !closure.implements_setup(hook))
             })
-            || !candidate.callbacks_known
+            || (!candidate.callbacks_known && !yselda)
             || (!herald
                 && unavailable_source_hooks(candidate).any(|hook| {
                     !library::implements_ghulosh(candidate, hook)
@@ -868,6 +884,11 @@ impl ContentActivationController {
                         && spite
                             .as_ref()
                             .is_none_or(|closure| !closure.implements(hook))
+                        && !prepare_reward.as_ref().is_some_and(|events| {
+                            events
+                                .prepare_reward()
+                                .is_some_and(|rule| rule.event == hook)
+                        })
                         && (creature, hook)
                             != ("oteryn:creature.lord_retro", "LordRetroMonsterDeath")
                 }))
@@ -953,6 +974,20 @@ impl ContentActivationController {
                 .ok_or(R::SourceHookUnavailable)?;
             herald::HeraldRedFloors::qualify(&view).ok_or(R::SourceHookUnavailable)?;
         }
+        let protected_positions = if yselda {
+            galthen::saplings(project, |cell| {
+                inside(cell)
+                    && cell != boss
+                    && !entries.contains(&cell)
+                    && view
+                        .movement_cells()
+                        .index()
+                        .lookup(view.movement_cells().scope(), cell)
+                        == Ok(crate::content::CollisionClass::Walkable)
+            })?
+        } else {
+            Vec::new()
+        };
         let suffix = creature
             .strip_prefix("oteryn:creature.")
             .ok_or(R::InvalidSourceCapture)?;
@@ -969,6 +1004,7 @@ impl ContentActivationController {
             source_path: candidate.path.clone(),
             source_sha256: candidate.sha256.clone(),
             room: view,
+            protected_positions,
             source_levers: levers,
             entries,
             boss_position: boss,

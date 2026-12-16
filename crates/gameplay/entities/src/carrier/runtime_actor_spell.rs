@@ -150,6 +150,9 @@ pub struct ActorCombatState {
     pub maximum_health: i64,
     pub echo: Option<oteryn_gameplay_domain::domain::echo_warden::EchoVariant>,
     pub soulpit: Option<super::soulpit::SoulpitCreatureTag>,
+    pub(super) encounter_rebirth: Option<super::encounter_access::RebirthGuard>,
+    pub(super) linked_wave_parent: Option<(ExactActorRef, [u8; 32])>,
+    pub(super) linked_waves: Option<super::native_encounter_waves::LinkedWaves>,
     /// Minimum HP this exact creature can reach through native damage.
     pub(super) encounter_damage_floor: Option<i64>,
     pub(super) encounter_reflection_percent: u32,
@@ -157,6 +160,8 @@ pub struct ActorCombatState {
     pub(super) encounter_hits: u64,
     pub(super) encounter_hit_range: Option<(MovementLocalPosition, u8)>,
     pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
+    /// None for ordinary creatures, an empty range while an encounter shield is raised.
+    pub(super) encounter_vulnerability_ms: Option<std::ops::Range<u64>>,
     pub(super) arbaziloth_shields: Option<super::arbaziloth::ShieldSequence>,
     pub(super) mimar_shield: Option<super::mimar::MimarShield>,
     pub(super) moonsnow: super::moonsnow::Revival,
@@ -210,6 +215,8 @@ impl ActorCombatState {
         self.encounter_health_floor = 0;
         self.encounter_hits = 0;
         self.encounter_hit_range = None;
+        self.encounter_rebirth = None;
+        self.encounter_vulnerability_ms = None;
         self.pending_owner = None;
         self.pending_source = None;
         self.party = super::runtime_actor_party::PartyActorState::default();

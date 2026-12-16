@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/the-way-of-the-monk-shrine-reset",
+      "quest": "oteryn:quest.the_way_of_the_monk_quest",
+      "trigger": "remove_item",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": 50244
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "transform": 50242
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_way_of_the_monk/monk_shrine_reset.lua:3-15"
+      ]
+    }
+  ]
+}

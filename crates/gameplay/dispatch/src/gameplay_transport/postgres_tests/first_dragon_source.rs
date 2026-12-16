@@ -51,6 +51,7 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
                     lease_generation: fence.character_lease_generation,
                     position,
                     dealt_damage: false,
+                    protected_victory: None,
                     top_damage_character: None,
                 }),
             };
@@ -60,7 +61,7 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
             let rejected = slot.commit_native_quest_kill_with_admission(
                 owner.root, owner.character, owner.holder, fence,
                 QuestCause::CreatureDeath(occurrence), &death, Arc::clone(&catalogue),
-                &owner.premium_coordinator,
+                &owner.premium_coordinator, None,
             ).await;
             assert!(!matches!(rejected, Ok(QuestTransitionOutcome::Committed(_))));
             let death = make_death([left, top, floor]);
@@ -69,7 +70,7 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
                 let outcome = slot.commit_native_quest_kill_with_admission(
                     owner.root, owner.character, owner.holder, fence,
                     QuestCause::CreatureDeath(occurrence), &death, Arc::clone(&catalogue),
-                    &owner.premium_coordinator,
+                    &owner.premium_coordinator, None,
                 ).await.map_err(debug)?;
                 assert!(matches!(
                     (replay, outcome),
