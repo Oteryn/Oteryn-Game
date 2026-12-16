@@ -883,6 +883,64 @@
                 ]
               },
               {
+                "key": "oteryn:quest-reward/kissing-a-pig/zebron-resume-game-2",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.zebron",
+                "keywords": [
+                  "kiss"
+                ],
+                "topic": 0,
+                "next_topic": 3452,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 13,
+                    "maximum": 13,
+                    "set": 13,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Are you ready for another game?"
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/zebron-resume-game-3",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.zebron",
+                "keywords": [
+                  "kiss"
+                ],
+                "topic": 0,
+                "next_topic": 3453,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 14,
+                    "maximum": 14,
+                    "set": 14,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Are you ready for another game?"
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ]
+              },
+              {
                 "key": "oteryn:quest-reward/kissing-a-pig/zebron-game-1",
                 "quest": "oteryn:quest.authored.kissing_a_pig_quest",
                 "npc": "oteryn:npc.zebron",
