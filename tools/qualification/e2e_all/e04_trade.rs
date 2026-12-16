@@ -130,8 +130,9 @@ async fn open<S: SessionStream>(
     };
     let reply = command(a, offer).await?;
     applied(&reply, ResultCode::Offered, 1, 0)?;
+    let initial = reply.state.ok_or("initial offer omitted trade state")?;
     require(
-        reply.state.trade_id.is_none(),
+        initial.trade_id.is_none(),
         "initial offer already had a paired ID",
     )?;
     let seen = |state: &State| {
@@ -142,10 +143,9 @@ async fn open<S: SessionStream>(
     }
     let reply = command(b, counter).await?;
     applied(&reply, ResultCode::Offered, 2, 0)?;
-    let trade_id = reply.state.trade_id.ok_or("missing paired trade ID")?;
-    for (state, [own_item, other_item]) in
-        [(peer(a).await?, [give, take]), (reply.state, [take, give])]
-    {
+    let ready = reply.state.ok_or("counter offer omitted trade state")?;
+    let trade_id = ready.trade_id.ok_or("missing paired trade ID")?;
+    for (state, [own_item, other_item]) in [(peer(a).await?, [give, take]), (ready, [take, give])] {
         require(
             state.trade_id == Some(trade_id) && state.phase == 2 && state.accepted == [false; 2],
             "both panels must show the same READY trade",
@@ -207,8 +207,9 @@ async fn first_accept<S: SessionStream>(
 ) -> Result {
     let accepted = command(who, Intent::Accept { trade_id }).await?;
     applied(&accepted, ResultCode::Accepted, 2, 0)?;
+    let state = accepted.state.ok_or("first accept omitted trade state")?;
     require(
-        accepted.state.accepted == [true, false],
+        state.accepted == [true, false],
         "first accept did not arm the trade",
     )?;
     require(
@@ -249,9 +250,10 @@ pub async fn trade<S: SessionStream>(
     )
     .await?;
     applied(&reply, ResultCode::Offered, 2, 0)?;
+    let state = reply.state.ok_or("look omitted trade state")?;
     require(
-        reply.state.trade_id == Some(id) && reply.state.look == LOOK,
-        format_args!("authored rope look differs: {:?}", reply.state.look),
+        state.trade_id == Some(id) && state.look == LOOK,
+        format_args!("authored rope look differs: {:?}", state.look),
     )?;
 
     let cancelled = command(a, Intent::Cancel).await?;
