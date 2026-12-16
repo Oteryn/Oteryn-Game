@@ -48,22 +48,20 @@ fn seasonal_occurrences_follow_save_windows_and_keep_identity() {
 }
 
 #[test]
-fn daily_recipes_bind_epoch_and_preserve_exit_passages() {
+fn daily_recipes_bind_epoch_and_preserve_exit_passages() -> Result<(), &'static str> {
     use crate::recipes::{Selected, definitions};
     let world = [17; 16];
-    let first = Selected::roll(&world, 1).unwrap();
+    let first = Selected::roll(&world, 1)?;
     assert!(first.validate() && first.installed());
-    assert_eq!(first, Selected::roll(&world, 1).unwrap());
-    assert_ne!(first, Selected::roll(&world, 2).unwrap());
-    let defs = definitions().unwrap();
+    assert_eq!(first, Selected::roll(&world, 1)?);
+    assert_ne!(first, Selected::roll(&world, 2)?);
+    let defs = definitions()?;
     assert_eq!(defs.len(), 7);
+    let rolls = (1..=256)
+        .map(|epoch| Selected::roll(&world, epoch))
+        .collect::<Result<Vec<_>, _>>()?;
     for def in defs {
-        assert!((1..=256).any(|epoch| {
-            Selected::roll(&world, epoch)
-                .unwrap()
-                .variant(def)
-                .is_some()
-        }));
+        assert!(rolls.iter().any(|selected| selected.variant(def).is_some()));
         for portal in def
             .variants
             .iter()
@@ -73,4 +71,5 @@ fn daily_recipes_bind_epoch_and_preserve_exit_passages() {
             assert!(first.passage(portal.position).is_some());
         }
     }
+    Ok(())
 }
