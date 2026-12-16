@@ -233,6 +233,22 @@ mod tests {
     }
 
     #[test]
+    fn native_regeneration_keeps_phase_without_processing_conditions() -> Result<(), SpellCastDisposition> {
+        let mut state = actor(Vocation::Sorcerer);
+        eat_food(&mut state, 30, 0)?;
+        let conditions = state.conditions.clone();
+        let initial_mana = state.mana;
+        state.advance_native_regeneration(1_000_000, false);
+        state.advance_native_regeneration(2_400_000, false);
+        assert_eq!(state.regeneration_next_tick_us, Some(3_000_000));
+        assert!(!state.advance_native_regeneration(2_900_000, false));
+        state.advance_native_regeneration(3_000_000, false);
+        assert!(state.mana > initial_mana);
+        assert_eq!(state.conditions, conditions);
+        Ok(())
+    }
+
+    #[test]
     fn seasonal_reward_advances_both_native_clocks_twice() {
         let mut normal = actor(Vocation::Knight);
         let mut boosted = normal.clone();
