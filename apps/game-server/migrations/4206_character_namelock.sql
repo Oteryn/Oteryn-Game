@@ -1,6 +1,32 @@
 -- Character namelocks share the ADM stream, receipt and session fence.
--- Migration 4133 already admits admin NAMELOCK rows (with admin_staff_action
--- 'namelock') and fences them in game_admin_enforcement_fence.
+-- Migration 4133 fences admin NAMELOCK rows in game_admin_enforcement_fence.
+-- ADM namelocks carry per-stream Platform revisions, so like ADM character
+-- bans they leave admin_staff_action NULL and stay out of the account-wide
+-- staff revision index; staff namelocks keep 'namelock' or 'unban'.
+ALTER TABLE game_platform_enforcement_streams
+    DROP CONSTRAINT game_enforcement_staff_action_check,
+    ADD CONSTRAINT game_enforcement_staff_action_check CHECK (
+        CASE
+          WHEN profile = 'STAFF_WARNING' THEN
+            admin_staff_action IS NOT DISTINCT FROM 'warning' AND staff_warning_text IS NOT NULL
+              AND octet_length(staff_warning_text) BETWEEN 1 AND 255
+              AND staff_warning_text !~ '[[:cntrl:]]'
+          WHEN profile = 'ACCOUNT_BAN_REQUEST' THEN
+            admin_staff_action IS NOT NULL AND admin_staff_action IN ('ban', 'unban')
+              AND staff_warning_text IS NULL
+          WHEN profile = 'NAMELOCK' THEN
+            (admin_staff_action IS NULL OR admin_staff_action IN ('namelock', 'unban'))
+              AND staff_warning_text IS NULL
+          ELSE staff_warning_text IS NULL AND (
+            admin_staff_action IS NULL OR (
+                admin_origin AND (
+                    (profile = 'BAN_CHARACTER' AND admin_staff_action IN ('ban', 'unban'))
+                    OR (profile = 'NOTATION' AND admin_staff_action = 'notation')
+                )
+            )
+          )
+        END
+    );
 
 CREATE INDEX game_enforcement_active_namelocks
     ON game_platform_enforcement_streams(character_id)

@@ -5,6 +5,8 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use oteryn_gameplay_housing::house_management::HouseManagementList;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    // Each flag is a separate negotiated client capability read by the one caller.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn query_house_acl(
         &self,
         fence: CurrentCharacterItemFence,

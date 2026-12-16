@@ -2,7 +2,7 @@
   "capture_artifact": {
     "encoding": "gzip",
     "path": "npc.json.gz",
-    "sha256": "0dee62e625f941d5a4c1d6aba4386651a67c613387ffec5f48f2f712d5fa558d"
+    "sha256": "56c9918f2b6f8cb09c57ad3b2d754954886bfdc758234986d10430b5fae99231"
   },
   "corpus_manifest_sha256": "9823fd5e25796d5cfcd88a586530a60c0d7a9ca8a4f1130df25afbc2fb21b693",
   "donor_pins": {
