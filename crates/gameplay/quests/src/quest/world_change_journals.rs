@@ -1,4 +1,5 @@
-//! Personal native world-change programmes, independent of global calendars.
+//! Quest journals and native callbacks for personal and shared world changes, with
+//! optional reset admission.
 use super::{QuestStateCatalogue, QuestTrack, native_kills::Counter};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::OnceLock};
@@ -28,6 +29,10 @@ struct Program {
     compiled_world_callbacks: Vec<super::world_callbacks::Callback>,
     #[serde(default)]
     egress_callbacks: Vec<String>,
+    #[serde(default)]
+    reset_gate: Option<ResetGate>,
+    #[serde(default)]
+    return_landing: Option<super::world_callbacks::Position>,
     npc_callbacks: Vec<serde_json::Value>,
     counters: Vec<AreaCounter>,
     stage_bindings: std::collections::BTreeMap<String, Vec<String>>,
@@ -35,6 +40,12 @@ struct Program {
     achievement: Option<String>,
     taming: Option<serde_json::Value>,
     sources: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ResetGate {
+    key: &'static str,
 }
 
 #[derive(Deserialize)]
@@ -114,7 +125,10 @@ fn validate_egress(p: &Program) -> Result<(), String> {
                 !p.egress_callbacks
                     .iter()
                     .any(|key| c["key"].as_str() == Some(key))
-                    && c["selector"]["position"] == exit["teleport"]
+                    && p.return_landing.map_or_else(
+                        || c["selector"]["position"] == exit["teleport"],
+                        |landing| serde_json::json!(landing) == exit["teleport"],
+                    )
                     && c["storage"].as_array().is_some_and(|storage| {
                         storage.iter().any(|guard| {
                             guard["track"].as_str() == Some(&p.phase_track)
@@ -133,11 +147,18 @@ fn validate_egress(p: &Program) -> Result<(), String> {
         let mut expected = entrance.clone();
         expected["key"] = key.clone().into();
         expected["selector"] = exit["selector"].clone();
-        expected["teleport"] = entrance["selector"]["position"].clone();
+        expected["teleport"] = p.return_landing.map_or_else(
+            || entrance["selector"]["position"].clone(),
+            |landing| serde_json::json!(landing),
+        );
+        if let Some(fields) = expected.as_object_mut() {
+            fields.remove("world_change");
+        }
         expected["minimum_level"] = serde_json::Value::Null;
         expected["storage"] = serde_json::json!([{"track":p.phase_track,"minimum":1,"maximum":phase.max,"set":1,"at_least":true}]);
         // Compare every field, so future value-bearing callback fields fail closed too.
         if exit != &expected
+            || (p.return_landing.is_some() && entrance["teleport"] != exit["selector"]["position"])
             || exit["trigger"] != "use"
             || exit["selector"]["position"].is_null()
             || entrance["offerings"] != serde_json::json!([])
@@ -156,6 +177,7 @@ fn validate_egress(p: &Program) -> Result<(), String> {
                         "storage",
                         "teleport",
                         "minimum_level",
+                        "world_change",
                         "requires_world_admission",
                         "offerings",
                         "passages",
@@ -189,8 +211,20 @@ fn parse(source: &'static str) -> Result<Document, String> {
             program.key
         );
         if !keys.insert(program.quest.clone())
-            || program.mode != "personal_on_demand"
+            || program.mode
+                != if program.reset_gate.is_some() {
+                    "reset_bound"
+                } else if program.key == "noodles_is_gone" {
+                    "shared_escort"
+                } else {
+                    "personal_on_demand"
+                }
             || program.repeat != "once"
+            || program
+                .reset_gate
+                .as_ref()
+                .is_some_and(|gate| gate.key != program.key)
+            || (program.return_landing.is_some() && program.reset_gate.is_none())
             || program.sources.is_empty()
             || program.journal.name.is_empty()
             || program.journal.name.len() > 128
@@ -239,7 +273,12 @@ fn parse(source: &'static str) -> Result<Document, String> {
         for callback in &callbacks {
             if callback.quest != program.quest
                 || !callback.requires_world_admission
-                || callback.world_change.is_some()
+                || callback.world_change.as_deref()
+                    != if program.egress_callbacks.contains(&callback.key) {
+                        None
+                    } else {
+                        program.reset_gate.as_ref().map(|gate| gate.key)
+                    }
                 || callback.minimum_level.unwrap_or(0)
                     != if program.egress_callbacks.contains(&callback.key) {
                         0
@@ -311,7 +350,9 @@ fn parse(source: &'static str) -> Result<Document, String> {
                 gate: counter.gate,
                 maximum: counter.maximum,
                 death_area: None,
-                world_change: counter.world_change,
+                world_change: counter
+                    .world_change
+                    .or(program.reset_gate.as_ref().map(|gate| gate.key)),
             });
             events.insert(counter.transition.into());
         }
@@ -378,7 +419,13 @@ fn lower_npc_callbacks(
                 "oteryn:quest-reward/worldchg-m31/{}/",
                 program.key
             ))
-            || callback.carried_item.is_some()
+            || (callback.carried_item.is_some()
+                && (program.mode != "shared_escort" || callback.npc_tool_target().is_none()))
+            || callback.counter.as_ref().is_some_and(|counter| {
+                !program.tracks.iter().any(|track| {
+                    track.key == counter.track && track.initial == 0 && track.max == counter.maximum
+                })
+            })
             || callback.completes != program.completion.callbacks.contains(&callback.key)
             || callback.achievement.as_ref().is_some_and(|achievement| {
                 !callback.completes || program.achievement.as_ref() != Some(achievement)
@@ -431,11 +478,13 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
     document().ok()?.programs.iter().find(|program| {
         program.runtime_enabled
             && program.quest == quest
-            && program.mode == "personal_on_demand"
             && program.repeat == "once"
             && matches!(
                 (program.key.as_str(), program.quest.as_str()),
                 (
+                    "down_the_drain",
+                    "oteryn:quest.authored.down_the_drain_mini_world_change"
+                ) | (
                     "fire_from_the_earth",
                     "oteryn:quest.authored.fire_from_the_earth_mini_world_change"
                 ) | (
@@ -515,6 +564,14 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
             });
         }
     }
+    let river = &oteryn_gameplay_world_change::fishing::RIVER;
+    tracks.push(QuestTrack {
+        key: river.track.into(),
+        quest: river.quest.into(),
+        initial: 0,
+        min: 0,
+        max: 1,
+    });
     QuestStateCatalogue::new(
         catalogue.content_revision,
         tracks,
@@ -536,6 +593,21 @@ pub(super) fn counters() -> Result<impl Iterator<Item = &'static Counter>, Strin
 pub fn requires_death_position(transition: &str) -> bool {
     transition.starts_with("oteryn:quest-transition/native-kills/m31/")
         || super::native_kills::great_dragon_hunt::owns(transition)
+}
+
+/// Reset-gated goals require a native spawn home and the producing Channel epoch.
+pub fn counter_reset_gate(transition: &str) -> Option<&'static str> {
+    if !transition.starts_with("oteryn:quest-transition/native-kills/m31/") {
+        return None;
+    }
+    document().ok()?.programs.iter().find_map(|p| {
+        (p.runtime_enabled
+            && p.counters
+                .iter()
+                .any(|counter| counter.transition == transition))
+        .then(|| p.reset_gate.as_ref().map(|gate| gate.key))
+        .flatten()
+    })
 }
 
 pub fn required_spawn_cohort(transition: &str) -> Option<&'static str> {
@@ -705,7 +777,9 @@ fn executable_policy(p: &Program) -> Result<serde_json::Value, String> {
         &p.taming,
     ))
     .map_err(|error| error.to_string())?;
-    Ok(if p.egress_callbacks.is_empty() {
+    Ok(if p.reset_gate.is_some() {
+        serde_json::json!({"base":base,"egress_callbacks":p.egress_callbacks,"reset_gate":p.reset_gate,"return_landing":p.return_landing})
+    } else if p.egress_callbacks.is_empty() {
         base
     } else {
         serde_json::json!({"base":base,"egress_callbacks":p.egress_callbacks})
@@ -746,6 +820,25 @@ pub(super) fn append_journals(entries: &mut Vec<super::log::QuestLogQuest>) -> R
             }],
         });
     }
+    let river = &oteryn_gameplay_world_change::fishing::RIVER;
+    entries.retain(|entry| entry.key != river.quest);
+    entries.push(QuestLogQuest {
+        key: river.quest.into(),
+        title: "River Runs Deep Mini World Change".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((river.track.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Desert Fisher".into(),
+            track: river.track.into(),
+            start_value: 1,
+            end_value: 1,
+            journal: QuestJournal::Fixed(JournalText::Template(vec![JournalPiece::Text(
+                "You caught a Sandfish in the flooded river in northern Zao.".into(),
+            )])),
+        }],
+    });
     Ok(())
 }
 
@@ -1561,6 +1654,29 @@ mod tests {
         ));
     }
     #[test]
+    fn variant_fishing_journal_reads_the_native_catch_track() -> Result<(), String> {
+        let site = &oteryn_gameplay_world_change::fishing::RIVER;
+        let lowered = super::super::loader::load_embedded_quest_state("river-test")
+            .map_err(|error| format!("{error:?}"))?;
+        let track = lowered.catalogue().track(site.track).ok_or("catch track")?;
+        let journal = super::super::log::loader::load_embedded_quest_log(&lowered)?;
+        let quest = journal
+            .content
+            .active()
+            .quests()
+            .iter()
+            .find(|quest| quest.key == site.quest)
+            .ok_or("river journal")?;
+        let [mission] = quest.missions.as_slice() else {
+            return Err("river mission".into());
+        };
+        assert_eq!(quest.start, Some((track.key.clone(), track.max)));
+        assert_eq!((&mission.track, mission.end_value), (&track.key, track.max));
+        assert!(lowered.catalogue().transition(site.transition).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn m31_selected_native_journals_are_lowered_without_calendar_gates() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("m31-test")
             .map_err(|e| format!("{e:?}"))?;
@@ -1647,6 +1763,110 @@ fn hive_journal_checks_western_defenders_before_tower_completion() -> Result<(),
     assert!(west.completes);
     apply(west, &mut tracks)?;
     assert!(catalogue.evaluate(west, &tracks, 0).is_err());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn worldchg_noodles_loads_collar_escort_and_terminal_journal() -> Result<(), String> {
+    let lowered =
+        super::loader::load_embedded_quest_state("content-1").map_err(|err| format!("{err:?}"))?;
+    let program = document()?
+        .programs
+        .iter()
+        .find(|p| p.key == "noodles_is_gone")
+        .ok_or("Noodles programme")?;
+    let callbacks = super::reward_callbacks::load_for(lowered.catalogue())?;
+    for callback in &program.npc_callbacks {
+        let key = callback["key"].as_str().ok_or("callback key")?;
+        let loaded = callbacks
+            .iter()
+            .find(|c| c.key == key)
+            .ok_or("runtime callback")?;
+        assert_eq!(loaded.quest, program.quest);
+        let transition = lowered
+            .catalogue()
+            .transition(key)
+            .ok_or("runtime transition")?;
+        assert_eq!(transition.completes, loaded.completes);
+        if key.ends_with("/escort") {
+            assert_eq!(loaded.npc_tool_target(), Some("oteryn:npc.noodles"));
+            assert!(loaded.take.is_empty());
+        }
+        if key.ends_with("/return") {
+            assert!(loaded.completes);
+            assert_eq!(loaded.achievement, program.achievement);
+            assert_eq!(loaded.experience, Some(1000));
+            assert_eq!(loaded.give.as_ref().map(|gift| gift.count), Some(5));
+        }
+    }
+    let log = super::log::loader::load_embedded_quest_log(&lowered)?;
+    let entry = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|q| q.key == program.quest)
+        .ok_or("active journal")?;
+    assert_eq!(entry.start, Some((program.phase_track.clone(), 1)));
+    assert_eq!(
+        entry.missions.first().map(|mission| mission.end_value),
+        Some(3)
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn down_the_drain_native_journal_binds_entry_goal_and_unconditional_exit() -> Result<(), String> {
+    let quest = "oteryn:quest.authored.down_the_drain_mini_world_change";
+    let lowered = super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = lowered.catalogue();
+    let program = selected_personal_program(quest).ok_or("Down the Drain journal")?;
+    let gate = program.key.as_str();
+    let entry = program
+        .compiled_world_callbacks
+        .iter()
+        .find(|callback| callback.key.ends_with("/entry"))
+        .ok_or("entry callback")?;
+    let exit = program
+        .compiled_world_callbacks
+        .iter()
+        .find(|callback| callback.key.ends_with("/egress"))
+        .ok_or("egress callback")?;
+    assert_eq!(entry.world_change.as_deref(), Some(gate));
+    assert_eq!(exit.world_change, None);
+    assert_eq!(entry.teleport, exit.selector.position);
+    assert_ne!(exit.teleport, entry.selector.position);
+    let counter = program
+        .counters
+        .first()
+        .ok_or("Water Elemental objective")?;
+    let transition = catalogue
+        .transition(counter.transition)
+        .ok_or("compiled native objective")?;
+    assert!(selected_personal_counter_transition(transition));
+    assert_eq!(transition.world_change.as_deref(), Some(gate));
+    assert!(transition.completes);
+    assert_eq!(
+        counter_completion_achievement(counter.transition)?,
+        program.achievement.as_deref()
+    );
+    assert!(!admits_position(counter.transition, None));
+    assert!(!admits_position(
+        counter.transition,
+        Some((counter.area[0], counter.area[2], -7))
+    ));
+    let journal = super::log::loader::load_embedded_quest_log(&lowered)?;
+    assert!(
+        journal
+            .content
+            .active()
+            .quests()
+            .iter()
+            .any(|row| row.key == quest && row.shown_in_quest_log)
+    );
     Ok(())
 }
 

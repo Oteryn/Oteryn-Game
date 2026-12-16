@@ -21,6 +21,8 @@ pub struct Source {
 #[derive(Clone, Debug, Deserialize)]
 struct RawLayer {
     key: String,
+    #[serde(default)]
+    successor_appearances: Vec<u16>,
     tiles: Vec<RawTile>,
 }
 #[derive(Clone, Debug, Deserialize)]
@@ -42,7 +44,8 @@ impl Source {
             || source.source_revision != "201189f871d23597b82caf88fd611454a2ddefb8"
             || source.layers.len() > oteryn_world_bundle::layers::MAX_LAYERS
             || source.layers.iter().any(|layer| {
-                layer.tiles.is_empty()
+                layer.successor_appearances.len() > 64
+                    || layer.tiles.is_empty()
                     || layer.tiles.len() > 4096
                     || layer
                         .tiles
@@ -85,6 +88,39 @@ pub fn realize(
         }
         let mut palette = Vec::new();
         let mut entries = BTreeMap::new();
+        for appearance in source
+            .tiles
+            .iter()
+            .flat_map(|tile| tile.entries.iter().map(|entry| entry.0))
+            .chain(source.successor_appearances.iter().copied())
+        {
+            if entries.contains_key(&appearance) {
+                continue;
+            }
+            let mut resolved = None;
+            for family in ["terrain", "item"] {
+                let key = format!("oteryn:{family}.tibia.i{appearance}");
+                if let Resolution::Resolved(family, id) = resolver.resolve(&key) {
+                    let terrain = resolver.terrain(&key)?;
+                    if family == Family::Terrain && terrain.is_none() {
+                        return Err(Error::Family(format!("unclassified layer terrain {key}")));
+                    }
+                    resolved = Some(PaletteEntry {
+                        key,
+                        family,
+                        id,
+                        terrain,
+                    });
+                    break;
+                }
+            }
+            let entry =
+                resolved.ok_or_else(|| Error::Key(format!("layer appearance {appearance}")))?;
+            let at =
+                u32::try_from(palette.len()).map_err(|_| Error::Limit("layer palette".into()))?;
+            palette.push(entry);
+            entries.insert(appearance, at);
+        }
         let mut sectors: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for tile in &source.tiles {
             let (x, y, z) = tile.position;
@@ -97,36 +133,7 @@ pub fn realize(
             }
             let mut items = Vec::new();
             for &(appearance, action, unique) in &tile.entries {
-                let at = if let Some(at) = entries.get(&appearance) {
-                    *at
-                } else {
-                    let mut resolved = None;
-                    for family in ["terrain", "item"] {
-                        let key = format!("oteryn:{family}.tibia.i{appearance}");
-                        if let Resolution::Resolved(family, id) = resolver.resolve(&key) {
-                            let terrain = resolver.terrain(&key)?;
-                            if family == Family::Terrain && terrain.is_none() {
-                                return Err(Error::Family(format!(
-                                    "unclassified layer terrain {key}"
-                                )));
-                            }
-                            resolved = Some(PaletteEntry {
-                                key,
-                                family,
-                                id,
-                                terrain,
-                            });
-                            break;
-                        }
-                    }
-                    let entry = resolved
-                        .ok_or_else(|| Error::Key(format!("layer appearance {appearance}")))?;
-                    let at = u32::try_from(palette.len())
-                        .map_err(|_| Error::Limit("layer palette".into()))?;
-                    palette.push(entry);
-                    entries.insert(appearance, at);
-                    at
-                };
+                let at = entries[&appearance];
                 items.push(Item {
                     palette: at,
                     depth: 0,
@@ -207,6 +214,7 @@ mod tests {
                 schema: "OTERYN_WORLD_CHANGE_LAYERS/v1".into(),
                 source_revision: "201189f871d23597b82caf88fd611454a2ddefb8".into(),
                 layers: vec![RawLayer {
+                    successor_appearances: Vec::new(),
                     key: "fury_gates/test".into(),
                     tiles: vec![RawTile {
                         position: (1, 1, 7),

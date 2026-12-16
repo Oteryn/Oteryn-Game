@@ -42,6 +42,9 @@ mod bundle_fixture;
 #[path = "pvp_live/expert_cases.rs"]
 mod expert_cases;
 
+#[path = "pvp_live/amulet_io.rs"]
+mod amulet_io;
+
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
 pub(super) const GEARED_OPEN: i16 = 22;
@@ -666,7 +669,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             21 => Some(SplashCase::FullAggression),
             _ => None,
         };
-        if splash.is_some() {
+        if splash.is_some() || matches!(mode, 127 | 128) {
             admit_splash_shooter(&h).await?;
         }
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -722,7 +725,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             room.map_revision_digest(),
             (2, if mode == 4 { 0 } else { 11 }, floor),
         );
-        let mut deps = if splash.is_some() {
+        let mut deps = if splash.is_some() || matches!(mode, 127 | 128) {
             // Two shooters, an unarmoured victim, a rat and spawn admission headroom.
             Dependencies::with_content_and_capacity(
                 cp.clone(),
@@ -960,7 +963,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 .bind(id(101).as_slice()).execute(&mut *seed).await?;
             seed.commit().await?;
         }
-        if retro || matches!(mode, 14 | 15 | 19 | 26) || splash.is_some() {
+        if retro || matches!(mode, 14 | 15 | 19 | 26 | 122..=133) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -986,6 +989,17 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             drop(seal);
             h.cleanup().await?;
             return Ok(());
+        }
+        if (122..=133).contains(&mode) {
+            seed_protective_charges(&h, native).await?;
+            let result =
+                amulet_io::exercise(mode - 100, &h, &deps, &owner, (actor, session), target, entity)
+                    .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
         }
         if matches!(mode, 19 | 26) {
             late_commit_keeps_target(&owner, (actor, session), target, entity, mode == 26).await?;

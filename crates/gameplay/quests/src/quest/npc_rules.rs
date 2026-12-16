@@ -166,6 +166,11 @@ pub enum NpcRuleGuard {
         op: NpcComparison,
         value: i64,
     },
+    /// A repeating real-time window, including windows crossing the hour.
+    HourlyWindow {
+        start_minute: u8,
+        end_minute: u8,
+    },
     CalendarMonth {
         value: u8,
     },
@@ -185,6 +190,10 @@ pub enum NpcRuleGuard {
     },
     Sex {
         value: u8,
+    },
+    CyclopediaAreas {
+        areas: Vec<u32>,
+        minimum: usize,
     },
     Outfit {
         look_type: u16,
@@ -260,6 +269,12 @@ pub enum NpcRuleEffect {
         amount: u64,
         #[serde(default)]
         include_bank: bool,
+    },
+    /// A nonlethal physical hit to the speaker after a committed dialogue transition.
+    DamagePlayer {
+        amount: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tutorial_hint: Option<u8>,
     },
     Experience {
         amount: u64,
@@ -538,9 +553,11 @@ impl NpcRuleCatalog {
             .get_or_init(|| {
                 let mut catalogue = Self::load_embedded()?;
                 let supplemental = Self::from_json_documents(&[
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/annual-vintage-cellar.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/ape-city.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/beginning.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/draconia.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/isle-of-evil.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/hunting-tasks.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/gnomally-renown.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/isle-of-evil-travel.json"),
@@ -548,6 +565,7 @@ impl NpcRuleCatalog {
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/m41-kilmaresh.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/postman.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/q115-kilmaresh-investigation.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/royal-bounacean-advisor.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-albinius.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gerimor.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gnomus.json"),
@@ -570,6 +588,8 @@ impl NpcRuleCatalog {
                         || p.document.program_key.as_deref()
                             == Some("oteryn:quest-npc-program.draconia")
                         || p.document.program_key.as_deref()
+                            == Some("oteryn:quest-npc-program.royal-bounacean-advisor")
+                        || p.document.program_key.as_deref()
                             == Some("oteryn:quest-npc-program.citizen-source-sagas")
                         || p.document.program_key.as_deref()
                             == Some("oteryn:quest-npc-program.kilmaresh-investigation")
@@ -586,6 +606,7 @@ impl NpcRuleCatalog {
                             "oteryn:quest.a_father_s_burden_quest"
                                 | "oteryn:quest.a_pirates_tail"
                                 | "oteryn:quest.adventurers_guild"
+                                | teleport::ANNUAL_AUTUMN_VINTAGE
                                 | "oteryn:quest.blood_brothers_quest"
                                 | "oteryn:quest.dangerous_depths_quest"
                                 | "oteryn:quest.elemental_spheres_quest"
@@ -656,24 +677,43 @@ impl NpcRuleCatalog {
         self.plan_with_native(input, &BTreeMap::new())
     }
 
+    /// Whether this NPC's admitted programme uses persisted map discovery.
+    pub fn needs_cyclopedia(&self, npc: &str) -> bool {
+        self.programs
+            .iter()
+            .flat_map(|p| &p.document.rules)
+            .filter(|rule| rule.npc == npc)
+            .flat_map(|rule| &rule.guards)
+            .any(|guard| matches!(guard, NpcRuleGuard::CyclopediaAreas { .. }))
+    }
+
     /// Storage-only owner: every reached guard must be storage-owned, including
     /// guards of skipped branches. Unowned effects refuse the entire operation.
     pub fn plan_storage(
         &self,
         input: &NpcRuleInput<'_>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
-        evaluate::plan(self, input, &BTreeMap::new(), true)
+        self.plan_storage_with_areas(input, None)
+    }
+
+    pub fn plan_storage_with_areas(
+        &self,
+        input: &NpcRuleInput<'_>,
+        completed_areas: Option<&std::collections::BTreeSet<u32>>,
+    ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+        evaluate::plan_with_areas(self, input, true, completed_areas)
     }
 
     /// Gnomelvis owns seven independent four-way draws when starting the soul melody.
     pub fn plan_storage_with_soul_melody(
         &self,
         input: &NpcRuleInput<'_>,
+        completed_areas: Option<&std::collections::BTreeSet<u32>>,
         mut draw: impl FnMut(u8) -> Option<u8>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
         const START: &str = "oteryn:quest-npc/bigfoot_s_burden_quest/gnomelvis/musical-start-True";
 
-        match self.plan_storage(input) {
+        match self.plan_storage_with_areas(input, completed_areas) {
             Err(NpcRuleError::MissingNativeResolution(rule)) if rule == START => {
                 let tones = (1..=7)
                     .map(|note| -> Result<_, NpcRuleError> {
@@ -893,6 +933,13 @@ pub(super) fn extend(
                             && source_tracks.get(&track.key) == original.as_ref()))
                 {
                     return Err(format!("NPC source track conflict: {}", track.key));
+                }
+                // The Cave Spider entry is lowered before the NPC programme.
+                // Keep the programme's previously published rescue track range.
+                if program.document.program_key.as_deref() == Some(hidden_threats::PROGRAM)
+                    && track.key == hidden_threats::RESCUE_MISSION
+                {
+                    native.max = native.max.max(track.max);
                 }
                 // Keep the old catalogue's absent value for every existing native
                 // consumer. Only source NPC planning uses its donor absent value.

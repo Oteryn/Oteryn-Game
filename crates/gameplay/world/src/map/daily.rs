@@ -1,6 +1,8 @@
 //! SP02: reset-epoch map projection, before collision, floor, spell and view owners are built.
 //! Source: Crystal 201189f world_changes/{their_masters_voice,oriental_trader}.lua.
 use super::*;
+#[path = "daily/variants.rs"]
+pub(super) mod recipes;
 pub use oteryn_gameplay_world_change::contribution::LakeState;
 use oteryn_gameplay_world_change::phase;
 use oteryn_gameplay_world_change::variants;
@@ -11,6 +13,8 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DailyMap {
+    pub recipes: oteryn_gameplay_world_change::recipes::Selected,
+    pub unavailable_variants: Vec<&'static str>,
     pub seed: [u8; 32],
     pub fungus: bool,
     pub lumberjack: bool,
@@ -59,6 +63,7 @@ impl DailyMap {
 }
 
 pub(super) struct Projection {
+    pub(super) recipes: recipes::VariantProjection,
     daily: DailyMap,
     manifest: Manifest,
 }
@@ -147,6 +152,13 @@ impl Projection {
                 needed.entry(appearance).or_insert(None);
             }
         }
+        let recipes = recipes::VariantProjection::new(&manifest, daily)?;
+        for id in recipes.appearances() {
+            needed.entry(id).or_insert(None);
+        }
+        if needed.contains_key(&13989) {
+            needed.insert(13988, None);
+        }
         for (appearance, terrain) in needed {
             if manifest
                 .palette
@@ -170,6 +182,7 @@ impl Projection {
         }
         Ok(Self {
             daily: daily.clone(),
+            recipes,
             manifest,
         })
     }
@@ -234,7 +247,11 @@ fn source_layer(town: &str) -> Result<Layer, Error> {
         .ok_or_else(|| refusal("unknown trader town"))
 }
 
-fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>, Error> {
+fn layers(
+    manifest: &Manifest,
+    daily: &DailyMap,
+    recipes: &recipes::VariantProjection,
+) -> Result<BTreeMap<u32, Sector>, Error> {
     let trader = daily.trader.map(source_layer).transpose()?;
     let mut tiles = BTreeMap::new();
     for tile in trader.iter().flat_map(|layer| &layer.tiles) {
@@ -245,6 +262,17 @@ fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>
     }
     // Inactive geometry applies first. The selected member replaces it at its own cells.
     for tile in variant_tiles(daily).filter(|tile| in_world(manifest, tile.position)) {
+        tiles.insert(tile.position, tile);
+    }
+    let extra: Vec<_> = recipes
+        .tiles()
+        .map(|t| LayerTile {
+            position: t.position,
+            flags: t.flags,
+            entries: t.entries.clone(),
+        })
+        .collect();
+    for tile in &extra {
         tiles.insert(tile.position, tile);
     }
     let mut out = BTreeMap::<u32, Sector>::new();
@@ -480,14 +508,14 @@ fn project(
         let manifest = &projection.manifest;
         let pending = match &mut pending {
             Some(pending) => pending,
-            slot @ None => slot.insert(layers(manifest, daily)?),
+            slot @ None => slot.insert(layers(manifest, daily, &projection.recipes)?),
         };
         while pending
             .first_key_value()
             .is_some_and(|(k, _)| *k < key(&sector))
         {
             if let Some((_, extra)) = pending.pop_first() {
-                visitor(manifest, extra)?;
+                visit_variant_sector(projection, extra, &mut visitor)?;
             }
         }
         if daily.trader == Some("oriental_trader/ankrahmun") && sector.floor == -6 {
@@ -611,14 +639,14 @@ fn project(
                 });
             }
         }
-        visitor(manifest, sector)
+        visit_variant_sector(projection, sector, &mut visitor)
     })?;
     if placed.len() != daily.items.len() {
         return Err(refusal("Thawing source sector missing"));
     }
     if let Some(pending) = pending {
         for sector in pending.into_values() {
-            visitor(&projection.manifest, sector)?;
+            visit_variant_sector(projection, sector, &mut visitor)?;
         }
     }
     Ok(())
@@ -776,6 +804,21 @@ pub(super) fn variant_spawns(
         ));
     }
     Some(())
+}
+
+fn visit_variant_sector(
+    projection: &Projection,
+    mut sector: Sector,
+    visitor: &mut impl FnMut(&Manifest, Sector) -> Result<(), Error>,
+) -> Result<(), Error> {
+    sector.tiles.retain(|tile| !tile.items.is_empty());
+    projection
+        .recipes
+        .apply_portals(&projection.manifest, &mut sector)?;
+    if !sector.tiles.is_empty() {
+        visitor(&projection.manifest, sector)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

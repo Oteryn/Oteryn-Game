@@ -280,18 +280,18 @@ pub(super) fn bonuses(
     }
 }
 
-/// The committed hit's passive contributions. Secondary auto targets lose ordinary
-/// leech. The supplied outcomes contain any eligible D186 charm effects.
+/// The committed hit's passive contributions. Melee cleaves suppress ordinary leech.
+/// Callers supply any eligible D186 charm outcomes.
 pub(in crate::gameplay_transport) fn committed_hit_bonuses(
     offence: &mut oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence,
     outcomes: &[CharmOutcome],
-    off_target: bool,
+    cleave: bool,
 ) {
     let ordinary = (offence.life_leech, offence.mana_leech);
     // Eligibility uses the original installed skill. Zeroing it first would
     // also suppress the two D186 secondary-target charm exceptions.
     bonuses(offence, outcomes);
-    if off_target {
+    if cleave {
         offence.life_leech = offence.life_leech.saturating_sub(ordinary.0);
         offence.mana_leech = offence.mana_leech.saturating_sub(ordinary.1);
     }

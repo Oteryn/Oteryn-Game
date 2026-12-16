@@ -61,8 +61,29 @@ fn hairycles_quotes_all_three_portable_statue_kits_after_ape_city() -> TestResul
     })
 }
 
+#[test]
+fn santiago_health_lesson_hits_once_and_continues_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("santiago-health-lesson", || {
+        run(async |admin| {
+            for health in [100, 5] {
+                let h = Harness::create_with_admission_seed(
+                    admin.clone(), "santiago_health_lesson", true, false,
+                ).await?;
+                let result = exercise(&h, Scenario::HealthLesson { health }).await;
+                h.cleanup().await?;
+                result?;
+            }
+            Ok(())
+        })
+    })
+}
+
 enum Scenario<'a> {
     Progress,
+    HealthLesson { health: u32 },
     CarlosSale { item: &'a str, sell_all: bool },
     HairyclesShop,
 }
@@ -87,7 +108,7 @@ async fn exercise(h: &Harness, scenario: Scenario<'_>) -> TestResult {
         load_embedded_quest_state("content-1").map_err(debug)?.catalogue().clone(),
     ));
     let mut admitted = deps.admitted;
-    if matches!(scenario, Scenario::CarlosSale { .. }) {
+    if matches!(scenario, Scenario::CarlosSale { .. } | Scenario::HealthLesson { .. }) {
         admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
         let fence = owner.current_quest_fence(admitted.game_session_id)
             .await.map_err(|()| "sale item fence lookup")?.ok_or("sale item fence")?;
@@ -124,6 +145,9 @@ async fn exercise(h: &Harness, scenario: Scenario<'_>) -> TestResult {
     if matches!(scenario, Scenario::HairyclesShop) {
         return hairycles_statue_kits(h, &mut owner, &mut admitted, hairycles).await;
     }
+    if let Scenario::HealthLesson { health } = scenario {
+        return health_lesson(h, &mut owner, &mut admitted, santiago, health).await;
+    }
     let mut command = 1000;
     for (npc, phrases, track, value) in [
         (santiago, &["hi", "yes", "yes", "bye"][..], format!("{ROOK_TRACK}santiago_quest_log"), 2),
@@ -152,6 +176,79 @@ async fn exercise(h: &Harness, scenario: Scenario<'_>) -> TestResult {
     assert_eq!(awarded, 1);
     conversation(&mut owner, &mut admitted, hairycles, &mut command, &["mission"]).await?;
     assert_eq!(progress(h, &format!("{APE_TRACK}questline")).await?, 18);
+    Ok(())
+}
+
+async fn health_lesson(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+    health: u32,
+) -> TestResult {
+    use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
+    use super::qengine_rewards_fixtures::talk_outcome;
+
+    let mut command = 1000;
+    conversation(owner, admitted, npc, &mut command, &["hi", "yes", "yes"]).await?;
+    let stage = format!("{ROOK_TRACK}santiago_npc_greet_storage");
+    let journal = format!("{ROOK_TRACK}santiago_quest_log");
+    // Resume from the saved outcome of Santiago's cellar and level stages.
+    let mut transaction = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *transaction)
+        .await?;
+    let rows = sqlx::query(
+        "UPDATE game_character_quest_tracks SET value = CASE WHEN track_key=$1 THEN 8 ELSE 6 END
+         WHERE track_key IN ($1, $2)",
+    ).bind(&stage).bind(&journal).execute(&mut *transaction).await?.rows_affected();
+    assert_eq!(rows, 2);
+    transaction.commit().await?;
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.try_lock().map_err(debug)?;
+        let state = states.get(&runtime, actor, session).ok_or("vitals")?;
+        let missing = state.vitals().health.checked_sub(health).ok_or("initial health")?;
+        if missing > 0 {
+            let (wounded, _) = state.after_creature_damage(missing).ok_or("staged injury")?;
+            assert!(states.commit(&runtime, actor, session, wounded));
+        }
+    }
+    async fn read_health(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &AdmittedSession) -> TestResult<u32> {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.try_lock().map_err(debug)?;
+        Ok(states.get(&runtime, admitted.runtime_actor.ok_or("actor")?, admitted.game_session_id)
+            .ok_or("vitals")?.vitals().health)
+    }
+    conversation(owner, admitted, npc, &mut command, &["hi", "yes"]).await?;
+    assert_eq!(read_health(owner, admitted).await?, health);
+    assert_eq!(progress(h, &stage).await?, 9);
+
+    command += 1;
+    let hit = talk_outcome(owner, admitted, npc, command, "hurt").await?;
+    assert_eq!(hit.disposition, NpcIntentDisposition::Ok);
+    assert!(hit.conversation.ok_or("lesson reply")?.lines.iter().any(|line| line.contains("status bar again")));
+    assert_eq!(progress(h, &stage).await?, 10);
+    assert_eq!(progress(h, &journal).await?, 8);
+    let expected = health.saturating_sub(20).max(1);
+    assert_eq!(read_health(owner, admitted).await?, expected);
+    assert_eq!(owner.states.tutorial_sessions.take(session), Some(TutorialNotice::Hint(19)));
+    talk_outcome(owner, admitted, npc, command, "hurt").await?;
+    assert_eq!(read_health(owner, admitted).await?, expected);
+    assert_eq!(owner.states.tutorial_sessions.take(session), None);
+
+    command += 1;
+    let fish = talk_outcome(owner, admitted, npc, command, "yes").await?;
+    assert_eq!(fish.disposition, NpcIntentDisposition::Ok);
+    assert!(fish.inventory_changed);
+    assert_eq!(progress(h, &journal).await?, 9);
+    conversation(owner, admitted, npc, &mut command, &["yes", "yes"]).await?;
+    assert_eq!(progress(h, &stage).await?, 13);
+    assert_eq!(progress(h, &journal).await?, 11);
     Ok(())
 }
 

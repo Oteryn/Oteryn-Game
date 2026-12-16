@@ -512,11 +512,11 @@ async fn exercise_cake_claim_window(h: &Harness) -> TestResult {
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
     let first_slot: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM TIMESTAMPTZ '2030-02-21 06:04 Europe/Berlin')*1000)::bigint",
+        "SELECT (extract(epoch FROM TIMESTAMPTZ '2030-02-21 10:04 Europe/Berlin')*1000)::bigint",
     )
     .fetch_one(&h.pool)
     .await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2030-02-21 06:00 Europe/Berlin','2030-02')")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2030-02-21 10:00 Europe/Berlin','2030-02')")
         .bind(world.as_bytes().as_slice()).bind(digest.as_slice()).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
         .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;

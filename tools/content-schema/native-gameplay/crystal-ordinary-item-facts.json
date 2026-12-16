@@ -136,6 +136,7 @@
 {"blocks_movement":false,"blocks_projectile":false,"food_seconds":60,"has_height":false,"id":37531,"movable":true,"pickupable":true,"stackable":true,"top_order":0,"weight":40},
 {"blocks_movement":false,"blocks_projectile":false,"food_seconds":180,"has_height":false,"id":37532,"movable":true,"pickupable":true,"stackable":true,"top_order":0,"weight":70},
 {"blocks_movement":false,"blocks_projectile":false,"food_seconds":720,"has_height":false,"id":37533,"movable":true,"pickupable":true,"stackable":true,"top_order":0,"weight":500},
+{"blocks_movement":false,"blocks_projectile":false,"charges_absent":true,"equipment_slot":"EXTRA","has_height":false,"id":38844,"movable":true,"pickupable":true,"stackable":false,"top_order":0,"weight":450},
 {"blocks_movement":true,"blocks_projectile":true,"door":true,"has_height":false,"id":39660,"movable":false,"pickupable":false,"stackable":false,"top_order":0,"weight":0},
 {"blocks_movement":true,"blocks_projectile":true,"door":true,"has_height":false,"id":39661,"movable":false,"pickupable":false,"stackable":false,"top_order":0,"weight":0},
 {"blocks_movement":false,"blocks_projectile":false,"door":true,"has_height":false,"id":39666,"movable":false,"pickupable":false,"stackable":false,"top_order":3,"weight":0},

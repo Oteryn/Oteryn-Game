@@ -31,9 +31,9 @@ async fn exercise(h: &Harness, grace: bool) -> TestResult {
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let other = WorldId::decode(&id(44)).map_err(debug)?;
     let date = if grace {
-        "2026-10-08 06:00 Europe/Berlin"
+        "2026-10-08 10:00 Europe/Berlin"
     } else {
-        "2026-10-07 06:00 Europe/Berlin"
+        "2026-10-07 10:00 Europe/Berlin"
     };
     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
                  VALUES(encode($1,'hex')::uuid,1,$2,'vintage-fixture-map',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,$3::text::timestamptz,'2026-10')")

@@ -17,6 +17,16 @@ fn questpc7_grave_jack_reports_with_a_legacy_commission() -> TestResult {
     grave_case("questpc7-grave/legacy")
 }
 
+#[test]
+fn q115_zelos_ritual_resurrects_nargol_and_shares_shard_health_postgres() -> TestResult {
+    grave_case("questpc7-grave/ritual")
+}
+
+#[test]
+fn q115_zelos_timeout_ejects_and_retires_the_encounter_postgres() -> TestResult {
+    grave_case("questpc7-grave/ritual-timeout")
+}
+
 fn grave_case(case: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

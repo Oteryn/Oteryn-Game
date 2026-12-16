@@ -14,6 +14,7 @@ pub(super) enum StepKind {
     SelectCharacter,
     AwaitAdmitted,
     AwaitSnapshot,
+    MoveOneTile,
     Logout,
 }
 
@@ -38,20 +39,26 @@ impl Scenario {
             _ => return Err("scenario must have a .toml or .json extension"),
         };
         // A scenario may stop at any milestone. An empty scenario opens the login dialog.
+        // The one-tile move is optional between the snapshot and logout.
         let order = [
             StepKind::Login,
             StepKind::SelectCharacter,
             StepKind::AwaitAdmitted,
             StepKind::AwaitSnapshot,
+            StepKind::MoveOneTile,
             StepKind::Logout,
         ];
-        if !order.starts_with(
-            &scenario
-                .steps
-                .iter()
-                .map(|step| step.kind)
-                .collect::<Vec<_>>(),
-        ) {
+        let kinds = scenario
+            .steps
+            .iter()
+            .map(|step| step.kind)
+            .collect::<Vec<_>>();
+        let without_move = order
+            .iter()
+            .copied()
+            .filter(|&kind| kind != StepKind::MoveOneTile)
+            .collect::<Vec<_>>();
+        if !order.starts_with(&kinds) && !without_move.starts_with(&kinds) {
             return Err("scenario steps must follow the login-to-logout order");
         }
         if scenario.steps.iter().any(|step| step.timeout_seconds == 0) {
@@ -140,6 +147,17 @@ impl Input {
     ];
 }
 
+/// Directions tried in turn (north, east, south, west) until the server accepts one move.
+pub(super) const MOVE_DIRECTIONS: u8 = 4;
+
+/// The server's step replies seen by the play view: how many, and whether the latest one was an
+/// accepted command that moved the character. Never inferred from local input or prediction.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct MoveReplies {
+    pub count: u64,
+    pub accepted_move: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Observation {
     pub available: [bool; Input::ALL.len()],
@@ -147,6 +165,7 @@ pub(super) struct Observation {
     pub character_selected: bool,
     pub admitted: bool,
     pub snapshot_committed: bool,
+    pub move_replies: MoveReplies,
     pub logged_out: bool,
     pub failure: Option<&'static str>,
 }
@@ -155,6 +174,8 @@ pub(super) struct Observation {
 pub(super) enum Transition {
     Wait,
     Activate(Input),
+    /// Send one step in direction `0..MOVE_DIRECTIONS`.
+    Move(u8),
     StepOk {
         index: usize,
         kind: StepKind,
@@ -172,6 +193,8 @@ pub(super) struct Driver {
     next: usize,
     start: Instant,
     sent: [bool; Input::ALL.len()],
+    move_baseline: Option<u64>,
+    moves_sent: u8,
 }
 
 impl Driver {
@@ -181,6 +204,8 @@ impl Driver {
             next: 0,
             start: now,
             sent: [false; Input::ALL.len()],
+            move_baseline: None,
+            moves_sent: 0,
         }
     }
 
@@ -209,6 +234,12 @@ impl Driver {
             Some(StepKind::SelectCharacter) => observation.character_selected,
             Some(StepKind::AwaitAdmitted) => observation.admitted,
             Some(StepKind::AwaitSnapshot) => observation.snapshot_committed,
+            Some(StepKind::MoveOneTile) => {
+                let baseline = *self
+                    .move_baseline
+                    .get_or_insert(observation.move_replies.count);
+                observation.move_replies.count > baseline && observation.move_replies.accepted_move
+            }
             Some(StepKind::Logout) => observation.logged_out,
         };
         if complete {
@@ -225,6 +256,25 @@ impl Driver {
             Some(StepKind::SelectCharacter) => &[Input::PlayCharacter],
             Some(StepKind::Logout) => &[Input::ConfirmLogout, Input::RequestLogout],
             Some(StepKind::AwaitAdmitted | StepKind::AwaitSnapshot) => return Transition::Wait,
+            Some(StepKind::MoveOneTile) => {
+                // One step at a time: the next direction goes only after the server answered.
+                let replied = observation
+                    .move_replies
+                    .count
+                    .saturating_sub(self.move_baseline.unwrap_or_default());
+                if replied < u64::from(self.moves_sent) {
+                    return Transition::Wait;
+                }
+                if self.moves_sent >= MOVE_DIRECTIONS {
+                    return Transition::Failed {
+                        index,
+                        kind,
+                        reason: "move_not_accepted",
+                    };
+                }
+                self.moves_sent += 1;
+                return Transition::Move(self.moves_sent - 1);
+            }
         };
         for &input in inputs {
             if ready(input) && !std::mem::replace(&mut self.sent[input as usize], true) {

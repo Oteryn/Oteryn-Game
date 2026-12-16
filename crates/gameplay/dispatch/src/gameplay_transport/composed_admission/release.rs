@@ -239,15 +239,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return ReleaseAttempt::Retry("release_death_save");
         }
-        if !self.stop_timed_actor(actor, session).await {
-            return ReleaseAttempt::Retry("release_timed_equipment");
-        }
         // Settle committed item successors while this owner still holds its live lease.
         if !self.reconcile_pending_item_effects(actor, session).await
             || !self.settle_pending_world_use_before_release(admitted).await
+            || !super::super::item_use::gourmet::resolve(self, actor, session).await
+            || !super::super::hireling::resolve_pending_lamp(self, actor, session).await
         {
             return ReleaseAttempt::Retry("release_item_effects");
         }
+        if !self.stop_timed_actor(actor, session).await {
+            return ReleaseAttempt::Retry("release_timed_equipment");
+        }
+
         match self
             .fence_transition(actor, hold, matches!(release, TerminalRelease::Logout(_)))
             .await
@@ -478,7 +481,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Staff rejection is a terminal owner, not reconnect grace. The caller must
-    /// independently prove the captured kick or active account ban immediately
+    /// independently prove the captured kick or active enforcement restriction immediately
     /// before invoking this method; the release re-proves the exact controller.
     pub(in crate::gameplay_transport) async fn release_staff_session(
         &self,

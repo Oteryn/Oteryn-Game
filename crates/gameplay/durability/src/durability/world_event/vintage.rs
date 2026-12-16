@@ -185,9 +185,9 @@ async fn window(
     epoch: u64,
 ) -> Result<Option<Window>, DurabilityError> {
     let row: Option<(i32, i32, i32, i64)> = sqlx::query_as(
-        "SELECT extract(year FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::int,
-                extract(month FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::int,
-                extract(day FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::int,
+        "SELECT extract(year FROM game_server_save_event_day(e.activated_at, e.legacy_six_am))::int,
+                extract(month FROM game_server_save_event_day(e.activated_at, e.legacy_six_am))::int,
+                extract(day FROM game_server_save_event_day(e.activated_at, e.legacy_six_am))::int,
                 floor(extract(epoch FROM statement_timestamp()))::bigint
          FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id, reset_epoch)
          WHERE a.world_id=encode($1,'hex')::uuid AND a.reset_epoch=$2::text::numeric",

@@ -34,6 +34,7 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     let request = RewardClaimMintRequest {
         root_fluid_subtype: None,
         root_charges_remaining: None,
+        cooldown_hours: None,
         backpack_outputs: false,
             additional_items: Vec::new(),
         command,

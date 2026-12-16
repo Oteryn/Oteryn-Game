@@ -43,6 +43,57 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
     apply_facts(panel, facts, now, &tracked_entries);
     panel.loot_receipt_sequence = receipt;
 }
+/// Share a confirmed drop with the tracker without changing personal measurements.
+pub fn party_loot_tracker(
+    panel: &mut Panel,
+    race: Option<std::num::NonZeroU32>,
+    items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
+    dropped_tracker_fragments: u64,
+) {
+    if !panel.selected {
+        return;
+    }
+    let now = panel.clock.elapsed();
+    let seconds = now.as_secs();
+    panel.loot_receipt_sequence = panel.loot_receipt_sequence.saturating_add(1);
+    let sequence = panel.loot_receipt_sequence;
+    let mut tracked = tracking::TrackedEntries::new();
+    tracking::receive_drop(panel, sequence, race, items, &mut tracked, false);
+    tracking::update_deadlines(panel, &tracked);
+    let key = super::Tool::LootTracker.key();
+    let mut report = panel
+        .reports
+        .remove(key)
+        .unwrap_or_else(|| super::state::Report {
+            loot: panel.loot.clone(),
+            loot_drops: panel.loot_drops.clone(),
+            omitted_drops: panel.omitted_drops,
+            omitted_items: panel.omitted_items,
+            dropped: panel.dropped,
+            ..Default::default()
+        });
+    report.swap(panel);
+    panel.dropped = panel.dropped.saturating_add(dropped_tracker_fragments);
+    for item in items {
+        let id = item.item_type.get();
+        let count = u64::from(item.count.get());
+        tracking::record(
+            panel,
+            id,
+            count,
+            now,
+            race,
+            sequence,
+            tracked.contains(&(sequence, id)),
+        );
+        if super::state::items::record_item(&mut panel.loot, id, count, seconds).is_none() {
+            panel.omitted_items = panel.omitted_items.saturating_add(count);
+        }
+    }
+    report.swap(panel);
+    panel.reports.insert(key, report);
+}
+
 fn apply_facts(
     panel: &mut Panel,
     facts: &[AnalyserFact],

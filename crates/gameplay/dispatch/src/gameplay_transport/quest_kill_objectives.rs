@@ -38,6 +38,7 @@ pub(super) struct ObjectiveCaptureCache {
 pub(super) fn capture(
     runtime: &mut ChannelRuntimeV1,
     queue: &KillSettlementQueue,
+    states: Option<&super::actor_spell::ChannelSpellStates>,
     entry: &mut PendingKillSettlement,
 ) {
     let Ok(mut cache) = queue.3.lock() else {
@@ -131,7 +132,18 @@ pub(super) fn capture(
             }
         }
     }
-    capture_grave_objectives(runtime, entry, &cache.sessions, &mut captured);
+    let zelos_party = states.and_then(|states| {
+        states
+            .encounter_phases
+            .zelos_participants(runtime, entry.target)
+    });
+    capture_grave_objectives(
+        runtime,
+        entry,
+        &cache.sessions,
+        zelos_party.as_deref(),
+        &mut captured,
+    );
     let captured = Arc::new(captured);
     cache
         .deaths
@@ -145,6 +157,7 @@ fn capture_grave_objectives(
     runtime: &mut ChannelRuntimeV1,
     entry: &PendingKillSettlement,
     sessions: &[Snapshot],
+    party: Option<&[(ExactActorRef, GameSessionId)]>,
     captured: &mut Vec<CapturedObjective>,
 ) {
     let at = entry.facts.corpse;
@@ -165,7 +178,8 @@ fn capture_grave_objectives(
         {
             continue;
         }
-        if snapshot.grave_objectives.contains(&rule.key.as_str())
+        if party.is_none_or(|party| party.contains(&(snapshot.actor, snapshot.session)))
+            && snapshot.grave_objectives.contains(&rule.key.as_str())
             && let Some(source) = NativeObjectiveDeath::capture_grave_boss(
                 runtime,
                 entry.target,

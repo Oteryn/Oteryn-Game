@@ -250,7 +250,8 @@ pub async fn drain_due_items_in_transaction(
             .map_err(|_| SpellItemError::Rejected("Item timer batch bound"))?;
     let floor =
         super::item_loop_move::floor_transform::drain_due(tx, authority, limit - changed).await?;
-    Ok(changed + floor)
+    let torches = super::torch_lifecycle::drain_due(tx, authority, limit - changed - floor).await?;
+    Ok(changed + floor + torches)
 }
 
 /// Every stage is frozen by the complete original source Item policy in the
@@ -323,7 +324,8 @@ pub async fn drain_due_field_chains_in_transaction(
          SELECT 1 FROM game_item_corpse_container_entries c WHERE c.parent_item_instance_id=i.item_instance_id))
        AND NOT EXISTS(SELECT 1 FROM game_spell_field_temporal_receipts done WHERE done.item_instance_id=i.item_instance_id AND done.source_stage=p.source_stage)
        AND ((g.world_id=i.world_id AND g.channel_id=encode($2,'hex')::uuid AND ((g.runtime_scope_ownership_generation=$3::text::numeric OR game_event_item_timer_ground_current(i.item_instance_id,i.world_id,encode($2,'hex')::uuid,$3::text::numeric,g.stack_ordinal)) OR game_corpse_stage_ground_current(i.item_instance_id,i.world_id,encode($2,'hex')::uuid,$3::text::numeric,g.stack_ordinal)))
-         OR (g.world_id=i.world_id AND game_instance_corpse_stage_current(i.item_instance_id,i.world_id,encode($5,'hex')::uuid,$3::text::numeric,g.stack_ordinal))
+         OR (g.world_id=i.world_id AND (game_instance_corpse_stage_current(i.item_instance_id,i.world_id,encode($5,'hex')::uuid,$3::text::numeric,g.stack_ordinal)
+             OR game_herald_field_ground_source(i.item_instance_id,i.world_id,encode($5,'hex')::uuid,$3::text::numeric,g.stack_ordinal)))
          OR (((e.world_id=i.world_id AND bag.character_id=e.character_id) OR eq.world_id=i.world_id)
           AND ((cg.eligible AND cg.lease_generation=sess.character_lease_generation AND sess.session_state IN(1,2)
             AND sess.character_id=cg.character_id AND sess.runtime_scope_kind=1 AND sess.runtime_scope_world_id=i.world_id

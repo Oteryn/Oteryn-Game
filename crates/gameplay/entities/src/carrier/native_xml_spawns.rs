@@ -82,7 +82,9 @@ impl ChannelRuntimeV1 {
                 timing.respawn_delay_micros =
                     oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
                         timing.respawn_delay_micros,
-                        oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
+                        self.seasonal_spawn_rate(
+                            oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
+                        ),
                     );
                 let due = schedule
                     .creature_gone(point, timing, activated_at_micros)

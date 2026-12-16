@@ -29,6 +29,14 @@ fn tile(position: Position) -> TilePos {
     }
 }
 
+pub(super) fn rule_at(to: WorldTilePosition) -> Option<&'static ground_add::GroundAdd> {
+    ground_add::at(Position {
+        x: to.x.try_into().ok()?,
+        y: to.y.try_into().ok()?,
+        floor: to.floor.try_into().ok()?,
+    })
+}
+
 pub(super) async fn commit(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
@@ -38,11 +46,7 @@ pub(super) async fn commit(
     request: &LoopMoveRequest,
     to: WorldTilePosition,
 ) -> Option<Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>> {
-    let rule = ground_add::at(Position {
-        x: to.x.try_into().ok()?,
-        y: to.y.try_into().ok()?,
-        floor: to.floor.try_into().ok()?,
-    })?;
+    let rule = rule_at(to)?;
     let map = admission.bundle_map()?;
     let key = view::placement_key(tile(rule.anchor), rule.ordinal)?;
     let base = map
@@ -111,6 +115,47 @@ pub(super) async fn commit(
         }
     }
 
+    let mut runtime = admission.runtime.lock().await;
+    let mut states = admission.states.spell_states.lock().await;
+    let closed = crate::map::floor::BundleDoors(&map.facts);
+    let prepared = recipient.as_ref().and_then(|(occupant, _, _)| {
+        let Recipient { actor, session, at } = *occupant;
+        if runtime.current_top_actor_on_cell(local(rule.recipient)) != Ok(Some(actor))
+            || states.is_dead(actor)
+            || !states.spell_idle(&runtime, actor, session)
+            || !admission.states.player_trades.physical(session, None)
+        {
+            return None;
+        }
+        let blocked =
+            super::super::pvp_live::pz_blocked(&states, actor, session, admission.owner_now());
+        let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
+            &runtime,
+            &admission.movement_cells,
+            actor,
+            session,
+            at,
+            local(rule.destination),
+            blocked,
+            &closed,
+        ) else {
+            return None;
+        };
+        let mut saved = admission.placed_record(&runtime, local(rule.destination));
+        if let Some(player) = states.get(&runtime, actor, session) {
+            saved.record.vitals = player.saved_vitals().and_then(|(health, mana)| {
+                crate::durability::character_last_position::LastVitals::new(health, mana)
+            });
+            saved.record.rest = Some(player.bed_rest_snapshot(admission.owner_now().get()));
+        }
+        Some((proof, saved))
+    });
+    let staged = prepared.and_then(|(proof, saved)| {
+        runtime
+            .stage_source_step(proof)
+            .ok()
+            .map(|step| (step, saved))
+    });
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     let result = admission
@@ -127,6 +172,7 @@ pub(super) async fn commit(
                 anchor: rule.anchor,
                 placement,
                 reset_epoch: admission.reset_epoch.try_into().ok()?,
+                arrival: staged.as_ref().map(|(_, saved)| *saved),
                 recipient_unavailable,
                 recipient: recipient
                     .as_ref()
@@ -139,62 +185,30 @@ pub(super) async fn commit(
     {
         slot.observe_ground_add();
     }
+    let arrival = staged.and_then(|(step, _)| {
+        matches!(&result, Ok(Ok(receipt)) if receipt.deliver).then(|| step.publish())
+    });
     match result {
         Ok(Ok(receipt)) => {
-            if receipt.deliver
-                && let Some((occupant, _, _)) = recipient
+            if let Some(arrival) = arrival
+                && let Some((Recipient { actor, session, at }, _, _)) = recipient
             {
-                publish(admission, map, rule, occupant).await;
+                map.facts
+                    .emit_movement_effect(tile(rule.destination), rule.arrival_effect);
+                states.stage_special_movement_step(
+                    &runtime,
+                    map,
+                    actor,
+                    session,
+                    admission.owner_now().get(),
+                    Some(at.position()),
+                    arrival.position(),
+                    None,
+                );
             }
             Some(Ok(Ok(receipt.moved)))
         }
         Ok(Err(refusal)) => Some(Ok(Err(refusal))),
         Err(error) => Some(Err(error)),
-    }
-}
-
-async fn publish(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    map: &crate::map::boot::BundleMap,
-    rule: &ground_add::GroundAdd,
-    Recipient { actor, session, at }: Recipient,
-) {
-    let mut runtime = admission.runtime.lock().await;
-    let mut states = admission.states.spell_states.lock().await;
-    if runtime.current_top_actor_on_cell(local(rule.recipient)) != Ok(Some(actor))
-        || states.is_dead(actor)
-        || !states.spell_idle(&runtime, actor, session)
-        || !admission.states.player_trades.physical(session, None)
-    {
-        return;
-    }
-    let closed = crate::map::floor::BundleDoors(&map.facts);
-    let blocked =
-        super::super::pvp_live::pz_blocked(&states, actor, session, admission.owner_now());
-    let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
-        &runtime,
-        &admission.movement_cells,
-        actor,
-        session,
-        at,
-        local(rule.destination),
-        blocked,
-        &closed,
-    ) else {
-        return;
-    };
-    if let Ok(arrival) = runtime.commit_source_step(proof) {
-        map.facts
-            .emit_movement_effect(tile(rule.destination), rule.arrival_effect);
-        states.stage_special_movement_step(
-            &runtime,
-            map,
-            actor,
-            session,
-            admission.owner_now().get(),
-            Some(at.position()),
-            arrival.position(),
-            None,
-        );
     }
 }

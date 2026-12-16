@@ -17,6 +17,7 @@ from build_spell_item_identities import BINDINGS, binding_index, bind_profiles
 from event_item_identity import SOURCES as IDENTITY_SOURCES
 from event_item_identity import source_evidence
 sys.path.insert(0, str(ROOT / 'tools/content-schema/world-authoring'))
+from build_spider_nest import project_layers, recipe
 from build_world_change_layers import BLOBS as WORLD_LAYER_BLOBS
 from build_world_change_layers import PREFIX as WORLD_LAYER_PREFIX
 from build_world_change_layers import REVISION as WORLD_LAYER_REVISION
@@ -63,16 +64,31 @@ def client_weight(item_id, donor, primary):
 def world_layers(root):
     document = json.loads((root / WORLD_LAYERS).read_bytes())
     layers = document.get('layers', [])
-    # Donor layers stay pinned to their blobs and are the only event-item map source;
-    # authored layers carry no donor source.
-    donor = [layer for layer in layers if 'source' in layer or 'blob' in layer]
-    authored = [layer for layer in layers if 'source' not in layer and 'blob' not in layer]
+    donor = [layer for layer in layers if layer['key'] in WORLD_LAYER_BLOBS]
+    # River Runs Deep is extracted from the pinned base map, whose items are already counted.
+    river = [layer for layer in layers if layer['key'].startswith('river_runs_deep/')]
+    if any(layer['source'] != 'data-global/world/world.otbm' for layer in river):
+        raise ValueError('EVENT_WORLD_RIVER_LAYER_SOURCE')
+    # Down the Drain reset variants are generated from their committed source witness.
+    drain = [layer for layer in layers if layer['key'].startswith('down_the_drain/')]
+    if any(layer['source'] != 'content/encounters/world-changes/down-the-drain-source.json'
+           for layer in drain):
+        raise ValueError('EVENT_WORLD_DRAIN_LAYER_SOURCE')
+    # Spirit Grounds passage layers are authored and carry no donor source.
+    spirit = [layer for layer in layers if layer['key'].startswith('spirit_grounds/')]
+    if any('source' in layer or 'blob' in layer for layer in spirit):
+        raise ValueError('EVENT_WORLD_SPIRIT_LAYER_SOURCE')
+    authored = [layer for layer in layers
+                if layer['key'] not in WORLD_LAYER_BLOBS and layer not in river
+                and layer not in drain and layer not in spirit]
+    encounter = recipe(root)
+    if document.get('encounters') != [encounter] or authored != project_layers(encounter):
+        raise ValueError('EVENT_WORLD_ENCOUNTER_LAYER_DRIFT')
     if (document.get('schema') != 'OTERYN_WORLD_CHANGE_LAYERS/v1'
             or document.get('source_revision') != WORLD_LAYER_REVISION
             or len(donor) != len(WORLD_LAYER_BLOBS)
             or {layer['key'] for layer in donor} != WORLD_LAYER_BLOBS.keys()
             or len({layer['key'] for layer in layers}) != len(layers)
-            or any(layer['key'] in WORLD_LAYER_BLOBS for layer in authored)
             or any(layer.get('source') != WORLD_LAYER_PREFIX + layer['key'] + '.otbm'
                    or layer.get('blob') != WORLD_LAYER_BLOBS[layer['key']] for layer in donor)):
         raise ValueError('EVENT_WORLD_LAYER_SOURCE_DRIFT')
@@ -82,6 +98,24 @@ def world_layers(root):
                 if len(entry) != 3 or type(entry[0]) is not int or not 0 < entry[0] <= 65535:
                     raise ValueError('EVENT_WORLD_LAYER_ITEM_ID')
     return donor
+
+
+def world_donor_bytes(root):
+    # Only the Crystal donor layers are pinned; the generated reset, river and spider
+    # nest layers and the spawn gates are rendered out in the donor builder's format.
+    document = json.loads((root / WORLD_LAYERS).read_bytes())
+    donor = [layer for layer in document['layers'] if layer['key'] in WORLD_LAYER_BLOBS]
+    lines = ['{', '  "schema": ' + json.dumps(document['schema']) + ',',
+             '  "source_revision": ' + json.dumps(document['source_revision']) + ',',
+             '  "layers": [']
+    for index, layer in enumerate(donor):
+        lines.append('    {' + ', '.join(json.dumps(key) + ': ' + json.dumps(layer[key])
+                                         for key in ('key', 'source', 'blob')) + ', "tiles": [')
+        lines.extend('      ' + json.dumps(tile, separators=(',', ':'))
+                     + (',' if i + 1 < len(layer['tiles']) else '')
+                     for i, tile in enumerate(layer['tiles']))
+        lines.append('    ]}' + (',' if index + 1 < len(donor) else ''))
+    return '\n'.join([*lines, '  ]', '}', '']).encode()
 
 
 def world_layer_item_ids(root):
@@ -267,7 +301,7 @@ def capture(canary, crystal):
                        + [{'path': 'crystal-201189f/' + WORLD_DOOR_SOURCE,
                            'sha256': hashlib.sha256(door_raw).hexdigest()}] + loader_sources + layer_sources,
             'client_weight_override': CLIENT_WEIGHT_OVERRIDE,
-            'world_layers_sha256': hashlib.sha256((ROOT / WORLD_LAYERS).read_bytes()).hexdigest(),
+            'world_layers_sha256': hashlib.sha256(world_donor_bytes(ROOT)).hexdigest(),
             'event_actions_sha256': hashlib.sha256((ROOT / ACTIONS).read_bytes()).hexdigest(),
             'novelty_actions_sha256': hashlib.sha256((ROOT / NOVELTY).read_bytes()).hexdigest(),
             'world_layer_item_ids': sorted(layer_donors),
@@ -323,7 +357,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
             or overlay['world_layer_item_ids'] != sorted(world_layer_item_ids(root))
             or [(row['locked'], row['closed'], row['open']) for row in overlay['world_door_families']]
                 != world_door_families(root)
-            or overlay['world_layers_sha256'] != hashlib.sha256((root / WORLD_LAYERS).read_bytes()).hexdigest()
+            or overlay['world_layers_sha256'] != hashlib.sha256(world_donor_bytes(root)).hexdigest()
             or overlay['event_actions_sha256'] != hashlib.sha256((root / ACTIONS).read_bytes()).hexdigest()
             or overlay['novelty_actions_sha256'] != hashlib.sha256((root / NOVELTY).read_bytes()).hexdigest()
             or overlay['canonical_identity_unavailable_evidence'] != []

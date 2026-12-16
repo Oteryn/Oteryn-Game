@@ -70,7 +70,7 @@ fn srx3_claustrophobic_actual_world_step_starts_source_raid_postgres() -> TestRe
                 .bind(owner.world_id.as_bytes().as_slice()).bind(owner.channel_id.as_bytes().as_slice())
                 .bind(scene.pin.server_artifact_digest().as_slice()).bind(scene.pin.client_artifact_digest().as_slice())
                 .bind(scene.pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;
-            sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'published-world-fixture',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
+            sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'published-world-fixture',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM'))")
                 .bind(owner.world_id.as_bytes().as_slice()).bind(bundle_digest.as_slice())
                 .bind(scene.pin.server_artifact_digest().as_slice()).bind(scene.pin.client_artifact_digest().as_slice())
                 .bind(scene.pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;

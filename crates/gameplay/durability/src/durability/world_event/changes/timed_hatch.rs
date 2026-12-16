@@ -23,13 +23,13 @@ async fn season(
         "SELECT dates.*, a.reset_epoch::text AS epoch
          FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch)
          CROSS JOIN LATERAL (
-            SELECT extract(year FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::int AS ey,
-                   extract(month FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::int AS em,
-                   extract(day FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::int AS ed,
+            SELECT extract(year FROM game_server_save_event_day(e.activated_at, e.legacy_six_am))::int AS ey,
+                   extract(month FROM game_server_save_event_day(e.activated_at, e.legacy_six_am))::int AS em,
+                   extract(day FROM game_server_save_event_day(e.activated_at, e.legacy_six_am))::int AS ed,
                    extract(year FROM local.save_day)::int AS ny,
                    extract(month FROM local.save_day)::int AS nm,
                    extract(day FROM local.save_day)::int AS nd
-            FROM (SELECT (to_timestamp($3::double precision / 1000.0) AT TIME ZONE 'Europe/Berlin') - interval '6 hours' AS save_day) local
+            FROM (SELECT game_server_save_day(to_timestamp($3::double precision / 1000.0)) AS save_day) local
          ) dates
          WHERE a.world_id=encode($1,'hex')::uuid
            AND ($2::text IS NULL OR a.reset_epoch=$2::text::numeric)

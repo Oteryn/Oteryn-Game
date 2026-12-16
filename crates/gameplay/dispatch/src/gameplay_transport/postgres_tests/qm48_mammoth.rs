@@ -43,3 +43,8 @@ fn barbarian_test_fills_horn_and_hugs_only_the_stunned_source_bear() -> TestResu
         super::quest_world_callbacks_fixtures::scenario("barbarian-test/stun-bear", BEAR, false)
     })
 }
+
+#[test]
+fn svens_three_native_trials_earn_honorary_barbarian_once() -> TestResult {
+    super::classic_quest_native_fixtures::run("barbarian-test")
+}

@@ -78,9 +78,13 @@ impl PlayLink {
         }
         if let Some(query) = oteryn_client_ui::quest_log::tracker_query(&mut mailbox.quest, now) {
             let busy = mailbox.quest.request_busy;
+            let refusal = mailbox.quest.state.refusal;
             if Self::enqueue_quest_request(&self.commands, &mut mailbox, &query, now) {
                 mailbox.quest_automatic_pending = true;
                 mailbox.quest.request_busy = busy;
+                if query == QuestLogQuery::ListOnly {
+                    mailbox.quest.state.refusal = refusal;
+                }
             } else {
                 mailbox.quest.tracker.command_failed();
             }

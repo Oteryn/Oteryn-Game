@@ -82,26 +82,46 @@ pub(super) async fn prepare_channel(
         None if reset_epoch == 0 => bootstrap_world_changes(),
         None => return Err(BootError::Readiness("current world-change epoch")),
     };
+    let mut seasonal_rewards = oteryn_gameplay_world_change::rules::SeasonalRewards::default();
     if reset_epoch != 0 {
         root.world_change_calendar(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change calendar"))?;
-        let occurrence = root
-            .world_change_snapshot(material.world, reset_epoch)
+        let (occurrence, rewards) = root
+            .world_change_projection(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change snapshot"))?;
+        daily.recipes = occurrence.recipes;
+        seasonal_rewards = rewards;
         daily.lumberjack = occurrence.lumberjack;
         daily.fury_gates = occurrence.fury_gates;
         daily.grimvale_full_moon = occurrence.grimvale_full_moon;
         daily.their_masters_voice = occurrence.their_masters_voice;
     }
+    // W05d: only the reset owner's immutable annual decision activates actors.
+    // A later process restart cannot move the holiday or substitute a new clock.
+    let mut seasonal = root
+        .active_world_seasonal_events(material.world, reset_epoch)
+        .await
+        .map_err(|_| BootError::Readiness("seasonal calendar binding"))?;
+    seasonal.extend(
+        root.active_world_seasonal_occurrences(material.world, reset_epoch)
+            .await
+            .map_err(|_| BootError::Readiness("seasonal occurrences"))?
+            .into_iter()
+            .map(|event| event.key),
+    );
+    event(&format!(
+        "event=seasonal_calendar reset_epoch={reset_epoch} active={seasonal:?}"
+    ));
     boot_report::start(Step::Maps);
     let bundle = bundle
         .map(|checked| {
-            let checked = daily_world_changes::bind_layers(checked, &daily)
+            let checked = daily_world_changes::bind_layers(checked, &daily, &seasonal)
                 .map_err(BootError::WorldBundle)?;
-            let checked = daily_world_changes::prepare_map(checked, material.world, &daily)
-                .map_err(BootError::WorldBundle)?;
+            let checked =
+                daily_world_changes::prepare_content_map(checked, material.world, &daily, gameplay)
+                    .map_err(BootError::WorldBundle)?;
             boot_bundle_world(checked, material.world, material.channel, gameplay)
         })
         .transpose()?;
@@ -371,6 +391,10 @@ pub(super) async fn prepare_channel(
             .configure_boss_spawns(spawns)
             .map_err(|_| BootError::Readiness("boss spawn configuration"))?;
     }
+    channel_runtime.install_seasonal_rewards(
+        seasonal_rewards.respawn_multiplier,
+        seasonal_rewards.regeneration_multiplier,
+    );
     // NPC-LOAD-1: the bundle's NPC actors take their cells at Channel start, before any creature.
     boot_report::start(Step::Npcs);
     let placed_npcs = bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
@@ -383,15 +407,13 @@ pub(super) async fn prepare_channel(
             .install_world_change_cycles(daily.reset_epoch, cycles)
             .map_err(|_| BootError::Readiness("world change counter projection"))?;
     }
-    // W05d: only the reset owner's immutable annual decision activates actors.
-    // A later process restart cannot move the holiday or substitute a new clock.
-    let seasonal = root
-        .active_world_seasonal_events(material.world, reset_epoch)
-        .await
-        .map_err(|_| BootError::Readiness("seasonal calendar binding"))?;
-    event(&format!(
-        "event=seasonal_calendar reset_epoch={reset_epoch} active={seasonal:?}"
-    ));
+    if let Some(rule) = oteryn_gameplay_world_change::owner::contribution_rule("swamp_fever")
+        && rule.suppresses_loot(daily.swamp_fever)
+    {
+        channel_runtime
+            .install_world_loot_exclusion(&rule.drop_creature, &rule.item)
+            .map_err(|_| BootError::Readiness("world change loot projection"))?;
+    }
     // W05b: the server save's daily world changes, rolled once per reset epoch.
     let daily_npcs =
         daily_world_changes::apply(&mut channel_runtime, npc_boot, &daily, bundle.as_ref());
@@ -402,6 +424,15 @@ pub(super) async fn prepare_channel(
             &daily,
         )
         .map_err(|_| BootError::Readiness("world change map projection"))?;
+    }
+    if let Some(world) = &bundle
+        && let Some(now) = crate::world_clock::now_utc_ms()
+    {
+        crate::world_clock::WorldClockSource::new(
+            crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
+        )
+        .project_light_period(world.base(), world.facts(), now)
+        .map_err(|_| BootError::Readiness("light-period map projection"))?;
     }
     let daily_items = daily_world_changes::apply_items(bundle.as_ref(), &daily);
     event(&format!(
@@ -530,7 +561,9 @@ pub(super) async fn prepare_channel(
 // Epoch zero has no committed day. Never manufacture a local activation roll here.
 pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
+        recipes: Default::default(),
         reset_epoch: 0,
+        encounters: 0,
         nomads: None,
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",
@@ -541,11 +574,17 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         oriental_trader: None,
         grimvale_full_moon: false,
         flower_month: false,
+        down_the_drain: None,
         seasonal_hatch_date: None,
         stampede: false,
+        noodles_anchor: None,
+        dog_lady: false,
+        noodles_state: None,
         lake_state: Default::default(),
         fire_from_the_earth: false,
+        river_flowing: None,
         world_counters: false,
+        swamp_fever: None,
         lumberjack: false,
         thornfire_stage: 0,
         poacher_caves: false,
@@ -612,6 +651,7 @@ mod worldchg_bootstrap_tests {
             "oriental_trader",
             "grimvale",
             "stampede",
+            "down_the_drain",
         ] {
             assert!(!oteryn_gameplay_world_change::owner::is_active(&day, key));
         }

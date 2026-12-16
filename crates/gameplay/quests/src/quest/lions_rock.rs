@@ -6,6 +6,12 @@ use super::{QuestRefusal, QuestStateCatalogue, QuestTrack};
 
 pub const QUEST: &str = "oteryn:quest.tibia_tales";
 pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u10_70/lions_rock/questline";
+pub(super) const FOUNTAIN_CLOCK: &str =
+    "oteryn:quest-progress/quest/u10_70/lions_rock/fountain_last_use";
+pub(super) const FOUNTAIN_TRANSITIONS: [&str; 2] = [
+    "oteryn:quest-callback/lions-rock/fountain",
+    "oteryn:quest-callback/lions-rock/ritual",
+];
 pub const FLAGS: [&str; 3] = [
     "oteryn:quest-progress/quest/u10_70/lions_rock/outer_sanctum/lions_strength",
     "oteryn:quest-progress/quest/u10_70/lions_rock/outer_sanctum/lions_beauty",

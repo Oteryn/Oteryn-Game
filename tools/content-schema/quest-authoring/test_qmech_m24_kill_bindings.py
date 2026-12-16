@@ -45,7 +45,7 @@ class M24BindingsTest(unittest.TestCase):
         transitions = {t['key']: t for q in committed['quests'] for t in q['transitions']}
         for rule in rules:
             self.assertEqual('oteryn:creature.herald_of_fire', rule['creature'])
-            self.assertTrue(rule['top_damage_only'])
+            self.assertTrue(rule['top_damage_party'])
             self.assertFalse(rule['define_transition'])
             self.assertEqual(2, len(rule['effects']))
             self.assertEqual(2, len(rule['sources']))
