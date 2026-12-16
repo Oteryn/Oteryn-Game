@@ -1,5 +1,7 @@
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
-use oteryn_client_ui::task_board::{TaskBoardPanel, TaskBoardStatus, apply_full_result, full_request, FullIntent};
+use oteryn_client_ui::task_board::{
+    FullIntent, TaskBoardPanel, TaskBoardStatus, apply_full_result, full_request,
+};
 
 // Command-result payloads recorded from consecutive BuyTalisman and damage
 // UpgradeTalisman successes in the PostgreSQL dispatch scenario. Keeping the
@@ -58,21 +60,14 @@ const UPGRADE: &[u8] = &[
 ];
 
 #[test]
-fn historical_snapshot_and_upgrade_replies_refresh_points_and_all_talisman_paths() -> Result<(), &'static str>
-{
+fn historical_snapshot_and_upgrade_replies_refresh_points_and_all_talisman_paths()
+-> Result<(), &'static str> {
     let mut panel = TaskBoardPanel {
         selected: true,
         ..TaskBoardPanel::default()
     };
     for (command_id, intent, action, payload, bounty_points, damage) in [
-        (
-            1,
-            FullIntent::Refresh,
-            4,
-            PURCHASE,
-            10_000,
-            (14, 950, 173),
-        ),
+        (1, FullIntent::Refresh, 4, PURCHASE, 10_000, (14, 950, 173)),
         (
             2,
             FullIntent::UpgradeTalisman(0),

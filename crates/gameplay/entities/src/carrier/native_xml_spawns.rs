@@ -83,7 +83,8 @@ impl ChannelRuntimeV1 {
                     oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
                         timing.respawn_delay_micros,
                         self.seasonal_spawn_rate(
-                            oteryn_gameplay_foundation::scheduled_events::current_rates().home_spawn_rate(),
+                            oteryn_gameplay_foundation::scheduled_events::current_rates()
+                                .home_spawn_rate(),
                         ),
                     );
                 let due = schedule

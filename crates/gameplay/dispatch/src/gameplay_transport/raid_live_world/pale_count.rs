@@ -66,6 +66,18 @@ impl CellBlocker for PaleCountBlocker<'_> {
             })
     }
 
+    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
+        self.inner.admits_door_entry(requirement)
+    }
+
+    fn admits_blocked_native_transition(&self, cell: LogicalCell) -> bool {
+        self.inner.admits_blocked_native_transition(cell)
+    }
+
+    fn owns_native_transition(&self, cell: LogicalCell) -> bool {
+        self.inner.owns_native_transition(cell)
+    }
+
     fn suppresses_native_teleport(&self, cell: LogicalCell) -> bool {
         self.inner.suppresses_native_teleport(cell)
     }
@@ -118,7 +130,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         lair: PaleCountLair,
         identity: RaidStepIdentity,
     ) -> Result<(), ()> {
-        let _permit = self.spell_lane_permit().await.ok_or(())?;
+        let _permit = self.spell_lane_permit().await.map_err(|_| ())?;
         let map = self.bundle_map().ok_or(())?;
         let mut runtime = self.runtime.lock().await;
         if runtime.binding().scope_generation() != identity.generation

@@ -1405,7 +1405,12 @@ fn talisman_upgrade_and_active_gate_are_bounty_specific() -> Result<(), TaskBoar
     let mut data = TaskBoardData::default();
     let mut balances = TaskBoardBalances::default();
     assert_eq!(
-        apply(&mut data, &mut balances, TaskBoardAction::RetiredTalismanPurchase, &ctx),
+        apply(
+            &mut data,
+            &mut balances,
+            TaskBoardAction::RetiredTalismanPurchase,
+            &ctx
+        ),
         Err(TaskBoardRefusal::RetiredAction)
     );
     assert_eq!(
