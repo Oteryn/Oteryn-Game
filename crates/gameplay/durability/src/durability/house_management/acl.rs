@@ -65,6 +65,27 @@ pub(super) async fn next_revision(
     if expected != revision {
         return Err(HouseManagementError::Conflict);
     }
+    let ordered = matches!(
+        request.action,
+        HouseManagementAction::ReplaceAcl { ordered: true, .. }
+            | HouseManagementAction::ReplaceGuildAcl { ordered: true, .. }
+    );
+    if !ordered {
+        let key = list.key().ok_or(HouseManagementError::Rejected)?;
+        // The caller holds the property lock through the ACL write.
+        let stored_ordered: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_house_acl_guild_ranks
+             WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key=$3 AND ordered_rules)",
+        )
+        .bind(request.house.world_id().as_bytes().as_slice())
+        .bind(request.house.house_key())
+        .bind(key)
+        .fetch_one(&mut **tx)
+        .await?;
+        if stored_ordered {
+            return Err(HouseManagementError::Conflict);
+        }
+    }
     revision
         .checked_add(1)
         .ok_or(HouseManagementError::Conflict)

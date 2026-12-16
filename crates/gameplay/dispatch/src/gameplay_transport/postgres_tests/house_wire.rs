@@ -889,6 +889,30 @@ async fn verify_guild_acl(
         assert!(rules.ordered);
         assert_eq!(rules.lines,lines);
     }
+    let legacy = guild_snapshot(owner, admitted, wire::HouseAclSelector::Subowner).await?;
+    assert_eq!(legacy.guild_selectors, Some(vec![]));
+    let query = wire::encode_house_acl_rules_query(
+        id(42),
+        "oteryn:content.area.city.liberty_bay",
+        &wire::HouseAclRead {
+            house: HOUSE.into(),
+            selector: wire::HouseAclSelector::Subowner,
+        },
+    )
+    .map_err(debug)?;
+    let before = send(owner, admitted, 57, &query).await?;
+    let legacy_save =
+        wire::encode_house_guild_acl(id(42), HOUSE, true, legacy.revision, &["@House Guild"])
+            .map_err(debug)?;
+    assert_eq!(
+        send(owner, admitted, 6252, &legacy_save).await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Conflict, 0)
+        )
+    );
+    assert_eq!(send(owner, admitted, 57, &query).await?, before);
+    assert_eq!(guild_house_role(h, actor).await?.as_deref(), Some("SUBOWNER"));
     eprintln!("HOUSE_GUILD_ACL_SNAPSHOT_POSTGRES_EXECUTED");
     Ok(())
 }
