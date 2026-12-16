@@ -104,6 +104,7 @@ fn scenario_case(
     let classic_native = name.strip_prefix("classic-native-");
     let barbarian = classic_native == Some("barbarian-test");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
+    let venore_journey = name == "authored-venore" && variant == "full-journey";
     let tinder_ice = name == "tinder-box/ice-3-20358-crack";
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
         Some(case) => ("questpc7-grave", Some(case)),
@@ -336,7 +337,8 @@ fn scenario_case(
     use super::super::lantern_standard_fixtures as lantern;
     let lantern_standard = name == lantern::NAME;
     let spike_pad = name.starts_with("spike/transform-");
-    let native_crop = lantern_standard
+    let native_crop = venore_journey
+        || lantern_standard
         || make_believe
         || spike_pad
         || courtyard_sightline
@@ -2862,6 +2864,26 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+        let journey_journal = if venore_journey {
+            let quest = oteryn_gameplay_quests::quest::venore_predecessor::QUEST;
+            let journal =
+                oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+            let index = journal
+                .content
+                .active()
+                .quests()
+                .iter()
+                .position(|entry| entry.key == quest && entry.shown_in_quest_log)
+                .ok_or_else(|| format!("no production quest log entry for {quest}"))?;
+            owner.quest_log_content = Some(
+                crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
+                    .ok_or("journey journal line bounds")?,
+            );
+            Some(u32::try_from(index)?)
+        } else {
+            None
+        };
+
         if barbarian
             || courtyard_sightline
             || name.starts_with("threatened-dreams-npc")
@@ -5242,7 +5264,20 @@ fn scenario_case(
             super::super::questpc8_winterlight_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
         } else if name == "authored-venore" {
-            super::super::questpc8_venore_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            if let Some(index) = journey_journal {
+                pin_scenario_future!(
+                    super::super::venore_daily_tasks_quest_journey_fixtures::exercise(
+                        &mut owner,
+                        &mut admitted,
+                        &h,
+                        index,
+                    )
+                )
+                .await?;
+            } else {
+                super::super::questpc8_venore_fixtures::exercise(&mut owner, &mut admitted, &h)
+                    .await?;
+            }
         } else if name == "authored-venore-supplies" {
             super::super::questpc8_venore_supplies_fixtures::exercise_supplies(
                 &mut owner,

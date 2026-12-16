@@ -24,6 +24,11 @@ use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarget;
 
 const ENVIRONMENT_ENERGY_FIELD: &str = "oteryn:item.tibia.i2126";
+const ATRAD_FIRE: MovementLocalPosition = MovementLocalPosition {
+    x: 32075,
+    y: 32532,
+    floor: 9,
+};
 
 fn environment_contact(
     source: &crate::content::native_gameplay::NativeGameplayState,
@@ -73,9 +78,15 @@ pub(in crate::gameplay_transport) fn bundle_environment_contact(
     if map.zone_flags(pos)?.1 {
         return None;
     }
+    // Atrad's hideout uses the permanent fire from the native base map.
+    let (field, external_id) = if destination == ATRAD_FIRE {
+        ("oteryn:item.tibia.i2123", "2123")
+    } else {
+        (ENVIRONMENT_ENERGY_FIELD, "2126")
+    };
     let index = source.item_index()?;
-    let revision = index.revision(ENVIRONMENT_ENERGY_FIELD)?;
-    let definition_ref = index.definition_ref("Item", ENVIRONMENT_ENERGY_FIELD, revision)?;
+    let revision = index.revision(field)?;
+    let definition_ref = index.definition_ref("Item", field, revision)?;
     let tile = compose_tile(&map.overlay, &map.facts, pos).ok()??;
     let placement = tile.entries.iter().find_map(|entry| match entry.source {
         EntrySource::Base {
@@ -85,11 +96,11 @@ pub(in crate::gameplay_transport) fn bundle_environment_contact(
         } if entry.facts.definition == MapDefinition::Item(definition_ref) => Some(placement_key),
         _ => None,
     })?;
-    let policy = source.item_policy(ENVIRONMENT_ENERGY_FIELD, revision)?;
+    let policy = source.item_policy(field, revision)?;
     environment_contact(
         source,
         policy.record().attributes.field_condition.as_ref()?,
-        "2126",
+        external_id,
         &format!("bundle:{placement}"),
     )
 }
@@ -384,7 +395,7 @@ impl StepIngressRead<'_, '_> {
                 }
             }
         }
-        if first_magic_field {
+        if first_magic_field || (player_contact.is_none() && self.destination == ATRAD_FIRE) {
             non_player_contact = bundle_environment_contact(
                 room.movement_cells(),
                 runtime,

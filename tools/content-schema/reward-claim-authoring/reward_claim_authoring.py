@@ -570,7 +570,11 @@ def committed_errors() -> list[str]:
     import engclaim_native
     import nrwicked_native
     native = [r for r in records if r['definition'].get('definition_profile') == 'native_authored_v1']
-    errors = [] if native == engclaim_native.records()[0] + nrwicked_native.records()[0] else ['native authored allocation drift']
+    engclaim_records, engclaim_rules = engclaim_native.records()
+    bind_magic_sword_to_mintwallin(engclaim_records, engclaim_rules)
+    errors = [] if native == engclaim_records + nrwicked_native.records()[0] else ['native authored allocation drift']
+    if load_json(ROOT / engclaim_native.CALLBACKS) != engclaim_rules:
+        errors.append("native M34 callback allocation drift")
     errors += validate(plain, items, index["source_checks"], source_claims)
     errors += validate_variants(variants, ROOT, items, stack_problem)
     if index.get('variant_source_checks') != legacy_uid_checks(records) + stack_normalization_checks():
@@ -583,6 +587,44 @@ def committed_errors() -> list[str]:
             f"index record_count {index['record_count']} != {len(records)} records"
         )
     return errors
+
+
+def bind_magic_sword_to_mintwallin(claims: list[dict], rules: dict) -> None:
+    """Bind the M34 rewards to the later authored encounter's retained cache bank."""
+    import engclaim_native as native
+
+    quest = "oteryn:quest.authored.magic_sword_quest"
+    chosen = "oteryn:quest-progress/chosen/magic_sword"
+    for suffix, x, prior in (("north", 32577, 2), ("south", 32578, 3)):
+        key = f"oteryn:reward-claim.authored.magic_sword.{suffix}"
+        definition = next(
+            row["definition"]
+            for row in claims
+            if row["definition"]["identity"]["key"] == key
+        )
+        definition["placements"][0]["source_binding"]["project_position"] = {
+            "x": x, "y": 32193, "z": 15,
+        }
+        terms = {k: definition[k] for k in ("identity", "claim", "placements")}
+        callback = next(c for c in rules["callbacks"] if c["world_claim"]["key"] == key)
+        callback["world_claim"]["authority_sha256"] = hashlib.sha256(
+            native.canonical(terms).rstrip(b"\n")
+        ).hexdigest()
+        # Preserve the previous cache stage fence so old payouts cannot recur.
+        callback["storage"].append({
+            "track": f"{chosen}/stage", "minimum": prior, "maximum": prior, "set": prior + 1,
+        })
+        callback["requires"] = [
+            {"track": f"{chosen}/upper", "minimum": 2, "maximum": 2},
+            {"track": f"{chosen}/lower", "minimum": 4, "maximum": 4},
+        ]
+    after_north = next(
+        i for i, row in enumerate(rules["tracks"]) if row["key"] == native.track("magic_sword", 5)
+    ) + 1
+    rules["tracks"].insert(after_north, {
+        "key": f"{chosen}/lower", "quest": quest, "initial": -1,
+        "min": -1, "max": 4, "sources": [native.SOURCE],
+    })
 
 
 def generate() -> dict[str, str]:
@@ -610,7 +652,14 @@ def generate() -> dict[str, str]:
     outputs[INDEX_PATH] = compact(family_index)
     import engclaim_native
     import nrwicked_native
-    records += engclaim_native.extend_outputs(outputs, compact)
+    engclaim_records = engclaim_native.extend_outputs(outputs, compact)
+    engclaim_rules = json.loads(outputs[engclaim_native.CALLBACKS])
+    bind_magic_sword_to_mintwallin(engclaim_records, engclaim_rules)
+    engclaim_shard = json.loads(outputs[engclaim_native.SHARD])
+    engclaim_shard["records"] = engclaim_records
+    outputs[engclaim_native.SHARD] = compact(engclaim_shard)
+    outputs[engclaim_native.CALLBACKS] = engclaim_native.canonical(engclaim_rules).decode()
+    records += engclaim_records
     records += nrwicked_native.extend_outputs(outputs, compact)
     names = ("project", "manifest", "content.lock")
     docs = [load_json(ROOT / f"content/{name}.json") for name in names]
