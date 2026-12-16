@@ -795,6 +795,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         let mut states = self.states.spell_states.lock().await;
+        states
+            .encounter_phases
+            .retire_empty_cradle(&mut runtime, &states);
         self.expire_regional_visits(&mut runtime, &mut states, map);
         self.drain_shared_trials(&mut runtime, &mut states, map, self.owner_now().get());
         self.drain_encounter_recovery(&mut runtime, &mut states, map);
