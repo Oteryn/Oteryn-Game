@@ -1361,6 +1361,18 @@ w19a_rows() {
   node_boot_row_selection w19a
 }
 
+report_join_diagnostics() {
+  local log=$1
+  [[ -f "$log" ]] || return 0
+  # The canonical logger writes event before trace. Emit only closed diagnostic fields.
+  echo "--- classified join failures and phase timing"
+  grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=warn module=gameplay_transport event=join_sessions_refused( trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})? stage=(container_views|quest_log|prepare_chat|chat_revision|guild_chat|npc_conversation|npc_trade_window|expert_modes|expert_revision|combat_observe|combat_encode) holder_deadline_elapsed=(true|false)( |$)' "$log" 2>/dev/null | tail -n 8 || true
+  grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=warn module=gameplay_transport event=join_chat_refused( trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})? stage=(foreground_demand|speaker_rejected|speaker_unavailable|speaker_other|transport|speaker_missing)( cause=(root_not_ready|operation_deadline|holder_busy|actor_not_found|other))?( holder_deadline_elapsed=(true|false))?( |$)' "$log" 2>/dev/null | tail -n 8 || true
+  grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=(store_recovery|first_entry|post_entry|promotion|login_decorations|initial_analyser|initial_overlay|initial_vitals|initial_achievement_facts|initial_tracker|initial_spell_catalog) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
+  grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=familiar_(spell_access|lifecycle_snapshot|owner_locks|retained_owner_locks|owner_write|final_fence_read) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
+  grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=warn module=gameplay_transport event=familiar_finish_deadline trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} stage=(before_finish|before_write|before_final_fence|final_fence_read|retained_owner_locks|after_retained_owner_locks) retained_receipt=(true|false)( |$)' "$log" 2>/dev/null | tail -n 8 || true
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1441,6 +1453,7 @@ stage() { # name prerequisite... -- function
     if grep -q 'e2e_all scenario=.* status=FAIL' "$WORK/stage-$name.log"; then
       echo "--- session close events behind failed e2e rows"
       grep -E 'event=(serve_end|serve_command_end|command_guard_failed|join_prepare_failed|connection_[a-z_]+)( |$)' "$node_log" 2>/dev/null | tail -n 120 || true
+      report_join_diagnostics "${node_log:-}"
     fi
   else
     STATUS[$name]="FAIL(exit $rc)"
@@ -1457,12 +1470,7 @@ stage() { # name prerequisite... -- function
     grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=store_command_unresolved platform_answer=(none|awaiting_response|platform_disabled|accepted|other_platform_refusal|local_invalid_input|transport|rate_limited|no_terminal_answer) answer_persist=(none|holder_busy|root_not_ready|deadline|commit_unknown|commit_timeout|authority_rejected|binding_conflict|other) fixed_retry_window=(elapsed|remaining|not_scoped)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=store_command_unresolved /event=store_command_unresolved /' | tail -n 4 || true
     grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=store_receipt_required source=(parked_command_exit|buffered_original)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=store_receipt_required /event=store_receipt_required /' | tail -n 4 || true
     grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=target_move_tick_end cause=(operation_deadline|activity_switch_read|step_effect)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=target_move_tick_end /event=target_move_tick_end /' | tail -n 4 || true
-    grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=join_sessions_refused stage=(container_views|quest_log|prepare_chat|chat_revision|guild_chat|npc_conversation|npc_trade_window|expert_modes|expert_revision|combat_observe|combat_encode) holder_deadline_elapsed=(true|false)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=join_sessions_refused /event=join_sessions_refused /' | tail -n 4 || true
-    grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=join_chat_refused stage=(foreground_demand|speaker_rejected|speaker_unavailable|speaker_other|transport|speaker_missing)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=join_chat_refused /event=join_chat_refused /' | tail -n 4 || true
-    echo "--- admission phase timing"
-    grep -oE '^oteryn-game-server ts=[0-9]+ level=info module=gameplay_transport trace=[0-9a-f-]+ event=join_phase_timing phase=(store_recovery|first_entry|post_entry|promotion|login_decorations|initial_analyser|initial_overlay|initial_vitals|initial_achievement_facts|initial_tracker|initial_spell_catalog) elapsed_ms=[0-9]+( |$)' "$node_log" 2>/dev/null | tail -n 36 || true
-    grep -oE '^oteryn-game-server ts=[0-9]+ level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=familiar_(spell_access|lifecycle_snapshot|owner_locks|retained_owner_locks|owner_write|final_fence_read) elapsed_ms=[0-9]+( |$)' "$node_log" 2>/dev/null | tail -n 36 || true
-    grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport event=familiar_finish_deadline trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} stage=(before_finish|before_write|before_final_fence|final_fence_read|retained_owner_locks|after_retained_owner_locks) retained_receipt=(true|false)( |$)' "$node_log" 2>/dev/null | tail -n 8 || true
+    report_join_diagnostics "${node_log:-}"
     grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=resume_recovery_rejected stage=(no_runtime_loss_and_not_reconnectable|missing_epoch|not_reconnectable|missing_item_fence|platform_proof|authorize|flow_begin|current_policy|policy_revalidate|take_prepare|prepare_unexpected_outcome|prepare_rejected|commit_unexpected_outcome|commit_rejected)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=resume_recovery_rejected /event=resume_recovery_rejected /' | tail -n 4 || true
     grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=resume_recovery_path stage=(retained_capability_mismatch)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=resume_recovery_path /event=resume_recovery_path /' | tail -n 4 || true
     grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=logout_unknown stage=operation_timeout last_stage=(preflight|paid_quest_callbacks|release_attempt|release_retry_settle|release_retry_lifted|release_retire) known_lifted=(true|false)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=logout_unknown /event=logout_unknown /' | tail -n 4 || true

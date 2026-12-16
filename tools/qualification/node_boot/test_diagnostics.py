@@ -525,6 +525,7 @@ class RuntimeEvidenceTests(unittest.TestCase):
                     "pg_observability_dump",
                     "interrupted",
                     "cleanup",
+                    "report_join_diagnostics",
                     "stage",
                 ]
             )
@@ -692,6 +693,90 @@ stage seam_stages -- blocked
         self.exercise(signal.SIGINT)
 
 
+class JoinDiagnosticsTests(unittest.TestCase):
+    def test_only_closed_canonical_fields_are_emitted(self):
+        trace = "01a27f9b-67bb-78e6-b0b9-2fc47a3ca566"
+        warn = "oteryn-game-server ts=1797437225831 level=warn module=gameplay_transport"
+        info = warn.replace("level=warn", "level=info")
+        accepted = (
+            f"{warn} event=join_sessions_refused trace={trace} stage=prepare_chat holder_deadline_elapsed=true",
+            f"{warn} event=join_chat_refused trace={trace} stage=speaker_unavailable cause=root_not_ready holder_deadline_elapsed=true",
+            f"{info} event=join_phase_timing trace={trace} phase=initial_vitals elapsed_ms=98",
+            f"{info} event=join_phase_timing trace={trace} phase=familiar_owner_locks elapsed_ms=824",
+            f"{warn} event=familiar_finish_deadline trace={trace} stage=before_finish retained_receipt=false",
+        )
+        with tempfile.TemporaryDirectory() as work:
+            log = Path(work, "node.log")
+            log.write_text("\n".join(
+                [line + " detail=not-for-public-log" for line in accepted]
+                + [
+                    f"{warn} event=join_sessions_refused trace={trace} stage=unexpected holder_deadline_elapsed=true",
+                    f"{warn} event=join_sessions_refused trace=not-a-trace stage=quest_log holder_deadline_elapsed=true",
+                    f"{info} event=join_phase_timing trace={trace} phase=initial_tracker elapsed_ms=12extra",
+                    f"{warn} event=join_sessions_refused trace={trace} stage=quest_log holder_deadline_elapsed=true-extra",
+                ]
+            ) + "\n")
+            run = subprocess.run(
+                ["bash", "-c", "set -Eeuo pipefail\n" + function("report_join_diagnostics")
+                 + '\nreport_join_diagnostics "$1"\nreport_join_diagnostics "$1.missing"', "x", str(log)],
+                capture_output=True, text=True, check=True,
+            )
+        emitted = tuple(line.rstrip() for line in run.stdout.splitlines()[1:])
+        self.assertEqual(emitted, accepted)
+
+    def test_row_and_process_failures_emit_the_same_join_leaf(self):
+        definitions = "\n".join(
+            function(name) for name in (
+                "node_boot_row_selection", "w19a_rows", "report_join_diagnostics", "stage",
+            )
+        )
+        inline = "\n".join(
+            re.search(rf"(?m)^{name}\(\).*$", TEXT).group(0)
+            for name in ("stage_rows", "known_rows")
+        )
+        leaf = (
+            "oteryn-game-server ts=1797437225831 level=warn module=gameplay_transport"
+            " event=join_sessions_refused trace=01a27f9b-67bb-78e6-b0b9-2fc47a3ca566"
+            " stage=prepare_chat holder_deadline_elapsed=true"
+        )
+        script = r"""
+set -Eeuo pipefail
+WORK=$1; VARS="$WORK/vars"; GAME_SOURCE=$WORK; node_log="$WORK/node.log"
+failed_node_log="$WORK/failed-node.log"; PG_CONTAINER=unused
+NODE_BOOT_WORLD=0; NODE_BOOT_SPELLS=0
+declare -A STATUS=(); ORDER=()
+evidence() { :; }
+start_runtime_diagnostics() { :; }
+stop_runtime_diagnostics() { :; }
+pg_observability_dump() { :; }
+report_character_authority_failures() { :; }
+durability_report_lines() { cat >/dev/null; }
+psql_admin() { echo mock; }
+sleep() { :; }
+docker() { :; }
+compose() { :; }
+emit() {
+  printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=C19a.client status=FAIL'
+  return "$1"
+}
+"""
+        with tempfile.TemporaryDirectory() as work:
+            Path(work, "node.log").write_text(leaf + "\n")
+            Path(work, "vars").touch()
+            for rc, verdict in ((0, "FAIL(rows)"), (7, "FAIL(exit 7)")):
+                with self.subTest(rc=rc):
+                    run = subprocess.run(
+                        ["bash", "-c", "\n".join((
+                            script, inline, definitions, 'stage seam_stages -- emit "$2"',
+                            'printf "stage-verdict=%s\n" "${STATUS[seam_stages]}"',
+                        )), "x", work, str(rc)],
+                        capture_output=True, text=True, check=True,
+                    )
+                    self.assertIn("--- classified join failures and phase timing", run.stdout)
+                    self.assertIn(leaf, run.stdout)
+                    self.assertIn(f"stage-verdict={verdict}", run.stdout)
+
+
 class KnownFailRowsTests(unittest.TestCase):
     """A FAIL row fails its stage unless known_fail_rows.txt lists it."""
 
@@ -760,6 +845,7 @@ class KnownFailRowsTests(unittest.TestCase):
                 helpers,
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
+                function("report_join_diagnostics"),
                 function("stage"),
                 "stage seam_stages -- printf '%s\\n' \"$4\"",
                 'echo "verdict=${STATUS[seam_stages]}"',

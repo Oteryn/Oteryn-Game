@@ -691,7 +691,7 @@ class StageDumpTests(unittest.TestCase):
                 durability_report_lines() {{ cat; }}; sleep() {{ :; }}
                 start_runtime_diagnostics() {{ :; }}; stop_runtime_diagnostics() {{ :; }}
                 pg_observe() {{ echo "PG_OBSERVE $*"; }}
-                ''') + function('pg_observability_dump') + '\n' + function('stage') + f'\nstage sample -- {command}\n'
+                ''') + function('pg_observability_dump') + '\n' + function('report_join_diagnostics') + '\n' + function('stage') + f'\nstage sample -- {command}\n'
             return bash(script).stdout
 
     def test_each_stage_end_dumps_postgres_and_a_failed_stage_is_verbose(self):
@@ -991,7 +991,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             }
             ''')
         script += '\n'.join(function(name) for name in (
-            'stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'stage', 'cleanup'))
+            'stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'report_join_diagnostics', 'stage', 'cleanup'))
         script += '\ntrap cleanup EXIT\nstage seam_stages -- server\n'
         script += RUN_TEXT[RUN_TEXT.index('echo "NODE_BOOT_STAGES"'):]
 
