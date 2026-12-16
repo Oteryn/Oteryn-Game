@@ -118,6 +118,22 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Nightmare in the Tar Pits",
                 "Creatures of the Nightmare Isles",
             ]
+        } else if key == super::super::super::crystal_warlord::QUEST {
+            assert!(admitted.shown_in_quest_log);
+            assert_eq!(admitted.kind, super::super::QuestLogKind::Storyline);
+            vec![
+                "Crystal Warlord Base Outfit",
+                "Cape and Mask",
+                "Shield and Club",
+            ]
+        } else if key == "oteryn:quest.pick_quest" {
+            assert!(admitted.shown_in_quest_log);
+            assert_eq!(admitted.kind, super::super::QuestLogKind::Storyline);
+            assert_eq!(
+                admitted.missions[0].track,
+                super::super::super::pick_quest::TRACK
+            );
+            vec!["Al Dee's Pick"]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
             assert!(admitted.shown_in_quest_log);

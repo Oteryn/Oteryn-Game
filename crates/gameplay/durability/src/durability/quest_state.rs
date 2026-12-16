@@ -333,6 +333,7 @@ pub struct QuestStateCopy {
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
     pirate_repeat_reported: bool,
+    crystal_warlord_grants: [bool; 3],
     states: BTreeMap<String, QuestStateRecord>,
     obligations: Vec<QuestObligationRecord>,
     xp_obligations: Vec<QuestXpObligation>,

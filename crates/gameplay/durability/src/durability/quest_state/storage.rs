@@ -589,6 +589,21 @@ impl DurabilityRoot {
                         };
                         copy.observe_arena_journal(rank(paid)?, rank(completed)?);
                     }
+                    use oteryn_gameplay_quests::quest::crystal_warlord;
+                    let grants: Vec<String> = sqlx::query_scalar(
+                        "SELECT u.unlock_key FROM game_character_roots c
+                         JOIN game_account_appearance_unlocks u USING (account_id)
+                         JOIN game_account_appearance_unlock_receipts r
+                           USING (account_id, unlock_key, grant_occurrence_id)
+                         WHERE c.character_id = encode($1,'hex')::uuid
+                           AND u.unlock_key = ANY($2::text[]) AND r.source_kind = 'item_action'",
+                    )
+                    .bind(id)
+                    .bind(crystal_warlord::GRANTS.as_slice())
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    copy.crystal_warlord_grants =
+                        crystal_warlord::GRANTS.map(|grant| grants.iter().any(|earned| earned == grant));
                     for row in &tracks {
                         copy.tracks
                             .insert(row.try_get("track_key")?, row.try_get("value")?);
@@ -930,7 +945,11 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
     }
 
     fn track_value(&self, track: &str) -> Option<i64> {
-        use oteryn_gameplay_quests::quest::arena_completion::JOURNAL_TRACKS;
+        use oteryn_gameplay_quests::quest::{arena_completion::JOURNAL_TRACKS, crystal_warlord};
+
+        if let Some(index) = crystal_warlord::TRACKS.iter().position(|key| *key == track) {
+            return Some(i64::from(self.crystal_warlord_grants[index]));
+        }
 
         if let Some(index) = JOURNAL_TRACKS.iter().position(|key| *key == track) {
             // Crystal 201189f8 halvar.lua:100–107 and movements_arena_pit.lua:44–47.

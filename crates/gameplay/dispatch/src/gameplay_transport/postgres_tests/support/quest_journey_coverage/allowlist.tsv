@@ -98,7 +98,6 @@ journey-uncovered	oteryn:quest.chyllfroest_mini_world_change	content/quests/defi
 journey-uncovered	oteryn:quest.circle_room_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.citizen_outfits_quest_on_rook	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.cradle_of_monsters	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.crystal_warlord_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.cults_of_tibia_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.dangerous_depths_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.darashia_dragon_quest	content/quests/definitions/quests-00000-00099.json:1	C6
@@ -202,7 +201,6 @@ journey-uncovered	oteryn:quest.outfit_and_addon_quests	content/quests/definition
 journey-uncovered	oteryn:quest.overhunting_world_change	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.panpipe_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.parchment_room_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.pick_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.poison_daggers_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.poltergeist_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.power_bolts_quest	content/quests/definitions/quests-00000-00099.json:1	C6
@@ -239,10 +237,7 @@ journey-uncovered	oteryn:quest.spike_task	content/quests/definitions/quests-0020
 journey-uncovered	oteryn:quest.spirithunters_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.stampede_mini_world_change	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.steal_from_thieves_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-journey-uncovered	oteryn:quest.stealth_ring_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.steamship_world_change	content/quests/definitions/quests-00200-00299.json:1	C6
-journey-uncovered	oteryn:quest.steel_helmet_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.strong_potions_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.studded_shield_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.swamp_fever_world_change	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.targuna_quest	content/quests/definitions/quests-00200-00299.json:1	C6

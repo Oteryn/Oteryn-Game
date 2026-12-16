@@ -100,6 +100,8 @@ fn scenario_case(
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
     let spirithunters = name == super::super::spirithunters_fixtures::NAME;
+    use super::super::crystal_warlord_outfits_journey_fixtures as crystal_warlord;
+    let crystal_journey = name == crystal_warlord::NAME;
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
     let barbarian = classic_native == Some("barbarian-test");
@@ -336,7 +338,8 @@ fn scenario_case(
     use super::super::lantern_standard_fixtures as lantern;
     let lantern_standard = name == lantern::NAME;
     let spike_pad = name.starts_with("spike/transform-");
-    let native_crop = lantern_standard
+    let native_crop = crystal_journey
+        || lantern_standard
         || make_believe
         || spike_pad
         || courtyard_sightline
@@ -417,7 +420,9 @@ fn scenario_case(
         || paradox_journey
         || demon_access;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
-    let start = if demon_access {
+    let start = if crystal_journey {
+        crystal_warlord::START
+    } else if demon_access {
         demon_helmet::start(name)?
     } else if orcsoberfest || yakchal {
         Position {
@@ -1732,6 +1737,20 @@ fn scenario_case(
                     .native_gameplay()
                     .ok_or("native cookbook policies")?,
             )?
+        } else if crystal_journey {
+            let tile = |p: Position| crate::map::overlay::TilePos {
+                x: p.x,
+                y: p.y,
+                floor: p.floor,
+            };
+            super::super::source_world_crop::world(
+                tile(crystal_warlord::NPC),
+                tile(crystal_warlord::START),
+                tile(crystal_warlord::START),
+                generation
+                    .native_gameplay()
+                    .ok_or("Crystal Warlord policies")?,
+            )?
         } else if let Some(access) = classic_access {
             let native = generation
                 .native_gameplay()
@@ -2862,7 +2881,8 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if barbarian
+        if crystal_journey
+            || barbarian
             || courtyard_sightline
             || name.starts_with("threatened-dreams-npc")
             || koshei

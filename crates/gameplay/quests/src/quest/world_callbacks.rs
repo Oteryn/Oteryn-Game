@@ -1385,7 +1385,16 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/spirithunters.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/stealth-ring.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/steel-helmet.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/step-in-transitions.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/strong-potions.json"
     ))?);
     callbacks.extend(parse_with_provenance(
         include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),

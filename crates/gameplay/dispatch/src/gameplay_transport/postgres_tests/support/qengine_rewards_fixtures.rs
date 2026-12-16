@@ -69,6 +69,8 @@ fn scenario_with_stack(name: &'static str, minimum_stack_bytes: usize) -> TestRe
                 }
             } else if name == super::tower_defence_journey_fixtures::NAME {
                 super::tower_defence_journey_fixtures::START
+            } else if name == super::crystal_warlord_outfits_journey_fixtures::NAME {
+                super::crystal_warlord_outfits_journey_fixtures::START
             } else if name == super::s06_ripptor_fixtures::NAME {
                 super::s06_ripptor_fixtures::GNOMADNESS_CELL
             } else if name.starts_with("qengine-rewards-qworld-phase-") {

@@ -96,6 +96,12 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             .map(|(_, key)| key)
             .ok_or("foreign journal quest")?;
         let key = format!("oteryn:quest.{source}");
+        if key == super::super::crystal_warlord::QUEST
+            && lowered.catalogue().definition_hash(&key).is_some()
+        {
+            entries.push(super::super::crystal_warlord::journal());
+            continue;
+        }
         if key == "oteryn:quest.nightmare_isles_mini_world_change"
             && let Some(entry) = nightmare_isles_journal(lowered, &key, &quest.display_name)
         {
@@ -388,6 +394,15 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     if let Some(journal) =
         super::super::world_callbacks::event_minigames::orcsoberfest_journal(lowered.catalogue())
     {
+        entries.push(journal);
+    }
+    if lowered
+        .catalogue()
+        .track(super::super::pick_quest::TRACK)
+        .is_some()
+    {
+        let journal = super::super::pick_quest::journal();
+        entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;

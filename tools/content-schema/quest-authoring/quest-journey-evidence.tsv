@@ -62,6 +62,7 @@ combat_knife_quest	Journey	qj_reward_journeys::combat_knife_reaches_its_chosen_c
 cradle_of_monsters	Slice	train5_cradle_encounter_departure::train5_cradle_exit_releases_live_boss_for_next_player	Staging covers live boss admission, exit and reuse. Brewing has separate coverage.
 crusader_helmet_quest	Journey	crusader_helmet_journey::crusader_helmet_from_expertise_gate_to_native_cache	Source expertise door, descent and once-only helmet cache.
 crystal_wand_quest	Journey	crystal_wand_journey::crystal_wand_from_demona_gate_through_parchment_and_rewards	Demona expertise door, parchment, both source claims and durable completion.
+crystal_warlord_outfits_quest	Journey	crystal_warlord_outfits_journey::crystal_warlord_outfits_full_journey	Approach Gnomally, pick up tokens, check exchange refusals and the supply package, redeem three vouchers, and verify journal and grants after fresh admission.
 cults_of_tibia_quest	Slice	engenc2_cults::engenc2_cults_callback_native_phases_and_settlement_postgres	Native boss phases and settlement only.
 darashia_dragon_quest	Journey	qj_reward_journeys::darashia_dragon_reaches_its_chosen_claim	Level-gated walk to the source chest, exact claim, claimed track and completion.
 dark_armor_quest	Journey	qj_reward_journeys::dark_armor_reaches_its_chosen_claim	Premium walk to the source chest and exact once-only claim.
@@ -153,6 +154,7 @@ oriental_outfits_quest	Slice	quest_catalogue_chests_qchk7::quest_catalogue_chest
 ornamented_shield_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_exact_partial_charges_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
 panpipe_quest	Journey	panpipe_journey::panpipe_uses_the_hollow_stone_key_to_earn_one_dungeon_reward	One character retrieves Key 4055, digs the desert entrance, crosses the native ladders and rope spots, unlocks the dungeon door and claims one reward bag.
 parchment_room_quest	Slice	quest_reward_claims::quest_reward_claims_batch_two_parchment_room_key_bag	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
+pick_quest	Journey	pick_quest_journey::pick_quest_full_journey	Reach the Rookgaard axe alcove, pick up the Small Axe, exchange it with Al Dee, and check the completed journal and replay after fresh admission.
 pilgrimage_of_ashes	Journey	qbind_terminal::qbind_terminal_pilgrimage_final_report_completes	Native guided route through durable completion.
 plate_armor_quest	Journey	q5_reward_journeys::plate_armor_quest_reward_journey	Premium approach to the plate armor coffin, once-only USE and refusal after reload.
 poison_daggers_quest	Slice	quest_reward_claims::quest_reward_claims_batch_two_poison_daggers_numeric_contents_once_and_replay	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
@@ -183,9 +185,9 @@ small_health_potion	Slice	rookgaard_exchanges::billy_exchanges_a_pan_for_a_small
 soul_war_quest	Other lane	w11_world_journeys::w11_world_soul_war_levers_victories_and_one_chest_postgres	Soul War lane.
 spike_sword_quest	Journey	q6_journeys::spike_sword_cave_access_to_claim_and_reload	Walk through the pinned cave to the slain skeleton 6171, claim once, replay refused and reload checked. The cave entry is a floor transfer outside the data.
 steal_from_thieves_quest	Journey	qd_steal_from_thieves::qd_steal_from_thieves_mission_bag_return_and_global_reward	Ahmet briefing, native oasis box and return for the chosen reward.
-stealth_ring_quest	Journey	q6_journeys::stealth_ring_pyramid_stairs_to_both_coffin_claims_and_reload	Pyramid stairs into the chamber, coffins 6174 and 6175 each claimed once, replay refused and reload checked.
-steel_helmet_quest	Slice	quest_catalogue_chests_qchk3::quest_catalogue_chests_qchk3_steel_helmet_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
-strong_potions_quest	Slice	quest_catalogue_chests_qchk8::quest_catalogue_chests_qchk8_strong_potions_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
+stealth_ring_quest	Journey	stealth_ring_quest_journey::stealth_ring_quest_full_journey	Follow the Dark Pyramid descent, record both route milestones, claim both coffins, and verify durable completion and replay after fresh admission.
+steel_helmet_quest	Journey	steel_helmet_quest_journey::steel_helmet_quest_full_journey	Enter the Kazordoon hideout using the book-room route, claim all four rewards, and verify durable completion and replay after fresh admission.
+strong_potions_quest	Journey	strong_potions_quest_journey::strong_potions_quest_full_journey	Descend into the Hero Cave side chamber, reach the green bag, and verify its reward, completion and replay after fresh admission.
 studded_legs_quest	Journey	q6_journeys::studded_legs_flower_access_to_claim_and_reload	Walk to the honey flower 6182, claim once, replay refused and reload checked.
 studded_shield_quest	Journey	q6_journeys::studded_shield_both_palms_access_to_claims_and_reload	Free palm 6016 and premium palm 6017 each claimed once, replay refused and reload checked. Neither claim carries a Premium gate.
 swamp_fever_world_change	Slice	r4_d07_swamp_fever_world_change::receipt_committed_before_3598_recovers_swamp_fever_collect_postgres	Staging covers recovery of the native collection after a previously committed receipt.

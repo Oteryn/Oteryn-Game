@@ -28,7 +28,9 @@ pub struct CompletionSet {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Finish {
-    transition: String,
+    // When absent, any interaction of this quest can settle the claim set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transition: Option<String>,
     minimum_tracks: BTreeMap<String, i64>,
 }
 
@@ -51,7 +53,10 @@ impl QuestStateCatalogue {
                         .unwrap_or(0)
                 };
                 rule.finish.as_ref().is_none_or(|finish| {
-                    finish.transition == transition.key
+                    finish
+                        .transition
+                        .as_deref()
+                        .is_none_or(|key| key == transition.key)
                         && finish
                             .minimum_tracks
                             .iter()
@@ -127,7 +132,10 @@ fn parse_entries(
             return Err("completion set bounds".into());
         }
         if rule.finish.as_ref().is_some_and(|finish| {
-            !super::valid_quest_key(&finish.transition)
+            finish
+                .transition
+                .as_deref()
+                .map_or(!rule.mint_only, |key| !super::valid_quest_key(key))
                 || finish.minimum_tracks.is_empty()
                 || finish.minimum_tracks.len() > 16
                 || finish
@@ -137,8 +145,17 @@ fn parse_entries(
         }) {
             return Err("completion finish bounds".into());
         }
-        if let Some(finish) = &rule.finish
-            && !events.insert(finish.transition.clone())
+        if let Some(key) = rule
+            .finish
+            .as_ref()
+            .and_then(|finish| finish.transition.as_ref())
+            && !(rule.mint_only
+                && rule
+                    .groups
+                    .iter()
+                    .flatten()
+                    .any(|marker| *key == format!("oteryn:quest-transition/{marker}/chest")))
+            && !events.insert(key.clone())
         {
             return Err("duplicate completion event".into());
         }
@@ -269,9 +286,16 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                     .iter()
                     .any(|binding| binding.quest == *quest)
             });
-            if base
-                .transition(&finish.transition)
-                .is_none_or(|transition| transition.quest != *quest)
+            let owns_finish =
+                finish.transition.as_deref().is_none_or(|key| {
+                    base.transition(key)
+                        .is_some_and(|transition| transition.quest == *quest)
+                        || (declaration.mint_only
+                            && declaration.groups.iter().flatten().any(|marker| {
+                                key == format!("oteryn:quest-transition/{marker}/chest")
+                            }))
+                });
+            if !owns_finish
                 || finish.minimum_tracks.iter().any(|(key, minimum)| {
                     base.track(key).map_or_else(
                         || has_binding,
@@ -601,7 +625,7 @@ mod tests {
         // Devil Helmet and Dragon Corpse add two source claim sets; the q115 train 2
         // Panpipe quest adds its one-group `kv/panpipe` set.
         let shared = parse(SHARED_CLAIM_SETS)?;
-        assert_eq!(shared.len(), 29);
+        assert_eq!(shared.len(), 32);
         assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
         for quest in shared.keys() {
             let rule = &catalogue.completion_sets[quest];
@@ -627,6 +651,14 @@ mod tests {
                         "oteryn:quest-progress/kv/dragoncorpse/claimed".to_owned()
                     ]]
                 );
+            } else if quest == "oteryn:quest.strong_potions_quest" {
+                assert!(rule.mint_only);
+                assert_eq!(
+                    rule.groups,
+                    vec![vec![
+                        "oteryn:quest-progress/quest/u8_1/strong_potions/reward/claimed".to_owned()
+                    ]]
+                );
             } else if quest == "oteryn:quest.panpipe_quest" {
                 // q115 train 2: the lake panpipes are the quest's only once-claim.
                 assert!(rule.mint_only);
@@ -645,6 +677,7 @@ mod tests {
             for shift in 0..rule.groups.len() {
                 for reverse in [false, true] {
                     let mut stored = BTreeMap::new();
+                    let mut last_claim = None;
                     for index in 0..rule.groups.len() {
                         let position = if reverse {
                             (shift + rule.groups.len() - index) % rule.groups.len()
@@ -658,6 +691,7 @@ mod tests {
                             .ok_or("claim track")?;
                         let key = format!("oteryn:quest-transition/{marker}/chest");
                         let transition = catalogue.transition(&key).ok_or("claim transition")?;
+                        last_claim = Some(transition);
                         assert_eq!(&transition.quest, quest);
                         let changes = catalogue
                             .evaluate(transition, &stored, 0)
@@ -672,8 +706,11 @@ mod tests {
                         }
                     }
                     if let Some(finish) = &rule.finish {
-                        let transition =
-                            catalogue.transition(&finish.transition).ok_or("finish")?;
+                        let transition = match finish.transition.as_deref() {
+                            Some(key) => catalogue.transition(key),
+                            None => last_claim,
+                        }
+                        .ok_or("finish")?;
                         assert!(!catalogue.completes_after_claim_sets(transition, &stored, &[]));
                         stored.extend(finish.minimum_tracks.clone());
                         assert!(catalogue.completes_after_claim_sets(transition, &stored, &[]));
