@@ -5,6 +5,7 @@ pub enum QuestRefusal {
     CapabilityNotSelected,
     UnknownQuest,
     LimitExceeded,
+    TrackingCapReached { cap: u32 },
     Malformed,
     RevisionMismatch,
     Rejected,
