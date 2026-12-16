@@ -266,6 +266,11 @@ pub(super) fn resolve(
             Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None)
         }
         ParkedCommandExit::RecoverReceipt => {
+            if command.command_type == oteryn_protocol_oteryn::store::COMMAND_TYPE_STORE_PURCHASE {
+                crate::gameplay_transport::operator_event(
+                    "event=store_receipt_required source=parked_command_exit",
+                );
+            }
             return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
         }
         ParkedCommandExit::Unregistered => Dispatch::Unregistered,

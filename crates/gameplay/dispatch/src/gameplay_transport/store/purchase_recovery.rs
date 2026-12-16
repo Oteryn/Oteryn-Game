@@ -56,6 +56,9 @@ struct State {
     delivery_refused: bool,
     restore_conflict: bool,
     modal: Option<Completion>,
+    platform_answer_kind: Option<&'static str>,
+    answer_persist_failure: Option<&'static str>,
+    reported_unresolved: bool,
 }
 
 tokio::task_local! {
@@ -101,6 +104,8 @@ pub(super) fn platform_sent() {
     update(|state| {
         owns_command = state.owns_command;
         state.platform = true;
+        state.platform_answer_kind = Some("awaiting_response");
+        state.answer_persist_failure = None;
         if owns_command {
             state.issued = true;
             state.attempt_value_issued = true;
@@ -110,6 +115,41 @@ pub(super) fn platform_sent() {
     if owns_command {
         super::super::record_unresolved();
     }
+}
+
+pub(super) fn observe_platform_answer(answer: &Result<PurchaseResult, ProtocolError>) {
+    update(|state| {
+        state.platform_answer_kind = Some(match answer {
+            Ok(PurchaseResult::PurchaseDisabled) => "platform_disabled",
+            Ok(PurchaseResult::Accepted { .. }) => "accepted",
+            Ok(_) => "other_platform_refusal",
+            Err(ProtocolError::InvalidInput) => "local_invalid_input",
+            Err(ProtocolError::Transport) => "transport",
+            Err(ProtocolError::RateLimited(_)) => "rate_limited",
+            Err(_) => "no_terminal_answer",
+        });
+    });
+}
+
+pub(super) fn observe_answer_persist_error(error: &StoreDurabilityError) {
+    update(|state| {
+        state.answer_persist_failure = Some(match error {
+            StoreDurabilityError::Unavailable(DurabilityError::HolderBusy(_)) => "holder_busy",
+            StoreDurabilityError::Unavailable(DurabilityError::RootNotReady) => "root_not_ready",
+            StoreDurabilityError::Unavailable(DurabilityError::RootPassDeadlineExceeded) => {
+                "deadline"
+            }
+            StoreDurabilityError::Unavailable(DurabilityError::CommitOutcomeUnknown) => {
+                "commit_unknown"
+            }
+            StoreDurabilityError::Unavailable(DurabilityError::CommitTransactionTimeout) => {
+                "commit_timeout"
+            }
+            StoreDurabilityError::AuthorityRejected => "authority_rejected",
+            StoreDurabilityError::ConflictingBinding => "binding_conflict",
+            _ => "other",
+        });
+    });
 }
 
 /// Only the retained original owner may retry under its reconnectable session.
@@ -342,6 +382,24 @@ async fn classify_attempt(
             // Recovery must finish the probe instead of reissuing the debit.
             state.pending_noncommit_probe = true;
         } else if state.issued {
+            if !state.reported_unresolved {
+                state.reported_unresolved = true;
+                let platform = state.platform_answer_kind.unwrap_or("none");
+                let persist = state.answer_persist_failure.unwrap_or("none");
+                drop(state);
+                let window = super::super::SQL_RETRY_UNTIL
+                    .try_with(|deadline| {
+                        if tokio::time::Instant::now() >= *deadline {
+                            "elapsed"
+                        } else {
+                            "remaining"
+                        }
+                    })
+                    .unwrap_or("not_scoped");
+                super::super::operator_event(&format!(
+                    "event=store_command_unresolved platform_answer={platform} answer_persist={persist} fixed_retry_window={window}",
+                ));
+            }
             return unresolved();
         } else if state.failure && !state.definitive {
             return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable);

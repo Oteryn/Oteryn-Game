@@ -32,7 +32,21 @@ pub(super) fn town_action_route_avoiding(
     allow_floor_uses: bool,
     available: impl Fn(TilePos) -> bool,
 ) -> Option<Vec<TownAction>> {
+    town_action_route_in(world, from, goal, allow_floor_uses, available, |next| {
+        map_journey::in_town(next, from)
+    })
+}
+
+pub(super) fn town_action_route_in(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+    allow_floor_uses: bool,
+    available: impl Fn(TilePos) -> bool,
+    in_bounds: impl Fn(TilePos) -> bool,
+) -> Option<Vec<TownAction>> {
     let available = &available;
+    let in_bounds = &in_bounds;
     find_route_with_edges(from, goal, |at| {
         let steps = CARDINAL_STEPS.into_iter().filter_map(move |direction| {
             if let Some(next) = destination(world, at, direction) {
@@ -65,7 +79,7 @@ pub(super) fn town_action_route_avoiding(
         });
         steps
             .chain(floor_uses)
-            .filter(move |(next, _)| map_journey::in_town(*next, from) && available(*next))
+            .filter(move |(next, _)| in_bounds(*next) && available(*next))
     })
     .ok()
 }

@@ -408,7 +408,49 @@ fn core_return_route(
     from: TilePos,
     start: TilePos,
 ) -> Option<Vec<TownAction>> {
-    town_actions::town_action_route_avoiding(world, from, |at| at == start, true, route_available)
+    town_actions::town_action_route_in(
+        world,
+        from,
+        |at| at == start,
+        true,
+        route_available,
+        |at| core_return_search_contains(from, start, at),
+    )
+}
+
+fn core_return_search_contains(from: TilePos, start: TilePos, at: TilePos) -> bool {
+    if map_journey::in_town(at, from) {
+        return true;
+    }
+    if from.floor != start.floor || map_journey::in_town(start, from) {
+        return false;
+    }
+    // Permit two overlapping normal town windows only. The standard hunt window
+    // is centered on the actor and can exclude the temple after a long journey.
+    let midpoint = TilePos {
+        x: from.x.midpoint(start.x),
+        y: from.y.midpoint(start.y),
+        floor: from.floor,
+    };
+    map_journey::in_town(midpoint, from)
+        && map_journey::in_town(midpoint, start)
+        && map_journey::in_town(at, start)
+}
+
+#[test]
+fn qualification_e2ef3_return_search_reaches_only_overlapping_town_windows() {
+    let end = TilePos {
+        x: 32536,
+        y: 32514,
+        floor: -7,
+    };
+    assert!(!map_journey::in_town(TOWN, end));
+    assert!(core_return_search_contains(end, TOWN, end));
+    assert!(core_return_search_contains(end, TOWN, TOWN));
+    let remote = TilePos { x: 33000, ..end };
+    assert!(!core_return_search_contains(remote, TOWN, TOWN));
+    let wrong_floor = TilePos { floor: -4, ..TOWN };
+    assert!(!core_return_search_contains(end, wrong_floor, wrong_floor));
 }
 
 #[test]

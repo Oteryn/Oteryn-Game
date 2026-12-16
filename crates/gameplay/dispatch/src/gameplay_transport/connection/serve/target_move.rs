@@ -149,7 +149,10 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
         tick_with_deadline(stream, authority, session),
     )
     .await
-    .map_err(|_| ServeEnd::Disconnected)?
+    .map_err(|_| {
+        crate::gameplay_transport::operator_event("event=target_move_tick_end cause=operation_deadline");
+        ServeEnd::Disconnected
+    })?
 }
 
 async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
@@ -296,13 +299,24 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             if authority
                 .pending_activity_switch(session.admitted)
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?
+                .map_err(|_| {
+                    crate::gameplay_transport::operator_event(
+                        "event=target_move_tick_end cause=activity_switch_read",
+                    );
+                    ServeEnd::Disconnected
+                })?
                 .is_some()
             {
                 return Ok(());
             }
         }
-        effects::step(stream, authority, session, outcome).await?;
+        effects::step(stream, authority, session, outcome)
+            .await
+            .inspect_err(|_| {
+                crate::gameplay_transport::operator_event(
+                    "event=target_move_tick_end cause=step_effect",
+                );
+            })?;
     }
     if stopped {
         no_way(stream, session).await?;

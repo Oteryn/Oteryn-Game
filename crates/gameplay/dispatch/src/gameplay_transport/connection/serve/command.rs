@@ -998,6 +998,9 @@ where
         && crate::gameplay_transport::current_write().is_not_issued()
         && session.commands.requires_receipt(command.command_id)
     {
+        if command.command_type == wire::store::COMMAND_TYPE_STORE_PURCHASE {
+            operator_event("event=store_receipt_required source=buffered_original");
+        }
         return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
     }
     let mut holder_busy = false;

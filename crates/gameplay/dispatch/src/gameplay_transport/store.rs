@@ -1303,7 +1303,7 @@ async fn request_platform_purchase(
     purchase_recovery::platform(binding, journal, world, currency, unit_kind);
     let mut client = platform.lock().await;
     purchase_recovery::platform_sent();
-    purchase_answer(client.purchase(
+    let answer = client.purchase(
         &PurchaseStoreOffer {
             purchase_request_id: uuid_text(&journal.purchase_request_id),
             account_id: uuid_text(&journal.account_id),
@@ -1315,8 +1315,9 @@ async fn request_platform_purchase(
             quantity: 1,
             currency: currency.into(),
         }, unit_kind,
-    ).await,
-    )
+    ).await;
+    purchase_recovery::observe_platform_answer(&answer);
+    purchase_answer(answer)
 }
 
 // Test barriers expose scheduling only; holder and PostgreSQL reads still fail naturally.
@@ -1379,13 +1380,19 @@ async fn retain_platform_answer(
                 history,
             )
             .await
-            .inspect_err(purchase_recovery::flag)
+            .inspect_err(|error| {
+                purchase_recovery::flag(error);
+                purchase_recovery::observe_answer_persist_error(error);
+            })
     } else {
         owner
             .root
             .record_store_answer_with_history(journal.clone(), bytes, history)
             .await
-            .inspect_err(purchase_recovery::flag)
+            .inspect_err(|error| {
+                purchase_recovery::flag(error);
+                purchase_recovery::observe_answer_persist_error(error);
+            })
     }
     };
     #[cfg(test)]
