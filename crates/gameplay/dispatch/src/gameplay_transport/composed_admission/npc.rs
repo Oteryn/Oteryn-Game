@@ -25,14 +25,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     report("foreground_demand");
                     AdmissionRefusal::Unavailable
                 })?;
-            let (facts, limiter) = Box::pin(self.chat_admission_details(session, &retry))
+            let (facts, limiter) = Box::pin(self.chat_admission_details_observed(session, &retry))
                 .await
-                .map_err(|reason| {
-                    report(match reason {
+                .map_err(|(reason, cause)| {
+                    let stage = match reason {
                         AdmissionRefusal::Rejected => "speaker_rejected",
                         AdmissionRefusal::Unavailable => "speaker_unavailable",
                         _ => "speaker_other",
-                    });
+                    };
+                    let deadline_elapsed = crate::durability::holder_deadline()
+                        .is_some_and(|deadline| tokio::time::Instant::now() >= deadline);
+                    crate::gameplay_transport::operator_event(&format!(
+                        "event=join_chat_refused stage={stage} cause={cause} holder_deadline_elapsed={deadline_elapsed}"
+                    ));
                     AdmissionRefusal::Unavailable
                 })?;
             let sex = if npc { facts.sex } else { None };

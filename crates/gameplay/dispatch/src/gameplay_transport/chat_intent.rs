@@ -1419,7 +1419,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         retry: &super::AdmissionRetryBudget<'_>,
     ) -> Result<(String, [u8; 16], u32), super::connection::AdmissionRefusal> {
-        let facts = self.chat_speaker_facts_with_budget(session, retry).await?;
+        let facts = self
+            .chat_speaker_facts_with_budget(session, retry)
+            .await
+            .map_err(|(refusal, _)| refusal)?;
         Ok((
             facts.name.as_str().to_owned(),
             *facts.character.as_bytes(),
@@ -1433,18 +1436,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         retry: &super::AdmissionRetryBudget<'_>,
     ) -> Result<
         crate::durability::character_chat_name::SessionChatSpeaker,
-        super::connection::AdmissionRefusal,
+        (super::connection::AdmissionRefusal, &'static str),
     > {
         use super::connection::AdmissionRefusal;
         use crate::durability::character_authority::CharacterAuthorityError;
+        use crate::durability::{DurabilityError, SqlxFailureClass};
 
-        retry
+        let mut cause = "other";
+        let facts = retry
             .retry_unavailable(async || {
                 self.root
                     .observe_session_chat_speaker(self.character, session)
                     .await
                     .map_err(|error| match error {
                         CharacterAuthorityError::Unavailable(error) => {
+                            cause = match &error {
+                                DurabilityError::HolderBusy(_) => "holder_busy",
+                                DurabilityError::RootNotReady => "root_not_ready",
+                                DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+                                    "retryable_statement"
+                                }
+                                DurabilityError::RootPassDeadlineExceeded => "pass_deadline",
+                                _ => "other_unavailable",
+                            };
                             if super::transient_preparation(&super::periodic_read_contention(
                                 "chat_speaker_fence",
                                 error,
@@ -1454,11 +1468,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 AdmissionRefusal::Rejected
                             }
                         }
-                        _ => AdmissionRefusal::Rejected,
+                        _ => {
+                            cause = "authority_rejected";
+                            AdmissionRefusal::Rejected
+                        }
                     })
             })
-            .await?
-            .ok_or(AdmissionRefusal::Rejected)
+            .await
+            .map_err(|refusal| (refusal, cause))?;
+        facts.ok_or((AdmissionRefusal::Rejected, "facts_missing"))
     }
 
     /// Opens (or keeps) the chat state of `session` and answers its open rooms (the snapshot).
@@ -1510,6 +1528,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ChatLimiter,
         ),
         super::connection::AdmissionRefusal,
+    > {
+        self.chat_admission_details_observed(session, retry)
+            .await
+            .map_err(|(refusal, _)| refusal)
+    }
+
+    pub(super) async fn chat_admission_details_observed(
+        &self,
+        session: GameSessionId,
+        retry: &super::AdmissionRetryBudget<'_>,
+    ) -> Result<
+        (
+            crate::durability::character_chat_name::SessionChatSpeaker,
+            ChatLimiter,
+        ),
+        (super::connection::AdmissionRefusal, &'static str),
     > {
         let facts = self.chat_speaker_facts_with_budget(session, retry).await?;
         let (db_now, offences, until) = facts.spam_mute.clone();

@@ -95,3 +95,74 @@ fn fresh_quest_callback_admission_retries_busy_grizzly_lookup_postgres() -> Test
     }
     result
 }
+
+#[test]
+fn initial_chat_speaker_distinguishes_held_root_from_absent_session_postgres() -> TestResult {
+    use crate::foundation::GameSessionId;
+    use crate::gameplay_transport::{AdmissionRetryBudget, connection::AdmissionRefusal};
+
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| {
+        run(async |admin| {
+            let harness = Harness::create_with_admission_seed(
+                admin,
+                "initial_chat_speaker_cause",
+                true,
+                false,
+            )
+            .await?;
+            prepare_current_session(&harness).await?;
+            let result = async {
+                let seal = harness.recovery.seal_current().map_err(debug)?;
+                let authority = harness
+                    .root
+                    .open_character_authority(&seal)
+                    .await
+                    .map_err(debug)?;
+                let dependencies = Dependencies::new()?;
+                let owner = dependencies.owner(&harness, &authority);
+                let session = dependencies.admitted.game_session_id;
+                let holder =
+                    fixture_checkout(harness.root.checkout_semantic_pass()).map_err(debug)?;
+                let expired = join_stage(
+                    Some(Instant::now() - Duration::from_millis(1)),
+                    async {
+                        let retry =
+                            AdmissionRetryBudget::for_foreground_command(&harness.root)
+                                .map_err(debug)?;
+                        Ok::<_, Box<dyn std::error::Error>>(
+                            owner.chat_admission_details_observed(session, &retry).await,
+                        )
+                    },
+                )
+                .await
+                .ok_or("missing join stage")??;
+                holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                assert!(matches!(
+                    expired,
+                    Err((AdmissionRefusal::Unavailable, "root_not_ready"))
+                ));
+                harness.root.await_ready().await?;
+                let retry = AdmissionRetryBudget::for_foreground_command(&harness.root)
+                    .map_err(debug)?;
+                let approved = owner.chat_admission_details_observed(session, &retry).await;
+                assert!(approved.is_ok(), "approved Character has durable speaker facts");
+                let unused = GameSessionId::decode(&super::fixture::id(99)).map_err(debug)?;
+                assert_ne!(session, unused);
+                let absent = owner.chat_admission_details_observed(unused, &retry).await;
+                assert!(matches!(
+                    absent,
+                    Err((AdmissionRefusal::Rejected, "facts_missing"))
+                ));
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }
+            .await;
+            harness.cleanup().await?;
+            result?;
+            eprintln!("POSTGRES_CASE_COMPLETED initial_chat_speaker_distinguishes_held_root_from_absent_session_postgres");
+            Ok(())
+        })
+    })
+}
