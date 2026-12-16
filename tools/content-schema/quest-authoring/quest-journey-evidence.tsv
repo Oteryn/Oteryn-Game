@@ -3,8 +3,8 @@ a_father_s_burden_quest	Journey	fathers_burden::fathers_burden_eight_handins_cap
 adorned_uh_rune_quest	Journey	qj_reward_journeys::adorned_uh_rune_reaches_its_chosen_claim	Premium walk to the source chest, exact rune claim, claimed track and completion.
 adventures_of_galthen_quest	Slice	m25_galthen_native_death::m25_galthen_real_native_deaths_require_predecessors_and_never_complete_postgres	Staging exercises native boss deaths and predecessor gates. The ending has no linked continuous case.
 afflicted_outfits_quest	Slice	qengine_voucher_stories::qengine_l9_afflicted_complete_native_item_story	Staging covers the carried-item outfit exchange. The hunt has separate coverage.
-alawar_s_vault_quest	Journey	alawars_vault_journey::alawars_vault_full_journey	Chosen Folda approach, locks and vault rewards.
-an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_in_botany_full_journey	Native sampling and the final report.
+alawar_s_vault_quest	Journey	alawars_vault_journey::alawars_vault_full_journey	Chosen Folda route, native locks, hidden journal, and terminal vault claims and refusals after fresh admission.
+an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_in_botany_full_journey	Native sampling, hidden journal, and report and chest reward custody and receipts across fresh admission.
 an_uneasy_alliance_quest	Journey	m44_source_lifecycle::curos_journey_earns_rebel_door_tower_and_tome	Staging covers Curos’s briefing, the rebel kill, the tower’s crystal ball and one Tome at the final hand-in.
 assassin_outfit	Slice	qengine_outfit_stories::qengine_l7_assassin_complete_source_outfit_story	Staging covers the outfit exchanges with prepared materials.
 authored.20_years_a_cook_quest	Journey	cook_journey::the_draccoon_recovers_ratha_and_awards_the_herald_outfit_after_fryclops	The seven authored tasks, Bullwreck's controller, Fryclops, the Herald outfit and the return portal.
@@ -126,7 +126,7 @@ iron_helmet_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_0
 iron_ore_quest	Journey	q3_reward_journeys::iron_ore_reward_access	Follow the north passage to the ore chest. Verify refusal and durable reward after reload.
 isle_of_the_mists_quest	Journey	q3_reward_journeys::isle_of_the_mists_reward_access	Approach from the south and select the chest above the shore object. Verify refusal and durable reward after reload.
 katana_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_09_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
-killing_in_the_name_of_quest	Journey	killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once	Grizzly enlistment, all required hunt and boss credits, promotion, journal and atomic final rewards.
+killing_in_the_name_of_quest	Journey	killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once	Grizzly enlistment, required hunt and boss credits, promotion, journal, and atomic payout with duplicate refusal after fresh admission.
 kilmaresh_quest	Slice	qcx_kilmaresh::alyxo_requires_both_item_hand_ins_before_granting_sunray_emblem	Alyxo's two item hand-ins and emblem only.
 knight_outfits_quest	Journey	q3_reward_journeys::knight_outfits_reward_access	Refuse Ramsay’s door, load Gregor’s saved fang hand-in progress and cross to the helmet. Verify refusal and durable reward after reload.
 koshei_the_deathless_quest	Journey	koshei_the_deathless_journey::koshei_the_deathless_full_journey	Native Koshei route through its terminal reward.
@@ -189,7 +189,7 @@ strong_potions_quest	Slice	quest_catalogue_chests_qchk8::quest_catalogue_chests_
 studded_legs_quest	Journey	q6_journeys::studded_legs_flower_access_to_claim_and_reload	Walk to the honey flower 6182, claim once, replay refused and reload checked.
 studded_shield_quest	Journey	q6_journeys::studded_shield_both_palms_access_to_claims_and_reload	Free palm 6016 and premium palm 6017 each claimed once, replay refused and reload checked. Neither claim carries a Premium gate.
 swamp_fever_world_change	Slice	r4_d07_swamp_fever_world_change::receipt_committed_before_3598_recovers_swamp_fever_collect_postgres	Staging covers recovery of the native collection after a previously committed receipt.
-thais_lighthouse_quest	Journey	thais_lighthouse_journey::thais_lighthouse_full_journey	Native map route and canonical once claims.
+thais_lighthouse_quest	Journey	thais_lighthouse_journey::thais_lighthouse_full_journey	Native map route, hidden journal, shield replay on resume, and exact chest mint identities and refusals after fresh admission.
 the_ancient_tombs_quest	Slice	qcx_the_ancient_tombs::morguthis_seven_flames_preserve_higher_imported_progress	Morguthis flames. Separate cases cover boss-room passes and helmet effects.
 the_annihilator	Journey	annihilator_route::annihilator_source_route_earned_reward_exit_and_reentry	Access callback key for the indexed Annihilator journey.
 the_annihilator_quest	Journey	annihilator_route::annihilator_source_route_earned_reward_exit_and_reentry	Genuine party, native room clearance, earned reward and exit.
@@ -221,7 +221,7 @@ throwing_star_quest	Journey	q7_journeys::throwing_star_access_to_claim_and_reloa
 tibia_tales	Slice	tibia_tales::tibia_tales_exterminator_accept_poison_and_redeem	Staging covers the Exterminator mission from acceptance to reward. Other missions have individual cases.
 time_ring_quest	Journey	q7_journeys::time_ring_access_to_three_claims_and_reload	Native pocket walk to chests 6049, 6050 and 6051, each claimed once. The content binds no gate.
 tinder_box_quest_chyllfroest	Journey	questpc8_authored_programmes::questpc8_tinder_box_summit_and_once_reward	Native summit route and once reward.
-to_blind_the_enemy_quest	Journey	to_blind_the_enemy_journey::to_blind_the_enemy_full_journey_earns_eroth_reward	Eroth, scrying ball and source chests.
+to_blind_the_enemy_quest	Journey	to_blind_the_enemy_journey::to_blind_the_enemy_full_journey_earns_eroth_reward	Eroth, scrying ball, source chests, exact protocol journal delivery, and durable claims and repeat report refusal after fresh admission.
 to_outfox_a_fox_quest	Journey	tibia_tales::tibia_tales_outfox_accept_retrieve_and_exchange	Budrik accepts the mission, the chest pays one helmet once and Budrik exchanges it.
 tomes_of_knowledge_quest	Journey	m39_tomes_journey::m39a_tomes_twelve_source_books_and_incremental_handins	Twelve native books and incremental hand-ins.
 too_hot_to_handle_quest	Slice	quest_native_journeys::too_hot_research_native_coffin_repairs_and_white_gem	Research and coffin route through the white gem.

@@ -1,8 +1,9 @@
 //! Crystal 201189f8: Eroth, the tower scrying ball, and source chests 6253–6256.
-use super::fixture::{debug, id};
+use super::fixture::{Harness, debug, id};
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
 use crate::content::NativeEntryStart;
 use crate::content::channel_content_pin::ChannelContentPin;
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{
     ChannelRuntimeV1, MovementFacing, NodeId, NpcPlacement, NpcPlacementTable, NpcPlacements,
 };
@@ -10,6 +11,7 @@ use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
 };
+use crate::gameplay_transport::last_position::AdmissionPosition;
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
 use crate::movement::CardinalStep;
@@ -46,13 +48,11 @@ const fn at(x: u16, y: u16, z: i8) -> Position {
 
 #[test]
 fn to_blind_the_enemy_full_journey_earns_eroth_reward() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
-    };
+    }
     let started = std::time::Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
-        scenario(admin).await
-    });
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async(scenario);
     eprintln!(
         "POSTGRES_CASE_COMPLETED to_blind_the_enemy_full_journey_earns_eroth_reward duration={:?} success={}",
         started.elapsed(),
@@ -62,8 +62,13 @@ fn to_blind_the_enemy_full_journey_earns_eroth_reward() -> TestResult {
 }
 
 async fn scenario(admin: String) -> TestResult {
-    let h =
-        crate::bestiary_postgres_harness::Harness::create(admin, "blind_the_enemy", false).await?;
+    let h = Harness::create_with_admission_seed(admin, "blind_the_enemy", false, false).await?;
+    let result = play(&h).await;
+    h.cleanup().await?;
+    result
+}
+
+async fn play(h: &Harness) -> TestResult {
     let mut deps = Dependencies::new()?;
     let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
         deps.admitted.world_id,
@@ -133,21 +138,9 @@ async fn scenario(admin: String) -> TestResult {
         .bind(generation.identity().server_artifact_digest().as_slice())
         .bind(generation.identity().client_artifact_digest().as_slice())
         .bind(frame.as_slice()).execute(&h.pool).await?;
-    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-        .fetch_one(&h.pool)
-        .await?;
-    let (current, operation) =
-        crate::world_party_runtime_postgres_cases::committed_fresh_player_with_operation(
-            &crate::world_party_runtime_postgres_cases::FreshPlayerOwners {
-                root: h.root.clone(),
-                node: h.node.clone(),
-                recovery: &h.recovery,
-            },
-            60,
-            80,
-            70,
-            now,
-        )
+    let request = super::prepare_current_session(h).await?;
+    let current = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session(deps.admitted.game_session_id)
         .await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -182,7 +175,7 @@ async fn scenario(admin: String) -> TestResult {
         .bind_attacker_lease(actor, session, current.current_character_lease())
         .map_err(debug)?;
     runtime
-        .initialize_pinned_test_position(actor, super::quest_world_callbacks_fixtures::local(START))
+        .initialize_first_entry_position(actor)
         .map_err(debug)?;
     runtime
         .place_npcs(
@@ -221,7 +214,7 @@ async fn scenario(admin: String) -> TestResult {
         first_entry: FirstEntryOutcome::Positioned,
         controller: Some(ControllerBinding {
             transport: current.current_transport().ok_or("fresh transport")?,
-            account_id: id(80),
+            account_id: id(40),
         }),
         continuity: SessionContinuity::FRESH,
         item_fence: None,
@@ -280,6 +273,7 @@ async fn scenario(admin: String) -> TestResult {
         .map_err(debug)?
         .ok_or("fresh quest fence")?;
     member.item_fence = Some(fence.item_fence());
+    assert!(owner.track_restored(session, actor, &AdmissionPosition::FirstLogin, fence));
     owner
         .root
         .initialize_admission_equipment(
@@ -287,7 +281,7 @@ async fn scenario(admin: String) -> TestResult {
             owner.holder,
             &fence.item_fence(),
             native.source_digest(),
-            &operation,
+            request.operation(),
         )
         .await
         .map_err(debug)?;
@@ -317,15 +311,7 @@ async fn scenario(admin: String) -> TestResult {
         )
         .await?;
     }
-    journey(
-        &mut owner,
-        &mut member,
-        &h.pool,
-        *fence.character_id.as_bytes(),
-        npc,
-        quest_index,
-    )
-    .await
+    journey(&mut owner, &mut member, h, npc, quest_index).await
 }
 
 fn item_key(item: u16) -> String {
@@ -379,8 +365,7 @@ async fn checkpoint(
 async fn journey(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     member: &mut AdmittedSession,
-    pool: &sqlx::PgPool,
-    character: [u8; 16],
+    h: &Harness,
     npc: EntityRef,
     quest_index: u32,
 ) -> TestResult {
@@ -401,6 +386,11 @@ async fn journey(
     let offer = callback("oteryn:quest-reward/to-blind-the-enemy/offer")?;
     let accept = callback("oteryn:quest-reward/to-blind-the-enemy/accept")?;
     let report = callback("oteryn:quest-reward/to-blind-the-enemy/report")?;
+    let mut claims = report.required_claims.clone();
+    claims.extend([accept.key.clone(), report.key.clone()]);
+    let first_fence = member.item_fence.ok_or("first item fence")?;
+    let character = *first_fence.character_id.as_bytes();
+    let pool = &h.pool;
     let mut bag = BTreeMap::from([
         (MIRROR, 0),
         (PLATINUM, 0),
@@ -482,20 +472,42 @@ async fn journey(
     );
     checkpoint(pool, character, 2, &bag).await?;
     let key = crate::map::view::placement_key(
-        TilePos { x: BALL.x, y: BALL.y, floor: BALL.floor }, 2,
-    ).ok_or("scrying ball placement")?;
-    owner.states.quest_callbacks.interrupt_after_commit
+        TilePos {
+            x: BALL.x,
+            y: BALL.y,
+            floor: BALL.floor,
+        },
+        2,
+    )
+    .ok_or("scrying ball placement")?;
+    owner
+        .states
+        .quest_callbacks
+        .interrupt_after_commit
         .store(true, std::sync::atomic::Ordering::Release);
     assert!(tool_use(owner, member, MIRROR, ball).await.is_err());
-    assert_eq!(owner.states.quest_callbacks.reserved_target_for_test(member.game_session_id), Some(key));
+    assert_eq!(
+        owner
+            .states
+            .quest_callbacks
+            .reserved_target_for_test(member.game_session_id),
+        Some(key)
+    );
     assert!(!owner.bundle_map().ok_or("World")?.facts.base_hidden(key));
     owner.clock_origin -= std::time::Duration::from_secs(61);
-    assert!(owner.reconcile_quest_callbacks(member.game_session_id).await);
+    assert!(
+        owner
+            .reconcile_quest_callbacks(member.game_session_id)
+            .await
+    );
     let published = owner.owner_now().get();
     let map = owner.bundle_map().ok_or("World")?;
     assert!(map.facts.base_hidden(key));
     map.facts.expire_movement_items(published + 59_000_000);
-    assert!(map.facts.base_hidden(key), "reconciliation starts a fresh reset window");
+    assert!(
+        map.facts.base_hidden(key),
+        "reconciliation starts a fresh reset window"
+    );
     map.facts.expire_movement_items(published + 60_000_000);
     assert!(!map.facts.base_hidden(key));
     bag.insert(MIRROR, 0);
@@ -532,6 +544,14 @@ async fn journey(
             *bag.entry(item).or_default() += count;
         }
         checkpoint(pool, character, 3, &bag).await?;
+        journal(
+            owner,
+            member,
+            quest_index,
+            false,
+            "Recover the four tower treasures",
+        )
+        .await?;
     }
     walk(owner, member, MOAT_TUNNEL).await?;
     assert_eq!(
@@ -566,6 +586,10 @@ async fn journey(
     );
     checkpoint(pool, character, 4, &bag).await?;
     journal(owner, member, quest_index, true, "received Eroth's reward").await?;
+    *member = reconnect(owner, *member, h).await?;
+    checkpoint(pool, character, 4, &bag).await?;
+    assert_claims(pool, character, &claims).await?;
+    journal(owner, member, quest_index, true, "received Eroth's reward").await?;
     assert_eq!(
         wire_conversation(owner, member, npc, report, false, vec!["hi", "mission"])
             .await?
@@ -573,7 +597,43 @@ async fn journey(
         Rejected
     );
     checkpoint(pool, character, 4, &bag).await?;
+    assert_claims(pool, character, &claims).await?;
     journal(owner, member, quest_index, true, "received Eroth's reward").await
+}
+
+async fn assert_claims(pool: &sqlx::PgPool, character: [u8; 16], claims: &[String]) -> TestResult {
+    let actual: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT claim_production_key, claimed_transaction_id IS NOT NULL AND next_allowed_at IS NULL
+         FROM game_reward_claims WHERE character_id=encode($1,'hex')::uuid
+         ORDER BY claim_production_key",
+    )
+    .bind(character.as_slice())
+    .fetch_all(pool)
+    .await?;
+    let mut expected: Vec<_> = claims.iter().cloned().map(|key| (key, true)).collect();
+    expected.sort_unstable();
+    assert_eq!(
+        actual, expected,
+        "exactly the consumed tower and Eroth claims"
+    );
+    Ok(())
+}
+
+async fn reconnect(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    old: AdmittedSession,
+    h: &Harness,
+) -> TestResult<AdmittedSession> {
+    let last_position = position(owner, &old).await?;
+    let successor = super::serpentine_tower_journey_fixtures::reconnect(owner, old, h).await?;
+    assert_eq!(position(owner, &successor).await?, last_position);
+    let session = successor.game_session_id;
+    owner
+        .states
+        .chat
+        .admit(session, "Quest witness", owner.owner_now());
+    owner.states.chat.set_npc_service(session);
+    Ok(successor)
 }
 
 fn target(
@@ -650,9 +710,29 @@ async fn journal(
     completed: bool,
     text: &str,
 ) -> TestResult {
+    let line = quest_line(owner, member, quest_index).await?;
+    assert_eq!((line.quest_index, line.completed), (quest_index, completed));
+    let [mission] = line.missions.as_slice() else {
+        return Err("expected one mission line".into());
+    };
+    assert_eq!(mission.done, completed);
+    assert!(
+        mission.text.contains(text),
+        "mission text was {:?}",
+        mission.text
+    );
+    Ok(())
+}
+
+async fn quest_line(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    member: &mut AdmittedSession,
+    quest_index: u32,
+) -> TestResult<quest_log::QuestLine> {
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    super::alawars_vault_journey_fixtures::wait_for_quest_log_query(member).await?;
     let payload =
         quest_log::encode_quest_log_query(&QuestLogQuery::Quest { quest_index }).map_err(debug)?;
     let frame = oteryn_protocol_oteryn::encode_client_command(
@@ -687,33 +767,28 @@ async fn journal(
     *member = next;
     let output = output?;
     let mut reader = output.as_slice();
-    let mut found = false;
+    let mut lines = Vec::new();
     while !reader.is_empty() {
         let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         if envelope.message_type() == MessageType::StateDelta {
             let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
             if delta.domain_id == quest_log::STATE_DOMAIN_QUEST_LOG
-                && let Some(QuestLogView::Line(line)) = quest_log::decode_quest_log(delta.payload)
+                && let Some(QuestLogView::Line(found)) = quest_log::decode_quest_log(delta.payload)
                     .map_err(debug)?
                     .view
             {
-                assert_eq!((line.quest_index, line.completed), (quest_index, completed));
-                let [mission] = line.missions.as_slice() else {
-                    return Err("expected one mission line".into());
-                };
-                assert_eq!(mission.done, completed);
-                assert!(
-                    mission.text.contains(text),
-                    "mission text was {:?}",
-                    mission.text
-                );
-                found = true;
+                assert_eq!(found.quest_index, quest_index);
+                lines.push(found);
             }
         }
     }
-    assert!(found, "quest line arrived through protocol LOG");
-    Ok(())
+    assert_eq!(
+        lines.len(),
+        1,
+        "exactly one quest line arrived through protocol LOG"
+    );
+    Ok(lines.remove(0))
 }
 
 async fn walk(
