@@ -682,6 +682,29 @@ class QuestRewards(unittest.TestCase):
             [row["item_id"] for row in item_rules if row["item_id"] in tokens], tokens
         )
 
+    def test_dreamer_prompt_can_reopen_and_legacy_orders_keep_their_route(self):
+        prefix = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/"
+        offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])["offers"]
+        (prompt,) = [
+            offer for offer in offers
+            if offer["npc"] == "oteryn:npc.the_dream_master"
+            and offer["keywords"] == ["advancement", "demonic essence"]
+        ]
+        self.assertEqual((prompt["topic"], prompt["next_topic"]), (0, 3))
+        self.assertEqual(prompt["storage"], [])
+        self.assertCountEqual(
+            prompt["requires"],
+            [{"track": prefix + stage, "minimum": value, "maximum": value}
+             for stage, value in [("s1", 1), ("s6", 1), ("s7", 0)]],
+        )
+        for family in ("brotherhood", "nightmare"):
+            for rank in ("join", "officer", "leader"):
+                key = f"oteryn:quest-reward/l10-{family}-{rank}"
+                (callback,) = [
+                    row for row in self.callbacks["callbacks"] if row["key"] == key
+                ]
+                self.assertIn({"track": prefix + "s1", "minimum": 0, "maximum": 0}, callback["requires"])
+
     def test_l10_distinct_order_documents_and_exact_carried_binding(self):
         rows = {c["key"].rsplit("/", 1)[-1]: c for c in self.callbacks["callbacks"]}
         for family in ["brotherhood", "nightmare"]:

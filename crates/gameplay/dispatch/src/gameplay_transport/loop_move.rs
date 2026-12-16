@@ -1974,6 +1974,10 @@ async fn move_loop_item_attempt(
     } else {
         (None, None, None, None)
     };
+    let dreamer_throw = pickup.is_none()
+        && ring_target.is_some()
+        && matches!((actor_at, request.target), (Some(at), LoopTarget::Ground(to))
+            if dreamer_ring::entrance_throw(at, to));
     let command_ref = CommandRef::new(command.game_session_id, command_id);
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
@@ -1985,7 +1989,9 @@ async fn move_loop_item_attempt(
             let Some((base, at, frame_digest, content_digest)) = &pins else {
                 return refused(LoopMoveRefusal::NotSupported);
             };
-            let position = if floor_only_corpse {
+            let position = if dreamer_throw {
+                source_drop_cell(base, *at, to).map(|_| None)
+            } else if floor_only_corpse {
                 // Crystal 201189f8 item.hpp:331 and game.cpp:2054: floor-only
                 // items have a two-tile throw range, with a clear source-to-target path.
                 const THROW_RANGE: u32 = 2;
@@ -2014,6 +2020,7 @@ async fn move_loop_item_attempt(
             };
             if teleport_hops.is_none()
                 && !floor_only_corpse
+                && !dreamer_throw
                 && let Some(mailbox) = mailbox
                 && let Some(posted) =
                     super::mail::post_moved(admission, fence, command_ref, item, mailbox).await
@@ -2125,7 +2132,8 @@ async fn move_loop_item_attempt(
         None
     };
     let mut ground_change = GroundChange(touches_ground.then_some(&admission.states.loop_ground));
-    let ground_add = if teleport_hops.is_none()
+    let ground_add = if !dreamer_throw
+        && teleport_hops.is_none()
         && let LoopTarget::Ground(to) = request.target
     {
         ground_add::commit(
@@ -2141,21 +2149,24 @@ async fn move_loop_item_attempt(
     } else {
         None
     };
-    let arrival_result =
-        if equipped_slot.is_none() && teleport_hops.is_none() && ground_add.is_none() {
-            admission
-                .commit_elemental_arrival(
-                    &mut permit,
-                    actor,
-                    command,
-                    native,
-                    &loop_request,
-                    ground.as_deref(),
-                )
-                .await
-        } else {
-            ground_add
-        };
+    let arrival_result = if !dreamer_throw
+        && equipped_slot.is_none()
+        && teleport_hops.is_none()
+        && ground_add.is_none()
+    {
+        admission
+            .commit_elemental_arrival(
+                &mut permit,
+                actor,
+                command,
+                native,
+                &loop_request,
+                ground.as_deref(),
+            )
+            .await
+    } else {
+        ground_add
+    };
     let ordinary_move = arrival_result.is_none();
     let mut ring_opened = false;
     let ring_result = match (arrival_result.is_none(), ring_target.as_ref()) {
@@ -2185,6 +2196,7 @@ async fn move_loop_item_attempt(
             }
             Ok(Some(Err(refusal))) => Ok(Some(Err(refusal))),
             Err(error) => Err(error),
+            Ok(None) if dreamer_throw => return LoopMoveResult::TooFar,
             Ok(None) => match seed_target {
                 Some(target) => {
                     admission

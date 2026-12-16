@@ -82,7 +82,7 @@ dragon_corpse_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a
 dragon_tower_quest	Slice	classic_quest_native::classic_quest_native_dragon_tower_backpacks_complete_in_either_order	Final supply boxes. Shadowthorn approach and tower ascent are outside the case.
 dream_warden_outfits_quest	Slice	qengine_outfit_stories::qengine_l8_dream_warden_source_outfit_story	Staging covers the outfit exchanges from prepared source items.
 dream_warrior_outfits_quest	Slice	qengine_level_stories::qengine_l11_dream_warrior_complete_level_story	Staging covers the level-qualified outfit story. Reverse addon order has a separate case.
-dreamer_s_challenge_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_dark_trails_dreamer_druid_ferumbras_knowledge_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
+dreamer_s_challenge_quest	Journey	dreamers_challenge_journey::dreamers_challenge_full_journey	Source entrance, puzzles and side chests, Nightmare choice, prepared essences picked up through MOVE, follower document and replay.
 druid_outfits_quest	Journey	druid_outfits_journey::druid_outfits_from_ceiron_task_through_amulet_door_chain	Ceiron's chain task, the storage door and the once-only wolf tooth chain chest. The hat errands before the task are seeded.
 druid_outfits_quest_on_rook	Slice	qengine_outfit_stories::qengine_l6_druid_rook_complete_available_body_outfit_story	Staging covers the available Rookgaard body exchange.
 edron_goblin_quest	Journey	edron_goblin_journey::edron_goblin_from_cave_hole_through_both_chests	Hole drop into the goblin cave, both once-only chests and durable completion.
