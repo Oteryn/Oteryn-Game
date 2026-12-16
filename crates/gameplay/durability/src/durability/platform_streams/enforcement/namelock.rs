@@ -1,9 +1,10 @@
 //! Login and Character Services use the same stream that the ADM decision writes.
 use super::{
     DurabilityError, DurabilityRoot, ReconciledCharacterAuthority, Tx, assert_recovery_fence,
-    begin_semantic_transaction, commit_semantic_read,
+    begin_semantic_transaction,
 };
 use crate::domain::CharacterId;
+use crate::durability::db::commit_semantic_read;
 
 impl DurabilityRoot {
     pub async fn character_namelocked(

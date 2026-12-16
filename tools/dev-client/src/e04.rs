@@ -15,7 +15,7 @@ use std::{
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 pub const MAX_CAPTURE_BYTES: usize = 16 << 20;
-pub type RecordedClient = Session<Recording<TcpTlsStream>>;
+pub type RecordedClient = Session<Recording<oteryn_session_tcp::TcpTlsStream>>;
 
 #[derive(Default, Clone)]
 pub struct Transcript(Arc<Mutex<Vec<u8>>>);
