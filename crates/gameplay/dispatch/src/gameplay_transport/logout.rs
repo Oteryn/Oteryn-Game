@@ -174,18 +174,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         channel_switch: bool,
     ) -> Result<LogoutReply, oteryn_protocol_oteryn::channel_switch::SwitchLock> {
         let deadline = super::operation_deadline(crate::durability::ROOT_RECOVERY_WINDOW);
-        super::within_operation(
+        let mut timeout_stage = "preflight";
+        match super::within_operation(
             deadline,
-            self.logout_session_until(admitted, channel_switch),
+            self.logout_session_until(admitted, channel_switch, &mut timeout_stage),
         )
         .await
-        .unwrap_or(Ok(LogoutReply::Unknown))
+        {
+            Ok(reply) => reply,
+            Err(_) => {
+                operator_event(&format!(
+                    "event=logout_unknown stage=operation_timeout last_stage={timeout_stage} known_lifted={}",
+                    timeout_stage == "release_retry_lifted",
+                ));
+                Ok(LogoutReply::Unknown)
+            }
+        }
     }
 
     async fn logout_session_until(
         &self,
         admitted: AdmittedSession,
         channel_switch: bool,
+        timeout_stage: &mut &'static str,
     ) -> Result<LogoutReply, oteryn_protocol_oteryn::channel_switch::SwitchLock> {
         let _trade_hold = channel_switch
             .then(|| {
@@ -211,7 +222,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=logout_busy stage=activity_scope");
             return Ok(LogoutReply::Result(LogoutResult::Busy));
         }
-        self.release_logout(admitted, actor, controller, channel_switch)
+        self.release_logout(admitted, actor, controller, channel_switch, timeout_stage)
             .await
     }
 
@@ -394,6 +405,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         controller: ControllerBinding,
         channel_switch: bool,
+        timeout_stage: &mut &'static str,
     ) -> Result<LogoutReply, oteryn_protocol_oteryn::channel_switch::SwitchLock> {
         let session = admitted.game_session_id;
         let store = FreshAdmissionStore::from_root(self.root.clone());
@@ -403,6 +415,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             store
         };
         let release = TerminalRelease::Logout(controller.transport);
+        *timeout_stage = "paid_quest_callbacks";
         if !self.settle_paid_quest_callbacks(session).await {
             return Ok(LogoutReply::Result(LogoutResult::Busy));
         }
@@ -412,6 +425,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut settled_death = None;
         let mut retry_stage = None;
         loop {
+            *timeout_stage = "release_attempt";
             // Nothing is fenced yet when no transition id can be minted.
             let token = {
                 let mut runtime = self.runtime.lock().await;
@@ -469,6 +483,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     LogoutReply::Unknown
                 }
                 ReleaseAttempt::Retry(stage) => match if acknowledgement.hold.held {
+                    *timeout_stage = "release_retry_settle";
                     self.settle_unended(&store, actor, &mut acknowledgement.hold)
                         .await
                 } else {
@@ -482,6 +497,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         retry_stage = Some(stage);
                         acknowledgement.finished = true;
                         drop(acknowledgement);
+                        *timeout_stage = "release_retry_lifted";
                         let remaining = budget
                             .deadline
                             .saturating_duration_since(tokio::time::Instant::now());
@@ -500,6 +516,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         break;
                     }
                     UnendedSettle::Terminal => {
+                        *timeout_stage = "release_retire";
                         match self
                             .retire_reconciled(controller.account_id, session, actor)
                             .await

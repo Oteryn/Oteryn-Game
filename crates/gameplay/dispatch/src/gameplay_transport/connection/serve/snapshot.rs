@@ -367,6 +367,15 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
     domains: &mut Vec<OwnedDomain>,
     item_view: &mut Option<SessionItemView>,
 ) -> Result<SessionSnapshot, ServeEnd> {
+    fn refused(stage: &'static str) -> ServeEnd {
+        let deadline_elapsed = crate::durability::holder_deadline()
+            .is_some_and(|deadline| tokio::time::Instant::now() >= deadline);
+        operator_event(&format!(
+            "event=join_sessions_refused stage={stage} holder_deadline_elapsed={deadline_elapsed}"
+        ));
+        ServeEnd::Disconnected
+    }
+
     // BAGS-WIRE-1: with capability 14 (which requires 4), domain 14 with no open view above
     // every revision the session has seen; views close on every reconnect and transfer.
     let mut container_views = None;
@@ -380,7 +389,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         let snapshot = view.views_snapshot();
         admitted.continuity.item_view = view.continuity();
         let Ok(snapshot) = snapshot else {
-            return Err(ServeEnd::Disconnected);
+            return Err(refused("container_views"));
         };
         views_snapshot = snapshot;
         domains.push(OwnedDomain {
@@ -433,7 +442,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
                 .selected_capabilities
                 .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1),
         ) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(refused("quest_log"));
         };
         quest_log_snapshot = domain;
         domains.push(OwnedDomain {
@@ -460,21 +469,21 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             authority
                 .prepare_snapshot_chat(actor, *admitted, chat_active, npc_active)
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?,
+                .map_err(|_| refused("prepare_chat"))?,
         )
     } else {
         None
     };
     if let Some(rooms) = rooms.filter(|_| chat_active) {
         let Some(revision) = admitted.continuity.chat_revision.checked_add(1) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(refused("chat_revision"));
         };
         admitted.continuity.chat_revision = revision;
         let Some((snapshot_type, payload)) =
             crate::gameplay_transport::guild_chat::wire::snapshot(authority, *admitted, rooms)
                 .await
         else {
-            return Err(ServeEnd::Disconnected);
+            return Err(refused("guild_chat"));
         };
         chat_snapshot = payload;
         domains.push(OwnedDomain {
@@ -493,13 +502,13 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             admitted.continuity.npc.conversation_revision.checked_add(1),
             admitted.continuity.npc.window_revision.checked_add(1),
         ) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(refused("npc_conversation"));
         };
         let (Ok(conversation), Ok(window)) = (
             encode_npc_conversation(&NpcConversation::default()),
             encode_npc_trade_window(&NpcTradeWindow::default()),
         ) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(refused("npc_trade_window"));
         };
         admitted.continuity.npc = NpcContinuity {
             conversation_revision,
@@ -534,12 +543,12 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         let state = authority
             .observe_expert_modes(actor, admitted.game_session_id)
             .await
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| refused("expert_modes"))?;
         let combat = &mut admitted.continuity.combat;
         combat.expert_revision = combat
             .expert_revision
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| refused("expert_revision"))?;
         combat.expert_sent = Some(state);
         domains.push(OwnedDomain {
             domain_id: oteryn_protocol_oteryn::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES,
@@ -559,10 +568,10 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             .observe_combat_state(actor, admitted.game_session_id)
             .await
         else {
-            return Err(ServeEnd::Disconnected);
+            return Err(refused("combat_observe"));
         };
         let Some((revision, payload)) = admitted.continuity.combat.snapshot(&state) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(refused("combat_encode"));
         };
         Some((revision, payload, state))
     } else {
