@@ -6,6 +6,7 @@ import json
 from bind_monster_source_definitions import CREATURES, bind_definitions
 from cake_native_successor import admit as admit_cake_successor
 from crystal_spawn_creatures import admit as admit_spawn_creatures
+from undead_jester import admit as admit_undead_jester
 from import_spell_families import canonical_bytes
 from monster_seven_spell_overlay import ALLOWED_PATHS, apply_overlay
 from quest_shared_boss_corpses import bind_koshei
@@ -70,4 +71,5 @@ def compose(root, baseline, current):
     # The adopted overlay predates the source-qualified Cake and spawn cohorts.
     result = admit_cake_successor(root, result)
     result = admit_spawn_creatures(root, result)
+    result = admit_undead_jester(root, result)
     return bind_definitions(root, result)
