@@ -702,6 +702,9 @@ class JoinDiagnosticsTests(unittest.TestCase):
             f"{warn} event=join_sessions_refused trace={trace} stage=prepare_chat holder_deadline_elapsed=true",
             f"{warn} event=join_chat_refused trace={trace} stage=speaker_unavailable cause=root_not_ready holder_deadline_elapsed=true",
             f"{info} event=join_phase_timing trace={trace} phase=initial_vitals elapsed_ms=98",
+            *(f"{info} event=join_phase_timing trace={trace} phase=post_entry_{leaf} elapsed_ms=410"
+              for leaf in ("hazard", "arrival", "training", "prey", "quest", "charm",
+                           "spell_facts", "automatic_spells")),
             f"{info} event=join_phase_timing trace={trace} phase=familiar_owner_locks elapsed_ms=824",
             f"{warn} event=familiar_finish_deadline trace={trace} stage=before_finish retained_receipt=false",
         )
@@ -713,6 +716,8 @@ class JoinDiagnosticsTests(unittest.TestCase):
                     f"{warn} event=join_sessions_refused trace={trace} stage=unexpected holder_deadline_elapsed=true",
                     f"{warn} event=join_sessions_refused trace=not-a-trace stage=quest_log holder_deadline_elapsed=true",
                     f"{info} event=join_phase_timing trace={trace} phase=initial_tracker elapsed_ms=12extra",
+                    f"{info} event=join_phase_timing trace={trace} phase=post_entry_unknown elapsed_ms=410",
+                    f"{info} event=join_phase_timing trace={trace} phase=post_entry_prey elapsed_ms=12extra",
                     f"{warn} event=join_sessions_refused trace={trace} stage=quest_log holder_deadline_elapsed=true-extra",
                 ]
             ) + "\n")

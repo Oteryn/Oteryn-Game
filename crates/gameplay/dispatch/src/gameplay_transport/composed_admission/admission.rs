@@ -654,6 +654,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             budget = budget.for_post_entry();
         }
         let post_entry_started = tokio::time::Instant::now();
+        // Attribute a slow aggregate to a specific sequential operation without
+        // changing their retries, order, or the original aggregate timing.
+        let mut step_started = post_entry_started;
+        let mut step_done = |phase| {
+            crate::gameplay_transport::record_slow_join_phase(phase, step_started);
+            step_started = tokio::time::Instant::now();
+        };
         // Hazard, arrival, training and prey share the post-entry recovery window.
         if matches!(
             admitted.first_entry,
@@ -665,6 +672,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
         }
+        step_done("post_entry_hazard");
         // DEATH-2b: a pending respawn that is not placed and consumed leaves the actor
         // input-ineligible, its pending row intact for the next admission.
         if matches!(
@@ -681,6 +689,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             admitted.first_entry = respawned_first_entry(admitted.first_entry, settled);
         }
+        step_done("post_entry_arrival");
         if writes_after_progression(positioned, admitted.first_entry) {
             let trained = admitted.first_entry;
             loop {
@@ -692,18 +701,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 admitted.first_entry = trained;
             }
-            if writes_after_progression(positioned, admitted.first_entry)
-                && self
-                    .admit_prey_with_budget(admitted, Some(&budget))
-                    .await
-                    .is_err()
-            {
-                admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
-            }
         }
+        step_done("post_entry_training");
+        if writes_after_progression(positioned, admitted.first_entry)
+            && self
+                .admit_prey_with_budget(admitted, Some(&budget))
+                .await
+                .is_err()
+        {
+            admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
+        }
+        step_done("post_entry_prey");
         if writes_after_progression(positioned, admitted.first_entry) {
             self.admit_quest_session(&admitted).await;
         }
+        step_done("post_entry_quest");
         // CHARM-WIRE-1: snapshot CHARM-3 assignments before the session becomes input-eligible.
         // The runtime actor/session check on installation fences the snapshot against a replaced
         // session; a failed durable read leaves Charm evaluation unavailable (fail closed).
@@ -722,6 +734,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 state,
             );
         }
+        step_done("post_entry_charm");
         // Login is the repair path for characters created before automatic acquisition and for
         // an earlier level-up whose durable projection could not be written.
         // Both are reads or an idempotent fenced write through the shared holder, so a busy
@@ -750,7 +763,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .unwrap_or_else(|_| {
                         AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root)
                     });
-            let Ok(loaded) = spell_budget
+            let loaded = spell_budget
                 .retry_unavailable(async || {
                     match load_character_cast_facts(self.root, self.character, character_id).await {
                         CastFactsLoad::Ready {
@@ -761,8 +774,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         CastFactsLoad::Unavailable => Err(Unavailable),
                     }
                 })
-                .await
-            else {
+                .await;
+            step_done("post_entry_spell_facts");
+            let Ok(loaded) = loaded else {
                 // COMMIT already owns this identity. A refusal here would hide it from
                 // the listener's control-loss lifecycle. Acknowledge it with the same
                 // input-ineligible outcome as the other unavailable entry participants.
@@ -808,6 +822,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     admitted.first_entry = FirstEntryOutcome::AwaitingSpellRepair;
                 }
             }
+            step_done("post_entry_automatic_spells");
         }
         crate::gameplay_transport::record_slow_join_phase("post_entry", post_entry_started);
         Ok(admitted)
