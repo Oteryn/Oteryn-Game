@@ -6,6 +6,12 @@ use crate::map::overlay::TilePos;
 
 mod dropdown;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static KEY_INVENTORY_CHECKOUT:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_bundle_key(
         &self,
@@ -21,6 +27,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::gameplay_transport::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
         let fence = command.item_fence?;
         let budget = AdmissionRetryBudget::for_command(self.root);
+        #[cfg(test)]
+        if let Ok(barrier) = KEY_INVENTORY_CHECKOUT.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let (permit, inventory) = loop {
             let busy = match self.try_spell_lane_permit().await.checkout_outcome() {
                 CheckoutOutcome::Acquired(permit) => match self
