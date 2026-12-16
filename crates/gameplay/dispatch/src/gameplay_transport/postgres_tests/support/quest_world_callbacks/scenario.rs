@@ -2606,6 +2606,7 @@ fn scenario_case(
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
             } else if name == "qengine-rewards-qnpcfx-m10-inquisition"
+                || name == "qengine-rewards-m39-tomes-new-horizons"
                 || (native_story && name.ends_with("-riddler"))
             {
                 7 // One player and six source contacts.
@@ -2698,6 +2699,7 @@ fn scenario_case(
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if foolish_basket || barbarian || koshei || cook_journey || recifar || shards_research || light || phosphorus_fight || name.starts_with("authored-")
             || name.starts_with("qengine-rewards-q115-")
+            || name == "qengine-rewards-m39-tomes-new-horizons"
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"

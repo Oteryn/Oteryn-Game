@@ -12,8 +12,62 @@ pub(super) async fn install(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     stage_ready: bool,
+    horizons: bool,
 ) -> TestResult {
     let canonical = owner.quest_catalogue.clone().ok_or("catalogue")?;
+    if horizons {
+        let mut catalogue = canonical.as_ref().clone();
+        for (key, quest, values) in [
+            (
+                "alliance-ready",
+                "an_uneasy_alliance_quest",
+                vec![(
+                    "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline".into(),
+                    4,
+                )],
+            ),
+            (
+                "children-ready",
+                "children_of_the_revolution_quest",
+                vec![
+                    (
+                        "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline"
+                            .into(),
+                        17,
+                    ),
+                    (
+                        "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04"
+                            .into(),
+                        5,
+                    ),
+                ],
+            ),
+            (
+                "frontier-ready",
+                "the_new_frontier_quest",
+                vec![(format!("{FRONTIER}mission08"), 2)],
+            ),
+            (
+                "frontier-finished",
+                "the_new_frontier_quest",
+                vec![
+                    (format!("{FRONTIER}questline"), 27),
+                    (format!("{FRONTIER}mission09_1"), 2),
+                ],
+            ),
+        ] {
+            catalogue = catalogue
+                .with_fixture_transition(transition(key, quest, values))
+                .map_err(debug)?;
+        }
+        owner.quest_catalogue = Some(std::sync::Arc::new(catalogue));
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+        apply(owner, admitted, "alliance-ready", 17_998).await?;
+        apply(owner, admitted, "children-ready", 17_999).await?;
+        return Ok(());
+    }
     let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::offered_for(&canonical)?;
     let mut tracks = BTreeMap::new();
     let mut transitions = BTreeMap::new();
@@ -87,21 +141,7 @@ pub(super) async fn install(
                     .ok_or("foreign prerequisite")?,
             );
         }
-        let t = QuestTransition {
-            world_change: None,
-            key: format!("oteryn:quest-transition/m39-tomes-fixture/{key}"),
-            quest: format!("oteryn:quest.{quest}"),
-            effects: values
-                .into_iter()
-                .map(|(track, value)| QuestEffect {
-                    track,
-                    from: QuestComparison::Any,
-                    effect: QuestEffectKind::Set(value),
-                })
-                .collect(),
-            completes: false,
-            experience: None,
-        };
+        let t = transition(key, quest, values);
         transitions.insert(t.key.clone(), t);
     }
     owner.quest_catalogue = Some(std::sync::Arc::new(
@@ -116,6 +156,24 @@ pub(super) async fn install(
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
     Ok(())
+}
+
+fn transition(key: &str, quest: &str, values: Vec<(String, i64)>) -> QuestTransition {
+    QuestTransition {
+        world_change: None,
+        key: format!("oteryn:quest-transition/m39-tomes-fixture/{key}"),
+        quest: format!("oteryn:quest.{quest}"),
+        effects: values
+            .into_iter()
+            .map(|(track, value)| QuestEffect {
+                track,
+                from: QuestComparison::Any,
+                effect: QuestEffectKind::Set(value),
+            })
+            .collect(),
+        completes: false,
+        experience: None,
+    }
 }
 
 pub(super) async fn apply(
