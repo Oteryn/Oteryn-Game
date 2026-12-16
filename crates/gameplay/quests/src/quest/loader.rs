@@ -1618,9 +1618,6 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/sea-serpent.json"),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/spirithunters.json"),
-            include_str!(
-                "../../../../../content/quests/world-callbacks/threatened-dreams-kroazur.json"
-            ),
             include_str!("../../../../../content/quests/world-callbacks/nomads-land.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/questpc5-nomads-cabinet.json"

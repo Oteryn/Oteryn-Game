@@ -666,7 +666,7 @@
     }
   ],
   "inputs_sha256": {
-    "content/items/definitions/spell-native-profiles.json": "4bc0aefa89088f4b1b396af2b732f8cb453dd035c502c42c390342c9bc6b2ede",
+    "content/items/definitions/spell-native-profiles.json": "f0f1aada15be4235a2fc20f612cae89e07d2a5fcf2ad5adfacf48ea0afb74a18",
     "content/quests/killing-in-the-name-of.json": "954cd1b9feba72e3c01f03ed97d68ff08fcd78ab0bf8f1ae779c6abff9ce8309",
     "content/world/objects/objects-00000-00499.json": "76b4489d66b2affaa0929dc449e9a5f21c7f454d2fb66453e3a6757861f8fd9f",
     "content/world/objects/objects-00500-00999.json": "2ebd31bd6ba0bb6cd3f1561258b61893954891e9b907ef918444ddbb4206c1fb",
@@ -702,7 +702,7 @@
     "content/world/objects/objects-13115-13115.json": "7346cab8ba548b85a5cb98fe82160bbf676fd9cbfd642ad1e4c815c39171f6c3",
     "content/world/objects/objects-13115-13125.json": "8f619466d5fdb4e37e0365b51bd1277d42d2b00474a01745a9420fef5c0efe8f",
     "content/world/objects/objects-13126-13141.json": "a846a694ad9bae80e978c2af1bf3a4bed843a01311c79697264dbdd99e5c9020",
-    "content/world/placements/index.json": "4be293b9af082f2ef33734fc38afdbd914248619cc3d0130853f82fa00a427e7",
+    "content/world/placements/index.json": "b31487b9f6058840c9a7800d6c0c8b22d5e12e1a9e13a7a848997b1a9658d382",
     "content/world/placements/region-z01-x129-y121.b3": "c11e0e3ea456fbee69b320b8f4e8cacf2240e142045dacec81c91c679560d2be",
     "content/world/placements/region-z02-x125-y121.b3": "5d704484eadabaad8beca02502b161149daee492591a3369b30a0866c311a520",
     "content/world/placements/region-z02-x129-y121.b3": "203006f5b15052cb12493a3b1e52047f3859b2e5bb186a58295f4868ea1da1bf",

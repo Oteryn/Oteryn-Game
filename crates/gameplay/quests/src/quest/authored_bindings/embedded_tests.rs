@@ -716,7 +716,9 @@ mod main_native_contract {
         // Vintage and Bewitched, and one each for Insectoid Outfits, Between the Lines,
         // Machinery of War, No Rest for the Wicked, Primal Ordeal, the Ice Islands and
         // Threatened Dreams.
-        assert_eq!(before.tracks.len(), 2_768);
+        // q115 train 3 merged with origin/staging 1ba2acf1cc (2_715) measures 2_766; every
+        // origin/staging track remains.
+        assert_eq!(before.tracks.len(), 2_766);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -897,11 +899,15 @@ fn q115_pirate_scenario_lowers_npc_capture_and_terrain_to_native_transitions() -
         .iter()
         .find(|quest| quest.quest == "oteryn:quest.authored.a_pirate_s_death_to_me")
         .ok_or("pirate quest")?;
+    // origin/staging's ship-deck route has its own carried captures; this is the
+    // lighthouse route's capture stage.
     let capture = quest
         .stages
         .iter()
         .find_map(|stage| match &stage.trigger {
-            super::super::Trigger::CarriedUse { callback } => Some(callback),
+            super::super::Trigger::CarriedUse { callback } if stage.key == "s2-capture" => {
+                Some(callback)
+            }
             _ => None,
         })
         .ok_or("carried capture")?;

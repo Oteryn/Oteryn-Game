@@ -35,11 +35,11 @@ const GRIMVALE_SHAMAN_TREASURE_PIN: DefinitionHash =
 
 // q115 train 3 changes these two quests' gameplay on top of origin/staging (the
 // Replica gate entry clock; the four Ancient Feud room clocks and entries). Measured
-// with quest_definition_hashes on the train merged with origin/staging 9a08f65d7a.
+// with quest_definition_hashes on the train merged with origin/staging 1ba2acf1cc.
 const FORGOTTEN_KNOWLEDGE_Q115_TRAIN: DefinitionHash =
-    hash(b"850532fd328324e23b27f6ba9721b5286acdf85f6704db2808f75b05e565d504");
+    hash(b"6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395");
 const GRIMVALE_Q115_TRAIN: DefinitionHash =
-    hash(b"c5a835ee0a666569de1c94ce13a289dc464eef27dffb297ba7aebc412c067d84");
+    hash(b"a0c4905807edd2e05a53a4c0b8df9cf95a29998f8019c55ac861477612c12787");
 
 const PUBLISHED_GRAVE_DANGER_LIVE: DefinitionHash =
     hash(b"286f3e0a4fdaff0ae2a14494889fe2d3492c5bbd4d8668a4f9b2cdaa48e37e7e");
@@ -83,7 +83,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             // q115 train 2: only the death- and World-plan keys differ from origin/staging.
             hash(b"50f5dd225af00ec969afbfd221096c8f0b94b44f70252afbf9075f387bd8ee5d"),
             // q115 train 3 merge: only transition keys differ from origin/staging.
-            hash(b"17bcc365ca807c0fe4ec92a7d34967f8a44b2884f1eb0dac0dcfbcdce75adc63"),
+            hash(b"93073b3c17f71ea179535ab32cb44a272fc20a5bb89d46d5f6755943a728c6d0"),
         ],
         hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
     ),
@@ -162,7 +162,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             // q115 train 2: only the death-plan keys differ from origin/staging.
             hash(b"5421119d282b056665c0ef7254234abcaf904ddf5d88c16b1fbc27d7581abcda"),
             // q115 train 3 merge: only transition keys differ from origin/staging.
-            hash(b"524f4066e3a145d86daa432c472a06e5088048d30e953db5f9956a5c532c8b14"),
+            hash(b"071e6bce11d7e95a49941d17d19face20d061449936f79d30f08b71bef507cb0"),
         ],
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
@@ -210,7 +210,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             // q115 train 2: only the death- and World-plan keys differ from origin/staging.
             hash(b"bfe401dcee24b5e8e8847585bc0461c51718f2aa5ab5b9eb1b9004e263892bff"),
             // q115 train 3 merge: only transition keys differ from origin/staging.
-            hash(b"6c52728a20bd3f0fd55c6e7b49a3cfc167834261e44a2d7ea0f43143a9557d61"),
+            hash(b"ecb9338d1c6c153775b10b95653eec5911b5980b5ce8d9ac6d2e1e5aa788774a"),
         ],
         HERO_OF_RATHLETON_SHARED_TRIALS,
     ),
@@ -263,7 +263,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             // q115 train 2: only the death- and World-plan keys differ from origin/staging.
             hash(b"6068359459abe295e1528ce1bceb52ef41731c30af3cf3022c27a9c89cd07a99"),
             // q115 train 3 merge: only transition keys differ from origin/staging.
-            hash(b"245f01f532c92bd1074db97443d5288205589763e5216acf132756ee1d65a9f1"),
+            hash(b"dd0acc44977884c301cff630e0faba708b5d28b95da59bf2e7e1c412d4c6ce8f"),
         ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
@@ -754,40 +754,40 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
-    // q115 train 3 merged with origin/staging 9a08f65d7a: only transition keys differ
+    // q115 train 3 merged with origin/staging 1ba2acf1cc: only transition keys differ
     // from origin/staging (raw hashes measured with quest_definition_hashes).
     (
         "oteryn:quest.formogar_mine_hoist",
         &[hash(
-            b"1070b00ce8600517db6dac7c196b74f0f7ebc75f1b6a8f1ed7f3f8cc50657d78",
+            b"f41cc34d74dbd181cbdbc6e25776dd525dbe8fa4382a2e0f26713a45e3f5c09e",
         )],
         hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
     ),
     (
         "oteryn:quest.giant_smithhammer_quest",
         &[hash(
-            b"ef6cd672f7472dc395ebceba7ec4d780479773e0460ca23f53572e4ed25a5347",
+            b"076638b7a48c3a49a8c9a45372b9a1c56a74022ad32ca2909f76241419ce4677",
         )],
         hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
     ),
     (
         "oteryn:quest.goblin_merchant_quest",
         &[hash(
-            b"525306b52ca8062cb4e382d57b7d8b26249944225cb99093e5e6df83f1433e9f",
+            b"4ea70ec57ff3fa0ae914bef4a819b37b4bd9a65552ff77ae12c676e0c373e289",
         )],
         hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
     ),
     (
         "oteryn:quest.heart_of_destruction_quest",
         &[hash(
-            b"db8a80c78b9185145c0d044f86521ab5b87147c8abad7534b5e351e80ccee2d6",
+            b"49ae52fc7dad5c4da19664e4ddba5da890f2218f65e2001335a3a71582fe1bd6",
         )],
         hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
     ),
     (
         "oteryn:quest.hidden_threats_quest",
         &[hash(
-            b"2fc6786572ad55922e01aeaae7ddedcc3241e7953cb42b5df4c8173b7db7b4f6",
+            b"c8ac6eaaef72b6a2fc35ac7e384dbdb7596b3d7caf73f9a35912133fe57757ea",
         )],
         hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
     ),
@@ -829,11 +829,11 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 );
 
 // The staging survey and chamber tracks keep their previous save identity. The q115
-// train 3 merge with origin/staging 9a08f65d7a re-measured the current pin with
+// train 3 merge with origin/staging 1ba2acf1cc re-measured the current pin with
 // quest_definition_hashes; dcc9003ce8ad is origin/staging's pin.
 const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
     "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
-    hash(b"d69da53b079bf26162735e482602f5401c7acc75e0c82014d67fe4ae5a82479a"),
+    hash(b"736fef4155e9c4f022bc1cbc5913919eff636567a6c43ea8bde3fe8b7aabe7a8"),
     &[
         hash(b"dcc9003ce8adaa91ab3c64f09d851ad985a939736cee59f41af9d89340d9c8e4"),
         hash(b"8117124412f55078b97942eb7c7ecbc7796ffa2213019dd6f80fb5b8f453babf"),
@@ -843,6 +843,57 @@ const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    // q115 train 3 merged with origin/staging 1ba2acf1cc (train 2), measured with
+    // quest_definition_hashes. The previous pin is origin/staging 1ba2acf1cc's pin.
+    (
+        "oteryn:quest.a_pirates_tail",
+        hash(b"91f101f8fde3b40d48238b22be7692e1cdca8b48e1b984a6721a32cd3962c10d"),
+        &[hash(
+            b"6a213c86c85ed2f9a00df0d295c655c9f2f1023609b8019ad95262ccb5b8e6d4",
+        )],
+    ),
+    (
+        "oteryn:quest.authored.last_creep_standing",
+        hash(b"340ff031414348a3145472c6e8ccd0143a7b3d3fd283ee7e04af161b0fd8c31f"),
+        &[hash(
+            b"532a642ea9b83191b0b749a1c2e832a6cb0b85c34c8aad1b05be46f4ce837689",
+        )],
+    ),
+    (
+        "oteryn:quest.dark_trails_quest",
+        hash(b"e8ad9c29d505de4bd20e701932281d64e7620cbe5e16016192be72614df545d3"),
+        &[hash(
+            b"e1c0ccfd0bbbd1726853732d3110d9602e20ed7146c2d3dbb46f6c3ea1591dca",
+        )],
+    ),
+    (
+        "oteryn:quest.golden_outfits_quest",
+        hash(b"9b195d21aeaf6add4698dd8d0b57689a471f59b8d32eb825bad9dadd9ea562d8"),
+        &[hash(
+            b"70331b045a34a984b4554df6b9ddc28c69e98137c5db5f12c6be18dbb95c83dc",
+        )],
+    ),
+    (
+        "oteryn:quest.oramond_quest",
+        hash(b"ff7fa8f42593d417c8ae19fc00803787a9f6f11fca43564785ad9d6f6c234e9c"),
+        &[hash(
+            b"b60c33502c0462edd9c2db8ff0d85a7f5ba0c6e1665fc6616146073d0d45d0ed",
+        )],
+    ),
+    (
+        "oteryn:quest.pilgrimage_of_ashes",
+        hash(b"c4741651e400c7b96252a6361f54b5e1aa0a2f1fd727aa6cb129753a39c94304"),
+        &[hash(
+            b"0ade3e6fa8048134c119ece949eb80c9807bc4a8b6131d131a48c59125ee1790",
+        )],
+    ),
+    (
+        "oteryn:quest.targuna_quest",
+        hash(b"27e5b9cfdb622bd9c644c340e96b7afe3eae0fef0e4d2deae6b3f3e255eba79e"),
+        &[hash(
+            b"b4e97aa5a3b853dc763c71393bb5676534fe2015362217ccf0ef62becc3d2397",
+        )],
+    ),
     // q115 train 2 (int7 + int8) merged with train 1 (origin/staging 9a08f65d7a), measured
     // with quest_definition_hashes. The previous pins are every origin/staging pin of the quest.
     (
@@ -931,14 +982,6 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         "oteryn:quest.outfit_and_addon_quests",
         OUTFITS_WITH_DRUID_GRIFFINCLAW,
         &[OUTFITS_BEFORE_SHAMAN_ADDONS],
-    ),
-    // q115 Kroazur entry adds one clock track and its transition; measured on #4030.
-    (
-        "oteryn:quest.threatened_dreams_quest",
-        hash(b"021a5d4e5eb4ed4c59741405e143b76e071e9bcfdbfaa7163a5f2b14f3f1d73f"),
-        &[hash(
-            b"270725e5daef3e43c211fc7f6061db2d4af2ccc1ed924bc942bf76240497e96a",
-        )],
     ),
     // q115 train 3 enables the Isle of Evil journey; measured with quest_definition_hashes
     // on train 3 merged with origin/staging 9a08f65d7a, which has 9721e8ec25ac.
@@ -1436,6 +1479,7 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
             TIBIA_TALES_WITH_LIONS_ROCK,
             TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
+            TIBIA_TALES_WITH_ARITOS_TASK,
         ],
     ),
     (
@@ -1762,13 +1806,35 @@ const TIBIA_TALES_WITH_ARITOS_TASK: DefinitionHash =
 // q115 train 3 adds the default-zero Arito entrance track and the Nomads Land
 // callbacks to staging's Physical Journeys definition. Measured without the
 // hidden-threats and fountain additions (tibia_tales_before_fountain) on train 3
-// merged with origin/staging 9a08f65d7a.
+// merged with origin/staging 1ba2acf1cc.
 const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
-    hash(b"7833094e0f295a6748662777c04c6c4c65330d97df278561552f17a3eaddc2a6");
+    hash(b"c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e");
 
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    // q115 train 3 merged with origin/staging 1ba2acf1cc: the origin/staging pin and the
+    // train 3 pin measured on origin/staging 9a08f65d7a resolve to the merged successor.
+    (
+        "oteryn:quest.dark_trails_quest",
+        hash(b"e1c0ccfd0bbbd1726853732d3110d9602e20ed7146c2d3dbb46f6c3ea1591dca"),
+        hash(b"e8ad9c29d505de4bd20e701932281d64e7620cbe5e16016192be72614df545d3"),
+    ),
+    (
+        "oteryn:quest.dark_trails_quest",
+        hash(b"5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be"),
+        hash(b"e8ad9c29d505de4bd20e701932281d64e7620cbe5e16016192be72614df545d3"),
+    ),
+    (
+        "oteryn:quest.oramond_quest",
+        hash(b"b60c33502c0462edd9c2db8ff0d85a7f5ba0c6e1665fc6616146073d0d45d0ed"),
+        hash(b"ff7fa8f42593d417c8ae19fc00803787a9f6f11fca43564785ad9d6f6c234e9c"),
+    ),
+    (
+        "oteryn:quest.oramond_quest",
+        hash(b"0f34901db811a0f602cde082799c50916065f4f5ec69599a248ef0c0218c7491"),
+        hash(b"ff7fa8f42593d417c8ae19fc00803787a9f6f11fca43564785ad9d6f6c234e9c"),
+    ),
     // q115 train 2: the Waterskin of Mead memory-crystal route and Sven's refill
     // that keeps the mead success streak (Crystal 201189f8 npc/sven.lua:145-150).
     (
@@ -2178,9 +2244,13 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             b"b3c9c00ad772fce24335d2ce5574b2bb7c80721921c575c49657370acf499800",
         )],
     ),
+    // q115 train 3 adds the lighthouse route to origin/staging 1ba2acf1cc's ship-deck
+    // route; measured with quest_definition_hashes. origin/staging's pin 0f91145ddd22 is
+    // the definition before the lighthouse NPC stages and stays admitted with its NPC
+    // snapshot defaults.
     (
         "oteryn:quest.authored.a_pirate_s_death_to_me",
-        hash(b"0f91145ddd22c4f055fcfacd8f0ed0e95cf2a48001ed034cc120dcc32c960a02"),
+        hash(b"e1cc2a31796d57a6d1d4b5baabbff4061ada08f148d300673efbc860849cd035"),
         &[
             hash(b"0e60513c7da6d4871fa3cb3776c8247680d105af5074201593c349e2dbacd15a"),
             hash(b"b6c4cb0d76991d6d3521a1327d32ae3390f7eeb028aeb6095857fdd9604a53f3"),

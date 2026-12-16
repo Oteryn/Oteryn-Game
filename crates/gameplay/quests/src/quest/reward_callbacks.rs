@@ -1500,7 +1500,7 @@ pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback
         callback.blessing_purchase.is_none()
             && catalogue.transition(&callback.key).is_some()
             && !phantom_army_source_only(&callback.key)
-            && !sealed_nomads_cave_offer(&callback.key)
+            && !superseded_arito_offer(&callback.key)
             && super::authored_bindings::personal_event_offered(callback)
     });
     retain_offered_callbacks(&mut callbacks);
@@ -1511,11 +1511,15 @@ pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback
     Ok(callbacks)
 }
 
-// Arito's donor accept (Crystal 201189f8 data-global/npc/arito.lua:74-99) stays bound so
-// its transition and receipts resolve, but no NPC offers it while the Nomads cave is
-// sealed: the cave blocks the task's ritual (tests/nomads_land_assignment.rs, #3497).
-fn sealed_nomads_cave_offer(key: &str) -> bool {
-    key == "oteryn:quest-reward/aritos-task/accept"
+// Arito's #3497 callbacks (Crystal 201189f8 data-global/npc/arito.lua:74-105) stay bound
+// so their transitions and receipts resolve, but Nomads' Land owns the offered referral
+// and payout (nomads-land-arito-referral, nomads-land-arito-acquitted), so no NPC offers
+// the same keyword, topic and storage step twice.
+fn superseded_arito_offer(key: &str) -> bool {
+    matches!(
+        key,
+        "oteryn:quest-reward/aritos-task/accept" | "oteryn:quest-reward/aritos-task/acquitted"
+    )
 }
 
 // Battlefield settlement is still held. The chosen saved-state report is the
@@ -5834,12 +5838,14 @@ mod tests {
             .collect();
         assert_eq!(added, BTreeSet::from(added_keys));
         // Q03 adds the Swamp Fever medicine donation to origin/staging 06e9e18eed's 226.
-        assert_eq!(legacy.len(), 227);
+        // Dark Trails adds the Doubleday probe report.
+        assert_eq!(legacy.len(), 228);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
             .collect();
-        assert_eq!(original.len(), 186);
+        // Dark Trails' Doubleday probe report is not one of the added keys.
+        assert_eq!(original.len(), 187);
         let programmes = parse(include_str!(
             "../../../../../content/quests/npc-callbacks/questpc7-programmes.json"
         ))?;

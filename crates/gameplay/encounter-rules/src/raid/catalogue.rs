@@ -678,8 +678,8 @@ mod tests {
         // Svargrond Barbarians, Ghazbaran, Thais Orcs, Venore Hunters and Old Widow (9),
         // plus Oteryn's iceberg raid.
         // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
-        assert_eq!(catalogue.records().len(), 245);
-        assert_eq!(catalogue.active().count(), 164);
+        assert_eq!(catalogue.records().len(), 246);
+        assert_eq!(catalogue.active().count(), 165);
         for record in catalogue.records() {
             if record.active {
                 record.select([7; 32], [9; 16])?.definition.validate()?;

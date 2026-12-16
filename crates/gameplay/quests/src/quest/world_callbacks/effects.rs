@@ -3764,55 +3764,6 @@ mod probability_tests {
 }
 
 #[cfg(test)]
-mod kroazur_visit_tests {
-    use super::*;
-
-    #[test]
-    fn kroazur_visit_requires_a_fenced_solo_step_and_clock() -> Result<(), String> {
-        let data = crate::quest::loader::load_embedded_quest_state("content-1")
-            .map_err(|error| format!("{error:?}"))?;
-        let callbacks = super::super::load_for(data.catalogue())?;
-        let callback = callbacks
-            .iter()
-            .find(|callback| {
-                callback.key == "oteryn:quest-callback/threatened-dreams-kroazur-entry"
-            })
-            .ok_or("Kroazur entry")?;
-        let transition = super::super::primary_transition(callback)?;
-        assert_eq!(
-            data.catalogue().transition(&callback.key),
-            Some(&transition)
-        );
-        assert!(crate::quest::admission_binding::validate(&transition, true).is_ok());
-        assert!(crate::quest::admission_binding::validate(&transition, false).is_err());
-        let room = callback.effects.encounter.as_ref().ok_or("room")?;
-        assert_eq!(room.visit_timeout.ok_or("visit timeout")?.seconds, 600);
-        assert!(callback.operations().any(|operation| matches!(
-            operation.from,
-            crate::quest::reward_callbacks::StateCondition::ElapsedAtLeast { seconds: 7200 }
-        )));
-        let mut no_clock = callback.clone();
-        no_clock.state_operations.clear();
-        assert!(!valid(&no_clock));
-        let mut unbound = callback.clone();
-        unbound.requires_world_admission = false;
-        assert!(!valid(&unbound));
-        let mut wrong_exit = callback.clone();
-        wrong_exit
-            .effects
-            .encounter
-            .as_mut()
-            .ok_or("room")?
-            .visit_timeout
-            .as_mut()
-            .ok_or("timeout")?
-            .exit = room.players[0].to;
-        assert!(!valid(&wrong_exit));
-        Ok(())
-    }
-}
-
-#[cfg(test)]
 #[test]
 fn q115_generated_arenas_load_and_bad_timed_selectors_are_refused() -> Result<(), String> {
     let document = super::DREAM_COURTS_ENCOUNTERS;

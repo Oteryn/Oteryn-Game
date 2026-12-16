@@ -1251,9 +1251,6 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/isle-of-evil.json"
     ))?);
     callbacks.extend(parse(include_str!(
-        "../../../../../content/quests/world-callbacks/insectoid-outfits.json"
-    ))?);
-    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/l6-ancient-instruments.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1347,9 +1344,6 @@ fn load_callback_documents(
     callbacks.extend(parse(light_period::CLOCK_CALLBACKS)?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/q115-rookie-guard.json"
-    ))?);
-    callbacks.extend(parse(include_str!(
-        "../../../../../content/quests/world-callbacks/threatened-dreams-kroazur.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qd-steal-from-thieves.json"

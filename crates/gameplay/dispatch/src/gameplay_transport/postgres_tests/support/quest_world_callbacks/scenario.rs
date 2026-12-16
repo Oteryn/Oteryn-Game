@@ -331,14 +331,12 @@ fn scenario_case(
     use super::super::courtyard_sightline_fixtures as courtyard;
     let courtyard_sightline = name == courtyard::NAME;
     let hunter_hymn = name == "hunter-hymn-piano";
-    let kroazur = name == "threatened-dreams-kroazur-entry";
     use super::super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, POCARO, STOREHOUSE, WAYLAND};
     let make_believe = name == MAKE_BELIEVE_CASE;
     use super::super::lantern_standard_fixtures as lantern;
     let lantern_standard = name == lantern::NAME;
     let spike_pad = name.starts_with("spike/transform-");
     let native_crop = lantern_standard
-        || kroazur
         || make_believe
         || spike_pad
         || courtyard_sightline
@@ -1637,16 +1635,6 @@ fn scenario_case(
                 generation.native_gameplay().ok_or("festival native policies")?,
                 start,
                 &[trigger, callback.teleport.ok_or("festival island landing")?],
-            )?
-        } else if kroazur {
-            use crate::map::overlay::TilePos;
-            let room = callback.effects.encounter.as_ref().ok_or("Kroazur encounter")?;
-            let exit = room.visit_timeout.ok_or("Kroazur timeout")?.exit;
-            super::super::source_world_crop::compiled_region(
-                TilePos { x: room.room_min.x, y: room.room_min.y, floor: room.room_min.floor },
-                TilePos { x: exit.x, y: room.room_max.y, floor: exit.floor },
-                TilePos { x: start.x, y: start.y, floor: start.floor },
-                generation.native_gameplay().ok_or("Kroazur native policies")?,
             )?
         } else if oteryn_gameplay_quests::quest::world_callbacks::light_period::owns(&callback) {
             use crate::map::overlay::TilePos;
@@ -3327,10 +3315,6 @@ fn scenario_case(
                 admitted,
             ))
             .await?;
-        } else if kroazur {
-            Box::pin(super::super::threatened_dreams_kroazur_fixtures::exercise(
-                &mut owner, &mut admitted, &h, &callback,
-            )).await?;
         } else if qready_workbench {
             pin_scenario_future!(super::super::qready1_workbenches_fixtures::exercise(
                 &owner,

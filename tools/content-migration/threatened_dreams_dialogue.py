@@ -361,7 +361,6 @@ def outputs(crystal, root):
         'content/dialogues/quests-2/threatened-dreams-source.json': packet,
         'content/dialogues/quests-2/threatened-dreams.json': branches,
         'content/quests/threatened-dreams-npc.json': state(root),
-        KROAZUR_ENTRY: kroazur_entry(),
         'tools/content-schema/quest-authoring/quests-2/world-callbacks/threatened-dreams-kroazur-exit.json': kroazur_exit(),
         'tools/content-schema/quest-authoring/quests-2/world-callbacks/threatened-dreams-poacher-discovery.json': poacher_discovery(),
     }

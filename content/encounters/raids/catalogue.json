@@ -11474,7 +11474,7 @@
         {
           "evidence": "OTERYN_AUTHORED_POLICY",
           "policy": "content/encounters/world-changes/owner-catalogue.json",
-          "sha256": "85a60523e9099a32d3e3086e0ea255ab2085016217075debc88729fff2be3c5d"
+          "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
         }
       ],
       "variant_group": null,
@@ -11486,7 +11486,7 @@
             {
               "evidence": "OTERYN_AUTHORED_POLICY",
               "policy": "content/encounters/world-changes/owner-catalogue.json",
-              "sha256": "85a60523e9099a32d3e3086e0ea255ab2085016217075debc88729fff2be3c5d"
+              "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
             }
           ],
           "unresolved": [],
@@ -11526,7 +11526,7 @@
                   "source": {
                     "evidence": "OTERYN_AUTHORED_POLICY",
                     "policy": "content/encounters/world-changes/owner-catalogue.json",
-                    "sha256": "85a60523e9099a32d3e3086e0ea255ab2085016217075debc88729fff2be3c5d"
+                    "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
                   },
                   "source_name": "Dragon Hatchling",
                   "spawn_mode": "area"
@@ -11582,7 +11582,7 @@
         {
           "evidence": "OTERYN_AUTHORED_POLICY",
           "policy": "content/encounters/world-changes/owner-catalogue.json",
-          "sha256": "85a60523e9099a32d3e3086e0ea255ab2085016217075debc88729fff2be3c5d"
+          "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
         }
       ],
       "variant_group": null,
@@ -11594,7 +11594,7 @@
             {
               "evidence": "OTERYN_AUTHORED_POLICY",
               "policy": "content/encounters/world-changes/owner-catalogue.json",
-              "sha256": "85a60523e9099a32d3e3086e0ea255ab2085016217075debc88729fff2be3c5d"
+              "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
             }
           ],
           "unresolved": [],
@@ -11634,7 +11634,7 @@
                   "source": {
                     "evidence": "OTERYN_AUTHORED_POLICY",
                     "policy": "content/encounters/world-changes/owner-catalogue.json",
-                    "sha256": "85a60523e9099a32d3e3086e0ea255ab2085016217075debc88729fff2be3c5d"
+                    "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
                   },
                   "source_name": "Dragon Hatchling",
                   "spawn_mode": "area"
