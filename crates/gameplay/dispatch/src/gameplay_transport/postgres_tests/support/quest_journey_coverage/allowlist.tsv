@@ -88,7 +88,6 @@ journey-uncovered	oteryn:quest.bored_mini_world_change	content/quests/definition
 journey-uncovered	oteryn:quest.brotherhood_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.cave_explorer_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.chayenne_realm	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.children_of_the_revolution_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.chyllfroest_mini_world_change	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.circle_room_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.citizen_outfits_quest_on_rook	content/quests/definitions/quests-00100-00199.json:1	C6
@@ -266,8 +265,6 @@ journey-uncovered	oteryn:quest.the_queen_of_the_banshees_quest	content/quests/de
 journey-uncovered	oteryn:quest.the_rookie_guard_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.the_roost_of_the_graveborn_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.the_scatterbrained_sorcerer_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-journey-uncovered	oteryn:quest.the_secret_library_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-journey-uncovered	oteryn:quest.the_spirit_will_get_you_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.the_tainted_soul	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.the_thieves_guild_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.the_travelling_trader_quest	content/quests/definitions/quests-00200-00299.json:1	C6
@@ -288,11 +285,8 @@ journey-uncovered	oteryn:quest.triangle_tower_quest	content/quests/definitions/q
 journey-uncovered	oteryn:quest.troll_cave_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.troll_sabotage_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.tutorial	content/quests/definitions/quests-00200-00299.json:1	C6
-journey-uncovered	oteryn:quest.twenty_miles_beneath_the_sea_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.unnatural_selection_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.vampire_hunter_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.warmaster_outfits_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-journey-uncovered	oteryn:quest.wayfarer_outfits_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.wedding_ring_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.what_a_foolish_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.winterlight_solstice	content/quests/definitions/quests-00200-00299.json:1	C6

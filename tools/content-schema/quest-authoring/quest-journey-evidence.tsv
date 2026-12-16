@@ -57,7 +57,7 @@ black_knight_quest	Journey	black_knight_journey::black_knight_from_source_key_th
 blood_herb_quest	Slice	qready1_reward_claims::qready1_blood_herb_quest_exact_reward_once	Exact once-only reward claim.
 bored_mini_world_change	Slice	r4_d06_bored_mini_world_change::r4_d06_wyda_mission_refuses_other_speaker_and_survives_owner_restart	Staging covers Wyda’s native mission dialogue, wrong-speaker refusal and owner restart.
 captain_iglues_treasure_quest	Journey	qj_reward_journeys::captain_iglues_treasure_reaches_its_chosen_claim	Walk to the once-only chest, exact claim, claimed track and completion. The daily left chest is outside the case.
-children_of_the_revolution_quest	Slice	m44_children_lifecycle::m44_native_children_readset_reset_manual_close_reopen_and_stale_timer	Native timed mechanism and lifecycle only.
+children_of_the_revolution_quest	Slice	children_of_the_revolution_journey::children_of_the_revolution_earns_mission_eight_reports_map_and_investigates_temple	From the prison note and Ztiss deal through Zalamon’s trial, map handover, temple report and the open journal. Staging separately covers both Great Gate passages and the native lever lifecycle.
 circle_room_quest	Journey	qj_reward_journeys::circle_room_reaches_its_chosen_claim	Level-gated walk to both claim-set chests, exact claims, claimed tracks and completion on the last claim.
 citizen_outfits_quest_on_rook	Slice	qengine_outfit_stories::qengine_l6_citizen_rook_complete_source_outfit_story	Staging covers the Rookgaard outfit exchanges with prepared materials.
 combat_knife_quest	Journey	qj_reward_journeys::combat_knife_reaches_its_chosen_claim	Walk to the source chest and exact once-only claim.
@@ -205,16 +205,16 @@ the_first_dragon_quest	Slice	qcx_the_first_dragon::gelidrazah_quiz_requires_all_
 the_hidden_city_of_beregar_quest	Slice	quest_catalogue_chests_qchk4::quest_catalogue_chests_qchk4_beregar_use_replay_and_refusal	Staging exercises 6 mapped reward claims through dispatch. The entry route has no continuous case.
 the_ice_islands_quest	Slice	quest_catalogue_chests_qchk6::quest_catalogue_chests_qchk6_the_ice_islands_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
 the_inquisition_quest	Slice	inquisition_coffin_recovery::inquisition_coffin_recovers_paid_weakened_count_after_losing_pending_state	Native coffin recovery. Unbroken introduction, trials and reward remain unproven.
-the_new_frontier_quest	Journey	new_frontier_journey::new_frontier_full_settlement_journey_earns_rewards	Chosen Farmine settlement and rewards.
+the_new_frontier_quest	Journey	new_frontier_journey::new_frontier_full_settlement_journey_earns_rewards	Chosen Farmine settlement and rewards. The Children opening also exercises the prison note, secret door and Ztiss deal.
 the_outlaw_camp_quest	Journey	outlaw_camp_journey::outlaw_camp_full_journey	Chosen route on the shipped map through USE, STEP and journal.
 the_paradox_tower_quest	Journey	paradox_tower_journey::paradox_tower_full_journey	Native route including riddles and reward.
 the_pits_of_inferno_quest	Slice	qengine_m03_pits::m03_pits_native_step_enforces_live_premium_level_and_replay_postgres	Premium and level at the entrance. The seven thrones, shortcut and final rewards are outside the case.
 the_postman_missions_quest	Slice	postman_npc::crystal_kevin_postgres_requires_the_full_tour_briefing_and_takes_all_bones	Kevin's tour briefing and bone exchange.
 the_queen_of_the_banshees_quest	Slice	quest_catalogue_chests_qchk5::quest_catalogue_chests_qchk5_the_queen_of_the_banshees_use_replay_and_refusal	Staging exercises 5 mapped reward claims through dispatch. The entry route has no continuous case.
 the_rookie_guard_quest	Slice	m09_rookie_reward::m09_rookie_guard_two_rewards_once_and_replay	Staging covers both final rewards and replay from the saved predecessor.
-the_secret_library_quest	Journey	questpc8_secret_library::questpc8_secret_library_raft_research_fiddle_gail_oberon_and_access	Selected raft, research, fiddle, report, Oberon and access.
+the_secret_library_quest	Journey	questpc8_secret_library::questpc8_secret_library_raft_research_fiddle_gail_oberon_and_access	Selected raft, research, fiddle, report, Oberon and access. The Falcon key and selected reusable scythe binding also have dedicated checks.
 the_shattered_isles_quest	Journey	shattered_isles_journey::shattered_isles_full_journey_earns_four_passages	Selected route and four earned passages.
-the_spirit_will_get_you_quest	Journey	r4_d08_the_spirit_will_get_you_quest::r4_d08_the_spirit_will_get_you_quest_journey_and_reload	Staging covers the chosen confession route through native item use and dialogue, then reloads the same completed character.
+the_spirit_will_get_you_quest	Journey	r4_d08_the_spirit_will_get_you_quest::r4_d08_the_spirit_will_get_you_quest_journey_and_reload	Staging covers the chosen confession route through native item use and dialogue, then reloads the same completed character. The standalone journal is checked through the quest-log wire projection.
 the_thieves_guild_quest	Slice	quest_catalogue_chests_qchk5::quest_catalogue_chests_qchk5_the_thieves_guild_use_replay_and_refusal	Staging exercises 5 mapped reward claims through dispatch. The entry route has no continuous case.
 the_travelling_trader_quest	Journey	questpc8_remaining_routes::questpc8_remaining_trader_complete_native_journey	Native trader itinerary.
 the_white_raven_monastery_quest	Journey	qengine_rewards::questl2_passages::questl2_passage_batch_white_raven_full_journey	Brooch, paid passage, Costello, crypt and diary return.
@@ -233,10 +233,12 @@ treasure_island_quest	Journey	questpc8_remaining_routes::questpc8_remaining_trea
 triangle_tower_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_full_charge_rewards_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 troll_cave_quest	Journey	q7_journeys::troll_cave_access_to_chosen_claim_and_reload	Native pocket walk to the two boxes sharing one claim; the first box is the chosen reward. The content binds no gate.
 tutorial	Slice	tutorial_vocation::tutorial_vocation_offer_and_submit_real_dispatch	Staging covers the native tutorial vocation offer and submission.
-twenty_miles_beneath_the_sea_quest	Journey	qc_twenty_miles::qc_twenty_miles_live_chain	Native main chain through completed durable state.
+twenty_miles_beneath_the_sea_quest	Journey	qc_twenty_miles::qc_twenty_miles_live_chain	Native main chain through completed durable state. Brandon’s focused confirmation also opens the standalone journal.
 vampire_hunter_quest	Slice	source_quest_parity::vampire_hunter_storkus_requires_inquisition_and_grants_six_ranks	Storkus gate and ranks. Separate death test checks one boss token.
 vampire_shield_quest	Journey	vampire_shield_journey::vampire_shield_from_hero_cave_through_all_three_rewards	Two Hero deaths, an expertise door and all three source rewards. Transfers between guardian floors use fixture relocation.
+warmaster_outfits_quest	Journey	quest_server_journeys::q261_warmaster_exchanges_and_standalone_journal	Both Cael crest exchanges and standalone journal completion over the published New Frontier outfit tracks.
 waterfall_quest	Slice	waterfall_journey::waterfall_pool_and_pirate_cave_use_pinned_tiles	Pinned descent to the splash, then a separate cave segment through the complete pirate chest and exit. The pinned cliff and cave-entry triggers are blocked.
+wayfarer_outfits_quest	Journey	quest_server_journeys::q262_wayfarer_exchanges_and_standalone_journal	Both Crone addon exchanges and standalone journal completion over the Wrath outfit and addon tracks.
 wedding_ring_quest	Journey	q7_journeys::wedding_ring_access_to_both_claims_and_reload	Native room walk to chests 6043 and 6044, each claimed once. The content binds no gate.
 what_a_foolish_quest	Slice	quest_catalogue_chests_qchk7::quest_catalogue_chests_qchk7_what_a_foolish_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
 winterlight_solstice	Slice	questpc8_winterlight::questpc8_winterlight_native_disguise_four_fires_queen_and_base_outfit	Native disguise, fires, Queen and the base outfit.

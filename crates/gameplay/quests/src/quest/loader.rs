@@ -368,7 +368,7 @@ pub(crate) fn retain_quest_binding_predecessors(
                 defaults: Default::default(),
             });
     }
-    Ok(())
+    super::world_callbacks::retain_new_frontier_prison_predecessor(catalogue)
 }
 
 pub(super) fn lower_embedded_quest_state(
