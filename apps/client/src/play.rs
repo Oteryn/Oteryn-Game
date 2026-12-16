@@ -106,8 +106,6 @@ mod house_auction;
 mod hud_layout;
 mod input;
 mod mailbox;
-#[cfg(all(test, bevy_shell))]
-mod pvp_receipt_test_support;
 mod refusal_details;
 mod resource_hud;
 pub use hud_layout::{HudAction, HudDock, HudLayout, HudPane, HudPanel};

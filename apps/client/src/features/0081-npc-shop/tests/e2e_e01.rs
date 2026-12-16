@@ -1,6 +1,6 @@
 //! Replays the two server-only recordings from E01's routed PostgreSQL journey.
-use super::*;
-use crate::npc_dialogue::DialoguePanel;
+use oteryn_client_ui::npc_dialogue::DialoguePanel;
+use oteryn_client_ui::npc_shop::*;
 use npc_service::{CAPABILITY_NPC_PACKED_QUOTES_V1, CAPABILITY_TRADE_DETAILS_V1, NpcQuoteDetails};
 use oteryn_protocol_oteryn::{self as wire, item_view, logout};
 use std::path::Path;
@@ -124,7 +124,7 @@ fn replay(root: &Path) -> ReplayResult {
         ..NpcShopPanel::default()
     };
     shop_result(inspect, &mut shop, look, 0, 0)?;
-    let mut bag = crate::inventory::InventoryPanel::default();
+    let mut bag = oteryn_client_ui::inventory::InventoryPanel::default();
     inventory(&mut bag, &first.inventory, gold, dagger, (100, 0))?;
     for (command, expected) in [
         (buy1, (95, 1)),
@@ -199,7 +199,7 @@ fn replay(root: &Path) -> ReplayResult {
     // The accepted new session starts with closed panels and its own durable inventory snapshot.
     let mut service = NpcServicePanel::default();
     let mut dialogue = DialoguePanel::default();
-    let mut bag = crate::inventory::InventoryPanel::default();
+    let mut bag = oteryn_client_ui::inventory::InventoryPanel::default();
     assert!(apply_conversation(&mut service, &fresh.closed_conversation));
     assert_eq!(
         service.conversation.as_ref().and_then(|value| value.open),
@@ -280,7 +280,7 @@ fn shop_result(
 }
 
 fn inventory(
-    panel: &mut crate::inventory::InventoryPanel,
+    panel: &mut oteryn_client_ui::inventory::InventoryPanel,
     bytes: &[u8],
     gold: u32,
     dagger: u32,

@@ -378,5 +378,8 @@ fn npc_sell_all_reads_original_receipt_after_readmission()
         .map_err(|_| "NPC shop receipt scenario panicked")?
 }
 
+#[path = "e2e_e01.rs"]
+mod e2e_e01;
+
 #[path = "receipt_repairs.rs"]
 mod receipt_repairs;
