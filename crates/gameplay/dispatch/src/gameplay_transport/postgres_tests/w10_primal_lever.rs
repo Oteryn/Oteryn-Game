@@ -1,21 +1,39 @@
 //! Exercise the authored Primal chair over the admitted boss command stream.
 use super::fixture::{Harness, debug};
-use super::srx3_activity_source_fixture::prepare_player;
+use super::srx3_activity_source_fixture::{SourceScene, prepare_player};
 use super::{Dependencies, TestResult, reset};
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::foundation::MovementLocalPosition;
+use crate::gameplay_transport::boss_activity::PRIMAL_ROOM_LOOKUP;
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use crate::gameplay_transport::{SeamRooms, activity_runtime::source_bundle};
 use oteryn_protocol_oteryn::boss_encounter as wire;
+use std::time::Duration;
+use tokio::sync::Notify;
 
 #[test]
 fn primal_lever_admits_from_authored_chair_as_runtime_role_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    let name = "w10_primal_runtime_role";
+    primal_lever_scenario(admin, "w10_primal_runtime_role", None)
+}
+
+#[test]
+fn primal_lever_admits_from_authored_chair_after_busy_lookup_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    primal_lever_scenario(admin, "w10_primal_busy", Some(Duration::from_millis(250)))
+}
+
+fn primal_lever_scenario(
+    admin: String,
+    name: &'static str,
+    hold_for: Option<Duration>,
+) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
         reset();
         let source = PinnedActivitySourceRoom::Primal;
@@ -24,11 +42,18 @@ fn primal_lever_admits_from_authored_chair_as_runtime_role_postgres() -> TestRes
             y: 32752,
             floor: 14,
         };
-        let (scene, _, activation_pin) =
-            super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(chair)?;
+        let (scene, activation_pin) = if hold_for.is_some() {
+            SourceScene::new_with_activation(source, chair)?
+        } else {
+            let (scene, _, activation_pin) =
+                super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(chair)?;
+            (scene, activation_pin)
+        };
         let active = scene.controller.active().ok_or("active Primal content")?;
         let native = active.native_gameplay().ok_or("native Primal content")?;
-        let private = {
+        let private = if hold_for.is_some() {
+            scene.room.clone()
+        } else {
             let room = active
                 .qualify_activity_source_room(&scene.room, source)
                 .map_err(debug)?;
@@ -99,9 +124,41 @@ fn primal_lever_admits_from_authored_chair_as_runtime_role_postgres() -> TestRes
         super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
         let instance = super::activity_runtime_fixtures::allocate_ready_instance(&h, 209).await?;
 
+        super::journal_inventory::runtime_role(&h.root).await?;
         let before = admitted;
-        let (_, reply, barrier) = {
-            super::journal_inventory::runtime_role(&h.root).await?;
+        let (_, reply, barrier) = if let Some(hold_for) = hold_for {
+            let reached = std::sync::Arc::new(Notify::new());
+            let held = std::sync::Arc::new(Notify::new());
+            let hold = async {
+                reached.notified().await;
+                let pass =
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+                let held = held.clone();
+                pass.run(move |_, _| {
+                    Box::pin(async move {
+                        held.notify_one();
+                        tokio::time::sleep(hold_for).await;
+                        Ok(())
+                    })
+                })
+                .await
+            };
+            let exchange = PRIMAL_ROOM_LOOKUP.scope((reached.clone(), held.clone()), async {
+                super::boss_activity_fixtures::exchange(
+                    &owner,
+                    &mut admitted,
+                    template.creature_key(),
+                    true,
+                )
+                .await
+            });
+            let (result, holder_result) = tokio::join!(
+                exchange,
+                tokio::time::timeout(Duration::from_secs(30), hold)
+            );
+            holder_result??;
+            result?
+        } else {
             super::boss_activity_fixtures::exchange(
                 &owner,
                 &mut admitted,
@@ -110,15 +167,17 @@ fn primal_lever_admits_from_authored_chair_as_runtime_role_postgres() -> TestRes
             )
             .await?
         };
-        let wire::BossActivityReply::Accepted { handoff, .. } = reply else {
-            return Err(format!("Primal lever result: {reply:?}").into());
-        };
-        assert_eq!(barrier.ok_or("Instance handoff barrier")?.handoff, handoff);
-        assert_eq!(
-            admitted.item_fence.ok_or("Instance fence")?.runtime_scope,
-            instance
-        );
-        assert_ne!(admitted.game_session_id, before.game_session_id);
+        {
+            let wire::BossActivityReply::Accepted { handoff, .. } = reply else {
+                return Err(format!("Primal lever result: {reply:?}").into());
+            };
+            assert_eq!(barrier.ok_or("Instance handoff barrier")?.handoff, handoff);
+            assert_eq!(
+                admitted.item_fence.ok_or("Instance fence")?.runtime_scope,
+                instance
+            );
+            assert_ne!(admitted.game_session_id, before.game_session_id);
+        }
         drop(owner);
         drop(seal);
         h.cleanup().await

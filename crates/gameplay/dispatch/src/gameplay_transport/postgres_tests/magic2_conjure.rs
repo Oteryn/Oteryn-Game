@@ -19,6 +19,11 @@ use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent,
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use oteryn_protocol_oteryn::presentation as cooldown_wire;
+
+#[path = "magic2_conjure/relog.rs"]
+mod relog;
+
 const BLANK: &str = "oteryn:item.tibia.i3147";
 const LIGHT_MISSILE: &str = "oteryn:item.tibia.i3174";
 const MISSILE: &str = "oteryn:item.tibia.i3198";
@@ -117,12 +122,21 @@ fn c10_conjure_cooldown_probe_crossing_expiry_does_not_debit_postgres() -> TestR
     large_stack(|| scenarios(&[ConjureCase::CooldownProbe]))
 }
 
+#[test]
+fn w09_conjure_relog_round_trips_first_spell_and_vitals_frames() -> TestResult {
+    large_stack(|| scenarios(&[
+        ConjureCase::Relog { expired: false },
+        ConjureCase::Relog { expired: true },
+    ]))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ConjureCase {
     FullBag,
     MissingReagent,
     MissingBackpack,
     CooldownProbe,
+    Relog { expired: bool },
 }
 
 struct AdvanceDuringAccess<'a> {
@@ -175,7 +189,15 @@ async fn scenario(
     let cooldown_probe = case == ConjureCase::CooldownProbe;
     let h = Harness::create_with_admission_seed(admin, "magic2_conjure", true, false).await?;
     eprintln!("POSTGRES_STARTED MAGIC-2 conjure full={full}");
-    prepare_current_session(&h).await?;
+    let recovery = if matches!(case, ConjureCase::Relog { .. }) {
+        let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+        super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+        seed_main_backpack(&h, &[]).await?;
+        Some(source)
+    } else {
+        prepare_current_session(&h).await?;
+        None
+    };
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -185,7 +207,7 @@ async fn scenario(
     let active = controller.active().ok_or("active")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let room = pin.qualified_room();
-    let channel_pin = ChannelContentPin::from_activation(
+    let channel_pin = || ChannelContentPin::from_activation(
         world,
         pin.activation_sequence(),
         pin.identity().server_artifact_digest(),
@@ -194,7 +216,7 @@ async fn scenario(
         room.map_revision_digest(),
         (2, 11, -7),
     );
-    let deps = Dependencies::with_content(channel_pin, room.clone(), native.spell_book().clone())?;
+    let deps = Dependencies::with_content(channel_pin(), room.clone(), native.spell_book().clone())?;
     let actor = deps.actor;
     let session = deps.admitted.game_session_id;
     {
@@ -221,7 +243,7 @@ async fn scenario(
     let vocation = match case {
         ConjureCase::FullBag | ConjureCase::MissingReagent => "druid",
         ConjureCase::MissingBackpack => "paladin",
-        ConjureCase::CooldownProbe => "sorcerer",
+        ConjureCase::CooldownProbe | ConjureCase::Relog { .. } => "sorcerer",
     };
     let build = convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
     h.root
@@ -303,6 +325,7 @@ async fn scenario(
         ConjureCase::FullBag | ConjureCase::MissingReagent => 3198,
         ConjureCase::MissingBackpack => 3447,
         ConjureCase::CooldownProbe => 3174,
+        ConjureCase::Relog { .. } => 25760,
     })?;
     assert!(
         AdmissionRetryBudget::for_root(&session, &h.root)
@@ -310,6 +333,52 @@ async fn scenario(
             .await,
         "source-map initialization before conjure"
     );
+    if let ConjureCase::Relog { expired } = case {
+        let (consumer, clock, activation, _) =
+            crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(40));
+        let premium =
+            crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator::new(
+                consumer,
+                Some(clock),
+                Some(activation),
+                Some(h.root.clone()),
+            );
+        owner.premium_coordinator = Some(&premium);
+        let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(session).await?.0;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?);
+        assert_eq!(
+            owner.cast_spell_completion(actor, session, 1, intent).await.ok_or("conjure reply")?.disposition,
+            SpellCastDisposition::Cast,
+        );
+        assert_eq!(quantity(&h, "oteryn:item.tibia.i25760").await?, 1);
+        assert_eq!(
+            owner.logout_session(admitted).await,
+            crate::gameplay_transport::connection::LogoutReply::Result(
+                oteryn_protocol_oteryn::logout::LogoutResult::Accepted,
+            ),
+        );
+        if expired {
+            relog::expire_saved_cooldowns(&h).await?;
+        }
+        let deps = Dependencies::with_content(channel_pin(), room.clone(), native.spell_book().clone())?;
+        let mut fresh = deps.owner(&h, &authority);
+        fresh.active_generation = Some(active);
+        fresh.rooms = owner.rooms.clone();
+        fresh.evidence = &recovery.as_ref().ok_or("relog source")?.evidence;
+        fresh.premium_coordinator = Some(&premium);
+        relog::admit_and_round_trip(&fresh, admitted, intent, expired).await?;
+        let expected = if expired { 2 } else { 1 };
+        assert_eq!(quantity(&h, "oteryn:item.tibia.i25760").await?, expected);
+        assert_eq!(receipt_count(&h).await?, expected);
+        drop(fresh);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
     // A pending response keeps the original command outstanding. The direct test
     // owner must resubmit that command to obtain its terminal result.
     let cast = async |command| {

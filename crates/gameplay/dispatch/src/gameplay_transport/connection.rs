@@ -14,8 +14,24 @@ pub(super) mod join_recovery;
 pub use gameplay_idle::{GameplayIdlePolicy, GameplayIdleState};
 use join_recovery::{UnpublishedJoin, join_published, join_requires_recovery};
 mod moved_step;
+#[cfg(test)]
+pub(super) use serve::regression_world_use_with_busy_holder;
 mod routing;
 pub(super) use routing::receipt::{original_wire, probed_wire};
+#[cfg(test)]
+pub(super) async fn test_quick_loot_route(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    items: &super::item_view::SessionItemView,
+) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+    let work = routing::quick_loot::route(owner, admitted, command, Some(items));
+    match routing::receipt::after_probe(admitted.game_session_id, command, work).await? {
+        routing::Dispatch::Reply(status, payload) => Some((status, payload)),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 pub(super) async fn route_wheel_gift_status_for_test(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,

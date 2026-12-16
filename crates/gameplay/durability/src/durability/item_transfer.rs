@@ -804,7 +804,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
-        self.issue_ready_semantic_pass()
+        let contents = self.issue_ready_semantic_pass()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -870,8 +870,36 @@ impl DurabilityRoot {
                     Ok(Ok(Some(entries)))
                 })
             })
-            .await?
+            .await?;
+        #[cfg(any(test, feature = "test-support"))]
+        if matches!(&contents, Ok(Some(_)))
+            && matches!(
+                REFUSE_FIRST_CORPSE_READ.try_with(|fault| fault.replace(false)),
+                Ok(true)
+            )
+        {
+            return Err(DurabilityError::Unavailable.into());
+        }
+        contents
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static REFUSE_FIRST_CORPSE_READ: std::cell::Cell<bool>;
+}
+
+/// Inject one transient failure after a successful fenced corpse read.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_refused_first_corpse_read<F: std::future::Future>(
+    operation: F,
+) -> (F::Output, bool) {
+    REFUSE_FIRST_CORPSE_READ
+        .scope(std::cell::Cell::new(true), async {
+            let result = operation.await;
+            (result, !REFUSE_FIRST_CORPSE_READ.with(std::cell::Cell::get))
+        })
+        .await
 }
 
 /// The durable reservation row of one CommandRef.
