@@ -138,6 +138,9 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         shutdown,
     )));
     use super::super::admin_socket;
+    let admin_raid = admin_socket::raid::Context::from_config(&raids, config.admin.as_ref())
+        .map_err(|_| BootError::ContentActivation("admin_raid_allowlist"))?;
+    let admin_spawn = admin_socket::spawn::Context::from_config(&raids, config.admin.as_ref());
     let rescue_map = {
         let channel = runtime.lock().await;
         let pin = channel.content_pin();
@@ -170,7 +173,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             material.channel,
             generation,
         )
-        .into_scope(value_changes),
+        .into_scope(value_changes, admin_raid, admin_spawn),
         rescue_map,
         outfit_correction.as_ref(),
         &loops_stop,
@@ -181,20 +184,23 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             online_statistics_retention_loop(root, authority, &loops_stop),
         ),
         both(
-            coin_worker::run(
-                root,
-                authority,
-                proof,
-                material.world,
-                worker_coins,
-                &loops_stop,
+            both(
+                coin_worker::run(
+                    root,
+                    authority,
+                    proof,
+                    material.world,
+                    worker_coins,
+                    &loops_stop,
+                ),
+                scheduled_holder_family(Box::pin(journal_worker::run(
+                    root,
+                    authority,
+                    journal,
+                    &loops_stop,
+                ))),
             ),
-            scheduled_holder_family(Box::pin(journal_worker::run(
-                root,
-                authority,
-                journal,
-                &loops_stop,
-            ))),
+            holder_family(Box::pin(admin_socket::spawn::run(admin_spawn, &loops_stop))),
         ),
     )));
     // Never gates serving; its end is not a shutdown reason. The public
@@ -269,7 +275,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                         ),
                     ),
                 ),
-                super::super::raid_scheduler::run(raids, &loops_stop),
+                super::super::raid_scheduler::run(raids, config.admin.as_ref(), &loops_stop),
             ),
             account_characters_loop(
                 root,

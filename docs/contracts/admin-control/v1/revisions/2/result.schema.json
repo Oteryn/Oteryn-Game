@@ -1298,6 +1298,22 @@
       ],
       "type": "object"
     },
+    "CreatureSpawnResult": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "$ref": "#/$defs/SpawnCount"
+        },
+        "spawn_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "spawn_id",
+        "count"
+      ],
+      "type": "object"
+    },
     "CreatureTypeId": {
       "maxLength": 255,
       "minLength": 1,
@@ -3806,6 +3822,9 @@
           "$ref": "#/$defs/ConfiscationResult"
         },
         {
+          "$ref": "#/$defs/CreatureSpawnResult"
+        },
+        {
           "$ref": "#/$defs/DatabaseRestoreResult"
         },
         {
@@ -3909,6 +3928,12 @@
         },
         {
           "$ref": "#/$defs/PolicyView"
+        },
+        {
+          "$ref": "#/$defs/RaidScheduleResult"
+        },
+        {
+          "$ref": "#/$defs/RaidTriggerResult"
         },
         {
           "$ref": "#/$defs/RestartResult"
@@ -4330,6 +4355,30 @@
       ],
       "type": "object"
     },
+    "RaidScheduleResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "schedule_id"
+      ],
+      "type": "object"
+    },
+    "RaidTriggerResult": {
+      "additionalProperties": false,
+      "properties": {
+        "firing_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "firing_id"
+      ],
+      "type": "object"
+    },
     "RestartResult": {
       "additionalProperties": false,
       "properties": {
@@ -4676,6 +4725,12 @@
         "progress"
       ],
       "type": "object"
+    },
+    "SpawnCount": {
+      "format": "uint8",
+      "maximum": 16,
+      "minimum": 1,
+      "type": "integer"
     },
     "StaffRenameResult": {
       "additionalProperties": false,
