@@ -32,6 +32,31 @@ def outputs():
                  'next_topic': 91, 'storage': [dict(s, preserve=True, set=0) for s in storage],
                  'reply': [('I can give you a silver amulet and a flask to collect wasp '
                         'poison. Are you prepared for that mission?')]}
+    # Mission 2 opening, Crystal 201189f8 data-global/npc/vascalir.lua:189-199:
+    # "yes" (alias "mission") while Mission02 is -1 asks the question that the
+    # q115-rookie-guard topic 2 confirmation answers. The greeting at :63-66
+    # refuses a new questline above level 5; a started questline has no cap.
+    # |PLAYERNAME| is dropped because offer replies do not substitute it.
+    opening = {
+        'npc': 'oteryn:npc.vascalir', 'keywords': ['yes', 'mission'], 'topic': 0,
+        'next_topic': 2,
+        'reply': [("Have you ever heard of Kraknaknork? He's a powerful orc shaman who has "
+                   'recently risen from the orc tribe and started to terrorise Rookgaard. '
+                   'Maybe we can kill several birds with one stone. Listen: ...'),
+                  ('What would you say about you defeat Kraknaknork, save Rookgaard and earn '
+                   'some experience and better equipment on the way? Sounds good?')]}
+    mission02 = {'track': TRACK+'mission02', 'minimum': -1, 'maximum': -1, 'set': 1,
+                 'preserve': True}
+    openings = [
+        {**opening, 'storage': [mission02, {'track': TRACK+'questline', 'minimum': -1,
+                                            'maximum': -1, 'set': 1, 'preserve': True}],
+         'minimum_level': 1, 'maximum_level': 5,
+         'failure_reply': [('Thank you for offering your help - but you are already too '
+                            'experienced to start this quest. Just go on hunting monsters, '
+                            "you'll be better off that way.")]},
+        {**opening, 'storage': [mission02, {'track': TRACK+'questline', 'minimum': 0,
+                                            'maximum': 1, 'set': 1, 'preserve': True}]},
+    ]
     chests = []
     for label, x, y, item, count in [
             ('telescope', 32144, 32968, 9616, 1),
@@ -68,7 +93,7 @@ def outputs():
     return {
         'content/quests/npc-callbacks/m09-rookie.json':
             {'schema': 1, 'callbacks': [callback]},
-        'content/quests/npc-offers/m09-rookie.json': {'schema': 1, 'offers': [offer]},
+        'content/quests/npc-offers/m09-rookie.json': {'schema': 1, 'offers': [offer, *openings]},
         'content/quests/world-callbacks/m09-treasure.json':
             {'schema': 1, 'callbacks': chests},
         'content/dialogues/quests/m09-rookie-greetings.json': {'schema': 1, 'npcs': [{
