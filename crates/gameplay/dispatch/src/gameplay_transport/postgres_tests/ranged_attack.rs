@@ -34,6 +34,7 @@ fn client_bow() -> TestResult {
             None,
             (3447, false, None),
             true,
+            false,
         )
     })
 }
@@ -113,6 +114,23 @@ fn quick_loot_quiver_empty_postgres_refuses_without_cost() -> TestResult {
     })
 }
 #[test]
+fn ranged_attack_postgres_perfect_shot_marks_the_committed_bow_hit() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-perfect-shot", || {
+        ranged_scenario(
+            3350,
+            4,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            false,
+            true,
+        )
+    })
+}
+#[test]
 fn quick_loot_quiver_postgres_uses_first_arrow_allowed_at_character_level() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("quick-quiver-level", || {
         for at_required_level in [false, true] {
@@ -125,6 +143,7 @@ fn quick_loot_quiver_postgres_uses_first_arrow_allowed_at_character_level() -> T
                 false,
                 Some(10),
                 (15793, false, Some(at_required_level)),
+                false,
                 false,
             )?;
         }
@@ -168,6 +187,7 @@ fn scenario_with_quiver(
         quiver_slot,
         (3447, false, None),
         false,
+        false,
     )
 }
 
@@ -203,6 +223,7 @@ fn scripted_arrow(projectile: u32, black: bool) -> TestResult {
             None,
             (projectile, black, None),
             false,
+            false,
         )
     })
 }
@@ -218,6 +239,7 @@ fn ranged_scenario(
     quiver_slot: Option<i16>,
     (projectile, black, at_required_level): (u32, bool, Option<bool>),
     client_bow: bool,
+    perfect_shot: bool,
 ) -> TestResult {
     let scripted = matches!(projectile, 3448 | 3449 | 35901);
     let area = matches!(projectile, 3449 | 35901) && !black;
@@ -996,6 +1018,17 @@ fn ranged_scenario(
             drop(seal);
             return harness.cleanup().await;
         }
+        if perfect_shot {
+            let runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            let state = states
+                .get_mut(&runtime, actor, session)
+                .ok_or("bow caster")?;
+            let mut offence = state.equipped_offence();
+            // Crystal items.xml:67795-67796, eldritch quiver.
+            offence.perfect_shot.insert(4, 20);
+            state.install_equipped_offence(offence);
+        }
         let mut shots = 0;
         let mut killed = false;
         for _ in 0..if weapon == 3287 { 100 } else { 30 } {
@@ -1023,6 +1056,22 @@ fn ranged_scenario(
                 break;
             }
             owner.clock_origin = owner.clock_origin.checked_sub(PASS).ok_or("clock")?;
+        }
+        if perfect_shot {
+            use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+            assert!(
+                owner.observe_creature_visuals(0).iter().any(|(_, kind)| matches!(
+                    kind,
+                    crate::map::facts::CreatureVisualKind::PlayerSwingDamage {
+                        attacker,
+                        target,
+                        perfect_shot: true,
+                        ..
+                    } if *attacker == actor && target.placement_identity() == rat.identity
+                )),
+                "the attack owner must mark its committed perfect shot"
+            );
+            eprintln!("RANGED_PERFECT_SHOT_ASSERTED range=4 bonus=20");
         }
         if weapon == 3350 && distance <= 6 && ammo && !blocked {
             assert!(killed, "bow kills from range {distance}");

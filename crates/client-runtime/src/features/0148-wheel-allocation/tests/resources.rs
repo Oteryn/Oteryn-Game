@@ -138,6 +138,8 @@ async fn exchange(
         let mut command = vec![8, command_id as u8];
         scalar(&mut command, 2, u64::from(kind));
         bytes(&mut command, 4, payload);
+        // The admitted GameSession id (accepted field 1).
+        bytes(&mut command, 16, &identity(1));
         let mut answers = Vec::new();
         if replay && index == 1 {
             // Session accepts replay only for an earlier sent CommandId. A duplicate
@@ -403,6 +405,7 @@ fn reshape_6214_session_exchange_is_gated_on_483() -> Result<(), BoxError> {
                                     scalar(&mut command, 1, 7 + index as u64);
                                     scalar(&mut command, 2, *kind);
                                     bytes(&mut command, 4, body);
+                                    bytes(&mut command, 16, &identity(1));
                                     assert_eq!(
                                         read_frame(&mut server).await?,
                                         envelope(7, 1, 0, &command)

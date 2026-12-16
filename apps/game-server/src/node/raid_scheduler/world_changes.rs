@@ -1,9 +1,18 @@
 //! Projects the shared World owner through the existing home-spawn owner.
 use super::*;
-use oteryn_gameplay_durability::durability::world_event::changes::counters;
+use crate::durability::DurabilityError;
+use crate::foundation::{
+    CharacterId, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
+};
+use oteryn_gameplay_durability::durability::world_event::changes::counters::{
+    self, SpectatorQualification,
+};
 use oteryn_gameplay_entities::carrier::WorldSpawnProjection;
 use oteryn_gameplay_world_change::counter::ordered_use::{State, mummy};
+use oteryn_gameplay_world_change::counter::{PERSONAL_PHASE_GATES, PersonalPhaseGate};
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
+
+mod escort;
 
 pub(in crate::node) fn project(
     runtime: &mut ChannelRuntimeV1,
@@ -160,14 +169,92 @@ pub(in crate::node) fn project(
     Ok(())
 }
 
+struct Spectator {
+    actor: ExactActorRef,
+    position: MovementPositionSnapshot,
+    session: GameSessionId,
+    character: CharacterId,
+}
+
+fn spectators(
+    runtime: &ChannelRuntimeV1,
+    gate: PersonalPhaseGate,
+) -> Result<Vec<Spectator>, DurabilityError> {
+    let unavailable = |_| DurabilityError::Unavailable;
+    let mut spectators = Vec::new();
+    for (actor, position, session) in runtime.positioned_melee_census().map_err(unavailable)? {
+        let at = position.position();
+        if let Some(session) = session
+            && gate.contains((at.x, at.y, at.floor))
+        {
+            let (current, lease) = runtime.present_player_lease(actor).map_err(unavailable)?;
+            if current != session {
+                return Err(DurabilityError::Unavailable);
+            }
+            spectators.push(Spectator {
+                actor,
+                position,
+                session,
+                character: lease.character_id(),
+            });
+        }
+    }
+    Ok(spectators)
+}
+
+fn eject(
+    runtime: &mut ChannelRuntimeV1,
+    gate: PersonalPhaseGate,
+    qualified: &SpectatorQualification,
+    cells: &crate::content::NativeEntryMovementCells,
+    map: &crate::map::boot::BundleMap,
+) -> Result<(), DurabilityError> {
+    let closed = crate::map::floor::BundleDoors(map.facts.doors());
+    let (x, y, floor) = gate.exit;
+    let exit = MovementLocalPosition { x, y, floor };
+    let mut moves = Vec::new();
+    // Read current positions and sessions after the database read. A new arrival
+    // whose credit was not observed retries before the gated spawn can publish.
+    for spectator in spectators(runtime, gate)? {
+        match qualified.get(&(gate.kind, *spectator.character.as_bytes())) {
+            Some(true) => continue,
+            Some(false) => {}
+            None => return Err(DurabilityError::Unavailable),
+        }
+        moves.push(
+            crate::map::floor::prepare_quest_encounter_ejection(
+                runtime,
+                cells,
+                spectator.actor,
+                spectator.session,
+                spectator.position,
+                exit,
+                &closed,
+            )
+            .map_err(|_| DurabilityError::Unavailable)?,
+        );
+    }
+    if !moves.is_empty() {
+        runtime
+            .commit_quest_relocation(moves, || true)
+            .map_err(|_| DurabilityError::Unavailable)?;
+    }
+    Ok(())
+}
+
 pub(super) async fn observe(
     scheduler: &RaidScheduler<'_, '_, '_>,
     generation: ScopeOwnershipGeneration,
 ) -> Result<bool, crate::durability::DurabilityError> {
     let scope = crate::foundation::RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel);
-    // Database fences are acquired before the brief synchronous runtime projection.
-    // A busy Channel retries on the next supervision tick; no DB await holds its mutex.
-    let mut context = (scheduler.runtime, scheduler.map, generation);
+    // Database fences surround the projection. No DB await holds the runtime mutex.
+    let mut context = (
+        scheduler.runtime,
+        scheduler.map,
+        generation,
+        scheduler.npc_talk,
+        scheduler.movement_cells,
+    );
     scheduler
         .root
         .project_world_change_counters(
@@ -177,15 +264,43 @@ pub(super) async fn observe(
             generation,
             scheduler.reset_epoch,
             &mut context,
-            |context, day, ordered_use| {
+            |context, gate| {
+                if !oteryn_gameplay_world_change::owner::counter_admitted(gate.kind)
+                    || context.1.is_none()
+                {
+                    return Ok(Vec::new());
+                }
+                let runtime = context
+                    .0
+                    .try_lock()
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                if runtime.binding().scope_generation() != context.2 {
+                    return Err(DurabilityError::Unavailable);
+                }
+                Ok(spectators(&runtime, gate)?
+                    .into_iter()
+                    .map(|player| player.character)
+                    .collect())
+            },
+            |context, day, qualified, ordered_use| {
                 let mut runtime = context
                     .0
                     .try_lock()
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    .map_err(|_| DurabilityError::Unavailable)?;
                 if runtime.binding().scope_generation() != context.2
                     || runtime.owner_fence().is_err()
                 {
-                    return Err(crate::durability::DurabilityError::Unavailable);
+                    return Err(DurabilityError::Unavailable);
+                }
+                if let Some(map) = context.1 {
+                    for gate in PERSONAL_PHASE_GATES {
+                        if day.world_counters
+                            && day.counter_stages[gate.kind.index()] == gate.stage
+                            && oteryn_gameplay_world_change::owner::counter_admitted(gate.kind)
+                        {
+                            eject(&mut runtime, gate, qualified, context.4, map)?;
+                        }
+                    }
                 }
                 if let Some(map) = context.1
                     && !map.facts.project_mummy_objects(
@@ -194,12 +309,30 @@ pub(super) async fn observe(
                         ordered_use.now_ms,
                     )
                 {
-                    return Err(crate::durability::DurabilityError::InvalidStoredState);
+                    return Err(DurabilityError::InvalidStoredState);
                 }
                 project(&mut runtime, day, ordered_use.state)
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    .map_err(|_| DurabilityError::Unavailable)?;
                 if let Some(map) = context.1 {
                     project_map(map, day)?;
+                    if let Some(book) = context.3 {
+                        escort::project(
+                            &mut runtime,
+                            day,
+                            |key| book.display_name(key).is_some(),
+                            |position| {
+                                context.4.index().lookup(
+                                    context.4.scope(),
+                                    crate::content::LogicalCell {
+                                        x: position.x,
+                                        y: position.y,
+                                        z: i32::from(position.floor),
+                                    },
+                                ) == Ok(crate::content::CollisionClass::Walkable)
+                            },
+                        )
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    }
                 }
                 Ok(())
             },
@@ -271,6 +404,22 @@ pub(in crate::node) fn project_map_parts(
         && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
     {
         return Err(refused());
+    }
+    if counter_admitted(K::Nimmersatt) {
+        use oteryn_gameplay_quests::quest::nimmersatt;
+        let stage = day.counter_stages[K::Nimmersatt.index()];
+        for callback in nimmersatt::callbacks().map_err(|_| refused())? {
+            let active = match callback.key.as_str() {
+                nimmersatt::SNOW | nimmersatt::WALL => stage == 1,
+                nimmersatt::CLAIM => stage == 2,
+                _ => continue,
+            };
+            install(
+                callback.selector.position.ok_or_else(refused)?,
+                callback.selector.appearance.ok_or_else(refused)?,
+                active,
+            )?;
+        }
     }
     for callback in shared::callbacks() {
         let hive = callback.quest == shared::HIVE_QUEST;

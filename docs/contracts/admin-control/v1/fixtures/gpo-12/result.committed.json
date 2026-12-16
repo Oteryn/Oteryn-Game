@@ -1,0 +1,12 @@
+{
+  "status": "committed",
+  "error": null,
+  "result": {
+    "prior_bank_revision": "68020304-0506-7008-800a-0b0c0d0e0f68",
+    "resulting_bank_revision": "6b020304-0506-7008-800a-0b0c0d0e0f6b",
+    "delta_gold": 12,
+    "balance_before": 100,
+    "balance_after": 112,
+    "gold_ledger_entry_ref": "6b020304-0506-7008-800a-0b0c0d0e0f6b"
+  }
+}

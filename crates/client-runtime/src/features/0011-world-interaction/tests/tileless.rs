@@ -63,6 +63,8 @@ async fn exchange_carried() -> Result<(), BoxError> {
                 scalar(&mut command, 2, 30);
                 // Field 1 of the LOOK payload is the server-issued item handle.
                 bytes(&mut command, 4, &[8, 5]);
+                // The admitted GameSession id (accepted field 1).
+                bytes(&mut command, 16, &identity(1));
                 assert_eq!(frame, envelope(7, 1, 0, &command));
             } else {
                 assert!(!frame.is_empty());

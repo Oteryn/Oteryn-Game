@@ -16,6 +16,8 @@ from convert_world_metadata import canonical
 ROOT = Path(__file__).resolve().parents[3]
 CAPTURE = "imports/crystalserver/spawn-reconciliation/slice-2.json"
 CRYSTAL_DELTA_CAPTURE = "imports/crystalserver/spawn-delta-201189f8.json"
+RECIFAR_CAPTURE = "tools/content-schema/world-authoring/recifar_quest_grounds.json"
+MIMAR_CAPTURE = "tools/content-schema/world-authoring/mimar_entrance_grounds.json"
 COMPILER_CELLS = "tools/world-bundle-compiler/scoped-spawn-ground.json"
 INDEX = "content/world/placements/index.json"
 SHARD = "content/world/terrain/terrain-08794-08845.json"
@@ -40,6 +42,14 @@ def captured_grounds(root=ROOT):
         ):
             raise ValueError("Crystal delta ground differs from its spawn capture")
         grounds[cell] = 50815
+    for capture in (RECIFAR_CAPTURE, MIMAR_CAPTURE):
+        path = root / capture
+        if path.is_file():
+            # The quest portal and its approach need the exact donor ground.
+            route = ground_cells(path.read_bytes())
+            if grounds.keys() & route.keys():
+                raise ValueError(f"{capture} duplicates a captured ground")
+            grounds.update(route)
     scope_path = root / NPC_SCOPE
     if scope_path.is_file():
         overrides = json.loads(scope_path.read_bytes()).get("placement_overrides", {})
@@ -224,6 +234,15 @@ def overlay_outputs(outputs, root=ROOT, *, declared=None):
             else:
                 family = key_family(row["key"], False)
                 counts["families"][family]["occurrences"] -= count
+        summary["bytes_on_disk"] += bytes_delta
+        outputs[path] = canonical(summary)
+    elif bytes_delta:
+        # The standalone step re-encodes regions after the base conversion, so it
+        # keeps the capture's byte accounting in step; palette counts are unchanged.
+        from convert_world_base import SUMMARY
+
+        path = SUMMARY.relative_to(ROOT).as_posix()
+        summary = json.loads(read(path))
         summary["bytes_on_disk"] += bytes_delta
         outputs[path] = canonical(summary)
 

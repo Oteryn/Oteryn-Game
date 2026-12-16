@@ -71,6 +71,7 @@ pub fn essence(item: &str) -> Option<&'static EssenceSource> {
 pub(crate) fn altar_callback() -> super::world_callbacks::Callback {
     use super::world_callbacks::{Callback, ItemOnTarget, Selector, Storage, Trigger};
     Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         remote_teleport: None,

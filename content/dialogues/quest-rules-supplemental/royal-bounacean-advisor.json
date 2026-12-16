@@ -1,0 +1,213 @@
+{
+  "schema": 2,
+  "program_key": "oteryn:quest-npc-program.royal-bounacean-advisor",
+  "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+      "initial": 0,
+      "min": 0,
+      "max": 5,
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=94851&oldid=1151549"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/royal-bounacean-advisor/john_bounac/first-addon",
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "npc": "oteryn:npc.john_bounac",
+      "trigger": "say",
+      "keywords": [
+        "yselda"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "hourly_window",
+          "start_minute": 45,
+          "end_minute": 15
+        },
+        {
+          "kind": "outfit",
+          "look_type": 1436,
+          "addon": 0
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "value": 4
+        },
+        {
+          "kind": "outfit_addon",
+          "look_type": 1436,
+          "addon": 1
+        },
+        {
+          "kind": "outfit_addon",
+          "look_type": 1437,
+          "addon": 1
+        }
+      ],
+      "reply": [
+        "You saved Yselda's children. Let me add something to your advisor's garb."
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=94851&oldid=1151549"
+      ],
+      "completes": false
+    },
+    {
+      "key": "oteryn:quest-npc/royal-bounacean-advisor/john_the_carpenter/first-addon",
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "npc": "oteryn:npc.john_the_carpenter",
+      "trigger": "say",
+      "keywords": [
+        "yselda"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "hourly_window",
+          "start_minute": 45,
+          "end_minute": 15
+        },
+        {
+          "kind": "outfit",
+          "look_type": 1436,
+          "addon": 0
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "value": 4
+        },
+        {
+          "kind": "outfit_addon",
+          "look_type": 1436,
+          "addon": 1
+        },
+        {
+          "kind": "outfit_addon",
+          "look_type": 1437,
+          "addon": 1
+        }
+      ],
+      "reply": [
+        "You saved Yselda's children. Let me add something to your advisor's garb."
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=94851&oldid=1151549"
+      ],
+      "completes": false
+    },
+    {
+      "key": "oteryn:quest-npc/royal-bounacean-advisor/kesar_the_younger_day/base",
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "npc": "oteryn:npc.kesar_the_younger_day",
+      "trigger": "say",
+      "keywords": [
+        "yselda"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "value": 2
+        },
+        {
+          "kind": "outfit",
+          "look_type": 1436,
+          "addon": 0
+        },
+        {
+          "kind": "outfit",
+          "look_type": 1437,
+          "addon": 0
+        }
+      ],
+      "reply": [
+        "For what you did for Yselda, I name you a royal advisor of Bounac."
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=94851&oldid=1151549"
+      ],
+      "completes": false
+    },
+    {
+      "key": "oteryn:quest-npc/royal-bounacean-advisor/kesar_the_younger_day/council",
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "npc": "oteryn:npc.kesar_the_younger_day",
+      "trigger": "say",
+      "keywords": [
+        "advisor"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/kings_council",
+          "op": "ge",
+          "value": 1
+        },
+        {
+          "kind": "outfit",
+          "look_type": 1436,
+          "addon": 3
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Your place at my council is secure, advisor."
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=94851&oldid=1151549"
+      ],
+      "completes": true
+    }
+  ]
+}

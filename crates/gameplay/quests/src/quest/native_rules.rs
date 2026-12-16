@@ -5,7 +5,7 @@
 
 use super::{
     QuestEffect, QuestEffectKind, QuestRefusal, barbarian_mead, cults_of_tibia, ice_islands_seals,
-    sea_serpent, unnatural_selection,
+    sea_serpent, shards_laboratory, unnatural_selection,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -14,13 +14,27 @@ use std::collections::BTreeMap;
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NativeRule {
     BarbarianMead,
-    CultsSymbol { symbol: u8 },
-    LionTrial { trial: u8 },
-    UnnaturalDance { tile: u8 },
-    IceSealPaint { seal: u16 },
+    CultsSymbol {
+        symbol: u8,
+    },
+    LionTrial {
+        trial: u8,
+    },
+    UnnaturalDance {
+        tile: u8,
+    },
+    IceSealPaint {
+        seal: u16,
+    },
     SeaSerpentTelescope,
     SoulWarRemorse,
     SoulWarEnergy,
+    MakeBelieveGong {
+        interaction: super::make_believe::gong::Interaction,
+    },
+    CitadelCrystals {
+        interaction: shards_laboratory::Interaction,
+    },
 }
 
 impl NativeRule {
@@ -33,6 +47,8 @@ impl NativeRule {
             Self::UnnaturalDance { .. } => unnatural_selection::QUEST,
             Self::IceSealPaint { .. } => ice_islands_seals::QUEST,
             Self::SoulWarRemorse | Self::SoulWarEnergy => super::soul_war::source_items::QUEST,
+            Self::MakeBelieveGong { .. } => super::make_believe::QUEST,
+            Self::CitadelCrystals { .. } => shards_laboratory::QUEST,
         }
     }
 
@@ -52,6 +68,8 @@ impl NativeRule {
             Self::SoulWarRemorse => vec![super::soul_war::source_items::REMORSE],
             Self::SoulWarEnergy => super::soul_war::source_items::ENERGY_TRACKS.to_vec(),
             Self::IceSealPaint { .. } => ice_islands_seals::TRACKS.to_vec(),
+            Self::MakeBelieveGong { .. } => super::make_believe::gong::TRACKS.to_vec(),
+            Self::CitadelCrystals { .. } => shards_laboratory::TRACKS.to_vec(),
         }
     }
 
@@ -69,6 +87,14 @@ impl NativeRule {
             Self::SeaSerpentTelescope => out.push(7),
             Self::SoulWarRemorse => out.push(6),
             Self::SoulWarEnergy => out.push(4),
+            Self::CitadelCrystals { interaction } => {
+                out.extend_from_slice(&6479_u16.to_be_bytes());
+                out.push(interaction.action_code());
+            }
+            Self::MakeBelieveGong { interaction } => {
+                out.extend_from_slice(&6479_u16.to_be_bytes());
+                out.push(interaction.action_code());
+            }
         }
     }
 
@@ -80,6 +106,7 @@ impl NativeRule {
             Self::UnnaturalDance { tile } => tile >= 1 && tile <= 9,
             Self::IceSealPaint { seal } => seal < ice_islands_seals::targets::TARGET_COUNT,
             Self::SoulWarRemorse | Self::SoulWarEnergy => true,
+            Self::CitadelCrystals { .. } | Self::MakeBelieveGong { .. } => true,
         }
     }
 
@@ -133,12 +160,44 @@ impl NativeRule {
         values: &BTreeMap<String, i64>,
         roll: Option<u8>,
     ) -> Result<BTreeMap<String, i64>, QuestRefusal> {
+        self.evaluate_at(values, 0, roll)
+    }
+
+    pub(super) fn evaluate_at(
+        self,
+        values: &BTreeMap<String, i64>,
+        now: i64,
+        roll: Option<u8>,
+    ) -> Result<BTreeMap<String, i64>, QuestRefusal> {
         let tracks = self.tracks();
         if !self.valid_id() || values.len() != tracks.len() {
             return Err(QuestRefusal::NotSupported);
         }
         let read = |key: &str| values.get(key).copied().ok_or(QuestRefusal::NotSupported);
         let next = match self {
+            Self::MakeBelieveGong { interaction } => interaction
+                .apply(
+                    [
+                        read(tracks[0])?,
+                        read(tracks[1])?,
+                        read(tracks[2])?,
+                        read(tracks[3])?,
+                        read(tracks[4])?,
+                    ],
+                    now,
+                )?
+                .to_vec(),
+            Self::CitadelCrystals { interaction } => interaction
+                .apply(
+                    [
+                        read(shards_laboratory::STORY)?,
+                        read(shards_laboratory::DAY)?,
+                        read(shards_laboratory::INPUT)?,
+                        read(shards_laboratory::ENTERED)?,
+                    ],
+                    now,
+                )?
+                .to_vec(),
             Self::LionTrial { .. } => {
                 super::lions_rock::apply(read(tracks[0])?, read(tracks[1])?)?.to_vec()
             }

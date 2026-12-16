@@ -13,7 +13,16 @@
         },
         "unique": null,
         "action": 25029,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33591,
+            "y": 32321,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 10840
+        }
       },
       "lever": null,
       "reversible": false,
@@ -30,7 +39,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:3-35",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:76-78"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:76-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:993-999"
       ]
     }
   ]

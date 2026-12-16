@@ -1,6 +1,10 @@
 //! Native scheduled player-targeted attacks from every admitted creature's source closure.
 //! Timing, chance, damage, replay and lethal consequences stay in their existing owners.
 mod ghulosh_beam;
+mod phosphorus_field;
+pub(in crate::gameplay_transport) use phosphorus_field::{
+    cures_phosphorus, project as project_phosphorus_field,
+};
 mod smelly_reader;
 use super::*;
 use crate::creature_auto_attack::{AttackFacts, CurrentConditionPolicy, ProfileAbilityProposal};
@@ -320,9 +324,12 @@ pub(super) async fn execute_proposals(
     now: u64,
     charms: &crate::content::charm_source::CanonicalCharmCatalogue,
     native_health_names: &crate::gameplay_transport::source_names::NativeHealthNamesData,
+    world: Option<&crate::map::boot::BundleMap>,
 ) -> Result<(), ()> {
     for proposal in proposals {
-        if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Attack {
+        if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Attack
+            || proposal.ability.key == crate::content::native_monster_callbacks::CANDY_HORROR_WAVE
+        {
             continue;
         }
         let Some(mut parent_source) = source_for(runtime, native, proposal) else {
@@ -365,9 +372,13 @@ pub(super) async fn execute_proposals(
         // Keep the event's exact source qualification even though the current cycle
         // also supports ordinary conditions and composed monster attacks.
         if phosphorus_curse
-            && !native.creature_profiles().records.iter().any(|record| {
+            && (super::super::quest_callbacks::phosphorus::owns_final_curse(
+                states,
+                runtime,
+                proposal.issuer,
+            ) || !native.creature_profiles().records.iter().any(|record| {
                 oteryn_gameplay_encounters::bosses::summer_2026::is_phosphorus_curse(record, source)
-            })
+            }))
         {
             continue;
         }
@@ -401,10 +412,17 @@ pub(super) async fn execute_proposals(
                 continue;
             }
         };
-        if source.chain.is_some() {
-            let prepared =
-                timers::prepare_chain_map(runtime, map, &reader, proposal, stamp, attack, now)
-                    .await;
+        if let Some(chain) = &source.chain {
+            let prepared = timers::prepare_chain_map(
+                runtime,
+                map,
+                &reader,
+                chain.chain_asset_binding.is_some(),
+                stamp,
+                attack,
+                now,
+            )
+            .await;
             let mut facts = match prepared {
                 Ok(facts) => facts,
                 Err(PreparationError::Unavailable) => return Err(()),
@@ -444,6 +462,7 @@ pub(super) async fn execute_proposals(
                 charms,
                 phosphorus_curse,
                 false,
+                world,
             )?;
         }
     }
@@ -467,6 +486,7 @@ fn apply_damage_spell(
     charms: &crate::content::charm_source::CanonicalCharmCatalogue,
     phosphorus_curse: bool,
     ghulosh_beam: bool,
+    world: Option<&crate::map::boot::BundleMap>,
 ) -> Result<(), ()> {
     let mut spells = std::mem::take(&mut states.monster_spells);
     let hunter_arrow = parent_source.ability.key == "oteryn:ability.creature.hunter.attack-2";
@@ -514,6 +534,18 @@ fn apply_damage_spell(
                 .any(|(target, hit)| *target == proposal.target && hit.is_ok())
         {
             facts.emit_creature_visual(runtime, cue);
+        }
+        if phosphorus_curse && let Some(world) = world {
+            for (actor, result) in &outcome.targets {
+                if result.as_ref().is_ok_and(|hit| hit.condition_only_applied)
+                    && phosphorus_field::project(runtime, room.movement_cells(), world, *actor, now)
+                {
+                    states.owner_wake.notify_one();
+                }
+            }
+        }
+        if activity_time.is_some_and(|accepted| accepted.get() == now) {
+            let _ = runtime.drome_role_attack_started(proposal.issuer, now);
         }
         if ghulosh_beam {
             states.native_callbacks.commit_ghulosh_beam(
@@ -565,6 +597,7 @@ fn apply_damage_spell(
         }
         record_hits(
             runtime,
+            states,
             attack,
             Some(proposal.issuer),
             &reader.players,
@@ -611,10 +644,10 @@ fn capture_hunter_arrow<'a>(
 
 pub(in crate::gameplay_transport) fn record_native_player_hit(
     runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
     attack: &mut ChannelAttackStates,
     source: Option<ExactActorRef>,
-    target: ExactActorRef,
-    session: GameSessionId,
+    (target, session): (ExactActorRef, GameSessionId),
     hit: &crate::player_lethal::PlayerDamageReceipt,
     now: u64,
 ) {
@@ -631,8 +664,9 @@ pub(in crate::gameplay_transport) fn record_native_player_hit(
             hit.vitals_revision,
         );
     }
-    attack.record_hit_taken(
+    attack.record_player_hit_taken(
         runtime,
+        states,
         target,
         session,
         oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
@@ -720,6 +754,7 @@ fn source_for(
 
 pub(super) fn record_hits(
     runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
     attack: &mut ChannelAttackStates,
     source: Option<ExactActorRef>,
     players: &[(ExactActorRef, GameSessionId)],
@@ -731,7 +766,15 @@ pub(super) fn record_hits(
             && let Some(damage) = hit.damage.filter(|damage| damage.applied > 0)
             && let Some((_, session)) = players.iter().find(|(actor, _)| *actor == target)
         {
-            record_native_player_hit(runtime, attack, source, target, *session, &damage, now);
+            record_native_player_hit(
+                runtime,
+                states,
+                attack,
+                source,
+                (target, *session),
+                &damage,
+                now,
+            );
         }
     }
 }
@@ -994,7 +1037,13 @@ async fn prepare_source_reader_checked<'native>(
         None => None,
     };
     let physical_facing = from.facing();
-    let from = anchor.unwrap_or(from.position());
+    let directional_anchor =
+        callback.is_some_and(|plan| plan.source().uses_captured_directional_position());
+    let from = if directional_anchor {
+        from.position()
+    } else {
+        anchor.unwrap_or(from.position())
+    };
     let to = anchor.unwrap_or(to.position());
     let facing = source_facing(states, proposal.issuer, physical_facing, retained)?;
     let (Ok(center), Ok(mut cast_tiles)) = (
@@ -1084,9 +1133,16 @@ async fn prepare_source_reader_checked<'native>(
         // Sight excludes its endpoints. An area needs the actual current tile too:
         // ground, PZ, floor changes and Item blockers come from the same transaction.
         let area_tile = if area {
-            map.read(runtime, at)
-                .await
-                .ok_or(PreparationError::Unavailable)?
+            match map.read(runtime, at).await {
+                Some(open) => open,
+                None if directional_anchor
+                    && map.source_tile_exists(runtime, at) == Some(false) =>
+                {
+                    tiles.insert((x, y, at.floor), Some(false));
+                    continue;
+                }
+                None => return Err(PreparationError::Unavailable),
+            }
         } else {
             true
         };
@@ -1345,6 +1401,9 @@ fn current_registered_player_combat_facts(
     SpellCombatFacts,
     crate::gameplay_transport::soul_war_callbacks::QualifiedThirdTaintPolicy,
 )> {
+    if !runtime.tibiadrome_combat_compatible(issuer, target) {
+        return None;
+    }
     let from = runtime.read_actor_position(issuer).ok()?.position();
     let to = runtime.read_actor_position(target).ok()?.position();
     let tile = |position: MovementLocalPosition| {

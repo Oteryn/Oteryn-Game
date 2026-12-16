@@ -894,6 +894,7 @@ impl SoundPublisher {
                                     color: damage_color(element),
                                 },
                                 secondary: None,
+                                perfect_shot: false,
                             }
                         }
                         Cue::Effect(cue) => PresentationEventKind::MagicEffect {

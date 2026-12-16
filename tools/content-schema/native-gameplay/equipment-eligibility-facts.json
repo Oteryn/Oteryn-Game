@@ -236,6 +236,7 @@
     {"key": "oteryn:item.tibia.i24395", "pattern_id": 1, "slot": "CONTAINER", "item_line": 47616, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i25088", "pattern_id": 1, "slot": "HEAD", "item_line": 48314, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i25698", "pattern_id": 1, "slot": "RING", "item_line": 48924, "vocations": []},
+    {"key": "oteryn:item.tibia.i25780", "pattern_id": 1, "slot": "CONTAINER", "item_line": 49268, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i28493", "pattern_id": 1, "slot": "EXTRA", "item_line": 53396, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i28494", "pattern_id": 1, "slot": "SHIELD", "item_line": 53405, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i30195", "pattern_id": 1, "slot": "EXTRA", "item_line": 56781, "level": 0, "vocations": []},
@@ -256,6 +257,7 @@
     {"key": "oteryn:item.tibia.i37059", "pattern_id": 1, "slot": "AMULET", "item_line": 69392, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i37060", "pattern_id": 1, "slot": "SHIELD", "item_line": 69397, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i37810", "pattern_id": 1, "slot": "EXTRA", "item_line": 71149, "level": 0, "vocations": []},
+    {"key": "oteryn:item.tibia.i38844", "pattern_id": 1, "slot": "EXTRA", "item_line": 71449, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i40531", "pattern_id": 1, "slot": "LEGS", "item_line": 74088, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i43517", "pattern_id": 1, "slot": "SHIELD", "item_line": 75258, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i52964", "pattern_id": 1, "slot": "HEAD", "item_line": 88655, "level": 0, "vocations": []}

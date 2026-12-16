@@ -49,6 +49,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 pub const PROVENANCE: &str = "crystal-9f5a72c-quest-rewards-v1";
+pub const GNOMADNESS_RIPPTOR: &str = "oteryn:quest-reward/gnomadness-ripptor";
 
 /// Typed NPC hand-ins (callback, item, count, fluid subtype), each the exact
 /// `player:removeItem(item, count, subType)` of Crystal 201189f8.
@@ -106,6 +107,66 @@ pub struct ItemReward {
 pub struct WeightedReward {
     pub chance: u8,
     pub reward: ItemReward,
+}
+
+/// An equal-chance world reward table. The fixed item remains eligible in both pools.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MountFilteredRewards {
+    pub mount: String,
+    pub alternatives: Vec<MountFilteredReward>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MountFilteredReward {
+    pub item: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exclude_if_owned: bool,
+}
+
+impl MountFilteredRewards {
+    pub fn eligible_items<'a>(
+        &'a self,
+        ordinary: &'a ItemReward,
+        owns_mount: bool,
+    ) -> impl Iterator<Item = &'a str> + Clone {
+        std::iter::once(ordinary.item.as_str()).chain(
+            self.alternatives
+                .iter()
+                .filter(move |entry| !owns_mount || !entry.exclude_if_owned)
+                .map(|entry| entry.item.as_str()),
+        )
+    }
+
+    pub(super) fn valid(&self, ordinary: &ItemReward) -> bool {
+        let mut seen = std::collections::BTreeSet::from([ordinary.item.as_str()]);
+        ordinary.valid()
+            && ordinary.count == 1
+            && !ordinary.premium
+            && ordinary.contents.is_empty()
+            && ordinary.additional.is_empty()
+            && ordinary.backpack_outputs.is_empty()
+            && ordinary.key_number.is_none()
+            && ordinary.text.is_none()
+            && self.mount.len() <= 160
+            && self
+                .mount
+                .strip_prefix("oteryn:content.mount.")
+                .is_some_and(|slug| {
+                    !slug.is_empty()
+                        && slug
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                })
+            && (1..=8).contains(&self.alternatives.len())
+            && self.alternatives.iter().any(|entry| entry.exclude_if_owned)
+            && self.alternatives.iter().all(|entry| {
+                entry.item.starts_with("oteryn:item.")
+                    && super::valid_quest_key(&entry.item)
+                    && seen.insert(&entry.item)
+            })
+    }
 }
 
 impl ItemReward {
@@ -285,6 +346,77 @@ pub struct NativeClaimBinding {
     pub authority_sha256: String,
 }
 
+/// A branch of a server-owned opposed dice roll in NPC dialogue.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DiceOutcome {
+    Win,
+    Loss,
+}
+
+/// A temporary encounter actor owned by one committed bare USE.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TemporaryCreature {
+    pub creature: String,
+    pub lifetime_ms: u32,
+}
+
+/// Live prerequisites for a fresh exchange. All configured checks must pass.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProgressRequirements {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_drome_points: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub titles: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub achievements: Vec<String>,
+}
+
+impl ProgressRequirements {
+    fn valid(&self) -> bool {
+        self != &Self::default()
+            && self.minimum_drome_points != Some(0)
+            && self.titles.len() <= 8
+            && self.titles.iter().copied().collect::<BTreeSet<_>>().len() == self.titles.len()
+            && self.titles.iter().all(|id| *id != 0)
+            && self.achievements.len() <= 8
+            && self.achievements.iter().collect::<BTreeSet<_>>().len() == self.achievements.len()
+            && self.achievements.iter().all(|key| {
+                key.len() <= 160
+                    && key.strip_prefix("oteryn:achievement/").is_some_and(|name| {
+                        name.split('_').all(|part| {
+                            !part.is_empty()
+                                && part
+                                    .bytes()
+                                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                        })
+                    })
+            })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BlessingPurchase {
+    pub service: String,
+    pub discount_gold: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BlessingTurnIn {
+    pub required: Vec<String>,
+    pub refund_below_level: u32,
+}
+
+impl BlessingTurnIn {
+    pub fn refund_applies(&self, level: i64) -> bool {
+        level < i64::from(self.refund_below_level)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum RewardWeekday {
     Monday,
@@ -297,8 +429,9 @@ pub enum RewardWeekday {
 }
 
 impl RewardWeekday {
-    pub fn matches(self, unix_ms: i64) -> bool {
-        (unix_ms.div_euclid(86_400_000) + 3).rem_euclid(7) == self as i64
+    /// The weekday's Monday-zero index, the order the Server Save calendar uses.
+    pub fn monday_index(self) -> usize {
+        self as usize
     }
 }
 
@@ -357,6 +490,11 @@ pub struct RewardCallback {
     /// Ordinary carried USE binding; NPC dialogue cannot execute this callback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carried_item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temporary_creature: Option<TemporaryCreature>,
+    /// Spawn these creatures and release focus on the first committed greeting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub greeting_encounter: Vec<String>,
     /// Explicit selected-instance exchange; legacy tools retain their no-grant contract.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub carried_exchange: bool,
@@ -401,11 +539,17 @@ pub struct RewardCallback {
     pub creation_sex: Option<CreationSex>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub requires_premium: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blessing_purchase: Option<BlessingPurchase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blessing_turn_in: Option<BlessingTurnIn>,
     /// This hand-in earns only the listed addon bits.
     #[serde(default, skip_serializing_if = "is_false")]
     pub addon_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress_requirements: Option<ProgressRequirements>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maximum_level: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -429,8 +573,13 @@ pub struct RewardCallback {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required_receipts: Vec<ReceiptPredicate>,
     pub take: Vec<ItemAmount>,
+    /// World owner policy whose resource is debited by this repeatable hand-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_contribution: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee: Option<MonetaryFee>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dice_outcome: Option<DiceOutcome>,
     /// Carried evidence checked under the same locks, without consuming it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub present: Vec<ItemAmount>,
@@ -547,11 +696,16 @@ impl RewardCallback {
         None
     }
 
+    /// A plain Use of the original runtime corpse, without a carried tool.
+    pub fn direct_corpse_use(&self) -> bool {
+        self.fresh_corpse && self.carried_item.is_none()
+    }
+
     fn valid_weighted_rewards(&self) -> bool {
         self.weighted_rewards.is_empty()
             || (self.give.is_some()
                 && self.world_claim.is_none()
-                && self.carried_item.is_none()
+                && (self.carried_item.is_none() || self.carried_exchange)
                 && self.counter.is_none()
                 && self.weighted_rewards.len() <= 8
                 && self.weighted_rewards.iter().all(|entry| {
@@ -642,6 +796,13 @@ impl RewardCallback {
             && (self.survey.is_some() || self.mount.is_some())
     }
 
+    /// An NPC-targeted tool proves custody without consuming the selected item.
+    pub fn npc_tool_target(&self) -> Option<&str> {
+        self.creature_target
+            .as_deref()
+            .filter(|key| key.starts_with("oteryn:npc."))
+    }
+
     pub fn corpse_transform(&self) -> Option<&super::world_callbacks::CorpseTransform> {
         self.corpse_target.as_ref()?.transform.as_ref()
     }
@@ -665,6 +826,12 @@ impl RewardCallback {
                     && self.creature_target.is_none()
             }
             (None, Some(_)) => false,
+            (Some(source), None) if self.temporary_creature.is_some() => {
+                self.take.is_empty()
+                    && self.present.iter().any(|input| {
+                        input.item == *source && input.count == 1 && input.fluid_subtype.is_none()
+                    })
+            }
             (Some(_), None)
                 if self
                     .corpse_target
@@ -680,6 +847,18 @@ impl RewardCallback {
                     && self.present[0].count == 1
             }
             (Some(source), None) => {
+                if let Some(npc) = self.npc_tool_target() {
+                    return self.npc == npc
+                        && self.keywords.is_empty()
+                        && self.take.is_empty()
+                        && self.give.is_none()
+                        && !self.capture_creature
+                        && self.corpse_target.is_none()
+                        && self
+                            .present
+                            .iter()
+                            .any(|item| item.item == *source && item.count == 1);
+                }
                 (matches!(self.take.as_slice(), [input]
                     if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
                     && (self.give.is_none() || self.creature_target.is_some()))
@@ -775,7 +954,7 @@ impl RewardCallback {
             || self.pays_from_track()
             || (self.repeatable
                 && (!self.take.is_empty() || self.fee.is_some())
-                && (self.give.is_some() || self.experience.is_some()))
+                && (self.give.is_some() || self.experience.is_some() || self.world_contribution.is_some()))
             || (!self.take.is_empty() && self.give.is_some())
             || self.cosmetic_targets().any(|target| {
                 (target.addons == 0
@@ -813,6 +992,7 @@ impl RewardCallback {
             "key": self.key, "quest": self.quest, "npc": self.npc, "keywords": self.keywords,
             "topic": self.topic, "next_topic": self.next_topic, "storage": self.storage,
             "requires": self.requires, "requires_premium": self.requires_premium,
+            "minimum_level": self.minimum_level, "npc_area": self.npc_area,
             "take": [], "give": null, "outfit": null, "achievement": null,
             "reply": self.reply, "failure_reply": self.failure_reply, "sources": self.sources
         }));
@@ -915,12 +1095,14 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/horse-station.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunter-glove-sales.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunter-hymn.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/isle-of-evil.json"),
     include_str!("../../../../../content/quests/npc-callbacks/battle-mage-completions.json"),
     include_str!("../../../../../content/quests/npc-callbacks/emael-catalysts.json"),
     include_str!("../../../../../content/quests/npc-callbacks/forbidden-fruit.json"),
     include_str!("../../../../../content/quests/npc-callbacks/gravedigger-of-drefia.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l6-stories.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/last-creep.json"),
     include_str!("../../../../../content/quests/npc-callbacks/token-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/wrath-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m09-rookie.json"),
@@ -933,7 +1115,9 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/m20-cursed-crystal-recipes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m56-cursed-crystal-wax.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m39-stories.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/machinery-of-war.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/no-rest-for-the-wicked.json"),
+    NOMADS_LAND,
     include_str!("../../../../../content/quests/npc-callbacks/numbered-keys.json"),
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../../content/quests/npc-callbacks/lantern-standard.json"),
@@ -952,8 +1136,10 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/quest-handoffs.json"),
+    QUESTPC7_PROGRAMMES,
     include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/ripptor.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
     SHADOWS_OF_YALAHAR,
@@ -1015,6 +1201,46 @@ pub(super) fn retain_unnatural_selection_predecessor(
 
 const WARRIOR_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/warrior-completions.json");
+const NOMADS_LAND: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json");
+
+const QUESTPC7_PROGRAMMES: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json");
+
+/// The alternate commissioners share the original tracks. Existing commissions
+/// retain their definition witness while continuing through the same stages.
+pub(super) fn retain_golden_reward_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    let quest = "oteryn:quest.golden_outfits_quest";
+    let mut previous = catalogue.transitions.clone();
+    for callback in parse(QUESTPC7_PROGRAMMES)?.into_iter().filter(|callback| {
+        callback.quest == quest
+            && matches!(
+                callback.npc.as_str(),
+                "oteryn:npc.emperor_kruzak" | "oteryn:npc.queen_eloise"
+            )
+    }) {
+        if previous.remove(&callback.key).is_none()
+            || previous.remove(&reward_rule_key(&callback)?).is_none()
+        {
+            return Err(format!(
+                "missing alternate Golden commission {}",
+                callback.key
+            ));
+        }
+    }
+    let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
+}
 
 /// Accept the previously published Oramond pin. The added participants keep
 /// the native vote track's owner, range and default.
@@ -1062,13 +1288,37 @@ pub(super) fn retain_oramond_civic_predecessor(
 pub(super) fn retain_warrior_reward_predecessor(
     catalogue: &mut QuestStateCatalogue,
 ) -> Result<(), String> {
-    let quest = "oteryn:quest.outfit_and_addon_quests";
+    retain_additive_reward_predecessor(
+        catalogue,
+        "oteryn:quest.outfit_and_addon_quests",
+        parse(WARRIOR_COMPLETIONS)?,
+    )
+}
+
+/// Arito adds two transitions to the existing shared Tibia Tales state.
+pub(super) fn retain_arito_reward_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    retain_additive_reward_predecessor(
+        catalogue,
+        "oteryn:quest.tibia_tales",
+        parse(NOMADS_LAND)?
+            .into_iter()
+            .filter(|row| row.npc == "oteryn:npc.arito"),
+    )
+}
+
+fn retain_additive_reward_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+    quest: &str,
+    callbacks: impl IntoIterator<Item = RewardCallback>,
+) -> Result<(), String> {
     let mut previous = catalogue.transitions.clone();
-    for callback in parse(WARRIOR_COMPLETIONS)? {
+    for callback in callbacks {
         if previous.remove(&callback.key).is_none()
             || previous.remove(&reward_rule_key(&callback)?).is_none()
         {
-            return Err(format!("missing Warrior completion {}", callback.key));
+            return Err(format!("missing additive reward callback {}", callback.key));
         }
     }
     let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
@@ -1247,8 +1497,10 @@ pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback
     let mut callbacks = load_for(catalogue)?;
     // A replacement can retire a source offer only in a catalogue that admits it.
     callbacks.retain(|callback| {
-        catalogue.transition(&callback.key).is_some()
+        callback.blessing_purchase.is_none()
+            && catalogue.transition(&callback.key).is_some()
             && !phantom_army_source_only(&callback.key)
+            && !superseded_arito_offer(&callback.key)
             && super::authored_bindings::personal_event_offered(callback)
     });
     retain_offered_callbacks(&mut callbacks);
@@ -1257,6 +1509,17 @@ pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback
         callbacks.retain(|callback| callback.quest != election.quest);
     }
     Ok(callbacks)
+}
+
+// Arito's #3497 callbacks (Crystal 201189f8 data-global/npc/arito.lua:74-105) stay bound
+// so their transitions and receipts resolve, but Nomads' Land owns the offered referral
+// and payout (nomads-land-arito-referral, nomads-land-arito-acquitted), so no NPC offers
+// the same keyword, topic and storage step twice.
+fn superseded_arito_offer(key: &str) -> bool {
+    matches!(
+        key,
+        "oteryn:quest-reward/aritos-task/accept" | "oteryn:quest-reward/aritos-task/acquitted"
+    )
 }
 
 // Battlefield settlement is still held. The chosen saved-state report is the
@@ -1552,6 +1815,10 @@ fn same_callback_event(left: &RewardCallback, right: &RewardCallback) -> bool {
                 && left.corpse_target.is_some() == right.corpse_target.is_some()
                 && left.self_target.is_some() == right.self_target.is_some()
                 && left.peer_requires.is_some() == right.peer_requires.is_some()
+                && areas_overlap(
+                    left.survey.as_ref().and_then(Survey::constellation_site),
+                    right.survey.as_ref().and_then(Survey::constellation_site),
+                )
                 && areas_overlap(left.self_target.as_ref(), right.self_target.as_ref());
         }
         (Some(_), None) | (None, Some(_)) => return false,
@@ -1863,6 +2130,15 @@ fn validate_document_with_capacity(
         }
     }
     for c in &document.callbacks {
+        if c.key == GNOMADNESS_RIPPTOR
+            && (c.npc != "oteryn:npc.gnomadness"
+                || c.mount.as_deref() != Some("oteryn:content.mount.noxious_ripptor")
+                || c.carried_item.is_some()
+                || !c.take.is_empty()
+                || c.fee.is_some())
+        {
+            return Err(format!("invalid hazard reward {}", c.key));
+        }
         if c.mount.as_ref().is_some_and(|mount| {
             !slug(mount, "oteryn:content.mount.", b"_", 160)
                 || c.repeatable
@@ -1874,7 +2150,7 @@ fn validate_document_with_capacity(
                 || if c.carried_item.is_some() {
                     !c.retains_carried_source() || c.requires_completed_quests.is_empty()
                 } else {
-                    c.take.is_empty()
+                    c.take.is_empty() && c.key != GNOMADNESS_RIPPTOR
                 }
                 || c.cosmetic_targets().next().is_some()
                 || c.give.is_some()
@@ -1898,6 +2174,62 @@ fn validate_document_with_capacity(
                 .is_some_and(|amount| !(1..=super::QUESTGATE0_RL_05).contains(&amount))
         {
             return Err(format!("invalid reward value extension {}", c.key));
+        }
+        if c.blessing_purchase.as_ref().is_some_and(|purchase| {
+            !slug(&purchase.service, "oteryn:service.blessing.", b"_", 128)
+                || purchase.discount_gold > i64::MAX as u64
+                || c.storage.len() != 1
+                || c.storage[0].minimum != c.storage[0].maximum
+                || c.storage[0].minimum.checked_add(1) != Some(c.storage[0].set)
+                || c.storage[0].preserve
+                || c.storage[0].at_least
+                || c.completes
+                || c.repeatable
+                || c.topic != 0
+                || c.next_topic != 0
+                || c.world_claim.is_some()
+                || c.carried_item.is_some()
+                || c.requirements.is_some()
+                || !c.requires.is_empty()
+                || !c.required_claims.is_empty()
+                || !c.required_receipts.is_empty()
+                || !c.requires_completed_quests.is_empty()
+                || !c.requires_outfits.is_empty()
+                || !c.forbids_outfits.is_empty()
+                || !c.requires_addons.is_empty()
+                || !c.forbids_addons.is_empty()
+                || !c.requires_actor_conditions.is_empty()
+                || c.creation_sex.is_some()
+                || !c.inventory.is_empty()
+                || !c.present.is_empty()
+                || c.map_mark.is_some()
+                || c.account_reservation.is_some()
+                || c.blessing_turn_in.is_some()
+                || c.give.is_some()
+                || c.fee.is_some()
+                || !c.take.is_empty()
+                || !c.state_ops.is_empty()
+                || !c.participants.is_empty()
+                || !c.weighted_rewards.is_empty()
+                || c.counter.is_some()
+                || c.cosmetic_targets().next().is_some()
+                || c.achievement.is_some()
+                || !c.achievement_progress.is_empty()
+                || c.experience.is_some()
+        }) || c.blessing_turn_in.as_ref().is_some_and(|turn_in| {
+            !c.completes
+                || c.repeatable
+                || c.give.is_none()
+                || !c.weighted_rewards.is_empty()
+                || turn_in.refund_below_level <= 1
+                || !(1..=8).contains(&turn_in.required.len())
+                || turn_in.required.iter().collect::<BTreeSet<_>>().len() != turn_in.required.len()
+                || turn_in
+                    .required
+                    .iter()
+                    .any(|key| !slug(key, "oteryn:blessing.", b"_", 128))
+        }) {
+            return Err(format!("invalid quest blessing terms {}", c.key));
         }
         if (c.weekday.is_some() && c.npc != "oteryn:npc.rashid")
             || ((c.mint_decay.is_some() || c.fragile_on_drop)
@@ -1984,6 +2316,7 @@ fn validate_document_with_capacity(
                     )))
             || c.survey.as_ref().is_some_and(|survey| {
                 !survey.valid()
+                    || !survey.valid_constellation(c)
                     || c.carried_item.is_none()
                     || c.carried_exchange
                     || c.carried_target.is_some()
@@ -2003,24 +2336,83 @@ fn validate_document_with_capacity(
                     || c.creature_target.is_some()
                     || c.storage.iter().all(|s| s.preserve)
             })
+            || (!c.greeting_encounter.is_empty()
+                && (c.greeting_encounter.len() > 8
+                    || c.greeting_encounter
+                        .iter()
+                        .any(|key| !slug(key, "oteryn:creature.", b"_", 160))
+                    || c.world_claim.is_some()
+                    || c.carried_item.is_some()
+                    || c.dice_outcome.is_some()
+                    || c.topic != 0
+                    || c.next_topic != 0
+                    || c.keywords
+                        .iter()
+                        .any(|word| !matches!(word.as_str(), "hi" | "hello" | "hail"))
+                    || !c.storage.iter().any(|state| {
+                        state.maximum == state.minimum
+                            && !state.preserve
+                            && !state.increment
+                            && !state.at_least
+                            && state.add.is_none()
+                            && state.set_if.is_none()
+                            && state.maximum != state.set
+                    })))
+            || c.temporary_creature.as_ref().is_some_and(|spawn| {
+                !slug(&spawn.creature, "oteryn:creature.", b"_", 160)
+                    || !(1..=60_000).contains(&spawn.lifetime_ms)
+                    || c.carried_exchange
+                    || c.carried_item.is_none()
+                    || c.carried_target.is_some()
+                    || c.peer_requires.is_some()
+                    || c.creature_target.is_some()
+                    || c.self_target.is_some()
+                    || c.corpse_target.is_some()
+                    || c.storage.iter().all(|storage| storage.preserve)
+            })
             || c.corpse_target
                 .as_ref()
                 .is_some_and(|target| !target.valid(c))
             || (c.fresh_corpse && c.creature_target.is_none())
+            || (c.direct_corpse_use()
+                && (c.world_claim.is_some()
+                    || c.corpse_target.is_some()
+                    || c.counter.is_some()
+                    || c.per_occurrence_mint
+                    || c.repeatable
+                    || c.fee.is_some()
+                    || !c.take.is_empty()
+                    || c.give.is_none()
+                    || !c.keywords.is_empty()
+                    || c.topic != 0
+                    || c.next_topic != 0
+                    || c.storage
+                        .iter()
+                        .all(|s| s.preserve || (s.minimum..=s.maximum).contains(&s.set))))
             || (c.capture_creature && (c.fresh_corpse || c.creature_target.is_none()))
             || c.creature_target.as_ref().is_some_and(|key| {
-                c.carried_item.is_none()
+                (c.carried_item.is_none() && !c.direct_corpse_use())
                     || c.peer_requires.is_some()
                     || c.give.as_ref().is_some_and(|give| {
                         give.count != 1 || !give.contents.is_empty() || !give.additional.is_empty()
                     })
-                    || !slug(key, "oteryn:creature.", b"_", 160)
+                    || !(slug(key, "oteryn:creature.", b"_", 160) || c.npc_tool_target().is_some())
             })
             || c.peer_requires.as_ref().is_some_and(|requirement| {
                 c.carried_item.is_none()
                     || c.storage.iter().all(|state| state.preserve)
                     || !slug(&requirement.track, "oteryn:", b"._/:-", 128)
                     || requirement.minimum > requirement.maximum
+            })
+            || c.world_contribution.as_ref().is_some_and(|key| {
+                !slug(key, "", b"_", 64)
+                    || !c.repeatable
+                    || c.take.len() != 1
+                    || c.carried_item.is_some()
+                    || c.world_claim.is_some()
+                    || c.give.is_some()
+                    || c.fee.is_some()
+                    || c.experience.is_some()
             })
             || c.required_claims.len() > 8
             || c.required_claims.iter().collect::<BTreeSet<_>>().len() != c.required_claims.len()
@@ -2029,7 +2421,10 @@ fn validate_document_with_capacity(
                 .any(|key| !slug(key, "oteryn:reward-claim.", b"._/:-", 128))
             || (c.repeatable
                 && (!((c.fee.is_some() && c.give.is_some())
-                    || (!c.take.is_empty() && (c.give.is_some() || c.experience.is_some())))
+                    || (!c.take.is_empty()
+                        && (c.give.is_some()
+                            || c.experience.is_some()
+                            || c.world_contribution.is_some())))
                     || c.outfit.is_some()
                     || !c.outfits.is_empty()
                     || c.achievement.is_some()
@@ -2056,6 +2451,7 @@ fn validate_document_with_capacity(
             || !slug(&c.quest, "oteryn:", b"._/:-", 128)
             || !keys.insert(&c.key)
             || match &c.world_claim {
+                None if c.direct_corpse_use() => !c.npc.is_empty(),
                 None => !slug(&c.npc, "oteryn:npc.", b"_", 128),
                 Some(binding) => {
                     !c.npc.is_empty()
@@ -2101,6 +2497,9 @@ fn validate_document_with_capacity(
             || c.magic_effects.len() > 8
             || c.magic_effects.iter().any(|cue| cue.effect_id().is_none())
             || c.storage.len() > super::QUESTSTATE0_RL_02
+            || c.progress_requirements
+                .as_ref()
+                .is_some_and(|requirements| !requirements.valid())
             || c.requires_raid_reset.as_ref().is_some_and(|requirement| {
                 !slug(&requirement.raid_key, "raid:", b"._/-", 128)
                     && !slug(&requirement.raid_key, "oteryn:raid.", b"._/-", 128)
@@ -2203,6 +2602,8 @@ fn validate_document_with_capacity(
                 && !c.value_only_guarded()
                 && !sinatuki::advances_contribution(c)
                 && !c.is_save_restart_only()
+                // A lost, paid dice round must settle even at a zero streak.
+                && !(c.dice_outcome == Some(DiceOutcome::Loss) && c.fee.is_some())
                 // A foreign participant can close eligibility in the same transaction.
                 && c.storage
                     .iter()
@@ -2223,6 +2624,16 @@ fn validate_document_with_capacity(
             || c.present
                 .iter()
                 .any(|s| !slug(&s.item, "oteryn:item.", b"._/:-", 256) || s.count == 0)
+            || c.dice_outcome.is_some_and(|outcome| {
+                c.world_claim.is_some()
+                    || c.carried_item.is_some()
+                    || c.storage.is_empty()
+                    || c.repeatable
+                    || match outcome {
+                        DiceOutcome::Win => c.fee.is_some(),
+                        DiceOutcome::Loss => c.fee.is_none(),
+                    }
+            })
             || c.fee.as_ref().is_some_and(|fee| {
                 fee.gold == 0
                     || fee.gold > 1_000_000_000_000
@@ -2266,7 +2677,10 @@ fn validate_document_with_capacity(
                 != c.cosmetic_targets().count()
             || c.cosmetic_targets()
                 .any(|r| !slug(&r.outfit, "oteryn:outfit.", b"_", 160) || r.addons > 3)
-            || (c.keywords.is_empty() && c.world_claim.is_none() && c.carried_item.is_none())
+            || (c.keywords.is_empty()
+                && c.world_claim.is_none()
+                && c.carried_item.is_none()
+                && !c.direct_corpse_use())
             || c.keywords.len() > 8
             || c.keywords.iter().collect::<BTreeSet<_>>().len() != c.keywords.len()
             || c.exclude_keywords.len() > 12
@@ -2281,7 +2695,9 @@ fn validate_document_with_capacity(
                 .is_some_and(|amount| !(1..=100_000_000).contains(&amount))
             || (c.repeatable
                 && ((c.take.is_empty() && c.fee.is_none())
-                    || (c.give.is_none() && c.experience.is_none())
+                    || (c.give.is_none()
+                        && c.experience.is_none()
+                        && c.world_contribution.is_none())
                     || c.cosmetic_targets().next().is_some()
                     || c.achievement.is_some()
                     || !c.achievement_progress.is_empty()))
@@ -2334,7 +2750,10 @@ fn validate_document_with_capacity(
 // changes the owning unfinished quest pin; speech/citations are not reward terms.
 /// Optional binding of newly gated admission/value terms; absent legacy gates keep old hashes.
 pub fn gated_binding(callback: &RewardCallback) -> Result<Option<[u8; 32]>, String> {
-    if callback.minimum_level.is_none()
+    if callback.blessing_purchase.is_none()
+        && callback.blessing_turn_in.is_none()
+        && callback.minimum_level.is_none()
+        && callback.progress_requirements.is_none()
         && callback.weekday.is_none()
         && callback.mint_decay.is_none()
         && !callback.fragile_on_drop
@@ -2475,6 +2894,22 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
     let current = if callback.achievement_requires_full_outfit {
         serde_json::to_vec(&("oteryn:quest-reward-full-outfit-v1", current))
             .map_err(|error| error.to_string())?
+    } else {
+        current
+    };
+    let current = if let Some(key) = &callback.world_contribution {
+        serde_json::to_vec(&("oteryn:quest-reward-world-contribution-v1", current, key))
+            .map_err(|error| error.to_string())?
+    } else {
+        current
+    };
+    let current = if let Some(requirements) = &callback.progress_requirements {
+        serde_json::to_vec(&(
+            "oteryn:quest-reward-live-progress-v1",
+            current,
+            requirements,
+        ))
+        .map_err(|error| error.to_string())?
     } else {
         current
     };
@@ -3600,6 +4035,55 @@ pub fn primary_transition(callback: &RewardCallback) -> Result<QuestTransition, 
 #[cfg(test)]
 mod tests {
     #[test]
+    fn rookie_guard_confirmation_limits_only_new_questlines() -> Result<(), String> {
+        let callbacks = super::embedded_callbacks()?;
+        for (key, topic, maximum) in [
+            ("rookie-start", 2, Some(5)),
+            ("rookie-resume", 2, None),
+            ("rookie-defence", 0, None),
+        ] {
+            let callback = callbacks
+                .iter()
+                .find(|callback| callback.key == format!("oteryn:quest-reward/{key}"))
+                .ok_or_else(|| format!("missing {key}"))?;
+            assert_eq!(callback.topic, topic);
+            assert_eq!(callback.keywords, ["yes"]);
+            assert_eq!(callback.maximum_level, maximum);
+            assert_eq!(callback.minimum_level, maximum.map(|_| 1));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn live_progress_requirements_validate_and_bind_reward_plan() -> Result<(), String> {
+        let mut callback = super::load()?
+            .into_iter()
+            .find(|row| row.key == "oteryn:quest-reward/l12-dragon-slayer-base")
+            .ok_or("Dragon Slayer reward")?;
+        let legacy = super::value_plan(&callback)?;
+        assert!(super::gated_binding(&callback)?.is_none());
+
+        let mut requirements = super::ProgressRequirements {
+            minimum_drome_points: Some(10_000),
+            titles: vec![86],
+            achievements: vec!["oteryn:achievement/reason_to_celebrate".into()],
+        };
+        callback.progress_requirements = Some(requirements.clone());
+        super::validate_callbacks(std::slice::from_ref(&callback))?;
+        assert_ne!(legacy, super::value_plan(&callback)?);
+        let binding = super::gated_binding(&callback)?.ok_or("progress binding")?;
+
+        requirements.minimum_drome_points = Some(9_999);
+        callback.progress_requirements = Some(requirements.clone());
+        assert_ne!(Some(binding), super::gated_binding(&callback)?);
+
+        requirements.titles.push(86);
+        callback.progress_requirements = Some(requirements);
+        assert!(super::validate_callbacks(std::slice::from_ref(&callback)).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn reviewed_quest_saves_resume_after_content_corrections() -> Result<(), String> {
         let loaded = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|err| format!("{err:?}"))?;
@@ -3929,8 +4413,10 @@ mod tests {
         let loaded = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         let rows = load_for(loaded.catalogue())?;
+        // q115 train 2 authored journeys also bind NPC areas; keep only the Spike sites.
         let parcels = rows
             .iter()
+            .filter(|row| row.quest == "oteryn:quest.spike_task")
             .filter_map(|row| row.npc_area.as_ref())
             .collect::<Vec<_>>();
         assert_eq!(parcels.len(), 5);
@@ -3958,7 +4444,10 @@ mod tests {
             .iter()
             .filter(|row| row.survey.is_some())
             .collect::<Vec<_>>();
-        assert_eq!(readings.len(), 4);
+        // q115 train 2 adds the three Within the Tides celestial chart readings
+        // (within_the_tides_journey.json chart-smaller-rose, chart-turtle and
+        // chart-southern-crab); four before.
+        assert_eq!(readings.len(), 7);
         let thermometer = readings
             .iter()
             .find(|row| row.carried_item.as_deref() == Some("oteryn:item.tibia.i19206"))
@@ -5112,8 +5601,11 @@ mod tests {
             // Includes the source seal callbacks, packed counter and Siflind vial grant.
             (
                 "oteryn:quest.the_ice_islands_quest",
-                // The source Sven route binds the Barbarian Test and native mammoth.
-                "8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d",
+                // The source Sven route binds the Barbarian Test and native mammoth;
+                // q115 train 2 adds the Waterskin of Mead memory-crystal route and
+                // keeps the mead success streak across Sven's refill
+                // (8795c038 stays an accepted predecessor pin).
+                "ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9",
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",
@@ -5319,6 +5811,15 @@ mod tests {
         );
         let added_keys = [
             "oteryn:quest-reward/between-the-lines-phillip-accept",
+            "oteryn:quest-reward/dark-trails-barazbaz-notebook",
+            "oteryn:quest-reward/dark-trails-barnabas-pollen",
+            "oteryn:quest-reward/dark-trails-barnabas-seance",
+            "oteryn:quest-reward/dark-trails-beggar-king-sewers",
+            "oteryn:quest-reward/dark-trails-elliott-sewers-permission",
+            "oteryn:quest-reward/dark-trails-jacob-sewers-permission",
+            "oteryn:quest-reward/dark-trails-jondrin-necrometer",
+            "oteryn:quest-reward/dark-trails-marvin-archives-vote",
+            "oteryn:quest-reward/dark-trails-sholley-friend",
             "oteryn:quest-reward/l10-brotherhood-dread-lord",
             "oteryn:quest-reward/l10-nightmare-lord-protector",
             "oteryn:quest-reward/l11-dream-warrior-task-base",
@@ -5357,12 +5858,15 @@ mod tests {
             .filter(|key| added_keys.contains(key))
             .collect();
         assert_eq!(added, BTreeSet::from(added_keys));
-        assert_eq!(legacy.len(), 217);
+        // Q03 adds the Swamp Fever medicine donation to origin/staging 06e9e18eed's 226.
+        // Dark Trails adds the Doubleday probe report.
+        assert_eq!(legacy.len(), 228);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
             .collect();
-        assert_eq!(original.len(), 185);
+        // Dark Trails' Doubleday probe report is not one of the added keys.
+        assert_eq!(original.len(), 187);
         let programmes = parse(include_str!(
             "../../../../../content/quests/npc-callbacks/questpc7-programmes.json"
         ))?;
@@ -5402,8 +5906,20 @@ mod tests {
         } else {
             assert_eq!(actual_friends_exchanges, friends_exchanges);
         }
+        let alternate_goldens = programmes
+            .iter()
+            .filter(|callback| {
+                callback
+                    .key
+                    .starts_with("oteryn:quest-reward/questpc7-commission-golden-")
+            })
+            .count();
+        assert_eq!(alternate_goldens, 14);
         assert_eq!(
-            programmes.len() - actual_wayland_exchanges.len() - actual_friends_exchanges.len(),
+            programmes.len()
+                - actual_wayland_exchanges.len()
+                - actual_friends_exchanges.len()
+                - alternate_goldens,
             184
         );
         let published = published_markers::keys()?;
@@ -5412,6 +5928,15 @@ mod tests {
             assert!(
                 published.contains(&callback.key)
                     || friends_exchanges.contains(callback.key.as_str())
+                    || callback
+                        .key
+                        .starts_with("oteryn:quest-reward/questpc7-commission-golden-")
+            );
+            assert!(
+                !(published.contains(&callback.key)
+                    && callback
+                        .key
+                        .starts_with("oteryn:quest-reward/questpc7-commission-golden-"))
             );
             assert!(legacy.iter().all(|old| old.key != callback.key));
         }
@@ -6139,7 +6664,12 @@ mod lane_counter_tests {
         let published = published_markers::keys()?;
         let callback = parse(DOCUMENTS[0])?
             .into_iter()
-            .find(|callback| !callback.storage.is_empty() && callback.give.is_some())
+            // An empty catalogue declares no foreign prerequisite tracks.
+            .find(|callback| {
+                !callback.storage.is_empty()
+                    && callback.give.is_some()
+                    && callback.requires.is_empty()
+            })
             .ok_or("published item callback")?;
         assert!(!published_markers::needs_marker(&callback, &published));
         let before = callback_hash(callback.clone(), Vec::new())?;
@@ -6871,6 +7401,35 @@ mod raid_reset_tests {
             assert!(addon.addon_only);
             assert_eq!(addon.requires_outfits, ["oteryn:outfit.dream_warden"]);
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod swamp_fever_tests {
+    use super::*;
+
+    #[test]
+    fn swamp_fever_native_donation_and_personal_exchange_load_independently() -> Result<(), String>
+    {
+        let callbacks = load()?;
+        let donation = callbacks
+            .iter()
+            .find(|row| row.world_contribution.as_deref() == Some("swamp_fever"))
+            .ok_or("missing Swamp Fever donation")?;
+        let exchange = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-reward/l9-afflicted-pouch")
+            .ok_or("missing Ottokar's exchange")?;
+        assert!(donation.repeatable);
+        assert_eq!(donation.npc, exchange.npc);
+        assert_ne!(donation.topic, exchange.topic);
+        assert_eq!(donation.take, exchange.take);
+        assert!(donation.give.is_none());
+        assert!(exchange.world_contribution.is_none());
+        let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(lowered.catalogue().transition(&donation.key).is_some());
         Ok(())
     }
 }

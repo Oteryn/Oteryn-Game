@@ -1,0 +1,13 @@
+[
+  {
+    "creature": "oteryn:creature.the_ravager",
+    "health_below_basis_points": 9999,
+    "interval_us": 1000000,
+    "item_id": 519,
+    "key": "oteryn:ability.dark_trails.ravager_rune_heal",
+    "maximum": 9000,
+    "minimum": 7500,
+    "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dark_trails/creaturescripts_think_the_ravager_heal.lua:3-17",
+    "speech": "The Ravager is healed by the strange floor rune!"
+  }
+]

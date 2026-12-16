@@ -719,7 +719,13 @@ def test_normal_repin_updates_raw_extent_without_rewriting_history_checks() -> N
         write(
             root,
             "apps/game-server/tests/content_npc_catalogue.rs",
-            f'assert_eq!(catalogue.source_tree_digest(), "{"0" * 64}");\n',
+            f'assert_eq!(catalogue.source_tree_digest(), "{"0" * 64}");\n'
+            "assert_eq!(catalogue.service_count(), 0);\n",
+        )
+        write(
+            root,
+            "content/world/definitions/declarations.json",
+            {"records": [{"kind": "Service"}, {"kind": "NPC"}, {"kind": "Service"}]},
         )
         path = (
             root
@@ -740,6 +746,8 @@ def test_normal_repin_updates_raw_extent_without_rewriting_history_checks() -> N
         assert "assert_eq!(batches.len(), 3);" in text
         assert "assert_eq!(historical.len(), 2);" in text
         assert "assert_eq!(&batches[..prior.len()], prior.as_slice());" in text
+        npc_text = (root / "apps/game-server/tests/content_npc_catalogue.rs").read_text()
+        assert "assert_eq!(catalogue.service_count(), 2);" in npc_text
         placement_sha = hashlib.sha256(
             (world / "placements/index.json").read_bytes()
         ).hexdigest()

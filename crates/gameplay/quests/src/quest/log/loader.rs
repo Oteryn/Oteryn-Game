@@ -2,12 +2,14 @@
 //! Unsupported source bindings are recorded explicitly, never approximated.
 
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 use super::super::loader::LoweredQuestState;
 use super::journal_source::{Journal, track};
 use super::source_texts::SourceTexts;
 use super::{
-    QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind, QuestLogMission, QuestLogQuest,
+    JournalPiece, JournalText, QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind,
+    QuestLogMission, QuestLogQuest,
 };
 
 const FORMAL_DRESS: &str = "oteryn:quest.formal_dress_outfits_quest";
@@ -96,6 +98,24 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             .map(|(_, key)| key)
             .ok_or("foreign journal quest")?;
         let key = format!("oteryn:quest.{source}");
+        if key == "oteryn:quest.nightmare_isles_mini_world_change"
+            && let Some(entry) = nightmare_isles_journal(lowered, &key, &quest.display_name)
+        {
+            entries.push(entry);
+            continue;
+        }
+        if let Some(mission) = native_single_mission(lowered, &key) {
+            entries.push(QuestLogQuest {
+                title: quest.display_name,
+                key,
+                kind: QuestLogKind::Storyline,
+                shown_in_quest_log: true,
+                start: Some((mission.track.clone(), mission.start_value)),
+                hide_when_completed: false,
+                missions: vec![mission],
+            });
+            continue;
+        }
         if key == FORMAL_DRESS && lowered.catalogue().track(FORMAL_DRESS_PROGRAMME).is_some() {
             entries.push(formal_dress_journal(quest.display_name));
             continue;
@@ -182,7 +202,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             }
             let binding = track(lowered, &mission.progress);
             let journal = mission.journal.lower(lowered, &texts)?;
-            let (Some(track), Some(mut journal)) = (binding, journal) else {
+            let (Some(track), Some(journal)) = (binding, journal) else {
                 exclusions.push(QuestLogExclusion {
                     quest: key.clone(),
                     mission: Some(mission.key),
@@ -190,22 +210,30 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 });
                 continue;
             };
-            let mut start_value = mission.start_value;
-            if track == "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task" {
-                // The sealed cave blocks the peace negotiation. Keep the later
-                // journal stages for characters who already reached them.
-                start_value = 2;
-                if let QuestJournal::PerStage(stages) = &mut journal {
-                    stages.remove(&1);
-                }
-            }
             missions.push(QuestLogMission {
                 name: mission.name,
                 track,
-                start_value,
+                start_value: mission.start_value,
                 end_value: mission.end_value,
                 journal,
             });
+        }
+        if key == "oteryn:quest.no_rest_for_the_wicked_quest"
+            && let Some(mission) = native_mission(
+                lowered,
+                &key,
+                "Evil to the Core",
+                "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+                &[
+                    (
+                        0,
+                        "Speak to Lai at Azzilon Castle and bring her 100 Demonic Core Essences.",
+                    ),
+                    (1, "You delivered 100 Demonic Core Essences to Lai."),
+                ],
+            )
+        {
+            missions.insert(0, mission);
         }
         entries.push(QuestLogQuest {
             title: quest.display_name,
@@ -244,11 +272,33 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     entries.retain(|entry| entry.key != super::super::kill_objectives::QUEST);
     entries.push(super::super::kill_objectives::journal());
+    if let Some(journal) = annual_vintage_journal(lowered) {
+        entries.push(journal);
+    }
+    if let Some(journal) = asura_palace_journal(lowered) {
+        entries.push(journal);
+    }
+    if let Some(journal) = bewitched_journal(lowered) {
+        entries.push(journal);
+    }
     if let Some(journal) = blind_the_enemy_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    let costume_journal = super::super::hive_access::costume_journal();
+    if lowered
+        .catalogue()
+        .definition_hash(&costume_journal.key)
+        .is_some()
+    {
+        entries.retain(|entry| entry.key != costume_journal.key);
+        entries.push(costume_journal);
+    }
     entries.extend(courtyard_sightline_journal(lowered));
+    if let Some(journal) = illuminated_commission_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     if let Some(journal) = make_believe_journal(lowered) {
         entries.push(journal);
     }
@@ -258,7 +308,79 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     if let Some(journal) = quarry_survey_journal(lowered) {
         entries.push(journal);
     }
+    if let Some(journal) = cook_quest_journal(lowered) {
+        entries.push(journal);
+    }
+    if let Some(journal) = pirate_torch_journal(lowered) {
+        entries.push(journal);
+    }
+    if let Some(journal) = marapur_research_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
+    if let Some(journal) = within_the_tides_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     entries.extend(windward_survey_journal(lowered));
+    entries.sort_by(|a, b| a.key.cmp(&b.key));
+    for (quest, title, start, mission, track, first, stages) in [
+        (
+            "oteryn:quest.between_the_lines_quest",
+            "Between the Lines Quest",
+            "oteryn:quest-progress/quest/between_the_lines/phase",
+            "Inkwing",
+            "oteryn:quest-progress/quest/between_the_lines/inkwing",
+            0,
+            [
+                "Follow the ink traces outside Carlin and defeat Inkwing.",
+                "You defeated Inkwing.",
+            ],
+        ),
+        (
+            "oteryn:quest.feral_trappers_quest",
+            "Feral Trappers Quest",
+            "oteryn:quest-progress/m01c-feral-trappers-route",
+            "Crocodile Hunt",
+            "oteryn:quest-progress/m01c-feral-trappers-route",
+            1,
+            [
+                "Defeat 25 crocodiles for the hunting programme.",
+                "You completed the crocodile hunt.",
+            ],
+        ),
+    ] {
+        if lowered.catalogue().track(start).is_none() || lowered.catalogue().track(track).is_none()
+        {
+            continue;
+        }
+        let journal = QuestLogQuest {
+            key: quest.into(),
+            title: title.into(),
+            kind: QuestLogKind::Storyline,
+            shown_in_quest_log: true,
+            start: Some((start.into(), 1)),
+            hide_when_completed: false,
+            missions: vec![QuestLogMission {
+                name: mission.into(),
+                track: track.into(),
+                start_value: first,
+                end_value: first + 1,
+                journal: QuestJournal::PerStage(
+                    [
+                        (first, super::JournalText::Text(stages[0].into())),
+                        (first + 1, super::JournalText::Text(stages[1].into())),
+                    ]
+                    .into(),
+                ),
+            }],
+        };
+        entries.retain(|entry| entry.key != quest);
+        entries.insert(
+            entries.partition_point(|entry| entry.key.as_str() < quest),
+            journal,
+        );
+    }
     let carried = super::super::carried_demand::journal();
     entries.retain(|entry| entry.key != carried.key);
     entries.push(carried);
@@ -268,6 +390,11 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     if let Some(journal) = cartography_journal(lowered)? {
         entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
+    if let Some(journal) =
+        super::super::world_callbacks::event_minigames::orcsoberfest_journal(lowered.catalogue())
+    {
         entries.push(journal);
     }
     if lowered
@@ -285,6 +412,17 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     entries.push(magic_sword_journal());
     super::super::world_change_journals::append_journals(&mut entries)?;
     super::civic::append(&mut entries)?;
+    if let Some(journal) = royal_bounacean_journal(lowered) {
+        entries.push(journal);
+    }
+    let journal = measuring_tibia_journal()?;
+    if lowered
+        .catalogue()
+        .track(&journal.missions[0].track)
+        .is_some()
+    {
+        entries.push(journal);
+    }
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
@@ -325,6 +463,320 @@ fn child_of_destiny_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                         6,
                         "You completed your training and received the Seer's provisions.",
                     ),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    })
+}
+
+fn within_the_tides_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.within_the_tides_quest";
+    const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
+    let track = lowered
+        .catalogue()
+        .track(STORY)
+        .filter(|track| track.quest == QUEST)?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Within the Tides Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The Moonlight Aster's Letter".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value: 4,
+            journal: QuestJournal::PerStage(
+                [
+                    (1, "Search the Ornate Case on the fourth floor of the Asura Palace."),
+                    (2, "The Moonlight Aster's letter reveals a portal and three feathers. Tell Tarun what you found."),
+                    (3, "Ask Gilmak Copperbeard, the prisoner in the Asura Palace, about the Nagas."),
+                    (4, "Gilmak identified the search sites in Darama, on Folda and near Stonehome. The three Asuri princesses hold the feathers."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "Of Feathers and Flowers".into(),
+            track: track.key.clone(),
+            start_value: 4,
+            end_value: 5,
+            journal: QuestJournal::PerStage(
+                [
+                    (4, "Follow the three feathers to the secret chambers. Join the silver and golden hands, then add the bronze hand."),
+                    (5, "You reached Marapur through the portal in the Kha'zeel Mountains with the Asuri Talisman."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "Coastal Concerns".into(),
+            track: track.key.clone(),
+            start_value: 6,
+            end_value: 9,
+            journal: QuestJournal::PerStage(
+                [
+                    (6, "Pick Moon Mint on the Fading Isles and bring Coral from the Great Pearl Fan Reef. Grind the coral and add it to the moon mint distillate in Silvertides."),
+                    (7, "The Giant Beavers have their cure. Ask Nilavarna what you can do for the coast."),
+                    (8, "Defeat 300 Foam Stalkers or Two-Headed Turtles at the Great Pearl Fan Reef, then report to Nilavarna."),
+                    (9, "Nilavarna asked you to find Timira beneath the Emerald Gardens."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "Timira the Many-Headed".into(),
+            track: track.key.clone(),
+            start_value: 9,
+            end_value: 11,
+            journal: QuestJournal::PerStage(
+                [
+                    (9, "Collect sparkling water and pour it into the shattered crystal. In the next chamber, charge yourself at the dark crystal before facing Timira."),
+                    (10, "Timira has returned to her senses. Tell Nilavarna what happened."),
+                    (11, "Nilavarna thanked you for saving Timira and gave you a Colourful Water Lily."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "Candra's Wedding Omens".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens".into(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage(
+                [
+                    (1, "Find the Moonshine Pearl beneath the Emerald Gardens. Light a splint in the cave and thaw the cemetery pond for Blessed Water."),
+                    (2, "Candra has both wedding omens from Silvertides."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "Nihaka's Wedding Omens".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens".into(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage([
+                (1, "Restore the coral vow flower with foam stalker spume. Lure emerald damselflies to the naga statue with mango honey juice and catch one with Nihaka's kit."),
+                (2, "Nihaka has both wedding omens from Moonfall."),
+            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
+        }, QuestLogMission {
+            name: "Star-Crossed Lovers".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/lovers-married".into(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage([
+                (1, "Both wedding omens have been returned. Find Kusuma in the mountain cave and bring back the Gemmed Lotus Brooch."),
+                (2, "You defeated Kusuma, and Candra and Nihaka can marry. Keep the Gemmed Lotus Brooch for the temple."),
+            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
+        }, QuestLogMission {
+            name: "Mountainous Matters".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/mountains-eggs".into(),
+            start_value: 1,
+            end_value: 10,
+            journal: QuestJournal::PerStage([
+                (1, "Ask Kaumudi about the stolen naga eggs."),
+                (2, "Ask Vrisaki whether the mountain spirits can locate the eggs."),
+                (3, "Offer parder fur, a canary feather and beautiful ice flowers to the Stony Face."),
+                (4, "Use the Gemmed Lotus Brooch on the wall in the Sunken Temple."),
+                (5, "Enter the secret room in the temple."),
+                (6, "Search the largest rock for the bag of naga eggs."),
+                (7, "Bring the rescued naga eggs to Kaumudi."),
+                (8, "Tell Saraki that you rescued the naga eggs."),
+                (9, "Help Timira return to her senses, then tell Saraki."),
+                (10, "Saraki thanked you for saving the naga eggs and redeeming Timira."),
+            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
+        }, QuestLogMission {
+            name: "The Moonfall Observatory".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/observatory".into(),
+            start_value: 1,
+            end_value: 8,
+            journal: QuestJournal::PerStage(
+                [
+                    (1, "Vrisaki asked you to speak to Udu about the observatory."),
+                    (2, "Use the lever beneath the observatory to slow the water wheel."),
+                    (3, "Use a hammer on the slowed water wheel."),
+                    (4, "Tell Udu you repaired the wheel."),
+                    (5, "Find the telescope lens in a Jungle Moa Nest west of the observatory."),
+                    (6, "Return the glass lens to Udu."),
+                    (7, "Use Udu's chart at night at the Moonfall watchtower, in the Murmuring Wilderness and at the Sparkling Lagoon."),
+                    (8, "Udu has the completed chart and the Moonfall Observatory is working again."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "The Moonlight Aster".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/aster-won".into(),
+            start_value: 0,
+            end_value: 1,
+            journal: QuestJournal::PerStage(
+                [
+                    (0, "Defeat two Vicious Liches and two Vile Destroyers in their palace rooms before opening the Moonlight Aster's door."),
+                    (1, "The Moonlight Aster's corpse holds a Peacock Feather. It will reveal the secret chamber beneath Stonehome."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }, QuestLogMission {
+            name: "The Winter Bloom".into(),
+            track: "oteryn:quest-progress/authored/within-the-tides/winter-won".into(),
+            start_value: 0,
+            end_value: 1,
+            journal: QuestJournal::PerStage(
+                [
+                    (0, "Defeat the Solitary Frost Dragon and both Greater Energy Elementals to enter the Winter Bloom's chamber."),
+                    (1, "The Winter Bloom's corpse holds a Swan Feather. Watch for the Frost Flowers on Folda."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    })
+}
+
+fn annual_vintage_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.annual_autumn_vintage";
+    const START: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/s1";
+    const BATCH: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/batch";
+    let catalogue = lowered.catalogue();
+    catalogue
+        .track(START)
+        .filter(|track| track.quest == QUEST)?;
+    catalogue
+        .track(BATCH)
+        .filter(|track| track.quest == QUEST)?;
+    let mut steps = std::collections::BTreeMap::from([
+        (0, JournalText::Text("Gather ten winterberry bunches and show Emilie at least three to enter the cellar.".into())),
+        (10, JournalText::Text("Tread the berries in the cellar vat.".into())),
+        (11, JournalText::Text("Bring the finished vintage to Gruffy.".into())),
+        (12, JournalText::Text("Gruffy awarded your health and mana potions.".into())),
+    ]);
+    steps.extend((1..10).map(|count| {
+        (
+            count,
+            JournalText::Text(format!("Winterberry bunches in the mould: {count}/10.")),
+        )
+    }));
+    Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "Annual Autumn Vintage".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((START.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The winterberry vintage".into(),
+            track: BATCH.into(),
+            start_value: 0,
+            end_value: 12,
+            journal: QuestJournal::PerStage(steps),
+        }],
+    })
+}
+
+fn asura_palace_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.asura_palace_quest";
+    const START: &str = "oteryn:quest-progress/authored/asura_palace_quest/s1";
+    const BASE: &str = "oteryn:quest-progress/engenc/asura/";
+    let catalogue = lowered.catalogue();
+    let start = catalogue
+        .track(START)
+        .filter(|track| track.quest == QUEST)?;
+    let missions = [
+        ("Destroyer chamber", "s2/count", "Destroyers defeated"),
+        (
+            "Fire chamber",
+            "s3/count",
+            "Greater Fire Elementals defeated",
+        ),
+        (
+            "Energy chamber",
+            "s4/count",
+            "Greater Energy Elementals defeated",
+        ),
+        ("Hydra chamber", "hydra/count", "Hydras defeated"),
+        (
+            "The Flaming Orchid",
+            "orchid/count",
+            "Flaming Orchids defeated",
+        ),
+        (
+            "Palace treasure",
+            "orchid/ruby",
+            "Palace ruby chests opened",
+        ),
+    ]
+    .into_iter()
+    .map(|(name, suffix, objective)| {
+        let key = format!("{BASE}{suffix}");
+        let track = catalogue.track(&key).filter(|track| track.quest == QUEST)?;
+        Some(QuestLogMission {
+            name: name.into(),
+            track: key.clone(),
+            start_value: 0,
+            end_value: track.max,
+            journal: QuestJournal::Fixed(JournalText::Template(vec![
+                JournalPiece::Text(format!("{objective}: ")),
+                JournalPiece::Track(key),
+                JournalPiece::Text(format!("/{}.", track.max)),
+            ])),
+        })
+    })
+    .collect::<Option<Vec<_>>>()?;
+    Some(QuestLogQuest {
+        key: start.quest.clone(),
+        title: "Asura Palace Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((start.key.clone(), 1)),
+        hide_when_completed: false,
+        missions,
+    })
+}
+
+fn bewitched_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.bewitched";
+    const START: &str = "oteryn:quest-progress/authored/bewitched/s1";
+    const DEFENSE: &str = "oteryn:quest-progress/authored/bewitched/defense";
+    let catalogue = lowered.catalogue();
+    catalogue
+        .track(START)
+        .filter(|track| track.quest == QUEST)?;
+    catalogue
+        .track(DEFENSE)
+        .filter(|track| track.quest == QUEST)?;
+    Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "Bewitched".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((START.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Finish the contribution".into(),
+            track: DEFENSE.into(),
+            start_value: 0,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (0, "Supply three spider fangs and three dry pieces of wood."),
+                    (1, "Repel the Bane Bringer in the cellar."),
+                    (2, "Return to the cauldron to finish your contribution."),
+                    (3, "You defended the cauldron and earned the reward."),
                 ]
                 .into_iter()
                 .map(|(value, text)| (value, JournalText::Text(text.into())))
@@ -457,14 +909,274 @@ fn courtyard_sightline_journal(lowered: &LoweredQuestState) -> Option<QuestLogQu
     })
 }
 
+fn illuminated_commission_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/questpc7/illuminated/programme")?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Illuminated Warrior Outfits Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 0)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Wayland’s commission".into(),
+            track: track.key.clone(),
+            start_value: 0,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        0,
+                        "Bring Wayland 2,500 scraps of a radiant attire for the basic outfit.",
+                    ),
+                    (1, "Bring Wayland 1,250 scraps for the insignia."),
+                    (2, "Bring Wayland 1,250 scraps for the halo."),
+                    (3, "Wayland completed the commission and awarded the halo."),
+                ]
+                .into_iter()
+                .map(|(stage, line)| (stage, JournalText::Text(line.into())))
+                .collect(),
+            ),
+        }],
+    })
+}
+
 fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     use super::JournalText;
 
     let track = lowered
         .catalogue()
         .track("oteryn:quest-progress/make-believe/story")?;
-    // Keep the journal open and show the hold for any saved opening stage.
-    let end_value = track.max.checked_add(1)?;
+    let mut missions = vec![QuestLogMission {
+        name: "Passage to Thalassara".into(),
+        track: track.key.clone(),
+        start_value: 1,
+        end_value: 3,
+        journal: QuestJournal::PerStage(
+            [
+                (
+                    1,
+                    "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
+                ),
+                (2, "Enter the Venore storehouse and use the cargo crate."),
+                (3, "You reached Salgadora. Speak to Mayor Pocaro."),
+            ]
+            .into_iter()
+            .map(|(value, text)| (value, JournalText::Text(text.into())))
+            .collect(),
+        ),
+    }];
+    if let Some(warehouse) = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/make-believe/storehouse")
+    {
+        missions.push(QuestLogMission {
+            name: "Venore Storehouse".into(),
+            track: warehouse.key.clone(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage(BTreeMap::from([
+                (
+                    1,
+                    JournalText::Text(
+                        "You are disguised as a cargo crate. Keep out of sight.".into(),
+                    ),
+                ),
+                (
+                    2,
+                    JournalText::Text("You boarded the supply ship and reached Salgadora.".into()),
+                ),
+            ])),
+        });
+    }
+    if let Some(caught) = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/make-believe/storehouse-caught")
+    {
+        missions.push(QuestLogMission {
+            name: "Return to the Storehouse".into(),
+            track: caught.key.clone(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage(BTreeMap::from([(
+                1,
+                JournalText::Text(
+                    "Talk to Wayland about infiltration and pay 500 gold to try again.".into(),
+                ),
+            )])),
+        });
+    }
+    if let Some(defence) = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/make-believe/thalassara")
+    {
+        missions.push(QuestLogMission {
+            name: "Defend Salgadora".into(),
+            track: defence.key.clone(),
+            start_value: 1,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        1,
+                        "Damage a Moonspawn Juggernaut during Salgadora’s next invasion.",
+                    ),
+                    (2, "Tell Mayor Pocaro about your part in the defence."),
+                    (
+                        3,
+                        "Pocaro trusts you to investigate the white-robed cult in Recifar.",
+                    ),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        });
+    }
+    if let Some(recifar) = lowered
+        .catalogue()
+        .track(super::super::make_believe::THALASSARA)
+        && lowered
+            .catalogue()
+            .transition(super::super::make_believe::CULT_CORPSE_USE)
+            .is_some()
+    {
+        missions.push(QuestLogMission {
+            name: "Infiltrate the Cult".into(),
+            track: recifar.key.clone(),
+            start_value: 3,
+            end_value: 6,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        3,
+                        "Use the body of a Cult Initiate in Recifar to borrow its robes.",
+                    ),
+                    (
+                        4,
+                        "While wearing the cult robes, enter the camp's teleport.",
+                    ),
+                    (
+                        5,
+                        "Strike the gong and use the three coloured mechanisms in the order shown.",
+                    ),
+                    (6, "The cult now admits you to the eastern excavation."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        });
+    }
+    if lowered
+        .catalogue()
+        .transition("oteryn:quest-reward/make-believe/marrow-helping")
+        .is_some()
+    {
+        missions.push(QuestLogMission {
+            name: "Find Doctor Marrow".into(),
+            track: super::super::make_believe::THALASSARA.into(),
+            start_value: 7,
+            end_value: 8,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        7,
+                        "Enter the cult's castle and speak to Doctor Marrow in his prison cell.",
+                    ),
+                    (
+                        8,
+                        "Doctor Marrow asked you to defeat Maior Domus and open the inner sanctum.",
+                    ),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        });
+    }
+    if lowered
+        .catalogue()
+        .transition("oteryn:quest-transition/native-kills/make-believe-maior")
+        .is_some()
+    {
+        missions.push(QuestLogMission {
+            name: "Breach the Inner Sanctum".into(),
+            track: super::super::make_believe::THALASSARA.into(),
+            start_value: 8,
+            end_value: 9,
+            journal: QuestJournal::PerStage(
+                [
+                    (8, "Knights and monks charge the shield by defeating guardians. Sorcerers, druids and paladins charge the fire. Once both are full, stand together on each of the three energy floors to expose Maior Domus."),
+                    (9, "Maior Domus fell. The north passage leads into the inner sanctum."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        });
+    }
+    if lowered
+        .catalogue()
+        .transition("oteryn:quest-callback/authored-make-believe/step-into-light-portal")
+        .is_some()
+    {
+        missions.push(QuestLogMission {
+            name: "Step into the Light".into(),
+            track: super::super::make_believe::THALASSARA.into(),
+            start_value: 9,
+            end_value: 10,
+            journal: QuestJournal::PerStage(BTreeMap::from([
+                (
+                    9,
+                    JournalText::Text(
+                        "Petrify all eight guardians and push them onto the ornate floors before they recover.".into(),
+                    ),
+                ),
+                (
+                    10,
+                    JournalText::Text("The north portal has opened the way to Phosphorus.".into()),
+                ),
+            ])),
+        });
+    }
+    if lowered
+        .catalogue()
+        .transition("oteryn:quest-reward/make-believe/wayland-fate-forge")
+        .is_some()
+    {
+        missions.extend([
+            QuestLogMission {
+                name: "Twilight of the God".into(),
+                track: super::super::make_believe::THALASSARA.into(),
+                start_value: 10,
+                end_value: 15,
+                journal: QuestJournal::PerStage(
+                    [
+                        (10, "Use the lever to enter Phosphorus's trial."),
+                        (11, "Defeat the five Rivals on their matching pedestals to expose Phosphorus."),
+                        (12, "Phosphorus retreated. Follow him through the ice portal and defeat Maior Domus."),
+                        (13, "Defeat Mimar Haffar to open the passage to Phosphorus."),
+                        (14, "Defeat Phosphorus in his final form."),
+                        (15, "Phosphorus has fallen. Return to the castle and find Wayland Smythers."),
+                    ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Return to Wayland".into(),
+                track: super::super::make_believe::THALASSARA.into(),
+                start_value: 15,
+                end_value: 16,
+                journal: QuestJournal::PerStage(BTreeMap::from([
+                    (15, JournalText::Text("Use the castle's left portal to reach Wayland Smythers.".into())),
+                    (16, JournalText::Text("Wayland opened the Fate Forge and the three boss shortcuts.".into())),
+                ])),
+            },
+        ]);
+    }
     Some(QuestLogQuest {
         key: track.quest.clone(),
         title: "Make Believe".into(),
@@ -472,28 +1184,7 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
         shown_in_quest_log: true,
         start: Some((track.key.clone(), 1)),
         hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Passage to Thalassara".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value,
-            journal: QuestJournal::PerStage(
-                [
-                    (
-                        1,
-                        "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
-                    ),
-                    (
-                        2,
-                        "Wayland has briefed you. Passage to Thalassara is currently unavailable.",
-                    ),
-                    (3, "Passage to Thalassara is currently unavailable."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
+        missions,
     })
 }
 
@@ -609,6 +1300,183 @@ fn cartography_journal(lowered: &LoweredQuestState) -> Result<Option<QuestLogQue
         hide_when_completed: false,
         missions,
     }))
+}
+
+fn nightmare_isles_journal(
+    lowered: &LoweredQuestState,
+    quest: &str,
+    title: &str,
+) -> Option<QuestLogQuest> {
+    const PREFIX: &str = "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/";
+    let start = format!("{PREFIX}visited");
+    if lowered.catalogue().track(&start)?.quest != quest {
+        return None;
+    }
+    let mut missions = Vec::new();
+    for (name, stage) in [
+        ("Nightmare River", "s1"),
+        ("Nightmare Coast", "s2"),
+        ("Nightmare in the Tar Pits", "s3"),
+    ] {
+        missions.push(native_mission(
+            lowered,
+            quest,
+            name,
+            &format!("{PREFIX}{stage}"),
+            &[
+                (-1, "Enter the Nightmare Isles when this entrance is open."),
+                (1, "You explored this entrance to the Nightmare Isles."),
+            ],
+        )?);
+    }
+    let goal = super::super::native_kill_goals::load()
+        .ok()?
+        .iter()
+        .find(|goal| goal.quest == quest)?;
+    missions.push(QuestLogMission {
+        name: "Creatures of the Nightmare Isles".into(),
+        track: goal.counter.clone(),
+        start_value: 0,
+        end_value: i64::from(goal.count),
+        journal: QuestJournal::Fixed(super::JournalText::Text(
+            "Visit all three entrances, then read the diary page near the island landing. Defeat 20 creatures on the islands.".into(),
+        )),
+    });
+    Some(QuestLogQuest {
+        key: quest.into(),
+        title: title.into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((start, 1)),
+        hide_when_completed: false,
+        missions,
+    })
+}
+
+fn native_single_mission(lowered: &LoweredQuestState, quest: &str) -> Option<QuestLogMission> {
+    let (name, track, stages): (_, _, &[(i64, &str)]) = match quest {
+        "oteryn:quest.liquid_black_quest" => (
+            "Visitor",
+            super::super::liquid_black::VISITOR,
+            &[
+                (
+                    1,
+                    "Find the notes and coordinates in the cave at Gray Beach.",
+                ),
+                (2, "Use the chair beside the machine to find Spectulus."),
+                (3, "Ask Spectulus about his machine."),
+                (4, "Find the shortcut connecting Gray Beach and Fiehonja."),
+                (
+                    5,
+                    "You unlocked the shortcut between Gray Beach and Fiehonja.",
+                ),
+            ],
+        ),
+        "oteryn:quest.machinery_of_war_quest" => (
+            "War Plans",
+            "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+            &[
+                (1, "Study the blackboard in the Orc Fortress."),
+                (2, "Report the orcs' plans to Baxter."),
+                (3, "You reported the orcs' plans to Baxter."),
+            ],
+        ),
+        _ => return None,
+    };
+    native_mission(lowered, quest, name, track, stages)
+}
+
+fn native_mission(
+    lowered: &LoweredQuestState,
+    quest: &str,
+    name: &str,
+    track: &str,
+    stages: &[(i64, &str)],
+) -> Option<QuestLogMission> {
+    let declaration = lowered.catalogue().track(track)?;
+    let end_value = stages.last()?.0;
+    if declaration.quest != quest || declaration.max < end_value {
+        return None;
+    }
+    Some(QuestLogMission {
+        name: name.into(),
+        track: track.into(),
+        start_value: stages.first()?.0,
+        end_value,
+        journal: QuestJournal::PerStage(
+            stages
+                .iter()
+                .map(|(value, text)| (*value, super::JournalText::Text((*text).into())))
+                .collect(),
+        ),
+    })
+}
+
+fn royal_bounacean_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+    let track = "oteryn:quest-progress/royal-bounacean-advisor/stage";
+    let quest = &lowered.catalogue().track(track)?.quest;
+    let stages = [
+        "Report your victory over Megasylvan Yselda to Kesar the Younger.",
+        "Defeat Megasylvan Yselda again and keep all four Megasylvan Saplings alive.",
+        "Tell John the Carpenter about Yselda at night to claim the first addon.",
+        "Finish the Order of the Stag and ask Kesar about your role as advisor.",
+        "You earned both addons for the Royal Bounacean Advisor outfit.",
+    ];
+    Some(QuestLogQuest {
+        key: quest.clone(),
+        title: "Royal Bounacean Advisor Outfits Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Royal Bounacean Advisor".into(),
+            track: track.into(),
+            start_value: 1,
+            end_value: 5,
+            journal: QuestJournal::PerStage(
+                (1..)
+                    .zip(stages)
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+            ),
+        }],
+    })
+}
+
+fn measuring_tibia_journal() -> Result<QuestLogQuest, String> {
+    use super::JournalText;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SurveyJournal {
+        quest: String,
+        title: String,
+        track: String,
+        stages: [String; 4],
+    }
+    let source: SurveyJournal = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/missions/measuring-tibia-journal.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    Ok(QuestLogQuest {
+        key: source.quest,
+        title: source.title,
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((source.track.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Charos's Surveys".into(),
+            track: source.track,
+            start_value: 1,
+            end_value: 4,
+            journal: QuestJournal::PerStage(
+                (1..=4).zip(source.stages.map(JournalText::Text)).collect(),
+            ),
+        }],
+    })
 }
 
 fn blind_the_enemy_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
@@ -860,6 +1728,304 @@ fn cartography_survey_counts_each_landmark_once_and_requires_full_report() -> Re
     assert!(catalogue.evaluate(finish, &tracks, 0).is_ok());
     assert!(percent(&tracks, 100));
     Ok(())
+}
+
+fn pirate_torch_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.a_pirate_s_death_to_me";
+    const START: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1";
+    const VOYAGE: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage";
+    const CAPTURES: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures";
+    const PIRATES: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates";
+    const RATS: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats";
+    let catalogue = lowered.catalogue();
+    for key in [START, VOYAGE, CAPTURES, PIRATES, RATS] {
+        catalogue.track(key).filter(|track| track.quest == QUEST)?;
+    }
+    let progress = |name: &str, key: &str, count| QuestLogMission {
+        name: name.into(),
+        track: key.into(),
+        start_value: 0,
+        end_value: count,
+        journal: QuestJournal::Fixed(JournalText::Template(vec![
+            JournalPiece::Track(key.into()),
+            JournalPiece::Text(format!("/{count}.")),
+        ])),
+    };
+    Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "A Pirate's Death to Me".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((START.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![
+            QuestLogMission {
+                name: "The Torch voyage".into(),
+                track: VOYAGE.into(),
+                start_value: 0,
+                end_value: 6,
+                journal: QuestJournal::PerStage(
+                    [
+                        (0, "Ask Smaralda to join the crew and take her Scum Bag."),
+                        (1, "Catch five Spectral Scum near the lighthouse and report to Smaralda."),
+                        (2, "Use Smaralda's crystal ball to board the ship."),
+                        (3, "Inspect the upper deck."),
+                        (4, "Go below deck."),
+                        (5, "Defeat the pirates and clear the rats with the Ghost Duster. Then report to Smaralda."),
+                        (6, "Smaralda rewarded you for clearing the lower deck."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            progress("Spectral Scum captured", CAPTURES, 5),
+            progress("Lower deck pirates defeated", PIRATES, 3),
+            progress("Ghost Rats dismissed", RATS, 3),
+        ],
+    })
+}
+
+fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.shards_of_a_broken_moon_quest";
+    const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
+    let track = lowered
+        .catalogue()
+        .track(STORY)
+        .filter(|track| track.quest == QUEST)?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Shards of a Broken Moon".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![
+            QuestLogMission {
+                name: "Research in Marapur".into(),
+                track: track.key.clone(),
+                start_value: 1,
+                end_value: 3,
+                journal: QuestJournal::PerStage(
+                    [
+                        (1, "Speak to Sundara. Measure the tides for Tarisu and examine both plants for Dhira, then report to Saraki or Nilavarna."),
+                        (2, "Tell Udu about the lunar fragment."),
+                        (3, "Udu directed you to the Emerald Gardens to find Sharai."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "The Sunken Citadel".into(),
+                track: track.key.clone(),
+                start_value: 3,
+                end_value: 7,
+                journal: QuestJournal::PerStage(
+                    [
+                        (3, "Find the crater in the shallows of the Emerald Gardens."),
+                        (4, "Tell Sharai about the crater."),
+                        (5, "Use the stones painted with silver runes on the coast south of the crater."),
+                        (6, "Explore the sunken citadel and find what fell from the sky."),
+                        (7, "You found the moon shard in the sunken citadel."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "A Dangerous Alliance".into(),
+                track: track.key.clone(),
+                start_value: 7,
+                end_value: 10,
+                journal: QuestJournal::PerStage(
+                    [
+                        (7, "Try the stone door in the eastern passage of the citadel."),
+                        (8, "Follow the voice to Javala."),
+                        (9, "Use Javala's key to open the stone door and enter the lower halls."),
+                        (10, "You used Javala's key to enter the lower halls."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "The Citadel Laboratory".into(),
+                track: track.key.clone(),
+                start_value: 10,
+                end_value: 11,
+                journal: QuestJournal::PerStage(
+                    [
+                        (10, "Read the crystal plinth, open the sealed door, and inspect both sizes of apparatus. Report your findings to Sharai."),
+                        (11, "Sharai sent you to Niral in Oskayaat to learn how to seal the moonsilver."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Defeat Rakesh Moonfang".into(),
+                track: track.key.clone(),
+                start_value: 11,
+                end_value: 14,
+                journal: QuestJournal::PerStage(
+                    [
+                        (11, "Speak to Niral in Oskayaat about the moonsilver."),
+                        (12, "Enter the portal in the southern wing of the temple and defeat Rakesh Moonfang."),
+                        (13, "Report Rakesh's defeat to Niral."),
+                        (14, "Niral showed you how to seal the moonsilver. Bring a crystal flask of blue lava from the volcano for Niral to bless."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Blue Lava".into(),
+                track: track.key.clone(),
+                start_value: 14,
+                end_value: 16,
+                journal: QuestJournal::PerStage(
+                    [
+                        (14, "Take an empty crystal flask from the wreck. Equip the Moon Mirror in your Extra slot before collecting blue lava at the Oskayaat volcano."),
+                        (15, "Bring the flask of blue lava to Niral for consecration."),
+                        (16, "Niral blessed the blue lava. Return to the Citadel and draw the four runes beside the large apparatus."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Sabotage".into(),
+                track: track.key.clone(),
+                start_value: 16,
+                end_value: 17,
+                journal: QuestJournal::PerStage(
+                    [
+                        (16, "Use the blessed blue lava on the four plates one tile south of the large crystal apparatus."),
+                        (17, "The runes sealed the moonsilver. Beyond the eastern portal, you can confront the princess."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Defeat the Princess".into(),
+                track: track.key.clone(),
+                start_value: 17,
+                end_value: 18,
+                journal: QuestJournal::PerStage(
+                    [
+                        (17, "Enter the eastern chamber and defeat the Moonsnow Magnolia."),
+                        (18, "The princess has fallen and the entrance has collapsed. Recover the lit torch and the icicle chisel."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Escape".into(),
+                track: track.key.clone(),
+                start_value: 18,
+                end_value: 20,
+                journal: QuestJournal::PerStage(
+                    [
+                        (18, "Take the lit torch from the skeleton and an icicle to use as a chisel. Warm the north wall with the torch."),
+                        (19, "Use the icicle chisel on the warmed wall."),
+                        (20, "Follow the north corridor to the rope spot, then return to Nilavarna."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "A Danger Averted".into(),
+                track: track.key.clone(),
+                start_value: 20,
+                end_value: 21,
+                journal: QuestJournal::PerStage(
+                    [
+                        (20, "Tell Nilavarna in Marapur that the moonsilver is sealed."),
+                        (21, "Nilavarna awarded you a Skewered Fish and Amati’s Echo."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+        ],
+    })
+}
+
+fn cook_quest_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.20_years_a_cook_quest";
+    const STORY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/story";
+    const ESSENCES: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/essences";
+    const BULLWRECK: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey";
+    for key in [STORY, ESSENCES, BULLWRECK] {
+        lowered
+            .catalogue()
+            .track(key)
+            .filter(|track| track.quest == QUEST)?;
+    }
+    Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "20 Years a Cook Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((STORY.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![
+            QuestLogMission {
+                name: "The Draccoon’s assignment".into(),
+                track: STORY.into(),
+                start_value: 1,
+                end_value: 7,
+                journal: QuestJournal::PerStage(
+                    [
+                        (1, "Enter the Draccoon’s hideout through the ominous trashcan in Venore."),
+                        (2, "Find what remains of Ratha in his Kazordoon chamber."),
+                        (3, "Tell the Draccoon what happened to Ratha."),
+                        (4, "Use the harp and fill the spirit container. Store three spirit essences."),
+                        (5, "Lead Fryclops to the catapult basket and cut the rope with his axe."),
+                        (6, "Redirect the Bulltaur invasion with the Teleport Controller and report to the Draccoon."),
+                        (7, "You are the Draccoon’s herald. You can enter the Bulltaur Lair and Nimmersatt’s Breeding Ground."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            QuestLogMission {
+                name: "Spirit essences recovered".into(),
+                track: ESSENCES.into(),
+                start_value: 0,
+                end_value: 3,
+                journal: QuestJournal::Fixed(JournalText::Template(vec![
+                    JournalPiece::Track(ESSENCES.into()),
+                    JournalPiece::Text("/3 spirit essences stored.".into()),
+                ])),
+            },
+            QuestLogMission {
+                name: "Bullwreck".into(),
+                track: BULLWRECK.into(),
+                start_value: 1,
+                end_value: 1,
+                journal: QuestJournal::Fixed(JournalText::Text(
+                    "You redirected the Bulltaur invasion to the bonelord necropolis. Report to the Draccoon."
+                        .into(),
+                )),
+            },
+        ],
+    })
 }
 
 fn formal_dress_journal(title: String) -> QuestLogQuest {

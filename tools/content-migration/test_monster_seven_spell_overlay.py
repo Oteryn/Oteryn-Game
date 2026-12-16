@@ -117,6 +117,7 @@ class AcceptedOverlayTests(unittest.TestCase):
             engclaim_item_profiles.TOKEN_BINDINGS,
             pegasus_feather_item_profile.PROOF,
             s06_golden_box_profile.PROOF,
+            s06_golden_box_profile.RED_PROOF,
             "tools/content-schema/native-gameplay/engnpc2-slug-corpse-profiles.json",
             "tools/content-schema/native-gameplay/m42-hot-ingredient-profile.json",
             "tools/content-schema/native-gameplay/questpc5-parchment-profile.json",
@@ -205,8 +206,8 @@ class AcceptedOverlayTests(unittest.TestCase):
                 for item, revision in wiki_revisions.items()
             ],
         )
-        golden_box_proof = s06_golden_box_profile.PROOF
-        self.assertEqual(actual[golden_box_proof], (ROOT / golden_box_proof).read_bytes())
+        for box_proof in (s06_golden_box_profile.PROOF, s06_golden_box_profile.RED_PROOF):
+            self.assertEqual(actual[box_proof], (ROOT / box_proof).read_bytes())
         self.assertEqual(
             json.loads(actual[item_details.WEIGHT_FACTS]),
             {

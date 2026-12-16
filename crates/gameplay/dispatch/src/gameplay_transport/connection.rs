@@ -212,6 +212,8 @@ use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 pub(super) use serve::discarded_guard_refusal;
 pub(crate) use serve::reject_unavailable_use;
+#[cfg(feature = "qualification-clock")]
+pub(super) use serve::step_clock_trace;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::{
     melee_tick_test, regression_grizzly_step_capacity, regression_routed_step_with_wait,
@@ -305,6 +307,10 @@ use crate::foundation::{
 };
 #[cfg(test)]
 pub(super) use zones_nologout_transport::emit_notification as emit_test_server_notification;
+#[cfg(test)]
+pub(super) use zones_nologout_transport::{
+    drain as test_drain_server_notices, emit_notification as test_emit_server_notice,
+};
 pub(super) mod fast_reconnect_exchange;
 mod item_use_view_refresh;
 pub(in crate::gameplay_transport) use item_use_view_refresh::refresh_newhaven_inventory;
@@ -687,6 +693,7 @@ impl SessionContinuity {
             open_corpse: None,
             views_revision: 0,
             view_commands: ViewCommandWindow::EMPTY,
+            last_plain_use: None,
         },
         quest_log: QuestLogContinuity::FRESH,
         look: LookWindow::EMPTY,
@@ -921,7 +928,7 @@ struct BufferedStep {
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;
 /// at most the FND-02 outstanding-command window. Reading pauses while it is full.
-const MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP: usize = 64;
+pub(super) const MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP: usize = 64;
 
 /// The command identity of one `USE_INTENT` (C2): its FND-02 `CommandRef` parts and the
 /// admitted session's Character item fence. Never client input beyond the CommandId, which the
@@ -1825,7 +1832,10 @@ where
         }
     }
     super::listener::transport_owner(admitted);
-    let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
+    let end = crate::durability::with_holder_session(serve::start_admitted_actor(
+        stream, admitted, authority, policy, deadline,
+    ))
+    .await;
     if fresh_acceptance_pending() {
         let current = match end {
             ConnectionEnd::AdmittedThenClosed(current, _)
@@ -2030,12 +2040,14 @@ async fn record_actor_step<A: FreshAdmissionAuthority>(
     actor: ExactActorRef,
     holder: &std::sync::Arc<()>,
     duration: Option<std::time::Duration>,
-) {
-    pacer.record(tokio::time::Instant::now(), duration);
+) -> tokio::time::Instant {
+    let committed_at = tokio::time::Instant::now();
+    pacer.record(committed_at, duration);
     let due = duration.and(pacer.next_due());
     authority
         .record_actor_step_deadline(actor, holder, due)
         .await;
+    committed_at
 }
 
 /// MAP-WIRE-2: the domain 17 update at the sequence after `sequence`, `Some(None)` when

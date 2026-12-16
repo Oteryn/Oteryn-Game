@@ -349,6 +349,41 @@ pub struct GatedCommandResult {
     pub payload: Vec<u8>,
 }
 
+/// Original outbound and inbound envelopes for a correlated Highscores query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HighscoresExchange {
+    pub game_session_id: GameSessionId,
+    pub request_frame: Vec<u8>,
+    pub previous_server_sequence: u64,
+    pub pushed_frames: Vec<Vec<u8>>,
+    pub result_frame: Vec<u8>,
+    pub error_code: u32,
+}
+
+impl GatedCommandResult {
+    /// Decodes a retained, post-admission CommandResult envelope.
+    pub fn decode_wire_frame(frame: &[u8]) -> Result<(u64, Self), SessionError> {
+        let envelope = decode_wire_envelope(frame)?;
+        envelope.validate(Direction::ServerToClient, true)?;
+        if envelope.message_type() != MessageType::CommandResult {
+            return Err(SessionError::UnexpectedMessage {
+                expected: MessageType::CommandResult,
+                actual: envelope.message_type(),
+            });
+        }
+        let reply = decode_command_result(envelope.payload())?;
+        Ok((
+            envelope.connection_generation(),
+            Self {
+                command_id: reply.command_id,
+                status: reply.status,
+                server_sequence: envelope.server_sequence(),
+                payload: reply.payload.to_vec(),
+            },
+        ))
+    }
+}
+
 /// A `StateDelta` of a selected capability's domain, payload undecoded; its revision is applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatedDelta {
@@ -443,6 +478,10 @@ pub struct Session<S> {
     /// `Some` exactly when capability 7 is selected.
     chat: Option<ChatLog>,
     vip_presence: Option<vip_presence::VipPresenceStore>,
+    /// `Some` while a qualification replay retains the next post-admission `CommandResult` frame.
+    command_result_capture: Option<Vec<u8>>,
+    /// `Some` while a qualification replay retains one Highscores exchange's frames.
+    exchange_capture: Option<HighscoresExchange>,
 }
 
 #[cfg(test)]

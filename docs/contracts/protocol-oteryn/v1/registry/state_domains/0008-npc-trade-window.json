@@ -10,7 +10,7 @@
       "id": 1,
       "name": "NPC_TRADE_WINDOW_DELTA_V1",
       "payload_schema": "docs/contracts/protocol-oteryn/v1/npc_service_v1.proto#NpcTradeWindowV1",
-      "max_payload_bytes": 170026
+      "max_payload_bytes": 229454
     }
   ],
   "snapshot_types": [
@@ -18,7 +18,7 @@
       "id": 1,
       "name": "NPC_TRADE_WINDOW_SNAPSHOT_V1",
       "payload_schema": "docs/contracts/protocol-oteryn/v1/npc_service_v1.proto#NpcTradeWindowV1",
-      "max_payload_bytes": 170026
+      "max_payload_bytes": 229454
     }
   ]
 }

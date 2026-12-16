@@ -30,6 +30,8 @@ fn normal_cast_preserves_held_target_with_aim_capability() -> Result<(), BoxErro
                                     }
                                     let mut command = vec![8, 6 + index, 16, 3];
                                     bytes(&mut command, 4, &intent);
+                                    // The admitted GameSession id (accepted field 1).
+                                    bytes(&mut command, 16, &identity(1));
                                     assert_eq!(
                                         read_frame(&mut server).await?,
                                         envelope(7, 1, 0, &command)

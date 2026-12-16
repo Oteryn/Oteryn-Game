@@ -454,7 +454,7 @@ fn scenario(
                     .bind(pin.server_artifact_digest().as_slice()).bind(pin.client_artifact_digest().as_slice())
                     .bind(pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;
                 if matches!(case, Scenario::Abandonment) {
-                    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'doomforge-fixture',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM') FROM generate_series(0,2) AS epoch")
+                    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'doomforge-fixture',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM') FROM generate_series(0,2) AS epoch")
                         .bind(world.as_bytes().as_slice()).bind(pin.server_artifact_digest().as_slice())
                         .bind(pin.client_artifact_digest().as_slice()).bind(pin.frame_binding_digest().as_slice())
                         .execute(&h.pool).await?;
@@ -940,16 +940,17 @@ async fn two_player_encounter(
         assert_eq!(step.disposition, StepDisposition::Blocked);
         {
             let mut runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
             let pad = MovementLocalPosition {
                 x: i32::from(STAGING.x), y: i32::from(STAGING.y) + 1, floor: 14,
             };
             let outside = MovementLocalPosition {
                 x: i32::from(ARENA_EXIT.x), y: i32::from(ARENA_EXIT.y), floor: 14,
             };
-            assert!(!owner.staff_relocate(&mut runtime, other, other_session, pad, false));
-            assert!(!owner.staff_relocate(&mut runtime, other, other_session, ARENA_ENTRY, false));
-            assert!(!owner.staff_relocate(&mut runtime, other, other_session, ARENA_ENTRY, true));
-            assert!(!owner.staff_relocate(&mut runtime, first, session, outside, true));
+            assert!(!owner.staff_relocate(&mut runtime, &mut states, other, other_session, pad, false));
+            assert!(!owner.staff_relocate(&mut runtime, &mut states, other, other_session, ARENA_ENTRY, false));
+            assert!(!owner.staff_relocate(&mut runtime, &mut states, other, other_session, ARENA_ENTRY, true));
+            assert!(!owner.staff_relocate(&mut runtime, &mut states, first, session, outside, true));
 
             use crate::durability::character_last_position::{
                 LastPositionCell, LastPositionKey, LastPositionRecord, StoredLastPosition,

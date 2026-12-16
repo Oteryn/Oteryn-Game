@@ -1150,7 +1150,7 @@ async fn verify_field_replacement_precedence(
     )
     .fetch_one(&harness.pool)
     .await?;
-    assert_eq!(field.1, "oteryn:item.tibia.i21465");
+    assert_eq!(field.1, "oteryn:item.tibia.i2118");
 
     let result = send(
         client,

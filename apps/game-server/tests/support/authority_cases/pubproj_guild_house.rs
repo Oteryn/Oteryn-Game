@@ -87,7 +87,7 @@ fn pubproj_house_catalogue_source_revision_withdrawal_pending_freshness_and_resy
     run_case("pubproj_house",|h|Box::pin(async move {
         let mut tx=h.pool.begin().await?;
         tx.execute("SET LOCAL session_replication_role=replica").await?;
-        sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,decode(repeat('01',32),'hex'),'pubproj-map-r1',decode(repeat('02',32),'hex'),decode(repeat('03',32),'hex'),decode(repeat('04',32),'hex'),'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM')) ON CONFLICT DO NOTHING")
+        sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,decode(repeat('01',32),'hex'),'pubproj-map-r1',decode(repeat('02',32),'hex'),decode(repeat('03',32),'hex'),decode(repeat('04',32),'hex'),'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM')) ON CONFLICT DO NOTHING")
             .bind(id(WORLD).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0) ON CONFLICT DO NOTHING").bind(id(WORLD).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest) VALUES(encode($1,'hex')::uuid,'oteryn:content.house.public_test','private_house',1,5000,decode(repeat('01',32),'hex'))")

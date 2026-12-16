@@ -77,10 +77,21 @@ pub(crate) async fn grant_content_outfit_targets(
     native: &NativeGameplayState,
     include_base: bool,
 ) -> Result<Vec<String>, DurabilityError> {
-    if occurrence.is_empty()
-        || occurrence.len() > 4096
-        || !outfit_targets_compatible(native, reward, include_base)
-    {
+    if !outfit_targets_compatible(native, reward, include_base) {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    grant_qualified_outfit_targets(tx, character, occurrence, reward, include_base).await
+}
+
+/// The caller holds the current Character fence and has qualified the targets.
+pub(crate) async fn grant_qualified_outfit_targets(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    occurrence: &[u8],
+    reward: &oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward,
+    include_base: bool,
+) -> Result<Vec<String>, DurabilityError> {
+    if occurrence.is_empty() || occurrence.len() > 4096 {
         return Err(DurabilityError::InvalidStoredState);
     }
     let account: sqlx::types::Uuid = sqlx::query_scalar(
@@ -117,17 +128,84 @@ pub(crate) async fn grant_content_outfit_targets(
     Ok(granted)
 }
 
+impl crate::durability::DurabilityRoot {
+    /// Publish the base outfit to the fenced physical damage roster in one commit.
+    /// Existing entitlements retain their original receipt on death replay.
+    pub async fn grant_native_death_outfit(
+        &self,
+        authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+        node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+        death: crate::foundation::CreatureDeathOccurrenceKey,
+        outfit: &str,
+        recipients: &[crate::durability::account_achievement::BossDeathAchievementRecipient],
+        native: &NativeGameplayState,
+    ) -> Result<(), DurabilityError> {
+        use crate::durability::{
+            account_achievement::{boss_earning_account, qualify_boss_recipient},
+            character_authority::assert_recovery_fence,
+            character_progression::assert_runtime_scope_fence,
+            db::{begin_semantic_transaction, commit_semantic_transaction,
+                lock_admission_relations},
+        };
+
+        let reward = oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward {
+            outfit: outfit.into(),
+            addons: 0,
+            sex: None,
+        };
+        if !outfit_compatible(native, &reward) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        let mut recipients = recipients.to_vec();
+        recipients.sort_unstable_by_key(|recipient| *recipient.character_id.as_bytes());
+        let mut context = (native, reward);
+        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                let (native, reward) = context;
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                let scope = death.runtime_scope();
+                let generation = death.scope_ownership_generation();
+                if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
+                    return Err(DurabilityError::CommitRejected);
+                }
+                // Fence Character roots first, then acquire account locks in account order.
+                let mut accounts = std::collections::BTreeMap::new();
+                for recipient in recipients {
+                    if qualify_boss_recipient(&mut tx, &node, scope, generation, recipient).await? {
+                        let account = boss_earning_account(&mut tx, recipient).await?
+                            .ok_or(DurabilityError::InvalidStoredState)?;
+                        accounts.entry(account).or_insert(recipient.character_id);
+                    }
+                }
+                let occurrence = death.native_bytes();
+                for character in accounts.into_values() {
+                    grant_content_outfit(&mut tx, character, &occurrence, reward, native).await?;
+                }
+                commit_semantic_transaction(tx, deadline).await
+            })
+        }).await
+    }
+}
+
 /// The canonical mapping was checked against the current native generation before
 /// entering this transaction. All selected bits and the base share the quest receipt.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum QuestOutfitGrant<'a> {
+pub enum QuestOutfitGrant<'a> {
+    /// Ancient Aucar Outfits Quest, TibiaWiki BR revision 409735.
+    AncientAucarSecondAddon,
     /// Crystal 201189f data-global/npc/flickering_soul.lua:122-138.
     Revenant,
     /// PR2784 answer6547536027: base only; no unverified addon.
     DecayingDefender,
     /// Crystal 201189f8 arbaziloth_death.lua:35-39.
     FiendSlayer,
+    /// Crystal 201189f8 lord_retro_death.lua.
+    FormalDress,
     EncounterBase(&'a str),
 }
 
@@ -135,7 +213,9 @@ impl<'a> QuestOutfitGrant<'a> {
     fn key(self) -> &'a str {
         match self {
             Self::EncounterBase(key) => key,
+            Self::AncientAucarSecondAddon => "oteryn:outfit.ancient_aucar/quest-grant/2",
             Self::FiendSlayer => "oteryn:outfit.fiend_slayer/quest-grant/0",
+            Self::FormalDress => "oteryn:outfit.formal_dress/quest-grant/0",
             Self::Revenant => "oteryn:appearance-grant/quest/soul-war/revenant-base",
             Self::DecayingDefender => {
                 "oteryn:appearance-grant/quest/rotten-blood/decaying-defender-base"
@@ -145,7 +225,10 @@ impl<'a> QuestOutfitGrant<'a> {
 
     fn provenance(self) -> &'static str {
         match self {
-            Self::FiendSlayer | Self::EncounterBase(_) => PROVENANCE,
+            Self::AncientAucarSecondAddon
+            | Self::FiendSlayer
+            | Self::FormalDress
+            | Self::EncounterBase(_) => PROVENANCE,
             Self::Revenant => "crystal-201189f-soul-war-revenant-v1",
             Self::DecayingDefender => "owner-pr2784-decaying-defender-base-v1",
         }
@@ -155,7 +238,7 @@ impl<'a> QuestOutfitGrant<'a> {
 fn identity(
     character: CharacterId,
     occurrence: &[u8],
-    grant: QuestOutfitGrant<'_>,
+    grant_key: &str,
 ) -> Result<([u8; 16], Vec<u8>), DurabilityError> {
     if occurrence.is_empty() || occurrence.len() > 256 {
         return Err(DurabilityError::InvalidStoredState);
@@ -164,7 +247,7 @@ fn identity(
     event.extend_from_slice(character.as_bytes());
     event.extend_from_slice(&(occurrence.len() as u16).to_be_bytes());
     event.extend_from_slice(occurrence);
-    event.extend_from_slice(grant.key().as_bytes());
+    event.extend_from_slice(grant_key.as_bytes());
     let digest = Sha256::digest(&event);
     let mut id = [0; 16];
     id.copy_from_slice(&digest[..16]);
@@ -183,7 +266,17 @@ pub(crate) async fn grant_quest_outfit(
     occurrence: &[u8],
     grant: QuestOutfitGrant<'_>,
 ) -> Result<bool, DurabilityError> {
-    let (id, event) = identity(character, occurrence, grant)?;
+    grant_quest_outfit_mapping(tx, character, occurrence, grant.key(), grant.provenance()).await
+}
+
+pub(crate) async fn grant_quest_outfit_mapping(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    occurrence: &[u8],
+    grant_key: &str,
+    provenance: &str,
+) -> Result<bool, DurabilityError> {
+    let (id, event) = identity(character, occurrence, grant_key)?;
     let account: sqlx::types::Uuid = sqlx::query_scalar(
         "SELECT account_id FROM game_character_roots \
          WHERE character_id=encode($1,'hex')::uuid",
@@ -193,7 +286,7 @@ pub(crate) async fn grant_quest_outfit(
     .await?;
     super::lock_account_grants(tx, account).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("oteryn:quest-appearance:{account}:{}", grant.key()))
+        .bind(format!("oteryn:quest-appearance:{account}:{grant_key}"))
         .execute(&mut **tx)
         .await?;
     let owned: bool = sqlx::query_scalar(
@@ -201,34 +294,41 @@ pub(crate) async fn grant_quest_outfit(
          WHERE account_id=$1 AND unlock_key=$2)",
     )
     .bind(account)
-    .bind(grant.key())
+    .bind(grant_key)
     .fetch_one(&mut **tx)
     .await?;
     if owned {
         return Ok(false);
     }
-    sqlx::query(
+    if sqlx::query(
         "INSERT INTO game_account_appearance_unlock_receipts \
          (grant_occurrence_id,account_id,unlock_key,content_revision,granting_character_id,source_kind,source_event_id) \
          VALUES(encode($1,'hex')::uuid,$2,$3,$4,encode($5,'hex')::uuid,'quest',$6)",
     )
     .bind(id.as_slice())
     .bind(account)
-    .bind(grant.key())
-    .bind(grant.provenance())
+    .bind(grant_key)
+    .bind(provenance)
     .bind(character.as_bytes().as_slice())
     .bind(event)
     .execute(&mut **tx)
-    .await?;
-    sqlx::query(
+    .await?.rows_affected() != 1 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    if sqlx::query(
         "INSERT INTO game_account_appearance_unlocks(account_id,unlock_key,grant_occurrence_id) \
          VALUES($1,$2,encode($3,'hex')::uuid)",
     )
     .bind(account)
-    .bind(grant.key())
+    .bind(grant_key)
     .bind(id.as_slice())
     .execute(&mut **tx)
-    .await?;
+    .await?
+    .rows_affected()
+        != 1
+    {
+        return Err(DurabilityError::InvalidStoredState);
+    }
     Ok(true)
 }
 
@@ -246,22 +346,26 @@ mod tests {
     #[test]
     fn quest_outfit_receipt_identity_binds_character_event_and_exact_base_grant()
     -> Result<(), DurabilityError> {
-        let a = identity(character(1)?, &[7; 32], QuestOutfitGrant::Revenant)?;
+        let a = identity(character(1)?, &[7; 32], QuestOutfitGrant::Revenant.key())?;
         assert_eq!(
             a,
-            identity(character(1)?, &[7; 32], QuestOutfitGrant::Revenant)?
+            identity(character(1)?, &[7; 32], QuestOutfitGrant::Revenant.key())?
         );
         for other in [
-            identity(character(2)?, &[7; 32], QuestOutfitGrant::Revenant)?,
-            identity(character(1)?, &[8; 32], QuestOutfitGrant::Revenant)?,
-            identity(character(1)?, &[7; 32], QuestOutfitGrant::DecayingDefender)?,
+            identity(character(2)?, &[7; 32], QuestOutfitGrant::Revenant.key())?,
+            identity(character(1)?, &[8; 32], QuestOutfitGrant::Revenant.key())?,
+            identity(
+                character(1)?,
+                &[7; 32],
+                QuestOutfitGrant::DecayingDefender.key(),
+            )?,
         ] {
             assert_ne!(a.0, other.0);
             assert_ne!(a.1, other.1);
         }
-        assert!(identity(character(1)?, &[], QuestOutfitGrant::Revenant).is_err());
-        assert!(identity(character(1)?, &[1; 257], QuestOutfitGrant::Revenant).is_err());
-        assert!(identity(character(1)?, &[1; 256], QuestOutfitGrant::Revenant).is_ok());
+        assert!(identity(character(1)?, &[], QuestOutfitGrant::Revenant.key()).is_err());
+        assert!(identity(character(1)?, &[1; 257], QuestOutfitGrant::Revenant.key()).is_err());
+        assert!(identity(character(1)?, &[1; 256], QuestOutfitGrant::Revenant.key()).is_ok());
         Ok(())
     }
 }

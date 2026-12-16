@@ -221,6 +221,7 @@ impl Channel {
             position: self.position(self.player),
             eligible: true,
             invisible: false,
+            recifar_disguise: false,
             health: 100,
             damage: 0,
         }
@@ -510,6 +511,7 @@ fn the_swing_goes_at_the_think_target_and_not_a_nearer_player() {
         position: channel.position(actor),
         eligible: true,
         invisible: false,
+        recifar_disguise: false,
         health: 100,
         damage: 0,
     };
@@ -710,6 +712,7 @@ fn the_bounded_think_selection_equals_the_full_sort_and_reports_the_next_think()
         position: channel.position(channel.player),
         eligible: true,
         invisible: false,
+        recifar_disguise: false,
         health: 100,
         damage: 0,
     }];

@@ -31,11 +31,13 @@ pub mod barbarian_mead;
 #[cfg(test)]
 pub mod batch3_a;
 pub mod bewitched;
+pub mod capture_pickup;
 pub mod carried_demand;
 pub mod carried_step;
 pub mod children_puzzle;
 pub mod classic_dialogue;
 pub mod classic_talk;
+pub mod committed_actions;
 pub mod completion_sets;
 pub mod cults_of_tibia;
 pub mod dark_trails;
@@ -72,11 +74,13 @@ pub mod loader;
 pub mod log;
 #[cfg(test)]
 mod m07_offering_counter_tests;
+pub mod make_believe;
 pub mod map_marks;
 pub mod monk_shrines;
 pub mod native_kill_goals;
 pub mod native_kills;
 pub mod native_rules;
+pub mod nimmersatt;
 pub mod npc_magic;
 pub mod npc_rules;
 pub mod pick_quest;
@@ -91,6 +95,7 @@ pub mod rotten_blood;
 pub mod rottin_walls;
 pub mod schrodinger_island;
 pub mod sea_serpent;
+pub mod shards_laboratory;
 pub mod shared_switches;
 pub mod shared_world_progress;
 pub mod soul_war;
@@ -98,6 +103,7 @@ pub mod soul_war_dialogue;
 pub mod source_deaths;
 pub mod source_world_objects;
 pub mod spike_visits;
+mod targuna_arrival;
 pub mod targuna_ram;
 pub mod task_board;
 pub mod threatened_dreams;
@@ -303,6 +309,10 @@ pub enum QuestEffectKind {
     SetNowWithBinding {
         binding: [u8; 32],
     },
+    /// Advance a bound per-use reward clock if due, preserving it during cooldown.
+    AdvanceRewardClock {
+        binding: [u8; 32],
+    },
     /// A source `computed: expression` effect with no closed kind yet: its transition is
     /// `NOT_SUPPORTED` until an amendment adds one (§4).
     Computed,
@@ -369,6 +379,11 @@ impl QuestEffectKind {
             Self::SetNowWithBinding { binding } => {
                 // Tag 11 already belongs to SetWhenAtLeast on this published base.
                 out.push(12);
+                out.extend_from_slice(&binding);
+            }
+            Self::AdvanceRewardClock { binding } => {
+                // Tag 14 already belongs to HuntMissionProgress on this base.
+                out.push(15);
                 out.extend_from_slice(&binding);
             }
             Self::Computed => out.push(4),
@@ -539,6 +554,8 @@ impl QuestStateCatalogue {
                 && !transition.completes
                 && !dreamer_fire_bug::shared_transition(&transition)
                 && !dreamer_carrot::shared_transition(&transition)
+                && !world_callbacks::shared_offerings::registered_transition(&transition)
+                && !world_callbacks::shared_ritual::registered_transition(&transition)
                 && !(((transition.key == "oteryn:quest-transition/worldchange/benevola/handover"
                     && transition.quest == "oteryn:quest/worldchange/benevola")
                     || transition.key.starts_with("oteryn:quest-reward/"))
@@ -618,6 +635,9 @@ impl QuestStateCatalogue {
                                 .effects
                                 .get(usize::from(kill_counter))
                                 .is_some_and(|counter| counter.effect == QuestEffectKind::Add(1))
+                    }
+                    QuestEffectKind::AdvanceRewardClock { .. } => {
+                        matches!(effect.from, QuestComparison::ElapsedAtLeast(1..))
                     }
                     QuestEffectKind::AddAtLeast { minimum, .. } => {
                         (track.min..=track.max).contains(&minimum)
@@ -937,9 +957,10 @@ impl QuestStateCatalogue {
                 .copied()
                 .or_else(|| venore_predecessor::inherited_value(&effect.track, stored))
                 .unwrap_or(track.initial);
-            if !effect
-                .from
-                .holds(spike_visits::observed(&effect.track, value), now)
+            if !matches!(effect.effect, QuestEffectKind::AdvanceRewardClock { .. })
+                && !effect
+                    .from
+                    .holds(spike_visits::observed(&effect.track, value), now)
             {
                 if effect.track
                     == "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery"
@@ -966,7 +987,7 @@ impl QuestStateCatalogue {
                 .iter()
                 .map(|(track, value)| (track.key.clone(), *value))
                 .collect();
-            Some(rule.evaluate_with_roll(&snapshot, roll)?)
+            Some(rule.evaluate_at(&snapshot, now, roll)?)
         } else {
             None
         };
@@ -1000,6 +1021,13 @@ impl QuestStateCatalogue {
                     }
                     QuestEffectKind::SetNow | QuestEffectKind::SetNowWithBinding { .. } => {
                         Some(now)
+                    }
+                    QuestEffectKind::AdvanceRewardClock { .. } => {
+                        Some(if before < 0 || effect.from.holds(before, now) {
+                            now
+                        } else {
+                            before
+                        })
                     }
                     QuestEffectKind::SetIf { equals, value } => {
                         Some(if before == equals { value } else { before })
@@ -1065,7 +1093,14 @@ fn definition_hash(
     }
     let owned: Vec<&QuestTransition> = transitions
         .values()
-        .filter(|transition| transition.quest == quest)
+        .filter(|transition| {
+            transition.quest == quest
+                // Receipt-only rituals have no effect on existing journal state.
+                && !(transition.effects.is_empty()
+                    && world_callbacks::shared_ritual::registered_transition(transition))
+                // Offering receipts change custody and Channel state, without a quest-state write.
+                && !world_callbacks::shared_offerings::registered_transition(transition)
+        })
         .collect();
     out.extend_from_slice(&u32::try_from(owned.len()).unwrap_or(u32::MAX).to_be_bytes());
     for transition in owned {

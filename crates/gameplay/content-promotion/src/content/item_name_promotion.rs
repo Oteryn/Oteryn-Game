@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const ITEM_NAME_PACKET: &[u8] =
     include_bytes!("../../../../../docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json");
 pub const ITEM_NAME_PACKET_SHA256: &str =
-    "53c0dfeb3f370d036edc73a2944b972e0fe88899ba097b06d10602d028d64629";
+    "1998d7e3fc88697182a9f813de4152ebb3271da486b8066de9790b4c0787e09f";
 #[derive(Deserialize)]
 struct Packet {
     schema: String,

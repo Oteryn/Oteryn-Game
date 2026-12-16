@@ -23,8 +23,15 @@ const STARTUP: &[&[u8]] = &[
     ],
     &[8, 13, 16, 1, 34, 2, 8, 1],
 ];
-const FIRST_LOGOUT: &[u8] = &[8, 7, 16, 1, 34, 6, 8, 7, 16, 23, 34, 0];
-const RETRY_LOGOUT: &[u8] = &[8, 7, 16, 1, 34, 6, 8, 8, 16, 23, 34, 0];
+// Each logout ends with field 16, the GameSession id from the accepted frame's field 1.
+const FIRST_LOGOUT: &[u8] = &[
+    8, 7, 16, 1, 34, 25, 8, 7, 16, 23, 34, 0, 130, 1, 16, 1, 147, 79, 16, 124, 0, 112, 1, 128, 91,
+    59, 17, 34, 51, 68, 1,
+];
+const RETRY_LOGOUT: &[u8] = &[
+    8, 7, 16, 1, 34, 25, 8, 8, 16, 23, 34, 0, 130, 1, 16, 1, 147, 79, 16, 124, 0, 112, 1, 128, 91,
+    59, 17, 34, 51, 68, 1,
+];
 // Command 7 is rejected with IN_FIGHT for 2,001 ms. Command 8 is accepted.
 const FIGHT_REFUSAL: &[u8] = &[
     8, 8, 16, 1, 24, 41, 34, 11, 8, 7, 16, 2, 42, 5, 8, 2, 16, 209, 15,

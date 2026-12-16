@@ -119,6 +119,8 @@ async fn exchange() -> Result<(), BoxError> {
                 let mut command = vec![8, command_id as u8];
                 scalar(&mut command, 2, 31);
                 bytes(&mut command, 4, &intent);
+                // The admitted GameSession id (accepted field 1).
+                bytes(&mut command, 16, &identity(1));
                 assert_eq!(
                     read_frame(&mut server).await?,
                     envelope(7, 1, 0, &command),
@@ -250,6 +252,7 @@ async fn exchange_moving_teammate() -> Result<(), BoxError> {
         let mut command = vec![8, 7];
         scalar(&mut command, 2, 2);
         bytes(&mut command, 4, &payload);
+        bytes(&mut command, 16, &identity(1));
         assert_eq!(read_frame(&mut server).await?, envelope(7, 1, 0, &command));
         write_frame(
             &mut server,

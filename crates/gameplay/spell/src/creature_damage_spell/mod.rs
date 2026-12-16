@@ -87,6 +87,42 @@ impl SourcePositionAnchor {
         anchor.captured_target = Some(proposal.target);
         Ok(anchor)
     }
+    /// Crystal's direction-only InstantSpell saves the position one tile ahead
+    /// in the Lua variant. The callback later rotates from the current caster.
+    pub fn capture_directional_variant(
+        runtime: &ChannelRuntimeV1,
+        source: &SpellSource,
+        proposal: &ProfileAbilityProposal,
+    ) -> Result<Self, AttackError> {
+        if !source.uses_captured_directional_position() {
+            return Err(AttackError::InvalidSource);
+        }
+        let mut anchor = Self::capture(runtime, source, proposal)?;
+        use crate::foundation::MovementFacing;
+        let facing = runtime
+            .read_actor_position(proposal.issuer)
+            .map_err(|_| AttackError::StaleIssuer)?
+            .facing()
+            .ok_or(AttackError::MissingCombatFacts)?;
+        let facing = match facing {
+            MovementFacing::North => Facing::North,
+            MovementFacing::East => Facing::East,
+            MovementFacing::South => Facing::South,
+            MovementFacing::West => Facing::West,
+        };
+        let (x, y) = geometry::step(facing);
+        anchor.position.x = anchor
+            .position
+            .x
+            .checked_add(x)
+            .ok_or(AttackError::NumericOverflow)?;
+        anchor.position.y = anchor
+            .position
+            .y
+            .checked_add(y)
+            .ok_or(AttackError::NumericOverflow)?;
+        Ok(anchor)
+    }
     /// Read the saved geometry only while its exact source cast remains current.
     pub fn current_position(
         &self,
@@ -136,6 +172,11 @@ impl SourcePositionAnchor {
             }
             Ok(position)
         } else {
+            if source.uses_captured_directional_position()
+                && self.position.floor != current.position().floor
+            {
+                return Err(AttackError::OutOfRange);
+            }
             Ok(self.position)
         }
     }
@@ -235,6 +276,9 @@ fn source_target_tiles(
         .collect()
 }
 impl SpellSource {
+    pub fn uses_captured_directional_position(&self) -> bool {
+        self.ability.key == crate::content::native_monster_callbacks::CANDY_HORROR_WAVE
+    }
     /// Source cast center shared by tile admission and the damage owner.
     /// Crystal CombatSpell::castSpell selects the target, next facing tile, or caster.
     pub fn cast_center(
@@ -2632,11 +2676,15 @@ impl DamageSpellOwner {
         let to = runtime
             .read_actor_position(proposal.target)
             .map_err(|_| AttackError::StaleTarget)?;
-        let fp = match anchor {
-            Some(anchor) => anchor.current_position(runtime, source, proposal)?,
-            None => from.position(),
+        let captured = anchor
+            .map(|anchor| anchor.current_position(runtime, source, proposal))
+            .transpose()?;
+        let fp = if source.uses_captured_directional_position() {
+            from.position()
+        } else {
+            captured.unwrap_or(from.position())
         };
-        let tp = if anchor.is_some() { fp } else { to.position() };
+        let tp = captured.unwrap_or(to.position());
         if from.context() != to.context() || fp.floor != tp.floor {
             return Err(AttackError::OutOfRange);
         }
@@ -2764,9 +2812,23 @@ impl DamageSpellOwner {
                 .map_err(|_| AttackError::InvalidPlan)?,
             };
         let critical_roll = source_overpower_roll(source, proposal)?;
-        let (requested, soulpit_critical) = runtime
-            .encounter_source_damage(proposal.issuer, u64::from(requested), critical_roll)
-            .map_err(|_| AttackError::NumericOverflow)?;
+        let spell_critical = source
+            .critical
+            .map(|policy| {
+                policy
+                    .draw(&root, id, source.entry_index as u64)
+                    .map_err(|_| AttackError::InvalidPlan)
+            })
+            .transpose()?;
+        let scale = |amount: u32| {
+            // Resolve source critical damage before the encounter and wave multipliers.
+            let amount =
+                spell_critical.map_or(u64::from(amount), |event| event.apply_damage(amount));
+            runtime
+                .encounter_source_damage(proposal.issuer, amount, critical_roll)
+                .map_err(|_| AttackError::NumericOverflow)
+        };
+        let (requested, soulpit_critical) = scale(requested)?;
         let requested = u32::try_from(requested).map_err(|_| AttackError::NumericOverflow)?;
         let source_critical = if runtime
             .soulpit_variant(proposal.issuer)
@@ -2780,14 +2842,7 @@ impl DamageSpellOwner {
                 qualification: "Crystal201189f.Soulpit.Overpower",
             })
         } else {
-            source
-                .critical
-                .map(|policy| {
-                    policy
-                        .draw(&root, id, source.entry_index as u64)
-                        .map_err(|_| AttackError::InvalidPlan)
-                })
-                .transpose()?
+            spell_critical
         };
         // Preflight every source/policy/geometry before the first HP mutation. HP commits are
         // independent per target, not a durable all-target transaction. Partial receipts retained.
@@ -2841,13 +2896,9 @@ impl DamageSpellOwner {
                 target_draw,
                 Some(target),
             )? {
-                Some(amount) => u32::try_from(
-                    runtime
-                        .encounter_source_damage(proposal.issuer, u64::from(amount), critical_roll)
-                        .map_err(|_| AttackError::NumericOverflow)?
-                        .0,
-                )
-                .map_err(|_| AttackError::NumericOverflow)?,
+                Some(amount) => {
+                    u32::try_from(scale(amount)?.0).map_err(|_| AttackError::NumericOverflow)?
+                }
                 None => requested,
             };
             let reference_multiplier = monster_reference_level_damage_multiplier(

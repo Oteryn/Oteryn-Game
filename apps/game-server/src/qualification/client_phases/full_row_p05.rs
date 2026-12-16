@@ -23,6 +23,9 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::task_board::{self as wire, full};
+use std::collections::BTreeSet;
+
+pub(super) const P04_BOUNTY_KILL_BUDGET: Duration = Duration::from_secs(60);
 
 const TALISMAN_ITEM: u32 = 51_978;
 
@@ -165,6 +168,25 @@ pub(super) async fn complete_bounty(
     clients: &SeamClients<'_>,
     opened: &full::Reply,
 ) -> TestResult<full::Reply> {
+    complete_bounty_with_placement(client, clients, opened, None).await
+}
+
+pub(super) async fn complete_p04_bounty(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    opened: &full::Reply,
+    publish_count: tokio::sync::oneshot::Sender<u32>,
+) -> TestResult<full::Reply> {
+    complete_bounty_with_placement(client, clients, opened, Some(publish_count)).await
+}
+
+async fn complete_bounty_with_placement(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    opened: &full::Reply,
+    publish_count: Option<tokio::sync::oneshot::Sender<u32>>,
+) -> TestResult<full::Reply> {
+    let fixture = publish_count.is_some();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -175,16 +197,29 @@ pub(super) async fn complete_bounty(
         ChannelId::decode(&clients.channel)?,
     )?;
     let from = tile(client.world_spatial().actor_position)?;
-    let (index, offer) = reachable_offer(&opened.bounty.offers, |race| {
-        has_reachable_spawn(world, from, &metadata.spawns, race)
-    })
+    let fixture_species = if fixture {
+        let input = native_input()?;
+        let profiles: oteryn_gameplay_content::content::native_gameplay::CreatureProfilesDocument =
+            serde_json::from_slice(&input.creature_profiles.bytes)?;
+        profiles.records.into_iter().map(|record| record.profile.target.key).collect()
+    } else {
+        std::collections::BTreeSet::new()
+    };
+    let can_place = fixture && p04_fixture_route(world, from, &p04_visible_blockers(client)).is_some();
+    let (index, offer) = bounty_offer(
+        &opened.bounty.offers,
+        fixture,
+        |race| has_reachable_spawn(world, from, &metadata.spawns, race),
+        |race| can_place && fixture_species.contains(race),
+    )
     .ok_or_else(|| {
-        format!(
-            "step=bounty-route no reachable authored spawn for {:?}",
-            opened.bounty.offers
-        )
+        let eligibility = if fixture { "fixture-eligible offer" } else { "reachable authored spawn" };
+        format!("step=bounty-route no {eligibility} for {:?}", opened.bounty.offers)
     })?;
 
+    if let Some(publish_count) = publish_count {
+        publish_count.send(offer.required).map_err(|_| "P04 journey deadline closed")?;
+    }
     let mut state = accepted(4, command(client, 8, u16::try_from(index)?).await?)?;
     for previous in 0..offer.required {
         if state.bounty.active.as_ref().is_none_or(|active| {
@@ -199,8 +234,30 @@ pub(super) async fn complete_bounty(
             )
             .into());
         }
-        hunt_for_race(client, world, &metadata.spawns, &offer.race).await?;
-        state = accepted(4, command(client, 4, 0).await?)?;
+        if fixture {
+            let kill = previous + 1;
+            let required = offer.required;
+            let deadline = tokio::time::Instant::now() + P04_BOUNTY_KILL_BUDGET;
+            verdict::Harness::global().bounded_wait(deadline, "p04-bounty-kill");
+            evidence(&format!("P04_BOUNTY kill={kill}/{required} state=start budget_seconds={} race={}", P04_BOUNTY_KILL_BUDGET.as_secs(), offer.race));
+            state = tokio::time::timeout_at(deadline, async {
+                hunt_p04_fixture(client, world, &offer.race).await?;
+                TestResult::Ok(accepted(4, command(client, 4, 0).await?)?)
+            })
+            .await
+            .map_err(|elapsed| {
+                verdict::record_error(&elapsed);
+                format!("P04 bounty kill {kill}/{required} hit its progress deadline")
+            })??;
+            if state.bounty.current != kill {
+                return Err(format!("P04 bounty kill {kill}/{required} credit observed={}", state.bounty.current).into());
+            }
+            verdict::Harness::global().progress("p04-bounty-credit");
+            evidence(&format!("P04_BOUNTY kill={kill}/{required} state=credited race={}", offer.race));
+        } else {
+            hunt_for_race(client, world, &metadata.spawns, &offer.race).await?;
+            state = accepted(4, command(client, 4, 0).await?)?;
+        }
     }
     if state.bounty.current != offer.required || state.bounty.state != 3 {
         return Err(format!(
@@ -415,10 +472,82 @@ pub(super) async fn hunt_for_race(
     spawns: &oteryn_world_bundle::spawn::Table,
     key: &str,
 ) -> TestResult<KillSample> {
-    use oteryn_dev_client::{EntityKind, SessionEvent};
+    let target = wait_for_spawn(client, world, spawns, key).await?;
+    hunt_target(client, key, target).await
+}
+
+fn p04_visible_blockers(client: &DevClientSession) -> BTreeSet<TilePos> {
+    use oteryn_dev_client::EntityKind;
+    client.world_entities().into_iter().flat_map(|entities| {
+        entities.iter().filter(move |entity| {
+            &entity.entity.identity != entities.own_identity()
+                && matches!(entity.kind, EntityKind::Creature | EntityKind::Npc | EntityKind::Player)
+        }).filter_map(|entity| tile(entity.position).ok())
+    }).collect()
+}
+
+fn p04_fixture_route(
+    world: &BundleWorld,
+    from: TilePos,
+    blocked: &BTreeSet<TilePos>,
+) -> Option<Vec<StepDirection>> {
+    let outside_protection = |at: TilePos| {
+        world.base().tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.protection_zone() && !blocked.contains(&at))
+    };
+    route_avoiding(world, from, |at| {
+        outside_protection(at)
+            && [StepDirection::North, StepDirection::East, StepDirection::South, StepDirection::West]
+                .into_iter()
+                .any(|direction| destination(world, at, direction).is_some_and(outside_protection))
+    }, |at| !blocked.contains(&at))
+}
+
+pub(super) async fn hunt_p04_fixture(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    key: &str,
+) -> TestResult<KillSample> {
+    let start = tile(client.world_spatial().actor_position)?;
+    let path = p04_fixture_route(world, start, &p04_visible_blockers(client))
+        .ok_or("P04 hunt fixture needs a nearby open combat tile")?;
+    if path.len() > 32 {
+        return Err("P04 hunt fixture route exceeds its 32-step budget".into());
+    }
+    evidence(&format!("P04_HUNT_ROUTE from={start:?} race={key} directions={path:?}"));
+    for direction in path {
+        client.service_liveness(Duration::from_secs(1)).await?;
+        super::harness_support::route_step(client, world, direction).await?;
+    }
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let position = client.world_spatial().actor_position;
+    evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target_race={key}"));
+    let target = parse_spawned_entity(&request_spawn(session, key.to_owned()).await?)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let target = loop {
+        if let Some(entity) = client.world_entities().and_then(|view| view.get(&target)).copied() {
+            if entity.kind != oteryn_dev_client::EntityKind::Creature {
+                return Err("P04 hunt fixture target is not a creature".into());
+            }
+            break entity;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("P04 hunt fixture target {target:?} not visible from {position:?}").into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
+    evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target={:?} target_position={:?}", target.entity, target.position));
+    hunt_target(client, key, target).await
+}
+
+async fn hunt_target(
+    client: &mut DevClientSession,
+    key: &str,
+    target: oteryn_dev_client::WorldSpatialEntity,
+) -> TestResult<KillSample> {
+    use oteryn_dev_client::{EntityDetail, EntityKind, SessionEvent};
     use oteryn_protocol_oteryn::analyser::AnalyserFact;
     let race = race_reference(key)?;
-    let target = wait_for_spawn(client, world, spawns, key).await?;
     let old_corpses: Vec<_> = client
         .world_entities()
         .into_iter()
@@ -512,7 +641,17 @@ pub(super) async fn hunt_for_race(
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {
-        return Err("hunt corpse USE refused".into());
+        let (item, appearance) = match corpse.detail {
+            EntityDetail::ObjectWithAppearance { item_definition_ref, appearance_id, .. } => {
+                (Some(item_definition_ref), Some(appearance_id.get()))
+            }
+            EntityDetail::Object { item_definition_ref, .. } => (Some(item_definition_ref), None),
+            _ => (None, None),
+        };
+        return Err(format!(
+            "hunt corpse USE refused command_id={} server_sequence={} status={:?} disposition={:?} item_definition_ref={item:?} appearance_id={appearance:?} position={:?}",
+            used.command_id, used.result_server_sequence, used.status, used.disposition, corpse.position,
+        ).into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while client
@@ -611,14 +750,22 @@ pub(super) fn has_reachable_spawn(
         .is_some()
 }
 
-fn reachable_offer(
+fn bounty_offer(
     offers: &[full::BountyOffer],
-    mut reachable: impl FnMut(&str) -> bool,
+    fixture: bool,
+    mut naturally_reachable: impl FnMut(&str) -> bool,
+    mut fixture_eligible: impl FnMut(&str) -> bool,
 ) -> Option<(usize, &full::BountyOffer)> {
     offers
         .iter()
         .enumerate()
-        .filter(|(_, offer)| !offer.elite && offer.required > 0 && reachable(&offer.race))
+        .filter(|(_, offer)| {
+            !offer.elite && offer.required > 0 && if fixture {
+                fixture_eligible(&offer.race)
+            } else {
+                naturally_reachable(&offer.race)
+            }
+        })
         .min_by_key(|(_, offer)| offer.required)
 }
 
@@ -821,10 +968,10 @@ impl verdict::IndexedError for StepFailure {
 
 #[cfg(test)]
 mod tests {
-    use super::{full, reachable_offer, sanitize};
+    use super::{bounty_offer, full, sanitize};
 
     #[test]
-    fn selects_shortest_reachable_ordinary_offer_at_its_wire_index() {
+    fn selects_shortest_eligible_ordinary_offer_at_its_wire_index_in_each_mode() {
         let offer = |race: &str, required, elite| full::BountyOffer {
             elite,
             dust: 0,
@@ -841,10 +988,15 @@ mod tests {
             offer("reachable", 4, false),
         ];
         assert_eq!(
-            reachable_offer(&offers, |race| race == "reachable"),
+            bounty_offer(&offers, false, |race| race == "reachable", |_| true),
             Some((3, &offers[3]))
         );
-        assert_eq!(reachable_offer(&offers, |_| false), None);
+        assert_eq!(bounty_offer(&offers, false, |_| false, |_| true), None);
+        assert_eq!(
+            bounty_offer(&offers, true, |_| false, |race| race == "unreachable"),
+            Some((0, &offers[0]))
+        );
+        assert_eq!(bounty_offer(&offers, true, |_| true, |_| false), None);
     }
 
     #[test]

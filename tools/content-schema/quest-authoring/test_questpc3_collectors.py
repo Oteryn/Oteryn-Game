@@ -6,7 +6,9 @@ class CollectorDelivery(unittest.TestCase):
     def test_pilgrimage_requires_six_blessers_in_order_before_twenty_platinum(self):
         quest = source.build_pilgrimage()['quests'][0]
         self.assertEqual(quest['quest'], 'oteryn:quest.pilgrimage_of_ashes')
-        self.assertEqual(quest['admission'], {'minimum_level': 0, 'premium': True})
+        # Premium starts at the first stage whose callback requires it (build_pilgrimage).
+        self.assertEqual(quest['admission'], {'minimum_level': 0, 'premium': True,
+                                              'premium_at': 'oteryn:quest-reward/m01c-pilgrimage-s7'})
         expected = ['guide_jonathan', 'norf', 'humphrey', 'edala', 'kawill', 'pydar', 'eremo', 'guide_jonathan']
         self.assertEqual(len(quest['stages']), 8)
         for index, (stage, npc) in enumerate(zip(quest['stages'], expected)):
@@ -18,7 +20,8 @@ class CollectorDelivery(unittest.TestCase):
             self.assertEqual(callback['take'], [])
             self.assertIsNone(callback['achievement'])
             if index == 7:
-                self.assertEqual(callback['give'], {'item': 'oteryn:item.tibia.i3035', 'count': 20, 'contents': [], 'premium': True})
+                # The coin reward itself is not premium-gated; only Eremo's stop is (build_pilgrimage).
+                self.assertEqual(callback['give'], {'item': 'oteryn:item.tibia.i3035', 'count': 20, 'contents': [], 'premium': False})
             else:
                 self.assertIsNone(callback['give'])
 
