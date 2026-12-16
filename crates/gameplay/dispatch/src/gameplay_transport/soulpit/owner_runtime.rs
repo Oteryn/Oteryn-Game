@@ -495,9 +495,15 @@ impl<'a, 'o, 'f, 's> ActivityHandoffOwnerRuntime for Owner<'a, 'o, 'f, 's> {
         phase: EncounterPhase,
     ) -> Result<(), SoulpitRuntimeError> {
         if phase == EncounterPhase::Completed {
+            // A survivor's full notice queue is a deadline for this room, like a
+            // full return destination, so the owner pass still drives later rooms.
             self.admission
                 .queue_committed_soulpit_completion(self.binding)
-                .await?;
+                .await
+                .map_err(|error| match error {
+                    SoulpitRuntimeError::AdapterUnavailable => error.at("return_due_activity"),
+                    other => other,
+                })?;
         }
         return_members(self.admission.clone(), self.members.to_vec()).await
     }
