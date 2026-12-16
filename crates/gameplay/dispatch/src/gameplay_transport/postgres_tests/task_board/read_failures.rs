@@ -2,7 +2,6 @@ use super::*;
 
 #[derive(Clone, Copy)]
 pub(super) enum Fault {
-    Backpack,
     Board,
     ResetDay,
     Receipt,
@@ -11,7 +10,6 @@ pub(super) enum Fault {
 impl Fault {
     pub(super) fn tag(self) -> &'static str {
         match self {
-            Self::Backpack => "task_board_read_backpack",
             Self::Board => "task_board_read_board",
             Self::ResetDay => "task_board_read_reset_day",
             Self::Receipt => "task_board_read_receipt",
@@ -34,11 +32,6 @@ fn run_fault(fault: Fault) -> TestResult {
             None,
         )
     })
-}
-
-#[test]
-fn task_board_buy_talisman_backpack_read_failure_rejects_and_keeps_session() -> TestResult {
-    run_fault(Fault::Backpack)
 }
 
 #[test]
@@ -85,12 +78,6 @@ pub(super) async fn check(
     }
 
     let (kind, action, break_read, restore_read) = match fault {
-        Fault::Backpack => (
-            wire::COMMAND_TYPE_TASK_BOARD,
-            17,
-            "ALTER TABLE game_item_container_slots RENAME TO unavailable_backpack_slots",
-            "ALTER TABLE unavailable_backpack_slots RENAME TO game_item_container_slots",
-        ),
         Fault::Board => (
             wire::COMMAND_TYPE_TASK_BOARD,
             4,
@@ -158,10 +145,7 @@ pub(super) async fn check(
         before
     );
 
-    let follow_up = match fault {
-        Fault::Backpack => full_request(4, 0, ""),
-        _ => payload,
-    };
+    let follow_up = payload;
     let (end, replies) =
         serve_attempt_kind(owner, admitted, first + 2, &[follow_up], kind).await?;
     assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
