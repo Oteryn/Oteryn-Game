@@ -3938,6 +3938,33 @@ def build():
         "sources": [],
     }
     declarations.append(tower_permit)
+    chosen_prefix = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/"
+    chosen_entrance = chosen_prefix + "s1"
+    chosen_essences = chosen_prefix + "s6"
+    chosen_report = chosen_prefix + "s7"
+    declarations.append(
+        {
+            "key": chosen_entrance,
+            "quest": parent_quest,
+            "initial": 0,
+            "min": 0,
+            "max": 1,
+            "writable": False,
+            "sources": ["owner:chosen-Dreamers-Challenge-entrance-s1:read-only"],
+        }
+    )
+    # Conversation state is transient. The authored report owns the debit and completion.
+    source_offer(
+        "the_dream_master", ["advancement", "demonic essence"], 0, 3, [],
+    )
+    offers[-1].update(
+        requires=[
+            requirement(chosen_entrance, 1),
+            requirement(chosen_essences, 1),
+            requirement(chosen_report, 0),
+        ],
+        reply=["Did you bring 100 demonic essences for your Document of the Follower?"],
+    )
     for family, npc, opposite, join_achievement, final_achievement in [
         (
             "brotherhood",
@@ -3958,7 +3985,11 @@ def build():
         order = prefix + "u7_9/" + family + "_outfits/"
         rank = order + "outfits"
         other = prefix + "u7_9/" + opposite + "_outfits/outfits"
-        requirements = [requirement(parent, 1), requirement(other, 0)]
+        requirements = [
+            requirement(parent, 1),
+            requirement(other, 0),
+            requirement(chosen_entrance, 0),
+        ]
         path = f"data-global/npc/{npc}.lua"
         donor = inputs[path].decode()
         for stage, before, after, item, count, topic, achievement in [
