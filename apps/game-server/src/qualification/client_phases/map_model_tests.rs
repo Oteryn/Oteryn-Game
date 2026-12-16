@@ -80,6 +80,7 @@ fn map_journey_synthetic_bundle_stairs_hole_collision_and_seeded_samples() -> Te
     assert!(
         model
             .samples(from, 123)
+            .0
             .iter()
             .any(|sample| sample.kind == "stairs_up")
     );
@@ -238,7 +239,7 @@ fn map_journey_bundle_wall_detour_rope_and_unknown_ladder_facts() -> TestResult 
     );
     assert_eq!(model.tiles[&at(4, 0, -8)].house, 7);
     assert!(model.tiles[&at(4, 0, -8)].protection_zone);
-    let selected = model.samples(from, 1);
+    let (selected, _) = model.samples(from, 1);
     for kind in selected.iter().map(|sample| sample.kind) {
         assert!(selected.iter().filter(|sample| sample.kind == kind).count() <= 5);
     }

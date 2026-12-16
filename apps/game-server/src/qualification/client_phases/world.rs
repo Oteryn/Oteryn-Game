@@ -3513,6 +3513,7 @@ async fn profile_journey(
     // before admission so the peer can keep acknowledging probes during the journey.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let model = map_journey::MapModel::load(world, bytes, &root)?;
+    let samples = model.samples(TOWN, 1);
     let client = connect_character(clients, 0x6e, 0).await?;
     let mut client = provisioning::provision(client, clients, 0).await?;
     let pz = if world
@@ -3542,7 +3543,7 @@ async fn profile_journey(
     })
     .ok_or("PZ comparison has no return route")?;
     walk(&mut client, world, &back).await?;
-    let map = map_journey::run(&mut client, world, &model).await;
+    let map = map_journey::run(&mut client, world, &model, samples).await;
     let combat = match travel_to_spawn(&mut client, world, spawns, "oteryn:creature.rat").await {
         Ok(()) => client_combat_journey::combat_journey(&mut client).await,
         Err(error) => Err(error),
