@@ -378,11 +378,15 @@ fn require_created_monk(vocation: u8, level: u32) -> TestResult {
         || level != 1
     {
         return Err(format!("step=player-monk-choice need=Platform-created level-1 Monk observed=vocation-id-{vocation} level-{level}").into());
+    }
     Ok(())
+}
+
 fn monk_battle_instinct_inactive(
     status: oteryn_protocol_oteryn::battle_instinct_status::BattleInstinctStatus,
 ) -> bool {
     status == oteryn_protocol_oteryn::battle_instinct_status::BattleInstinctStatus::default()
+}
 
 fn require_spender_harmony(client: &DevClientSession, expected: u32) -> TestResult {
     let actual = client.actor_vitals().ok_or("spender pre-cast vitals missing")?.harmony;
