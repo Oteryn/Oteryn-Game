@@ -2278,6 +2278,9 @@ def _outputs(
         int(record["production_binding"]["external_id"])
         for record in ordinary_corpse_slice2.capture(root)["records"]
     )
+    import w4_content
+
+    w4_content.admit_rootthings(root, items, provider_order)
     fourth_quarter_corpses.apply_items(
         root, items, provider_order, ordinary_ids, corpse_capacity_projections
     )

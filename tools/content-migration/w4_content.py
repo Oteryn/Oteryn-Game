@@ -1,5 +1,6 @@
 """Apply W4 donor facts before the native World writer seals the package."""
 
+import hashlib
 import json
 
 SOURCE = "imports/canary/w4-content.json"
@@ -99,3 +100,38 @@ def bind_native(root, creatures):
         profiles["oteryn:creature." + name]["experience"] = xp
     for name, number in data["corpses"].items():
         profiles["oteryn:creature." + name]["details"]["corpse_item"] = item(number)
+
+
+def admit_rootthings(root, items, order):
+    # Crystal's previous bodies are the second stages of the Canary decay chains.
+    # Michael's unconfirmed 44832 has ground flags only. Never admit it as a container.
+    data = read(root)
+    xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
+    expected = {
+        data["corpses"][name]
+        for name in ("rootthing_amber_shaper", "rootthing_nutshell")
+    }
+    xml_digest = hashlib.sha256(xml).hexdigest()
+    existing = {
+        row["production_definition"]["production_key"]: row for row in items["records"]
+    }
+    for capture in data["rootthing_bodies"]:
+        record = capture["record"]
+        binding = record["production_binding"]
+        number = int(binding["external_id"])
+        if (
+            capture["xml_sha256"] != xml_digest
+            or binding["target"] != item(number)
+            or record["admission"]["legal_destinations"] != ["Ground"]
+        ):
+            raise ValueError(f"Invalid W4 corpse capture for {number}")
+        expected.remove(number)
+        key = binding["target"]["key"]
+        if key not in existing:
+            items["records"].append(record)
+            existing[key] = record
+        elif existing[key] != record:
+            raise ValueError(f"Conflicting W4 corpse Item {key}")
+    if expected:
+        raise ValueError(f"Missing W4 bodies {expected}")
+    items["records"].sort(key=order)
