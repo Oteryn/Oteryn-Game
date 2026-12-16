@@ -31,6 +31,7 @@ pub struct NpcEligibility {
     pub level: u32,
     pub vocation: String,
     pub premium_current: bool,
+    pub completed_areas: Option<std::collections::BTreeSet<u32>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -304,7 +305,7 @@ fn evaluate_source(
     } else if inventory.is_some() && fathers_burden::owns(request) {
         source.plan_father_items(&input)
     } else if inventory.is_some() && source.outfit_exchange_keys(&request.npc).is_some() {
-        source.plan_outfit_exchange(&input)
+        source.plan_outfit_exchange_with_areas(&input, facts.eligibility.completed_areas.as_ref())
     } else if inventory.is_some() && source.equipped_storage_requirements(&request.npc).is_some() {
         source.plan_equipped_storage(&input)
     } else if inventory.is_some() {
@@ -321,7 +322,10 @@ fn evaluate_source(
             .and_then(|draw| u8::try_from(draw).ok())
         })
     } else {
-        source.plan_storage_with_soul_melody(&input, |note| {
+        source.plan_storage_with_soul_melody(
+            &input,
+            facts.eligibility.completed_areas.as_ref(),
+            |note| {
             // The command and note index bind the same draw in preview and under lock.
             oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
                 *request.command.game_session_id().as_bytes(),
@@ -530,6 +534,13 @@ impl DurabilityRoot {
                 level: u32::try_from(state.try_get::<i64,_>("level")?).map_err(|_| DurabilityError::InvalidStoredState)?,
                 vocation: format!("oteryn:vocation.{vocation}"),
                 premium_current: content.wheel_premium_current(account),
+                completed_areas: if source.needs_cyclopedia(&request.npc) {
+                    if let Some(membership) = content.npc_cyclopedia_membership() {
+                        Some(super::super::character_cyclopedia::discovery::completed_areas(
+                            &mut tx, character, membership,
+                        ).await?)
+                    } else { None }
+                } else { None },
             };
             let native = content.npc_outfit_content();
             if native.is_some_and(|native| native.source_digest() != content.loop_content_digest()) {

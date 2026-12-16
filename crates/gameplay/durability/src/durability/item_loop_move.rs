@@ -223,7 +223,7 @@ pub enum LoopMoveReplay {
     Conflicting,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoopMoveReceipt {
     pub transaction_id: [u8; 16],
     pub event_id: [u8; 16],
@@ -234,6 +234,8 @@ pub struct LoopMoveReceipt {
     pub floor_effect: Option<u16>,
     /// Fresh route placement in map coordinates, including the fallback tile.
     pub teleport_landing: Option<(i32, i32, i16)>,
+    /// Definition and fluid subtype of a fresh fluid item arriving on ground.
+    pub ground_fluid: Option<(String, u8)>,
 }
 
 /// Re-prove the runtime half of a Ground move after staging its SQL writes.
@@ -300,6 +302,10 @@ pub struct LoopGroundItem {
 pub trait ItemLoopContent: ItemWeightLookup {
     /// The same admitted generation used for source outfit grants; absent is fail-closed.
     fn npc_outfit_content(&self) -> Option<&crate::content::native_gameplay::NativeGameplayState> {
+        None
+    }
+    /// Surveyable subareas from the same admitted World used by movement.
+    fn npc_cyclopedia_membership(&self) -> Option<&[(u32, u32)]> {
         None
     }
     fn loop_content_digest(&self) -> [u8; 32];
@@ -629,6 +635,7 @@ async fn committed_loop_move_in_scope(
             replayed: true,
             floor_effect: None,
             teleport_landing: None,
+            ground_fluid: None,
         })));
     }
     let equipment: bool = sqlx::query_scalar(
@@ -1360,6 +1367,7 @@ async fn apply_loop_move<C: ItemLoopContent>(
         false,
         &[],
         None,
+        None,
     )
     .await
 }
@@ -1385,6 +1393,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     source_scene: bool,
     hops: &[Vec<u8>],
     equipped_slot: Option<u8>,
+    exact_ground: Option<&TypedDefinitionRef>,
 ) -> LoopResult<LoopMoveReceipt> {
     let character = fence.character_id;
     let scope = fence.runtime_scope;
@@ -1594,6 +1603,12 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         {
             return refuse(LoopMoveRefusal::NotSupported);
         }
+        if let Some(expected) = exact_ground
+            && (*expected != definition
+                || row.try_get::<String, _>("ground_generation")? != fence.scope_ownership_generation.get().to_string())
+        {
+            return refuse(LoopMoveRefusal::Stale);
+        }
         let source_plain_corpse: bool = row.try_get("source_plain_corpse")?;
         // Current authority is already fenced above. A plain corpse keeps its
         // original Ground generation as part of the lethal MINT proof.
@@ -1643,6 +1658,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             // The scene requalifies their exact definition against current Content,
             // and this move writes the destination under the current pins.
             let retained_drop = source_scene
+                && exact_ground.is_none()
                 && !native_corpse
                 && !source_plain_corpse
                 && !source_corpse_drag
@@ -2217,6 +2233,21 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     })
     .execute(&mut **tx)
     .await?;
+    let ground_fluid = if let LoopDestination::Ground(destination) = &request.destination
+        && request.pickup_cell.as_ref() != Some(&destination.spatial_position)
+        && quantity == 1
+    {
+        sqlx::query_scalar::<_, i16>(
+            "SELECT fluid_subtype FROM game_item_fluid_states WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(request.item.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?
+        .and_then(|subtype| u8::try_from(subtype).ok())
+        .map(|subtype| (definition.production_key, subtype))
+    } else {
+        None
+    };
     Ok(LoopMoveReceipt {
         transaction_id,
         event_id,
@@ -2224,6 +2255,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         replayed: false,
         floor_effect: None,
         teleport_landing,
+        ground_fluid,
     })
 }
 
@@ -2576,6 +2608,7 @@ impl DurabilityRoot {
                             false,
                             hops,
                             None,
+                            None,
                         )
                         .await
                     }
@@ -2837,7 +2870,7 @@ impl DurabilityRoot {
                             }
                             let receipt = apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, content,
-                                &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot,
+                                &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot, None,
                             )
                             .await?;
                             if let Some((slot, access)) = slot.zip(depot) {
@@ -2952,20 +2985,22 @@ impl DurabilityRoot {
             .await
             .checkout_outcome()
         {
-            super::CheckoutOutcome::Acquired((replay, _, _)) => Ok(replay),
+            super::CheckoutOutcome::Acquired((replay, ..)) => Ok(replay),
             super::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
             super::CheckoutOutcome::Failed(error) => Err(error),
         }
     }
 
     /// A committed move can also identify the materialized corpse whose current
-    /// custody its owner must publish before acknowledging a retry.
+    /// custody its owner must publish before acknowledging a retry. A capture's
+    /// MINT receipt also belongs to command 9; its exact source claim lets the
+    /// map owner finish publishing an uncertain pickup.
     pub async fn read_item_loop_move_receipt_with_corpse(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
         command: CommandRef,
-    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>, bool)> {
+    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>, Option<String>, bool)> {
         let Ok(record) = recovery.record_for(self) else {
             return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(
                 DurabilityError::Unavailable,
@@ -2985,7 +3020,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &record).await?;
-                    // An attempt in flight holds this lock, so `Absent` proves none is.
+                    // Both pickup and ordinary movement hold the command lock through COMMIT.
                     lock_loop_command(&mut tx, command).await?;
                     let row = sqlx::query(
                         "SELECT r.character_id::text,
@@ -3033,18 +3068,35 @@ impl DurabilityRoot {
                         .fetch_optional(&mut *tx)
                         .await?,
                     };
-                    let replay = match row {
-                        None => (LoopMoveReplay::Absent, None, false),
-                        Some(row) => {
+                    let captures: Vec<(sqlx::types::Uuid, String)> = sqlx::query_as(
+                        "SELECT character_id, claim_production_key FROM game_reward_claim_mint_receipts
+                          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+                            AND claim_production_key LIKE 'oteryn:capture-pickup/%'",
+                    )
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    let replay = match (row, captures.as_slice()) {
+                        (None, []) => (LoopMoveReplay::Absent, None, None, false),
+                        (None, [(owner, claim)]) => {
+                            if owner.as_bytes() == character_id.as_bytes() {
+                                (LoopMoveReplay::Moved, None, Some(claim.clone()), false)
+                            } else {
+                                (LoopMoveReplay::Conflicting, None, None, false)
+                            }
+                        }
+                        (Some(row), []) => {
                             if !row.try_get::<bool, _>("named_house")?
                                 && uuid_text(row.try_get("character_id")?)? == *character_id.as_bytes()
                             {
                                 let corpse = row.try_get::<Option<String>, _>("corpse_item_instance_id")?;
-                                (LoopMoveReplay::Moved, corpse.as_deref().map(uuid_text).transpose()?,row.try_get("map_trigger")?)
+                                (LoopMoveReplay::Moved, corpse.as_deref().map(uuid_text).transpose()?, None, row.try_get("map_trigger")?)
                             } else {
-                                (LoopMoveReplay::Conflicting, None, false)
+                                (LoopMoveReplay::Conflicting, None, None, false)
                             }
                         }
+                        _ => (LoopMoveReplay::Conflicting, None, None, false),
                     };
                     super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(replay)

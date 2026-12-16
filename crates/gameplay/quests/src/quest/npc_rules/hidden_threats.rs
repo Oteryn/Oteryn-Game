@@ -2,6 +2,8 @@
 use super::NpcRuleDocument;
 pub(super) const PROGRAM: &str = "oteryn:quest-npc-program.hidden_threats";
 pub(super) const QUEST: &str = "oteryn:quest.tibia_tales";
+pub(super) const RESCUE_MISSION: &str =
+    "oteryn:quest-progress/quest/u11_50/hidden_threats/corym_rescue_mission";
 const REVISION: &str = "04b83b512114bfd888000d6e1433ed8ecaec7c5b";
 const PREFIX: &str = "canary:04b83b512114bfd888000d6e1433ed8ecaec7c5b:";
 const FILES: &[(&str, &str)] = &[

@@ -1108,12 +1108,13 @@ fn prepare_payment(
         now.get(),
     )
     .map_err(|_| SpellCastDisposition::Rejected)?;
-    let rune_player_target =
+    let rune_support_target =
         oteryn_gameplay_spell_rules::dispatch_plans::rune_use::ultimate_healing(spell)
             && legacy
                 .zip(operational.target.as_ref())
                 .is_some_and(|(use_with, target)| {
                     use_with.targets_player(runtime, target.creature)
+                        || use_with.targets_protected_actor(runtime, target.creature)
                 });
     let mut prepare_paid = |draw: &mut dyn FnMut(i64, i64) -> i64| {
         let mut paid = crate::spell::cast::prepare_ordinary_owner_cast_with_refusal(
@@ -1132,7 +1133,7 @@ fn prepare_payment(
                 .map(|_| (world as &dyn ChainWorld, chain_start)),
             draw,
             wheel,
-            rune_player_target,
+            rune_support_target,
         )
         .map_err(|refusal| {
             *refusal_detail = refusal.detail;

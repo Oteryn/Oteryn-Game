@@ -25,10 +25,14 @@ pub mod production;
 pub(crate) mod timed_objects;
 pub mod vintage;
 pub mod competition;
+pub(super) mod minigame;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
 mod seasonal;
+
+#[path = "world_event/scenario.rs"]
+pub(super) mod scenario;
 
 pub(super) fn prepare_catalogue()
 -> Result<oteryn_gameplay_world_change::rules::Catalogue, DurabilityError> {
@@ -229,6 +233,18 @@ impl DurabilityRoot {
         epoch: u64,
         definition: oteryn_gameplay_world_change::rules::Definition,
     ) -> Result<(), DurabilityError> {
+        // Cooperative transitions must be registered with the immutable
+        // scenario catalogue before the reset captures them.
+        if matches!(definition.schedule, oteryn_gameplay_world_change::rules::Schedule::Cooperative { .. }) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        // Seasonal rates are owned by the authored catalogue pinned by reset.
+        if matches!(
+            definition.schedule,
+            oteryn_gameplay_world_change::rules::Schedule::SeasonalReward { .. }
+        ) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
         definition
             .validate()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -257,6 +273,18 @@ impl DurabilityRoot {
         world: WorldId,
         epoch: u64,
     ) -> Result<oteryn_gameplay_world_change::daily::DailyWorldChanges, DurabilityError> {
+        self.world_change_projection(world, epoch).await.map(|(daily, _)| daily)
+    }
+
+    /// Channel boot consumes the same pinned catalogue and calendar as the daily map.
+    pub async fn world_change_projection(
+        &self,
+        world: WorldId,
+        epoch: u64,
+    ) -> Result<(
+        oteryn_gameplay_world_change::daily::DailyWorldChanges,
+        oteryn_gameplay_world_change::rules::SeasonalRewards,
+    ), DurabilityError> {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
@@ -264,6 +292,9 @@ impl DurabilityRoot {
                 .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut *tx).await?;
             let bound = occurrence::load(&mut tx, world, epoch).await?;
             if i16::from(bound.month) != month || i16::from(bound.day) != day { return Err(DurabilityError::InvalidStoredState); }
+            let rewards = bound.catalogue.seasonal_rewards(
+                world.as_bytes(), epoch, bound.month, bound.day, &bound.native,
+            );
             let mut changes = bound.native;
             let (phase, reward_until) = timed_objects::status(&mut tx, world, oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?;
             changes.lightbearer_active = phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
@@ -275,7 +306,7 @@ impl DurabilityRoot {
 changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
             changes.their_masters_voice = change_active(&mut tx, world, "their_masters_voice").await?;
             commit_semantic_transaction(tx, deadline).await?;
-            Ok(changes)
+            Ok((changes, rewards))
         })).await
     }
 
@@ -566,6 +597,13 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
                 }
                 if !state.announcement.is_empty() { state.announcement.push(' '); }
                 state.announcement.push_str(&message);
+                state.active = true;
+            }
+            if state.reset_epoch != 0
+                && let Some(day) = changes::load(&mut tx, world, state.reset_epoch).await?
+                && let Some(message) = oteryn_gameplay_world_change::breach::announcement(&day)
+            {
+                state.announcement = message.to_owned();
                 state.active = true;
             }
             let bytes = encode_world_event_state(&state).map_err(|_| DurabilityError::InvalidStoredState)?;

@@ -812,7 +812,7 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
-    fn use_quest_corpse(
+    fn use_cult_quest_corpse(
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
@@ -828,8 +828,9 @@ pub trait FreshAdmissionAuthority {
         _admitted: AdmittedSession,
         _command: UseCommand,
         _item: ItemKey,
-    ) -> impl Future<Output = Option<UseOutcome>> {
-        async { None }
+        _intent: oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+        async { Ok(None) }
     }
 
     /// ITEM-USE-1c: one `USE` of the main backpack direct entry `item` (food or a potion) under
@@ -872,6 +873,16 @@ pub trait FreshAdmissionAuthority {
         _session: GameSessionId,
     ) -> impl Future<Output = bool> {
         async { false }
+    }
+
+    /// Plain USE on a server-resolved spatial or map Item.
+    fn use_quest_corpse(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _target: ItemKey,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+        async { Ok(None) }
     }
 
     /// Explicit quest owner for a carried tool and a resolved map-item handle.

@@ -26,13 +26,13 @@ enum SwimmingAppearanceCase {
 fn fixm10_swimming_and_map_traps_postgres() -> TestResult {
     on_thread(|| {
         scenario(None, false)?;
-        scenario_in_world(None, false, false, None, false, false)
+        scenario_in_world(None, false, false, None, false, false, None)
     })
 }
 
 #[test]
 fn jaw_trap_step_queues_on_busy_movement_policy() -> TestResult {
-    on_thread(|| scenario_in_world(None, false, false, None, true, false))
+    on_thread(|| scenario_in_world(None, false, false, None, true, false, None))
 }
 
 #[test]
@@ -40,12 +40,12 @@ fn m10_swimming_spatial_wire_restores_original_outfit_postgres() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::EnterAndExit), false, false))
+    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::EnterAndExit), false, false, None))
 }
 
 #[test]
 fn ghost_mode_denies_swimming_entry() -> TestResult {
-    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::GhostEntry), false, false))
+    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::GhostEntry), false, false, None))
 }
 
 #[test]
@@ -84,6 +84,22 @@ fn underwater_drowning_postgres_refused_quest_step_restores_water_state() -> Tes
 #[test]
 fn underwater_drowning_postgres_portal_landings_enter_and_leave_water() -> TestResult {
     on_thread(|| scenario(None, true))
+}
+
+#[test]
+fn troll_sabotage_dive_requires_head_slot_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    on_thread(|| scenario_in_world(None, false, true, None, false, false, Some("dive-north")))
+}
+
+#[test]
+fn troll_sabotage_return_jump_requires_feet_slot_and_approach_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    on_thread(|| scenario_in_world(None, false, true, None, false, false, Some("jump-south")))
 }
 
 fn on_thread(scenario: fn() -> TestResult) -> TestResult {
@@ -359,7 +375,10 @@ async fn assert_swimming_wire(
             runtime.read_actor_position(actor).map_err(debug)?
         };
         let denied = crate::gameplay_transport::connection::regression_routed_step(
-            owner, admitted, actor, StepDirection::East,
+            owner,
+            admitted,
+            actor,
+            StepDirection::East,
         )
         .await?;
         assert_eq!(denied.disposition, StepDisposition::Blocked);
@@ -375,7 +394,10 @@ async fn assert_swimming_wire(
             owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?,
             origin
         );
-        let (entities, mut upserts) = wire.refresh(owner).await.ok_or("ghost step spatial delta")?;
+        let (entities, mut upserts) = wire
+            .refresh(owner)
+            .await
+            .ok_or("ghost step spatial delta")?;
         upserts.push(base.clone());
         assert_eq!(wire_outfit(actor, &entities, upserts)?.look, base.look);
         owner
@@ -463,7 +485,7 @@ async fn install(
 }
 
 fn scenario(callback: Option<(u16, u16, bool)>, portals: bool) -> TestResult {
-    scenario_in_world(callback, portals, true, None, false, false)
+    scenario_in_world(callback, portals, true, None, false, false, None)
 }
 
 #[test]
@@ -471,7 +493,7 @@ fn underwater_postgres_first_entry_rebuilds_drowning_on_the_saved_cell() -> Test
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_thread(|| scenario_in_world(None, false, true, None, false, true))
+    on_thread(|| scenario_in_world(None, false, true, None, false, true, None))
 }
 
 fn scenario_in_world(
@@ -480,6 +502,7 @@ fn scenario_in_world(
     optional: bool,
     appearance_case: Option<SwimmingAppearanceCase>,
     busy_jaw: bool,
+    step_callback: Option<&str>,
     saved_underwater: bool,
 ) -> TestResult {
     let started = std::time::Instant::now();
@@ -622,6 +645,14 @@ fn scenario_in_world(
             return h.cleanup().await;
         }
         let mover = (deps.admitted, actor, session);
+        if let Some(callback) = step_callback {
+            install(&owner, actor, session, false).await?;
+            troll_sabotage_steps::exercise(&mut owner, &h, mover, callback).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if let Some(case) = appearance_case {
             assert_swimming_wire(&mut owner, deps.admitted, case).await?;
             drop(owner);
@@ -652,6 +683,7 @@ fn scenario_in_world(
             // The production callback selector and movement proof operate on real bundle
             // ground. An unknown storage track refuses before any callback mutation.
             let fixture = Callback {
+                step_requirements: None,
                 track_initials: Default::default(),
                 required_completed_quests: Vec::new(),
                 admission: None,
@@ -1462,4 +1494,83 @@ fn m10_move_yellow_pillow_postgres_real_dispatch() -> TestResult {
         );
         result
     })
+}
+
+mod troll_sabotage_steps {
+    use super::*;
+    use crate::gameplay_transport::connection::AdmittedSession;
+    use oteryn_gameplay_quests::quest::world_callbacks::{self, Position, StepEquipmentSlot};
+    use oteryn_protocol_oteryn::world_spatial::StepDirection;
+
+    pub(super) async fn exercise(
+        owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+        h: &Harness,
+        mover: (AdmittedSession, ExactActorRef, GameSessionId),
+        suffix: &str,
+    ) -> TestResult {
+        let mut callback = world_callbacks::load()?
+            .into_iter()
+            .find(|callback| {
+                callback.key == format!("oteryn:quest-callback/troll-sabotage/{suffix}")
+            })
+            .ok_or("published Troll Sabotage callback")?;
+        let at = |x| Position { x, y: 0, floor: -7 };
+        callback.selector.native = None;
+        callback.selector.position = Some(at(2));
+        callback.teleport = Some(at(4));
+        callback.effects = Default::default();
+        let guard = callback
+            .step_requirements
+            .as_mut()
+            .ok_or("step requirements")?;
+        let directional = !guard.previous_positions.is_empty();
+        if directional {
+            guard.previous_positions = vec![at(1)];
+        }
+        let equipment = guard.equipped.as_ref().ok_or("equipped requirement")?;
+        let item = equipment
+            .items
+            .first()
+            .ok_or("accepted equipped item")?
+            .clone();
+        let (slot, wrong_slot) = match equipment.slot {
+            StepEquipmentSlot::Head => (1_i16, 4_i16),
+            StepEquipmentSlot::Feet => (4_i16, 1_i16),
+            _ => return Err("unexpected Troll Sabotage equipment slot".into()),
+        };
+        owner
+            .states
+            .quest_callbacks
+            .fixture
+            .set(vec![callback])
+            .map_err(|_| "callback fixture already installed")?;
+
+        step(owner, mover, StepDirection::East, 1).await?;
+        let mut tx = h.pool.begin().await?;
+        // Fixture custody only. STEP reads it through the live equipment fence.
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")
+            .bind(id(112).as_slice()).bind(id(42).as_slice()).bind(&item).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
+            .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(wrong_slot).bind(id(112).as_slice())
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        step(owner, mover, StepDirection::East, 1).await?;
+
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE game_character_equipment_slots SET slot=$1 WHERE item_instance_id=encode($2,'hex')::uuid")
+            .bind(slot).bind(id(112).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        step(owner, mover, StepDirection::East, 4).await?;
+        if directional {
+            step(owner, mover, StepDirection::West, 3).await?;
+            step(owner, mover, StepDirection::West, 3).await?;
+        }
+        Ok(())
+    }
 }

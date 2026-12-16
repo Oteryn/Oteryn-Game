@@ -14,6 +14,7 @@
 //! - **Containers (capability 14).** [`observe_container`] reads carried containers and proven
 //!   Ground container trees within one tile on the actor's floor, under the Channel lane.
 
+mod capture_pickup;
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
@@ -1302,7 +1303,7 @@ pub(super) async fn probe_loop_move_receipt(
     };
     let command = CommandRef::new(command.game_session_id, command_id);
     let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
-    let (replay, corpse, map_trigger) =
+    let (replay, corpse, capture_claim, map_trigger) =
         match read_loop_move_receipt(admission, &budget, fence, command).await {
             Ok(super::ReceiptOutcome::Committed(receipt)) => receipt,
             Ok(super::ReceiptOutcome::NotIssued) => return Ok(super::ReceiptOutcome::not_issued()),
@@ -1316,12 +1317,25 @@ pub(super) async fn probe_loop_move_receipt(
         };
     if replay == LoopMoveReplay::Moved {
         super::record_committed();
-    }
-    if replay == LoopMoveReplay::Moved {
         admission
             .states
             .command_ingress
             .record_write(command, super::session_ingress::WriteState::Committed);
+    }
+    if let Some(claim) = capture_claim {
+        if !capture_pickup::reconcile(admission, &claim).await {
+            return Ok(super::ReceiptOutcome::ReceiptReadFailed(
+                super::ReceiptReadFailure::Unavailable,
+            ));
+        }
+        return Ok(match replay {
+            LoopMoveReplay::Moved => super::ReceiptOutcome::Committed(
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+            ),
+            _ => super::ReceiptOutcome::Committed(
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+            ),
+        });
     }
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
@@ -1381,7 +1395,10 @@ async fn read_loop_move_receipt(
     budget: &super::AdmissionRetryBudget<'_>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
-) -> Result<super::ReceiptOutcome<(LoopMoveReplay, Option<[u8; 16]>, bool)>, super::HolderBusy> {
+) -> Result<
+    super::ReceiptOutcome<(LoopMoveReplay, Option<[u8; 16]>, Option<String>, bool)>,
+    super::HolderBusy,
+> {
     loop {
         match admission
             .root
@@ -1393,7 +1410,7 @@ async fn read_loop_move_receipt(
             .await
             .checkout_outcome()
         {
-            super::CheckoutOutcome::Acquired((LoopMoveReplay::Absent, _, _)) => {
+            super::CheckoutOutcome::Acquired((LoopMoveReplay::Absent, ..)) => {
                 return Ok(super::ReceiptOutcome::not_issued());
             }
             super::CheckoutOutcome::Acquired(receipt) => {
@@ -1729,6 +1746,20 @@ async fn move_loop_item_attempt(
         .await;
         return finish_drag_equipment(admission, actor, command, budget, equipped_slot, result)
             .await;
+    }
+    if let ItemKey::MapAdded(key) = request.item
+        && admission
+            .bundle_map()
+            .is_some_and(|map| map.facts.captured_movement_item(key).is_some())
+    {
+        let result = capture_pickup::pickup(admission, actor, command, request, &permit, key).await;
+        drop(permit);
+        if result == LoopMoveResult::Committed {
+            admission
+                .refresh_quest_session(command.game_session_id, false)
+                .await;
+        }
+        return result;
     }
     if matches!(request.item, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)) {
         let result =
@@ -2356,6 +2387,19 @@ async fn move_loop_item_attempt(
         map.facts
             .emit_movement_effect(TilePos { x, y, floor }, effect);
     }
+    if let Ok(Ok(receipt)) = &committed
+        && !receipt.replayed
+        && let Some((item, subtype)) = &receipt.ground_fluid
+        && let LoopTarget::Ground(to) = request.target
+        && let Some(map) = admission.bundle_map()
+        && let (Ok(x), Ok(y), Ok(floor)) = (
+            u16::try_from(to.x),
+            u16::try_from(to.y),
+            i8::try_from(to.floor),
+        )
+    {
+        admission.publish_quest_ground_add(map, TilePos { x, y, floor }, Some(item), *subtype);
+    }
     // Publish the tile-order event while the same Channel lane still excludes
     // observers. Even pickup + re-drop between two view polls must append the item.
     let ground_position = match (request.target, &committed) {
@@ -2423,18 +2467,17 @@ async fn move_loop_item_attempt(
     // keep the original command outstanding so replay reads the committed receipt.
     let publication = if replayed_ground {
         match read_loop_move_receipt(admission, budget, fence, command_ref).await {
-            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, Some(item), _))) => {
+            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, Some(item), ..))) => {
                 retry_corpse_custody_publication(admission, budget, fence, item).await
             }
-            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, None, _))) => Ok(Some(())),
+            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, None, ..))) => Ok(Some(())),
             Ok(
                 super::ReceiptOutcome::NotIssued
                 | super::ReceiptOutcome::ReceiptReadFailed(_)
                 | super::ReceiptOutcome::IssuedUnknown(_)
                 | super::ReceiptOutcome::Committed((
                     LoopMoveReplay::Absent | LoopMoveReplay::Conflicting,
-                    _,
-                    _,
+                    ..,
                 )),
             ) => Ok(None),
             Err(busy) => Err(busy),
@@ -2784,7 +2827,7 @@ pub(super) fn source_drop_cell(
     checked_source_drop_cell(base, from, to)
 }
 
-fn checked_source_drop_cell(
+pub(super) fn checked_source_drop_cell(
     base: &WorldBase,
     from: (i32, i32, i16),
     to: WorldTilePosition,

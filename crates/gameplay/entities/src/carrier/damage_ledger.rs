@@ -720,12 +720,29 @@ impl ChannelActorCarrier {
                 enqueue_us,
             );
         }
-        if self
-            .encounter_hooks
-            .as_ref()
-            .is_some_and(|hooks| hooks.blocks_staged_damage(ExactActorRef(actor_ref), now_ms))
-        {
-            return Err(CarrierError::PositionContextMismatch);
+        if let Some(hooks) = self.encounter_hooks.take() {
+            let actor = ExactActorRef(actor_ref);
+            let result = if hooks.supports_local_damage(actor) {
+                hooks.damage(
+                    self,
+                    continuity,
+                    actor_ref,
+                    command,
+                    attacker,
+                    fail_before_write,
+                    None,
+                    max_sub_ordinal,
+                    now_ms,
+                )
+            } else {
+                hooks
+                    .blocks_staged_damage(actor, now_ms)
+                    .then_some(Err(CarrierError::PositionContextMismatch))
+            };
+            self.encounter_hooks = Some(hooks);
+            if let Some(result) = result {
+                return result;
+            }
         }
         let (index, staged, result) = self.prepare_creature_damage_inner_bounded_source(
             continuity,
@@ -903,6 +920,7 @@ impl ChannelActorCarrier {
             health,
             committed,
             damage_contributors,
+            spell_combat,
             ..
         } = &self.slots[index]
         else {
@@ -937,6 +955,13 @@ impl ChannelActorCarrier {
         }
         if *health == 0 {
             return Err(CarrierError::CreatureNotActionable);
+        }
+        if spell_combat
+            .encounter_vulnerability_ms
+            .as_ref()
+            .is_some_and(|interval| !now_ms.is_some_and(|now| interval.contains(&now)))
+        {
+            return Err(CarrierError::PlanConflict);
         }
         if let Some(attacker) = attacker {
             if deferred {
@@ -1037,6 +1062,19 @@ impl ChannelActorCarrier {
         };
         let original_health = *health;
         let mut damage_phase_health = original_health;
+        if !health_change_resolved
+            && self.has_linked_waves(index)
+            && let Some(source) = source
+        {
+            let heal = self.linked_wave_preheal(continuity, actor_ref, source, binding, ordinal)?;
+            if heal > 0
+                && let Slot::CreatureOccupied { spell_combat, .. } = &self.slots[index]
+            {
+                damage_phase_health = original_health
+                    .saturating_add(heal)
+                    .min(spell_combat.maximum_health);
+            }
+        }
         let mut actual_damage = effective_damage;
         let mut prepared_w01_conditions = None;
         // Source prepareDeath can cancel the complete hit while healing or
@@ -1160,6 +1198,23 @@ impl ChannelActorCarrier {
             damage_phase_health = restored;
             actual_damage = 0;
             source_damage_canceled = true;
+        }
+        let mut encounter_rebirth = None;
+        if let Slot::CreatureOccupied { spell_combat, .. } = &self.slots[index]
+            && let Some(mut guard) = spell_combat.encounter_rebirth.clone()
+            && let Some(health) = guard.intercept(
+                self,
+                continuity,
+                damage_phase_health,
+                spell_combat.maximum_health,
+                actual_damage,
+                now_ms.unwrap_or_default(),
+            )?
+        {
+            damage_phase_health = health;
+            source_damage_canceled = true;
+            actual_damage = 0;
+            encounter_rebirth = Some(guard);
         }
         let next = damage_phase_health
             .checked_sub(actual_damage)
@@ -1286,6 +1341,9 @@ impl ChannelActorCarrier {
             spell_combat.moonsnow = stage;
         }
 
+        if encounter_rebirth.is_some() {
+            spell_combat.encounter_rebirth = encounter_rebirth;
+        }
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;
         }

@@ -504,6 +504,48 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/dark-trails-doubleday-probe-report",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.doubleday",
+      "keywords": [
+        "probe"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/oramond_task_probing",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Very good, these readings do tell me a lot - the coloured glooth may be instable but it has some... 'interesting' effects on its surroundings. Oh - no worries, you will be perfectly safe. I will also take back my detector now, thanks. ..",
+        "Feel free to help me deploy more probes whenever you like."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/doubleday.lua:115-122:sha256:c0dff3c79ef282bbffb5594f4bab8aea5a2bb86a89f27774404d6969fabddf6c"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/dark-trails-elliott-sewers-permission",
       "quest": "oteryn:quest.dark_trails_quest",
       "npc": "oteryn:npc.elliott",
@@ -1714,7 +1756,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
       ],
       "fee": {
         "gold": 500000000,
@@ -1750,7 +1792,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
       ],
       "requires_outfits": [
         "oteryn:outfit.golden"
@@ -1785,7 +1827,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
       ],
       "fee": {
         "gold": 250000000,
@@ -1824,7 +1866,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
       ],
       "requires_addons": [
         {
@@ -1859,7 +1901,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
       ],
       "completes": true,
       "requires_addons": [
@@ -1898,7 +1940,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
       ],
       "fee": {
         "gold": 250000000,
@@ -1938,7 +1980,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
       ],
       "completes": true,
       "requires_addons": [

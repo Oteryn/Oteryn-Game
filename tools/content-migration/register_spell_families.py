@@ -455,9 +455,11 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
     # Crystal king_tibianus.lua:78,89 consumes the flask through dialogue.
     # Crystal items.xml:73442-73444,73700-73707 backs the canary feather
     # and the 26-slot Lilypad Backpack from the Marapur wedding.
+    # Last Creep's 12057 also agrees with Crystal 201189f8 XML and appearance:
+    # a movable, pickupable, nonstackable reward box with source weight 100.
     # Crystal 201189f8 items.xml:29876-29879 agrees with the retained XML
     # and client identity for bunches of winterberries.
-    ids = {10009, 12252, 29991, 30009, 39571, 39754}
+    ids = {10009, 12057, 12252, 29991, 30009, 39571, 39754}
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
     client = (root / CLIENT).read_bytes()
     if (
@@ -1193,6 +1195,16 @@ def _outputs(
         spell_import.canonical_bytes,
     )
     admit_quest_reward_profiles(root, generated)
+    import isle_of_evil_item_profiles
+
+    isle_of_evil_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import quest_finish_newhaven_items
 
     quest_finish_newhaven_items.apply_native(
@@ -2086,6 +2098,9 @@ def _outputs(
         spell_import.canonical_bytes,
     )
     generated[creature_path] = spell_import.canonical_bytes(creatures)
+    isle_of_evil_item_profiles.bind_creatures(
+        generated, creature_path, NATIVE_MANIFEST, spell_import.canonical_bytes,
+    )
 
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     items = json.loads(generated[item_path])
@@ -2375,6 +2390,9 @@ def _outputs(
         generated[creature_path]
     ).hexdigest()
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(native_manifest)
+    import spider_nest_profile
+
+    spider_nest_profile.admit(root, generated)
     project_spell_catalog(root, generated)
 
     if finalise_items is not None:

@@ -670,11 +670,12 @@ pub(super) async fn move_map_item(
     }
 }
 pub(in crate::gameplay_transport) struct PreparedMapItemMint {
-    historical_fixture: bool,
     placement_key: u64,
     pos: TilePos,
     ordinal: u8,
     nested: Option<crate::map::facts::CapturedMapItem>,
+    // A fixed reward fixture can only finish the transfer of an exact pre-upgrade mint.
+    pub(in crate::gameplay_transport) historical_fixture: bool,
     pub(in crate::gameplay_transport) mint: MapItemMintRequest,
 }
 
@@ -717,8 +718,7 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         return Err(stale);
     };
     let nested = map.facts.captured_map_item(placement_key);
-    let mut historical_fixture = false;
-    let (reference, quantity, key_number) = if let Some(node) = &nested {
+    let (reference, quantity, key_number, historical_fixture) = if let Some(node) = &nested {
         let attrs = &node.attrs;
         if map.facts.house_id(pos).is_some()
             || !node.facts.pickupable
@@ -736,7 +736,7 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         let MapDefinition::Item(reference) = node.facts.definition else {
             return Err(stale);
         };
-        (reference, node.facts.count, attrs.action)
+        (reference, node.facts.count, attrs.action, false)
     } else {
         let Some(id) = tile
             .ids()
@@ -761,16 +761,11 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
             return Err(stale);
         };
         if let Some(number) = map.facts.loose_source_key(placement_key) {
-            (reference, 1, Some(number))
+            (reference, 1, Some(number), false)
         } else {
             let entry = map.facts.pickup_entry(pos, ordinal, id).or_else(|reason| {
-                if door_origin.is_none()
-                    && let Some(entry) = map.facts.historical_reward_fixture_entry(pos, ordinal, id)
-                {
-                    historical_fixture = true;
-                    Ok(entry)
-                } else if matches!(destination, LoopDestination::Ground(_)) {
-                    map.facts.empty_amphora_push_entry(
+                if matches!(destination, LoopDestination::Ground(_)) {
+                    map.facts.flat_ground_push_entry(
                         pos,
                         ordinal,
                         id,
@@ -781,10 +776,19 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
                     Err(reason)
                 }
             });
-            let Ok(entry) = entry else {
-                return Err(stale);
-            };
-            (reference, entry.quantity, None)
+            match entry {
+                Ok(entry) => (reference, entry.quantity, None, false),
+                Err(_) => {
+                    if door_origin.is_some() {
+                        return Err(stale);
+                    }
+                    let Some(entry) = map.facts.historical_reward_fixture_entry(pos, ordinal, id)
+                    else {
+                        return Err(stale);
+                    };
+                    (reference, entry.quantity, None, true)
+                }
+            }
         }
     };
     let Some(definition) = crate::gameplay_transport::item_look::typed_definition(index, reference)

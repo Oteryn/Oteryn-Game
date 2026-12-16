@@ -9,10 +9,12 @@ use crate::map::{
     overlay::TilePos,
     view::{MapFacts, placement_key},
 };
+use oteryn_gameplay_world_change::owner::encounters::{Encounter, Passage, passage_at};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gate {
     FuryEntry,
+    EncounterEntry(&'static Encounter, u64),
     To(u16, u16, i16),
     Rotating {
         destination: (u16, u16, i8),
@@ -90,6 +92,14 @@ fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
     };
     let tile = map.overlay.base().tile(pos.x, pos.y, pos.floor)?;
     let active = map.overlay.base().active_layers();
+    if let Some(epoch) = map.overlay.base().layer_epoch()
+        && let Some(passage) = passage_at(active, (pos.x, pos.y, i8::try_from(at.floor).ok()?))
+    {
+        return Some(match passage {
+            Passage::Entry(encounter) => Gate::EncounterEntry(encounter, epoch),
+            Passage::Exit((x, y, z)) => Gate::To(x, y, i16::from(z)),
+        });
+    }
     let fury = selected_exit(active, "fury_gates/", &FURY_EXITS);
     let fury_exit = selected_exit(map.overlay.base().exit_layers(), "fury_gates/", &FURY_EXITS);
     let nightmare = selected_exit(active, "nightmare_isle/", &NIGHTMARE_EXITS);
@@ -240,6 +250,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             false
         };
+        let encounter_fence = if let Gate::EncounterEntry(encounter, epoch) = selected
+            && epoch == self.reset_epoch
+            && let Ok(Some(fence)) = self.current_quest_fence(session).await
+            && self
+                .root
+                .admit_world_encounter_entry(
+                    self.character,
+                    self.holder,
+                    fence.item_fence(),
+                    epoch,
+                    encounter,
+                )
+                .await
+                .is_ok_and(|admitted| admitted)
+        {
+            Some(fence)
+        } else {
+            None
+        };
         let policy = match self.special_movement_policy(permit, actor, session).await {
             Ok(policy) => policy,
             Err(busy) => {
@@ -283,6 +312,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 floor: i16::from(z),
             },
             Gate::Rotating { .. } => origin.position(),
+            Gate::EncounterEntry(encounter, _) => {
+                if encounter_fence.is_some_and(|fence| {
+                    runtime.binding().runtime_scope() == fence.runtime_scope
+                        && runtime.binding().scope_generation() == fence.scope_ownership_generation
+                        && runtime
+                            .bound_attacker_lease(actor, session)
+                            .is_ok_and(|lease| {
+                                lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                                    && lease.generation() == fence.character_lease_generation
+                            })
+                }) {
+                    let (x, y, floor) = encounter.entry.1;
+                    MovementLocalPosition {
+                        x: i32::from(x),
+                        y: i32::from(y),
+                        floor: i16::from(floor),
+                    }
+                } else {
+                    origin.position()
+                }
+            }
             Gate::FuryEntry => {
                 let admitted = states.get(&runtime, actor, session).is_some_and(|state| {
                     fury_admitted(

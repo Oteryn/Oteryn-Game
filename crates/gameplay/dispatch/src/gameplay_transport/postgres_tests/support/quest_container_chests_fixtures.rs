@@ -1200,6 +1200,7 @@ fn scenario_case(
             };
             for (index, (item, quantity)) in burdens.into_iter().enumerate() {
                 let request = RewardClaimMintRequest {
+                    cooldown_hours: None,
                     backpack_outputs: false,
                     additional_items: Vec::new(),
                     command: CommandRef::new(

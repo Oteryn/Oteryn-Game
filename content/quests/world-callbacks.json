@@ -2616,6 +2616,306 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/demon-helmet-lever",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "use",
+      "selector": {
+        "unique": 30007,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 33330,
+            "y": 31574,
+            "floor": -15
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 33316,
+                "y": 31574,
+                "floor": -15
+              },
+              "create": 1949,
+              "passable": true,
+              "destination": {
+                "x": 33328,
+                "y": 31592,
+                "floor": -14
+              }
+            },
+            {
+              "position": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "remove": 1842
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 33316,
+                "y": 31574,
+                "floor": -15
+              },
+              "remove": 1949
+            },
+            {
+              "position": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "create": 1842,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "players_to": {
+                "x": 33315,
+                "y": 31575,
+                "floor": -15
+              },
+              "creatures_to": {
+                "x": 33315,
+                "y": 31575,
+                "floor": -15
+              },
+              "all": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/action-lever.lua:3",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/action-lever.lua:3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/demon-helmet-walls-close",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 33190,
+          "y": 31629,
+          "floor": -13
+        },
+        "position_aliases": [
+          {
+            "x": 33191,
+            "y": 31629,
+            "floor": -13
+          }
+        ],
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            },
+            {
+              "from": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            },
+            {
+              "from": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/movement-walls.lua:44",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/movement-walls.lua:44"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/demon-helmet-walls-open",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33190,
+          "y": 31629,
+          "floor": -13
+        },
+        "position_aliases": [
+          {
+            "x": 33191,
+            "y": 31629,
+            "floor": -13
+          }
+        ],
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "player_pads": [
+            {
+              "x": 33190,
+              "y": 31629,
+              "floor": -13
+            },
+            {
+              "x": 33191,
+              "y": 31629,
+              "floor": -13
+            }
+          ],
+          "open": [
+            {
+              "position": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            },
+            {
+              "position": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            },
+            {
+              "position": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/movement-walls.lua:15",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/movement-walls.lua:15"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/demon-oak-reward-grave",
       "quest": "oteryn:quest.demon_oak",
       "trigger": "use",
@@ -2623,7 +2923,16 @@
         "position": null,
         "unique": 1001,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32710,
+            "y": 32398,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 1979
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2646,7 +2955,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua:2-11",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/demon_oak.lua:4"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/demon_oak.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3784-3788"
       ]
     },
     {
@@ -2657,7 +2967,16 @@
         "position": null,
         "unique": 9001,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32713,
+            "y": 32339,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2675,7 +2994,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2686,7 +3006,16 @@
         "position": null,
         "unique": 9002,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32706,
+            "y": 32342,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2704,7 +3033,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2715,7 +3045,16 @@
         "position": null,
         "unique": 9003,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32702,
+            "y": 32350,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2733,7 +3072,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2744,7 +3084,16 @@
         "position": null,
         "unique": 9004,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32716,
+            "y": 32360,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2762,7 +3111,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2773,7 +3123,16 @@
         "position": null,
         "unique": 9005,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32729,
+            "y": 32344,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2791,7 +3150,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -6212,6 +6572,50 @@
         "count": 1,
         "contents": []
       }
+    },
+    {
+      "key": "oteryn:quest-callback/explorer-society-calassa-dive",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "trigger": "step_in",
+      "selector": {
+        "action": 2070,
+        "appearance": 470
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31914,
+        "y": 32713,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "character_requirements": {
+        "equipped_head_any_of": [
+          5460,
+          11585,
+          13995
+        ]
+      },
+      "return_on_failure": true,
+      "failure_message": "You must wear an underwater exploration helmet in order to dive.",
+      "success_message": "You enter the realm of Calassa.",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 31914,
+            "y": 32713,
+            "floor": -12
+          },
+          "effect": 54
+        },
+        "teleport_effect": 12,
+        "failure_teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/movements_calassa.lua:3-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:350-357"
+      ]
     },
     {
       "key": "oteryn:quest-callback/explorer-society-charge-25018-1",
@@ -11091,6 +11495,198 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/lions-rock/fountain",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33073,
+            "y": 32300,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1852
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/questline",
+          "minimum": 10,
+          "maximum": 11,
+          "set": 11
+        }
+      ],
+      "offerings": [],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/fountain_last_use",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86401
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "source_appearance": 6389,
+        "transform": 1852,
+        "magic": {
+          "position": {
+            "x": 33073,
+            "y": 32300,
+            "floor": -9
+          },
+          "effect": 50
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3010",
+          "count": 1,
+          "contents": []
+        },
+        "mount_filtered_rewards": {
+          "mount": "oteryn:content.mount.noble_lion",
+          "alternatives": [
+            {
+              "item": "oteryn:item.tibia.i281"
+            },
+            {
+              "item": "oteryn:item.tibia.i9058"
+            },
+            {
+              "item": "oteryn:item.tibia.i3038"
+            },
+            {
+              "item": "oteryn:item.tibia.i3039"
+            },
+            {
+              "item": "oteryn:item.tibia.i21439",
+              "exclude_if_owned": true
+            },
+            {
+              "item": "oteryn:item.tibia.i3037"
+            }
+          ]
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/lion_s_den_explorer"
+      ],
+      "failure_message": "At the moment there is neither a treasure nor anything else in the fountain. Perhaps you might return later.",
+      "success_message": "Something sparkles in the fountain's water. You draw out a treasure.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/lions_rock/actions_lions_rock.lua:113-145"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/lions-rock/ritual",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33073,
+            "y": 32300,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1852
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/questline",
+          "minimum": 9,
+          "maximum": 11,
+          "set": 10,
+          "at_least": true
+        }
+      ],
+      "offerings": [
+        {
+          "position": {
+            "x": 33067,
+            "y": 32297,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i3030",
+          "count": 1
+        },
+        {
+          "position": {
+            "x": 33079,
+            "y": 32297,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i9057",
+          "count": 1
+        },
+        {
+          "position": {
+            "x": 33067,
+            "y": 32303,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i3029",
+          "count": 1
+        },
+        {
+          "position": {
+            "x": 33079,
+            "y": 32303,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i3033",
+          "count": 1
+        }
+      ],
+      "effects": {
+        "source_appearance": 1852,
+        "transform": 6389
+      },
+      "failure_message": "Offer a small ruby, topaz, sapphire and amethyst on the four ritual tiles. The fountain is available once per day.",
+      "success_message": "The four gems flare and a fountain appears.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=417414",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/lions_rock/actions_lions_rock.lua:113-145"
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/fountain_last_use",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86401
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/liquid-black-coordinates-notes",
       "quest": "oteryn:quest.liquid_black_quest",
       "trigger": "use",
@@ -11597,6 +12193,10 @@
         "item_source_id": 50273,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -11651,6 +12251,10 @@
         "item_source_id": null,
         "learn_spell": "candidate:spell/focus_harmony",
         "final_shrine": true
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -11699,6 +12303,10 @@
         "item_source_id": 50267,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -11753,6 +12361,10 @@
         "item_source_id": 50274,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -11807,6 +12419,10 @@
         "item_source_id": null,
         "learn_spell": "candidate:spell/forceful_uppercut",
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -11861,6 +12477,10 @@
         "item_source_id": 50269,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -11915,6 +12535,10 @@
         "item_source_id": 50272,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -11969,6 +12593,10 @@
         "item_source_id": null,
         "learn_spell": "candidate:spell/mystic_repulse",
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -12023,6 +12651,10 @@
         "item_source_id": 50268,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -12077,6 +12709,10 @@
         "item_source_id": 50271,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -14627,6 +15263,31 @@
       "success_message": "You stumble over some old bones. Something is carved into the stone wall here: 'Tarun, my brother, you were right. She's evil.'"
     },
     {
+      "key": "oteryn:quest-callback/the-way-of-the-monk-shrine-reset",
+      "quest": "oteryn:quest.the_way_of_the_monk_quest",
+      "trigger": "remove_item",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": 50244
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "transform": 50242
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_way_of_the_monk/monk_shrine_reset.lua:3-15"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/threatened-dreams-kroazur-entry",
       "quest": "oteryn:quest.threatened_dreams_quest",
       "trigger": "step_in",
@@ -14765,7 +15426,8 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:3-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:76-78",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33591,32321,10"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33591,32321,10",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:993-999"
       ],
       "effects": {
         "teleport_effect": 11

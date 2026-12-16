@@ -352,6 +352,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "light_period_projection",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "reason"
+      ],
+      "codes": [],
+      "note": "World light-period projection retry after a failed projection."
+    },
+    {
       "event": "listener_bound",
       "level": "info",
       "span": false,

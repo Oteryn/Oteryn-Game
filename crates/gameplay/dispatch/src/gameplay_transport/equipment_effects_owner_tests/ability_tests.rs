@@ -444,7 +444,7 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     // both pinned appearance banks; no original key is removed or relabeled.
     ("SEASON-W18-HOUSE", 1959),
     // Merged main1ae39c7fb adds53 distinct QENGINE reward identities from
-    // QENGINE2 captures 383 source-qualified Items (qengine_reward_item_profiles.IDS).
+    // QENGINE2 captures 392 source-qualified Items (qengine_reward_item_profiles.IDS).
     // Exact nonzero and unknown source speeds are checked below.
     ("QENGINE-REWARDS", 53),
     // W05d:48 canonical seasonal profiles;35 further keys are new after the
@@ -466,9 +466,10 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
 
 // q115 quest Items that ITEMCAP admitted with unknown speed and the q115 item-profile
 // providers now qualify. Crystal 201189f8 items.xml declares no speed for any of them.
-const Q115_ZERO_SPEED_IDS: [u32; 17] = [
-    4049, 4050, 6018, 9114, 9115, 9696, 9697, 9698, 9699, 12252, 12557, 20053, 20054, 20169, 20170,
-    21192, 21208,
+// 397, 9201, 9234, 9308, 9390 and 12057 are the Isle of Evil quest Items.
+const Q115_ZERO_SPEED_IDS: [u32; 23] = [
+    397, 4049, 4050, 6018, 9114, 9115, 9201, 9234, 9308, 9390, 9696, 9697, 9698, 9699, 12057,
+    12252, 12557, 20053, 20054, 20169, 20170, 21192, 21208,
 ];
 
 fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
@@ -496,7 +497,16 @@ fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
         | "oteryn:item.tibia.i20047"
         | "oteryn:item.tibia.i20094"
         | "oteryn:item.tibia.i20189"
-        | "oteryn:item.tibia.i20190" => None,
+        | "oteryn:item.tibia.i20190"
+        // Crystal 201189f8 items.xml key fragments 27263-27269 are not equipment and
+        // carry no speed.
+        | "oteryn:item.tibia.i27263"
+        | "oteryn:item.tibia.i27264"
+        | "oteryn:item.tibia.i27265"
+        | "oteryn:item.tibia.i27266"
+        | "oteryn:item.tibia.i27267"
+        | "oteryn:item.tibia.i27268"
+        | "oteryn:item.tibia.i27269" => None,
         "oteryn:item.tibia.i16110" | "oteryn:item.tibia.i16112" => Some(15),
         "oteryn:item.tibia.i19357" => Some(10),
         _ => Some(0),
@@ -543,7 +553,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         assert!(added_keys.contains(format!("oteryn:item.tibia.i{id}").as_str()));
     }
     // QENGINE2 identities: generated begin
-    assert_eq!(added_keys.len(), 383);
+    assert_eq!(added_keys.len(), 392);
     assert_eq!(
         added_keys,
         std::collections::BTreeSet::from([
@@ -740,6 +750,13 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i25980",
             "oteryn:item.tibia.i25981",
             "oteryn:item.tibia.i25982",
+            "oteryn:item.tibia.i27263",
+            "oteryn:item.tibia.i27264",
+            "oteryn:item.tibia.i27265",
+            "oteryn:item.tibia.i27266",
+            "oteryn:item.tibia.i27267",
+            "oteryn:item.tibia.i27268",
+            "oteryn:item.tibia.i27269",
             "oteryn:item.tibia.i27307",
             "oteryn:item.tibia.i27308",
             "oteryn:item.tibia.i27565",
@@ -819,6 +836,8 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i36544",
             "oteryn:item.tibia.i36545",
             "oteryn:item.tibia.i3661",
+            "oteryn:item.tibia.i36810",
+            "oteryn:item.tibia.i36813",
             "oteryn:item.tibia.i37002",
             "oteryn:item.tibia.i37003",
             "oteryn:item.tibia.i37058",
@@ -1106,7 +1125,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         .sum::<usize>();
     assert_eq!(later_main_profiles, 2603);
     const QENGINE2_BASE_PROFILES: usize = 53;
-    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 330);
+    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 339);
     let baseline = ORIGINAL_PROFILES
         + PROFILE_ADDITIONS.iter().map(|(_, n)| n).sum::<usize>()
         + QENGINE2_BASE_PROFILES
@@ -1172,7 +1191,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         // W18 rotation adds 27 source rows with a qualified zero speed bonus.
         ("house-decoration-profiles.json", 2153),
         ("seasonal-item-profiles.json", 55),
-        ("qengine-reward-item-profiles.json", 383),
+        ("qengine-reward-item-profiles.json", 392),
     ] {
         let source: serde_json::Value = serde_json::from_slice(&std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))

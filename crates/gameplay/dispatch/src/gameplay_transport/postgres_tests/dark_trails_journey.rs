@@ -205,8 +205,9 @@ fn scenario() -> TestResult {
             ],
         )
         .await?;
-        // Oramond's own questline, the Doubleday probing task and both kills are
+        // Oramond's own questline, the placed glooth probe and both kills are
         // separate systems: their donor results are seeded, not built here.
+        // Doubleday's probe report itself is driven below.
         seed(
             &h,
             &[
@@ -214,7 +215,7 @@ fn scenario() -> TestResult {
                 (ORAMOND, oramond("the_ancient_sewers/mission"), 22),
                 (ORAMOND, oramond("voting_points"), 51),
                 (ORAMOND, oramond("the_powder_of_the_stars/mission"), 1),
-                (quest::QUEST, dark("oramond_task_probing"), 1),
+                (ORAMOND, oramond("probing/mission"), 2),
                 (quest::QUEST, dark("mission11"), 1),
                 (quest::QUEST, dark("mission18"), 1),
             ],
@@ -237,6 +238,7 @@ fn scenario() -> TestResult {
             barnabas,
             ghost,
             terrence,
+            doubleday,
         ] = install(
             &owner,
             &admitted,
@@ -253,6 +255,7 @@ fn scenario() -> TestResult {
                 "oteryn:npc.barnabas_dee",
                 "oteryn:npc.quandons_ghost",
                 "oteryn:npc.terrence",
+                "oteryn:npc.doubleday",
             ],
         )
         .await?;
@@ -314,7 +317,8 @@ fn scenario() -> TestResult {
             "the reset sewer task cannot buy the permission twice"
         );
 
-        // Mission 5 is the aid 25001 step-in, which no admitted placement carries.
+        // Mission 5 is the aid 25001 ritual step-in. This harness world does not
+        // carry that placement; `dark_trails_world_bindings` proves the real one.
         seed(&h, &[(quest::QUEST, dark("mission05"), 1)]).await?;
         say(o, a, &mut command, jacob, &["abandoned sewers", "report"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission06")).await?, 1);
@@ -335,7 +339,11 @@ fn scenario() -> TestResult {
         say(o, a, &mut command, barazbaz, &["abandoned sewers"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission09")).await?, 1);
 
-        // Mission 10: the necrometer.
+        // Mission 10: Doubleday's probe report marks the probing task, then the
+        // necrometer.
+        say(o, a, &mut command, doubleday, &["hi", "probe"]).await?;
+        assert_eq!(progress(o, a, au, &dark("oramond_task_probing")).await?, 1);
+        assert_eq!(progress(o, a, au, &oramond("probing/mission")).await?, 3);
         say(o, a, &mut command, jondrin, &["hi", "necrometer", "yes"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission10")).await?, 1);
         assert_eq!(carried(&h, 21124).await?, 1);
@@ -352,7 +360,8 @@ fn scenario() -> TestResult {
         say(o, a, &mut command, roswitha, &["hi", "harsin"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission14")).await?, 1);
 
-        // Mission 14 step 2 is the uid 20001 corpse, which no admitted placement carries.
+        // Mission 14 step 2 is the uid 20001 corpse. This harness world does not
+        // carry that placement; `dark_trails_world_bindings` proves the real one.
         seed(&h, &[(quest::QUEST, dark("mission14"), 2)]).await?;
         say(o, a, &mut command, sholley, &["quandon"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission15")).await?, 1);
@@ -365,6 +374,18 @@ fn scenario() -> TestResult {
             -1
         );
         assert_eq!(carried(&h, 21089).await?, 0);
+        // Leaving before the seance loses the talk topic; the paid state resumes
+        // it without taking the pollen a second time.
+        say(o, a, &mut command, sholley, &["hi"]).await?;
+        let resumed = say(o, a, &mut command, barnabas, &["hi", "seance"]).await?;
+        assert_eq!(
+            resumed,
+            ["Ah! Well done! Now we shall proceed with the seance, yes?"]
+        );
+        assert_eq!(
+            receipts(&h, "oteryn:quest-reward/dark-trails-barnabas-pollen").await?,
+            1
+        );
         let seance = say(o, a, &mut command, barnabas, &["yes", "yes", "yes", "yes"]).await?;
         assert_eq!(seance, reply(&callbacks, "barnabas-seance")?);
         assert_eq!(progress(o, a, au, &dark("mission15")).await?, 3);

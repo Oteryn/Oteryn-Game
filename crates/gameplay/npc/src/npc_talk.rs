@@ -101,6 +101,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/l13-outfits.json"),
     include_str!("../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../content/quests/npc-callbacks/l6-stories.json"),
+    include_str!("../../../../content/quests/npc-callbacks/last-creep.json"),
     include_str!("../../../../content/quests/npc-callbacks/m09-rookie.json"),
     include_str!("../../../../content/quests/npc-callbacks/m13-goblin-capture.json"),
     include_str!("../../../../content/quests/npc-callbacks/m16-targuna-marker.json"),
@@ -123,6 +124,7 @@ const REWARD_GREETINGS: &[&str] = &[
     include_str!("../../../../content/dialogues/quests/shared-reward-greetings.json"),
     include_str!("../../../../content/dialogues/quests/classic-mission-greetings.json"),
     include_str!("../../../../content/dialogues/quests/l6-story-greetings.json"),
+    include_str!("../../../../content/dialogues/quests/last-creep-greetings.json"),
     include_str!("../../../../content/dialogues/quests/m09-rookie-greetings.json"),
     include_str!("../../../../content/dialogues/quests/nomads-land-greetings.json"),
     include_str!("../../../../content/dialogues/quests/questpc5-targuna-map-greetings.json"),
@@ -678,9 +680,10 @@ impl NpcTalkBook {
                 REWARD_GREETINGS.join("\0"),
                 crate::content::npc_catalogue::healing::DATA,
                 format_args!(
-                    "{}\0{}",
+                    "{}\0{}\0{}",
                     crate::content::npc_catalogue::travel::revision_material(),
                     crate::content::npc_catalogue::travel::CRYSTAL_HELPERS,
+                    crate::content::npc_catalogue::travel::NIMMERSATT_PASSAGE,
                 ),
                 YASIR_SOURCE,
                 YASIR_GREET,
@@ -1156,7 +1159,7 @@ impl NpcTalkBook {
                     (!lines.is_empty()).then(|| lines.join(" ")),
                     Vec::new(),
                 )
-            } else if !travel_routes.is_empty() {
+            } else if !travel_routes.is_empty() && reference.key != "oteryn:npc.rascalio" {
                 let mut greeting = format!("Greetings, I am {}.", npc.name);
                 let mut farewell = "Farewell.".to_owned();
                 if matches!(
@@ -1386,7 +1389,8 @@ impl NpcTalkBook {
                         && !matches!(reference.key.as_str(), YASIR | OROCKLE)
                         && (npc.dialogue.is_some() || regional.is_some())
                         && (premium_services.is_empty() || rotem_valos)
-                        && travel_routes.is_empty(),
+                        // Rascalio keeps his literal topics beside the event passage.
+                        && (travel_routes.is_empty() || reference.key == "oteryn:npc.rascalio"),
                     travel_declines,
                     travel_routes,
                     premium_services,

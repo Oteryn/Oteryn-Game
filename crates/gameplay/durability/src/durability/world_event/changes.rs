@@ -19,6 +19,8 @@ pub mod counters;
 pub(crate) mod timed_hatch;
 pub mod seasonal;
 pub mod variants;
+pub mod escort;
+pub mod encounters;
 
 /// Preview a legacy UTC-calendar roll. Committed resets use the Berlin server-save day.
 pub fn roll(
@@ -70,8 +72,11 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
     let mut probabilities = [None; 3];
     let mut grimvale = false;
     let mut stampede = None;
+    let mut noodles = None;
     let mut fire_earth = None;
     let mut nomads = None;
+    let mut river = None;
+    let mut down_the_drain = None;
     for entry in entries
         .iter()
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
@@ -88,6 +93,33 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
                 continue;
             }
             Some("twisted_waters") => continue,
+            Some(key) if contribution_bindings().iter().any(|(binding, _)| binding == key) => {
+                continue;
+            }
+            Some(oteryn_gameplay_world_change::escort::NOODLES_CHANGE)
+                if noodles.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                noodles = Some(entry["trigger"]["chance_permille"].as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .ok_or(DurabilityError::InvalidStoredState)? as u16);
+                continue;
+            }
+            Some("river_runs_deep") if river.is_none() && entry["trigger"]["kind"] == "at_reset" => {
+                river = Some(entry["trigger"]["chance_permille"]
+                    .as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .and_then(|chance| u16::try_from(chance).ok())
+                    .ok_or(DurabilityError::InvalidStoredState)?);
+                continue;
+            }
+            Some("down_the_drain")
+                if down_the_drain.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                down_the_drain = Some(entry["trigger"]["chance_permille"].as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .ok_or(DurabilityError::InvalidStoredState)? as u16);
+                continue;
+            }
             Some(key) if contribution_bindings().iter().any(|(binding, _)| binding == key) => {
                 continue;
             }
@@ -133,6 +165,9 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
                 continue;
             }
             Some(key) if contribution_rule(key).is_some() => continue,
+            Some(key) if entry["binding"]["kind"] == "daily_encounter"
+                && oteryn_gameplay_world_change::owner::encounters::definitions()
+                    .iter().any(|encounter| encounter.key == key) => continue,
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,
             Some("oriental_trader") => {
@@ -179,11 +214,14 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         voice_percent,
         trader_percent,
         stampede_permille: stampede.ok_or(DurabilityError::InvalidStoredState)?,
+        noodles_permille: noodles.unwrap_or(0),
         // Held content never enters a production daily draw.
         fire_earth_permille: fire_earth.unwrap_or(0),
         fury_gate_permille: fury_gate_activation_permille()
             .ok_or(DurabilityError::InvalidStoredState)?,
         nomads_permille: nomads.unwrap_or(0),
+        river_permille: river.ok_or(DurabilityError::InvalidStoredState)?,
+        down_the_drain_permille: down_the_drain.ok_or(DurabilityError::InvalidStoredState)?,
     })
 }
 
@@ -269,6 +307,7 @@ if new_reset {selected.recipes=oteryn_gameplay_world_change::recipes::Selected::
         let medicine = tally(tx, world, previous, rule.resource).await?;
         selected.swamp_fever = Some(rule.phase(medicine));
     }
+    selected.dog_lady = escort::settles(tx, world, epoch).await?;
     counters::at_reset(
         tx,
         world,

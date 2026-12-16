@@ -10,9 +10,9 @@ import argparse
 import ast
 import hashlib
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPOSITORY_ROOT / "tools/content-migration"))
@@ -90,6 +90,26 @@ def native_callback_closure(key, profiles):
     return closure["required_callbacks"], True
 
 
+PALE_WORM_LEVER = "data-global/scripts/actions/bosses_levers/the_pale_worm.lua"
+PALE_WORM_WITNESSES = {
+    PALE_WORM_LEVER: "d26c37627eaf922735cbe96dea69b5c9aa5a3e49e7cd752071ead44d88ffdd65",
+    "data-global/monster/quests/feaster_of_souls/the_pale_worm.lua":
+        "4ff8b78b833cd5423dbb55b6345a5782b99a4dd91aeb1eb61d80aa5124ac038b",
+    "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua":
+        "3e4946ec861f3476c843976b296f51068923891454a75f63708c6f9b53c550a1",
+}
+
+
+def pale_worm_callback_closure(root, path, key, profiles):
+    """Select the Poltergeist encounter and its outfit callback on the pinned lever."""
+    return (path.relative_to(root).as_posix() == PALE_WORM_LEVER
+            and key == "oteryn:creature.the_pale_worm"
+            and key in profiles and all(
+                (root / name).is_file() and sha((root / name).read_bytes()) == digest
+                for name, digest in PALE_WORM_WITNESSES.items()
+            ))
+
+
 # Exact selected Crystal source bodies. Canary's dangling iksupanBossesDeath
 # attachment is not a selected Crystal callback and grants no extra consumer.
 GALTHEN_CLOSURES = {
@@ -147,7 +167,7 @@ def capture_primal_hooks(root):
         actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
         if actual != expected:
             return [], False
-        clean = re.sub(r"--\[\[.*?\]\]", "", raw.decode(), flags=re.S)
+        clean = re.sub(r"--\[\[.*?\]\]", "", raw.decode(), flags=re.DOTALL)
         sources.append(re.sub(r"--[^\n]*", "", clean))
     monsters = [text for text in sources if table(text, r"\bmonster\.events") is not None]
     if len(monsters) != 1:
@@ -197,7 +217,7 @@ def capture(root, path, profiles, defaults, *, configuration=None):
     raw = path.read_bytes()
     text = raw.decode()
     # Comments carry examples and cannot define gameplay candidates.
-    clean = re.sub(r"--\[\[.*?\]\]", "", text, flags=re.S)
+    clean = re.sub(r"--\[\[.*?\]\]", "", text, flags=re.DOTALL)
     clean = re.sub(r"--[^\n]*", "", clean)
     if not re.search(r"\bBossLever\s*\(", clean):
         return None
@@ -223,6 +243,10 @@ def capture(root, path, profiles, defaults, *, configuration=None):
     if "zone:addArea" in (clean if configuration is None else config): blockers.append("additional_zone_closure")
     if configuration is None and len(re.findall(r"\bBossLever\s*\(",clean)) != 1: blockers.append("multiple_lever_constructors")
     hooks, callbacks_known = native_callback_closure(key, profiles)
+    if pale_worm_callback_closure(root, path, key, profiles):
+        # FeasterOfSoulsBossDeath is the sibling quest's storage callback.
+        # This projection selects the Poltergeist reward and lever lifecycle.
+        hooks, callbacks_known = ["BossLeverOnDeath", "paleWormDeath"], True
     galthen = galthen_callback_closure(root, path, key, profiles)
     if galthen is not None:
         hooks, callbacks_known = ["BossLeverOnDeath"], True
@@ -311,14 +335,16 @@ def main():
                         help="replace only the pinned Lord Retro candidate")
     parser.add_argument("--update-herald",action="store_true",
                         help="replace only the pinned Herald lever capture")
+    parser.add_argument("--update-pale-worm",action="store_true",
+                        help="regenerate the exact pinned Poltergeist encounter candidate")
     args=parser.parse_args()
     config=(args.source_root/"config.lua.dist").read_text()
-    defaults={key:number(re.search(r"^"+name+r"\s*=\s*([^\n-]+)",config,re.M).group(1))
+    defaults={key:number(re.search(r"^"+name+r"\s*=\s*([^\n-]+)",config,re.MULTILINE).group(1))
         for key,name in [("cooldown","bossDefaultTimeToFightAgain"),("timeout","bossDefaultTimeToDefeat")]}
     profiles={r["profile"]["target"]["key"]:r for r in json.loads(args.native_profiles.read_bytes())["records"]}
     records=[]
     paths=sorted(args.source_root.rglob("*.lua"))
-    if args.update_endgame or args.update_galthen or args.update_lord_retro or args.update_herald:
+    if args.update_endgame or args.update_galthen or args.update_lord_retro or args.update_herald or args.update_pale_worm:
         existing=json.loads(args.output.read_bytes())
         if (existing["schema"] != "OTERYN_CRYSTAL_BOSS_LEVER_CANDIDATES/v1"
                 or existing["source_repository"] != "zimbadev/crystalserver"
@@ -336,6 +362,11 @@ def main():
             if not herald_callback_facts(args.source_root)[1]:
                 raise ValueError("HERALD_CALLBACK_SOURCE_MISMATCH")
             selected.add(HERALD_LEVER)
+        if args.update_pale_worm:
+            selected.add(PALE_WORM_LEVER)
+            if not pale_worm_callback_closure(args.source_root, args.source_root / PALE_WORM_LEVER,
+                                              "oteryn:creature.the_pale_worm", profiles):
+                raise ValueError("PALE_WORM_SOURCE_MISMATCH")
         paths=[args.source_root/name for name in sorted(selected)]
         for path in paths:
             if not any(row["path"] == path.relative_to(args.source_root).as_posix()

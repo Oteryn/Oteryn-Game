@@ -43,6 +43,7 @@ pub(crate) fn callbacks() -> Vec<Callback> {
         (DRAGON_FLOOR, Position {x:32588, y:31642, floor:-5},
             vec![storage(rules::PHASE,1,2,false),storage(POISON,1,1,true)]),
     ].into_iter().map(|(key, position, storage)| Callback {
+        step_requirements: None,
         admission: None,
         track_initials: Default::default(),
         state_ops: Vec::new(),

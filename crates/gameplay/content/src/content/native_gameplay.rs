@@ -3423,6 +3423,12 @@ mod tests {
                     "{key}"
                 );
             }
+            // The Isle of Evil quest binds its plain quest body in place of the source
+            // corpse (isle_of_evil_item_profiles.py CORPSES).
+            let body = crate::content::creature_reward::ISLE_PLAIN_CORPSES
+                .iter()
+                .find(|(owner, _)| *owner == key)
+                .map_or(item.as_str(), |(_, body)| *body);
             match native.reward_table().row(&key) {
                 Ok(row) => {
                     assert_eq!(
@@ -3430,7 +3436,7 @@ mod tests {
                             .as_ref()
                             .ok_or("physical corpse")?
                             .production_key,
-                        item
+                        body
                     );
                 }
                 // A coupled loot table independently refuses unavailable yields
@@ -3848,13 +3854,15 @@ mod tests {
             .filter_map(|(key, outcome)| (outcome == "admitted").then_some(key))
             .collect();
         assert_eq!(admitted.len(), 1_196);
-        // The Radiant loot custody source qualifies nine additional portable Items outside ITEMCAP,
-        // the q115 Thornfire owner publishes its two pond tools (i12722, i12819),
+        // The Radiant loot custody source qualifies nine additional portable Items outside ITEMCAP.
+        // The q115 quest ports qualify three more: i11590, i36810 and i36813.
+        // The q115 Thornfire owner publishes its two pond tools (i12722, i12819),
         // What a Foolish Quest admits three more (i118, i119 and i130), and the
         // integration 6 quest rewards, draws and world contributions qualify ten more.
         // Two quest ports add one native profile each: the Sea of Light collector body i9695
         // (quest_corpse_profiles.py COLLECTOR_BODY) and the Roshamuul bone-pile reward i20055
-        // (roshamuul_journey.py, Crystal actions_bone.lua:9-31).
+        // (roshamuul_journey.py, Crystal actions_bone.lua:9-31). The Isle of Evil quest
+        // qualifies seven more: i9389 and the six boss bodies i9402-i9407 (isle_of_evil_item_profiles.py).
         // Verified ordinary-creature loot corpses and carried inventory grants add 35 spell-native
         // profiles, 29 of them portable Items.
         // The Herald field custody port adds two boss-movement profiles (i6383 and i25051,
@@ -3870,7 +3878,7 @@ mod tests {
         // i54396-i54399, i54412-i54415 and i54678-i54681 in spell-native-profiles.json.
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 2 + 7 + 1 + 23
+            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 2 + 7 + 1 + 23 + 3 + 7
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
@@ -8132,11 +8140,12 @@ pub struct CallbackNativePolicyFixture {
 }
 #[cfg(any(test, feature = "test-support"))]
 impl CallbackNativePolicyFixture {
-    pub fn source_digest(&self) -> [u8; 32] {
-        self.policies.source_digest()
-    }
     pub fn policies(&self) -> &CompiledCreaturePolicies {
         &self.policies
+    }
+
+    pub fn source_digest(&self) -> [u8; 32] {
+        self.policies.source_digest()
     }
     pub fn catalog_digest(&self) -> [u8; 32] {
         self.catalog_digest

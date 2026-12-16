@@ -680,6 +680,9 @@ impl ChannelSpellStates {
             Some(index) => index,
             None => {
                 let mut state = PlayerSpellState::new(facts, harmony, serene_forced_micros)?;
+                state.set_seasonal_regeneration_multiplier(
+                    runtime.seasonal_regeneration_multiplier(),
+                );
                 state.make_playable(now).ok()?;
                 self.actors.try_reserve(1).ok()?;
                 self.actors.push((actor, game_session_id, state));
@@ -1464,6 +1467,27 @@ impl ChannelSpellStates {
         }
         self.owner_wake.notify_one();
         true
+    }
+
+    pub(super) fn apply_npc_dialogue_damage(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        session: GameSessionId,
+        amount: u32,
+    ) -> Option<CreatureHit> {
+        self.apply_player_damage_stage(
+            runtime,
+            target,
+            session,
+            crate::player_lethal::PlayerHitKind::Physical,
+            oteryn_protocol_oteryn::analyser::AnalyserDamageSource::None,
+            None,
+            |state| {
+                let available = state.vitals().health.saturating_sub(1);
+                state.after_creature_damage(amount.min(available))
+            },
+        )
     }
 
     pub(in crate::gameplay_transport) fn apply_creature_damage_native(

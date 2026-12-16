@@ -1,16 +1,20 @@
 //! EVENTS-WORLD-1 selection sources and basic reset-boundary announcement rules.
 pub mod bindings;
+pub mod breach;
 pub mod content;
 pub mod contribution;
 pub mod counter;
 pub mod daily;
 pub mod decision;
+pub mod escort;
+pub mod fishing;
 pub mod owner;
 pub mod phase;
 pub mod recipes;
 pub mod rotating_passage;
 pub mod rounds;
 pub mod rules;
+pub mod scenario;
 pub mod scheduled;
 pub mod seasonal;
 pub mod timed_objects;

@@ -50,18 +50,18 @@ mod source_containers;
 pub use source_containers::CapturedMapItem;
 
 mod creature_visuals;
-mod empty_amphora;
 mod feroxa_map_phases;
+mod flat_ground_push;
 pub use creature_visuals::{CreatureMeleeDamage, CreatureVisualCue, CreatureVisualKind};
 mod quest_callbacks;
 mod world_change_phases;
 pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};
 use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
-    ArenaPillarProjection, ElementalArrivalReservation, PreparedSceneClose, PreparedTimedPlacement,
-    PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestPortalStep,
-    QuestSceneMutation, QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
-    TemporaryQuestPortal,
+    ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
+    PreparedTimedPlacement, PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove,
+    QuestPortalStep, QuestSceneMutation, QuestTimedPassage, RafzaneElevator,
+    SourceBossLeverProjection, TemporaryQuestPortal,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;
@@ -465,11 +465,15 @@ impl BundleFacts {
         // 7175/7177: stunned bear and pushed mammoth (Crystal action_horn.lua).
         // 3682, 12187, 12189: Bushwhacking entrance, laid net and captured merchant.
         // 4851, 4996: Ape City spent statue and jar (Crystal actions_mission9_snake_destroyer.lua).
+        // 6389: the Lions Rock ritual fountain need not be placed in the loaded bundle.
+        // 5658, 5687: the two Griffinclaw states can be absent from a selected region palette.
         // 6473, 6474: the timed Rottin wall repairs.
         // 167: open Koshei coffin (Crystal 201189f8 action_switch.lua:32).
         // 4851 and 4996: Banuta monument and broken amphora after Snake Destroyer strikes.
         // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
         // 7845: the lava created by Crystal Brotherhood lever 3047.
+        // 10840: Forgotten Knowledge portal after both Replica death counters fill.
+        // 7872: the temporary Thieves Guild Cathedral wall note.
         // 9043: the seasonal Lightbringer's Basin.
         // 7872: the temporary Thieves Guild Cathedral wall note.
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
@@ -478,18 +482,23 @@ impl BundleFacts {
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
         // 25783: Raven Herb Bush, created at night and removed on sunrise.
         // 25797: the free fairy appears until the source's thirty-second reset.
+        let light_period_items =
+            oteryn_gameplay_quests::quest::world_callbacks::light_period::shared_items()
+                .map_err(|error| LoadError::Bundle(oteryn_world_bundle::Error::Format(error)))?;
+        // 50244: the lit mainland Monk shrine (Crystal actions_mainland_shrines.lua).
         let mut movement_solidities = BTreeMap::new();
         let mut movement_definitions: BTreeMap<_, _> = [
             167, 188, 216, 430, 435, 1025, 1772, 1841, 1949, 2118, 2119, 2120, 3145, 3146, 3514,
-            3682, 4851, 4996, 5022, 5858, 6473, 6474, 6966, 7175, 7177, 7181, 7252, 7845, 7872,
-            8524, 9043, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186, 10187,
-            12187, 12189, 12369, 12506, 12511, 12935, 13842, 13843, 13976, 14018, 14020, 14053,
-            14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680, 17939,
-            19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074, 25051, 25783, 25797, 26077,
-            26087, 26100, 49362,
+            3682, 4851, 4996, 5022, 5658, 5687, 5858, 6389, 6473, 6474, 6966, 7175, 7177, 7181,
+            7252, 7845, 7872, 8524, 9043, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938,
+            9939, 10186, 10187, 10840, 12187, 12189, 12369, 12506, 12511, 12935, 13842, 13843,
+            13976, 14018, 14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255,
+            15800, 17678, 17680, 17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074,
+            25051, 25783, 25797, 26077, 26087, 26100, 49362, 50244,
         ]
         .into_iter()
         .chain(6594..=6608)
+        .chain(light_period_items.iter().map(|item| item.appearance))
         .chain([234, 2066, 2374, 2904, 2979, 2998, 3485])
         .filter_map(|id| {
             let definition = item(&format!("oteryn:item.tibia.i{id}"))?;
@@ -1273,10 +1282,14 @@ impl BundleFacts {
         self.placements.get(found)?.1.attrs.depot
     }
 
-    /// Current source action id of a named base placement, including a canonical
-    /// callback transform. The original value comes from the admitted bundle.
+    /// Current action id of authored scenery, including callback changes and
+    /// relocations. The original value comes from the admitted bundle.
     pub fn action_at(&self, key: u64) -> Option<u16> {
         let state = self.callbacks.lock().ok()?;
+        self.scenery_action(&state, key)
+    }
+
+    fn scenery_action(&self, state: &CallbackStates, key: u64) -> Option<u16> {
         if let Some(action) = state.actions.get(&key) {
             return *action;
         }
@@ -1690,7 +1703,7 @@ impl MapFacts for BundleFacts {
         depths: &[u8],
         definition: NonZeroU32,
     ) -> bool {
-        self.empty_amphora_pushable(pos, ordinal, id, depths, definition)
+        self.flat_ground_pushable(pos, ordinal, id, depths, definition)
     }
 
     fn base_ground_speed(&self, pos: TilePos, tile: TileView<'_>) -> u16 {
@@ -1793,7 +1806,7 @@ impl MapFacts for PinnedFacts<'_> {
         definition: NonZeroU32,
     ) -> bool {
         self.facts
-            .empty_amphora_pushable(pos, ordinal, id, depths, definition)
+            .flat_ground_pushable(pos, ordinal, id, depths, definition)
     }
 
     fn base_ground_speed(&self, pos: TilePos, tile: TileView<'_>) -> u16 {

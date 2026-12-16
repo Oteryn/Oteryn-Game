@@ -1293,6 +1293,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(encounter) = &callback.effects.encounter else {
             return UseDisposition::Rejected;
         };
+        let solo_timer = encounter.timing.filter(|timing| timing.eject_to.is_some());
         let deployment = callback.effects.encounter_deployment.as_ref();
         let in_place = matches!(deployment, Some(EncounterDeployment::InPlace { .. }));
         if staged_source_boss.is_some()
@@ -1307,7 +1308,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !callback.requires_world_admission {
                 return UseDisposition::Rejected;
             }
-            if encounter.timing.is_some() {
+            if encounter.timing.is_some() && solo_timer.is_none() {
                 // A timed personal trial schedules only after its durable receipt.
                 // Preflight checks the same guards without reserving a timer.
                 let ready = oteryn_gameplay_quests::quest::world_callbacks::personal_trial::admitted(
@@ -1346,7 +1347,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Occupied;
         }
         drop(visits);
-        if encounter.timing.is_some() {
+        if encounter.timing.is_some() && solo_timer.is_none() {
             return self.schedule_timed_quest_encounter(
                 runtime,
                 states,
@@ -1392,12 +1393,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut room_return = if let Some(delay) = encounter.return_after_ms {
-            let Some(exit) = encounter
-                .return_position
-                .map(local)
-                .or_else(|| STEP_ORIGIN.try_with(|position| *position).ok().flatten())
-            else {
+        // A source visit timeout names its own exit; the generic return uses the STEP origin.
+        let mut room_return = if let Some((delay, exit)) = encounter
+            .visit_timeout
+            .map(|timeout| {
+                (
+                    timeout.seconds.saturating_mul(1000),
+                    Some(local(timeout.exit)),
+                )
+            })
+            .or_else(|| {
+                encounter.return_after_ms.map(|delay| {
+                    (
+                        delay,
+                        encounter
+                            .return_position
+                            .map(local)
+                            .or_else(|| STEP_ORIGIN.try_with(|position| *position).ok().flatten()),
+                    )
+                })
+            }) {
+            let Some(exit) = exit else {
                 return UseDisposition::Rejected;
             };
             if room_contains(encounter, exit) {
@@ -1453,6 +1469,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             visits
                 .live
                 .retain_mut(|visit| visit.retain_after_departure(runtime, states));
+        }
+        if solo_timer.is_some()
+            && self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+                .is_none_or(|native| native.install_companion_policies(runtime).is_err())
+        {
+            return UseDisposition::Rejected;
         }
         let Ok(mut census) = runtime.positioned_melee_census() else {
             return UseDisposition::Rejected;
@@ -1667,6 +1691,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return UseDisposition::Rejected;
             }
+            if encounter.phase
+                == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::KingZelos)
+                && !self.zelos_eligible(member_session)
+            {
+                return UseDisposition::Rejected;
+            }
             let blocked =
                 super::super::pvp_live::pz_blocked(states, who, member_session, self.owner_now());
             // Court Warlock requires a clear centre before the party relocates.
@@ -1862,21 +1892,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let mut monsters = Vec::new();
+        let source_forces_spawn = matches!(
+            &encounter.phase,
+            Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::Rebirth(_))
+        );
         for (index, monster) in encounter.monsters.iter().enumerate() {
             let at = local(monster.position);
-            if self.movement_cells.index().lookup(
-                self.movement_cells.scope(),
-                LogicalCell {
-                    x: at.x,
-                    y: at.y,
-                    z: i32::from(at.floor),
-                },
-            ) != Ok(CollisionClass::Walkable)
-                || map.facts.quest_callback_blocked(
-                    map.overlay.base(),
-                    tile(monster.position),
-                    false,
-                )
+            let spawn_cell = tile(monster.position);
+            let admissible = if source_forces_spawn {
+                map.overlay
+                    .base()
+                    .tile(spawn_cell.x, spawn_cell.y, spawn_cell.floor)
+                    .is_some()
+                    && !map.facts.house_tile(spawn_cell)
+            } else {
+                self.movement_cells.index().lookup(
+                    self.movement_cells.scope(),
+                    LogicalCell {
+                        x: at.x,
+                        y: at.y,
+                        z: i32::from(at.floor),
+                    },
+                ) == Ok(CollisionClass::Walkable)
+                    && !map
+                        .facts
+                        .quest_callback_blocked(map.overlay.base(), spawn_cell, false)
+            };
+            if !admissible
                 || census
                     .iter()
                     .any(|(who, pos, _)| pos.position() == at && Some(*who) != native_koshei)
@@ -1916,6 +1958,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 monsters.push((creature, policy.maximum_health, at));
             }
         }
+        let mut solo_deadline = if let Some(timing) = solo_timer {
+            let Some(exit) = timing.eject_to else {
+                return UseDisposition::Rejected;
+            };
+            let exit = local(exit);
+            if self.movement_cells.index().lookup(
+                self.movement_cells.scope(),
+                LogicalCell {
+                    x: exit.x,
+                    y: exit.y,
+                    z: i32::from(exit.floor),
+                },
+            ) != Ok(CollisionClass::Walkable)
+            {
+                return UseDisposition::NotPossible;
+            }
+            let Some(due) = self
+                .owner_now()
+                .get()
+                .checked_add(u64::from(timing.reset_after_ms) * 1_000)
+            else {
+                return UseDisposition::Exhausted;
+            };
+            let Some(revision) = expected_revision.checked_add(1) else {
+                return UseDisposition::Exhausted;
+            };
+            let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if pending
+                .iter()
+                .any(|active| active.holds_source_key(key) || active.overlaps_solo_room(encounter))
+            {
+                return UseDisposition::Occupied;
+            }
+            if pending.len() >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
+                || pending.try_reserve_one().is_err()
+            {
+                return UseDisposition::Exhausted;
+            }
+            Some((pending, due, revision))
+        } else {
+            None
+        };
         if preflight {
             let result = if encounter.phase.is_some() || native_koshei.is_some() {
                 runtime.preflight_quest_encounter_with_phase(proofs, &monsters)
@@ -2006,7 +2092,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if native_koshei.is_some() && prepared.is_none() {
             return UseDisposition::Rejected;
         }
-        let credits = if encounter.phase.is_some() {
+        let credits = if encounter.phase
+            == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::KingZelos)
+        {
+            // Grave Danger uses its own native damage-contributor quest objectives.
+            Some(Vec::new())
+        } else if encounter.phase.is_some() {
             let Ok(credits) =
                 super::super::grizzly_kills::capture_encounter_admission(self, runtime, &party)
             else {
@@ -2347,6 +2438,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         drop(visits);
+        if let Some((pending, due, revision)) = &mut solo_deadline {
+            pending.enqueue(
+                *due,
+                super::timed_encounter::TimedEncounter::solo_room(
+                    runtime,
+                    map,
+                    callback,
+                    key,
+                    *revision,
+                    (actor, session),
+                    *due,
+                    actors.clone(),
+                ),
+            );
+            states.owner_wake.notify_one();
+        }
+        drop(solo_deadline);
         // The ordinary spawn owner retains the ambient defender through both
         // personal quest cleanup and retirement of the player's room visit.
         if native_koshei.is_none()
@@ -2360,6 +2468,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.project_encounter_movements(runtime, states, map, players, snapshots);
         UseDisposition::Committed
+    }
+
+    pub(super) fn zelos_eligible(&self, session: GameSessionId) -> bool {
+        use oteryn_gameplay_quests::quest::{death_objectives, grave_danger};
+        let Some(catalogue) = self.quest_catalogue.as_deref() else {
+            return false;
+        };
+        let Some(objective) = death_objectives::load()
+            .ok()
+            .and_then(|rows| rows.iter().find(|row| row.key == grave_danger::ZELOS_DEATH))
+        else {
+            return false;
+        };
+        self.states.quest_sessions.lock().is_ok_and(|sessions| {
+            sessions
+                .get(&session)
+                .and_then(|entry| entry.copy.as_ref())
+                .and_then(|copy| copy.read_tracks(catalogue))
+                .is_some_and(|tracks| objective.active(&tracks))
+        })
     }
 
     pub(super) fn expire_regional_visits(

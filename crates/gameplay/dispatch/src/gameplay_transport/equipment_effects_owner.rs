@@ -97,7 +97,9 @@ fn timed_values(effects: EquipmentEffects, offence: EquippedOffence) -> TimedEqu
 }
 
 /// Durable slot codes are neither wire discriminants nor death draw indexes.
-fn canonical_slot(slot: u8) -> Option<(EquipmentSlot, ReferenceEquipmentSlot)> {
+pub(in crate::gameplay_transport) fn canonical_slot(
+    slot: u8,
+) -> Option<(EquipmentSlot, ReferenceEquipmentSlot)> {
     Some(match slot {
         1 => (EquipmentSlot::Head, ReferenceEquipmentSlot::Head),
         7 => (EquipmentSlot::Necklace, ReferenceEquipmentSlot::Amulet),
@@ -1189,6 +1191,14 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             );
             state.install_timed_equipment(timed.map(|(projection, _)| projection));
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
+            drop(states);
+            let attack = self.states.attack.lock().await;
+            attack
+                .kills()
+                .1
+                .lock()
+                .ok()?
+                .install_equipment(runtime, actor, session, equipment);
         }
         Some(())
     }

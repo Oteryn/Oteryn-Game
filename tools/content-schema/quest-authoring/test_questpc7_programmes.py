@@ -222,7 +222,12 @@ class QuestPc7QuestRewards(unittest.TestCase):
             )["callbacks"]
             if r["quest"] == programme.QUEST
         ]
-        self.assertEqual(len(rows), 22)
+        ritual_routes = [r for r in rows if "-zelos-tunnel-" in r["key"] or "-zelos-corner-" in r["key"]]
+        self.assertEqual(len(ritual_routes), 2 * len(programme.ZELOS_TUNNELS) + 4)
+        self.assertEqual(len(rows), 23 + len(ritual_routes))
+        lever = next(r for r in rows if r["key"].endswith("-zelos-lever"))
+        self.assertEqual(lever["effects"]["encounter"]["phase"], "king_zelos")
+        self.assertEqual(lever["selector"]["position"], programme.pos(programme.ZELOS_LEVER))
         self.assertTrue(all(len(r["storage"]) <= 8 for r in rows))
         pair = next(r for r in rows if r["key"].endswith("knight-passage-4"))
         required = {
@@ -1132,7 +1137,16 @@ class ForgottenProgramme(unittest.TestCase):
         import questpc7_forgotten_programme as f
 
         worlds, objectives, rewards = f.build(q.ROOT, q.donor_inputs(), q.PIN)
-        self.assertEqual(len(worlds), 11)
+        self.assertEqual(len(worlds), 15)
+        gate, = f.shared_deaths()
+        callbacks = {row["key"]: row for row in worlds}
+        self.assertTrue(all(callbacks[key]["lever"] for key in gate["mechanisms"]))
+        self.assertEqual(callbacks[gate["entry"]]["selector"]["position"], gate["portal"])
+        encounter = callbacks[f.PREFIX + "lloyd-lever"]["effects"]["encounter"]
+        phase = encounter["phase"]["rebirth"]
+        self.assertEqual(phase["boss"], encounter["monsters"][0]["creature"])
+        self.assertIsNone(callbacks[gate["entry"]]["requirements"])
+        self.assertEqual(len(phase["dormant_forms"]), len(encounter["monsters"]) - 1)
         self.assertEqual(
             [r["creature"] for r in objectives],
             [
@@ -1178,6 +1192,7 @@ class ForgottenProgramme(unittest.TestCase):
                 r["requirements"]
                 == {"min_level": 0, "premium": True, "completed_quests": []}
                 for r in worlds + rewards
+                if r["key"] != gate["entry"]
             )
         )
 
@@ -1483,7 +1498,9 @@ class FeasterRouteOwnership(unittest.TestCase):
             (q.ROOT / "content/quests/questpc7-world-callbacks.json").read_bytes()
         )["callbacks"]
         unrelated = [row for row in original if row["quest"] != feaster.QUEST]
-        self.assertEqual(len(unrelated), 171)
+        # merge base 107, q115 train 1 +64, q115 train 3 +55 (non-Feaster
+        # rows of questpc7-world-callbacks.json, counted at each head).
+        self.assertEqual(len(unrelated), 226)
         worlds, _, _ = feaster.build(q.ROOT)
         worlds = unrelated + worlds
         unchanged = copy.deepcopy(worlds)
@@ -1505,7 +1522,8 @@ class FeasterRouteOwnership(unittest.TestCase):
             "callbacks"
         ]
         phase = json.loads(result[self.PHASE_OUTPUT])["callbacks"]
-        self.assertEqual((len(main), len(phase)), (182, 2))
+        # The 226 unrelated rows plus the 11 Feaster world callbacks.
+        self.assertEqual((len(main), len(phase)), (237, 2))
         self.assertEqual(
             main, [row for row in unchanged if row["key"] not in self.KEYS]
         )
@@ -1514,7 +1532,8 @@ class FeasterRouteOwnership(unittest.TestCase):
         phase_keys = {row["key"] for row in phase}
         self.assertEqual(phase_keys, self.KEYS)
         self.assertTrue(main_keys.isdisjoint(phase_keys))
-        self.assertEqual(len(main_keys | phase_keys), 184)
+        # The 237 main rows plus the 2 phase rows, all keys distinct.
+        self.assertEqual(len(main_keys | phase_keys), 239)
         self.assertEqual(worlds, unchanged)
         self.assertEqual(
             result["content/world/placements/index.json"], b"fixture index"

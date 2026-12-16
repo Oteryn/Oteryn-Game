@@ -598,6 +598,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             before_key: definition.production_key,
             after_key,
             intent,
+            rotate,
             house_cell: [
                 i32::from(house_cell.x),
                 i32::from(house_cell.y),

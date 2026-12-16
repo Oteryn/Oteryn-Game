@@ -59,13 +59,164 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
         .iter()
         .filter(|o| o.quest == QUEST)
     {
-        let p = o.guardian.as_ref().ok_or("guardian")?.position;
-        cells.entry((p.x, p.y, p.floor)).or_insert(100);
+        let guardian = o.guardian.as_ref().ok_or("guardian")?;
+        let wave_positions = guardian.linked_waves.iter().flat_map(|waves| {
+            waves.companions.iter().chain(std::iter::once(&waves.gate)).map(|spawn| spawn.position)
+        });
+        for p in guardian.positions().chain(wave_positions) {
+            cells.entry((p.x, p.y, p.floor)).or_insert(100);
+        }
     }
     Ok(cells
         .into_iter()
         .map(|((x, y, floor), appearance)| (Position { x, y, floor }, appearance))
         .collect())
+}
+
+async fn exercise_waves(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    boss: crate::foundation::ExactActorRef,
+    objective: &oteryn_gameplay_quests::quest::death_objectives::DeathObjective,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef, OwnerDamageCommand};
+    let plan = objective
+        .guardian
+        .as_ref()
+        .and_then(|guardian| guardian.linked_waves.as_ref())
+        .ok_or("authored linked waves")?;
+    let mut runtime = owner.runtime.lock().await;
+    let player = admitted.runtime_actor.ok_or("player")?;
+    let session = admitted.game_session_id;
+    let now = owner.owner_now().get();
+    let maximum = runtime
+        .companion_policy(&objective.creature)
+        .map_err(debug)?
+        .maximum_health;
+    let attack = |runtime: &mut crate::foundation::ChannelRuntimeV1,
+                  target,
+                  key: &str,
+                  damage,
+                  command|
+     -> TestResult<_> {
+        runtime
+            .borrow_exact_actor_commit_at_us(now)
+            .commit_swing_damage_for_bound_attacker(
+                target,
+                player,
+                CommandRef::new(session, CommandId::new(command).map_err(debug)?),
+                1,
+                OwnerDamageCommand {
+                    target: key.as_bytes(),
+                    occurrence: session.as_bytes(),
+                    binding: b"questpc7-heart-linked-waves",
+                    damage,
+                },
+            )
+            .map_err(debug)
+    };
+    let gate_actors = |runtime: &crate::foundation::ChannelRuntimeV1| -> TestResult<Vec<_>> {
+        Ok(runtime
+            .current_live_creature_census()
+            .map_err(debug)?
+            .into_iter()
+            .filter(|actor| {
+                runtime.matches_live_creature_identity(*actor, plan.gate.creature.as_bytes())
+            })
+            .collect())
+    };
+    let tick = |runtime: &mut crate::foundation::ChannelRuntimeV1| {
+        crate::gameplay_transport::encounter_phases::tick_linked_waves(
+            runtime,
+            &owner.movement_cells,
+        );
+    };
+    tick(&mut runtime);
+    assert!(gate_actors(&runtime)?.is_empty());
+    for (stage, threshold) in plan.thresholds.iter().enumerate() {
+        let command = 28_000 + u64::try_from(stage)? * 3;
+        let before = i64::try_from(runtime.live_creature_health(boss).ok_or("live boss")?)?;
+        let at_threshold = maximum * i64::from(*threshold) / 100;
+        let hit = attack(
+            &mut runtime,
+            boss,
+            &objective.creature,
+            before - at_threshold,
+            command,
+        )?;
+        assert_eq!(
+            (hit.health_before, hit.health_after),
+            (before, at_threshold)
+        );
+        tick(&mut runtime);
+        let [gate] = gate_actors(&runtime)?
+            .try_into()
+            .map_err(|_| "one wave gate")?;
+        assert_eq!(
+            runtime.read_actor_position(gate).map_err(debug)?.position(),
+            super::quest_world_callbacks_fixtures::local(plan.gate.position)
+        );
+        for spawn in &plan.companions {
+            assert!(
+                runtime
+                    .positioned_melee_census()
+                    .map_err(debug)?
+                    .iter()
+                    .any(|(actor, at, _)| {
+                        at.position()
+                            == super::quest_world_callbacks_fixtures::local(spawn.position)
+                            && runtime
+                                .matches_live_creature_identity(*actor, spawn.creature.as_bytes())
+                    })
+            );
+        }
+        tick(&mut runtime);
+        assert_eq!(gate_actors(&runtime)?, vec![gate]);
+        let healed = attack(&mut runtime, boss, &objective.creature, 1, command + 1)?;
+        assert!(
+            ((at_threshold + i64::from(plan.heal.0)).min(maximum)
+                ..=(at_threshold + i64::from(plan.heal.1)).min(maximum))
+                .contains(&healed.health_before)
+        );
+        assert_eq!(healed.health_after, healed.health_before - 1);
+        let replay = attack(&mut runtime, boss, &objective.creature, 1, command + 1)?;
+        assert!(!replay.applied);
+        assert_eq!(
+            runtime.live_creature_health(boss),
+            Some(u64::try_from(healed.health_after)?)
+        );
+        if stage == 0 {
+            let environmental = runtime
+                .borrow_exact_actor_commit_at_us(now)
+                .commit_damage(
+                    boss,
+                    OwnerDamageCommand {
+                        target: objective.creature.as_bytes(),
+                        occurrence: b"questpc7-heart-environment",
+                        binding: b"questpc7-heart-environment\0damage",
+                        damage: 1,
+                    },
+                )
+                .map_err(debug)?;
+            assert!(environmental.applied);
+            assert_eq!(environmental.health_before, healed.health_after);
+            assert_eq!(environmental.health_after, healed.health_after - 1);
+        }
+        let gate_health = i64::try_from(runtime.live_creature_health(gate).ok_or("live gate")?)?;
+        assert_eq!(
+            attack(
+                &mut runtime,
+                gate,
+                &plan.gate.creature,
+                gate_health,
+                command + 2
+            )?
+            .health_after,
+            0
+        );
+    }
+    assert!(gate_actors(&runtime)?.is_empty());
+    Ok(())
 }
 
 async fn carried(h: &Harness, item: u32) -> TestResult<i64> {
@@ -313,6 +464,9 @@ pub(super) async fn exercise(
         )
         .await?
         .ok_or_else(|| format!("native {name}"))?;
+        if objective.guardian.as_ref().is_some_and(|guardian| guardian.linked_waves.is_some()) {
+            exercise_waves(owner, a, target, objective).await?;
+        }
         super::questpc7_native_deaths_fixtures::lethal_creature(
             owner,
             a,

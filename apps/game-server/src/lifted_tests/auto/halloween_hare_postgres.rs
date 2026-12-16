@@ -89,6 +89,7 @@ async fn exercise(h: &Harness, after_midnight: bool) -> TestResult {
     );
     let room = crate::content::qualify_native_entry_room(world)?;
     let mut scheduler = RaidScheduler {
+        npc_talk: None,
         root: &h.root,
         character: &authority,
         node: &h.node,
@@ -275,6 +276,7 @@ async fn bundle_gate_after_real_reset(h: &Harness) -> TestResult {
         .map_err(debug)?,
     );
     let scheduler = RaidScheduler {
+        npc_talk: None,
         root: &h.root, character: &authority, node: &h.node, runtime: &runtime, map: None,
         movement_cells: room.movement_cells(), world, channel,
         generation: assignment.ownership_generation, reset_epoch: epoch,
