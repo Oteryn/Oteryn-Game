@@ -50,6 +50,11 @@ fn loop_training_postgres_exercise_stop_banks_both_rates_at_server_save() -> Tes
 }
 
 #[test]
+fn loop_training_postgres_exercise_stop_banks_due_ticks_after_level_up() -> TestResult {
+    run_exercise_regression(ExerciseCase::BusyLevelStop)
+}
+
+#[test]
 fn loop_training_postgres_exercise_staff_release_retries_busy_second_batch() -> TestResult {
     run_exercise_regression(ExerciseCase::BusySplitRelease)
 }
@@ -551,6 +556,7 @@ enum ExerciseCase {
     SecondStart,
     Shutdown,
     SplitBoundary,
+    BusyLevelStop,
     TerminalReadback,
 }
 
@@ -712,9 +718,11 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let legacy_mana = matches!(case, ExerciseCase::LegacyMana);
         let terminal_readback = matches!(case, ExerciseCase::TerminalReadback);
         let second_start = matches!(case, ExerciseCase::SecondStart);
+        let level_boundary = matches!(case, ExerciseCase::BusyLevelStop);
         let split_boundary = matches!(
             case,
             ExerciseCase::SplitBoundary
+                | ExerciseCase::BusyLevelStop
                 | ExerciseCase::BusySplitRelease
                 | ExerciseCase::BusySplitStop
                 | ExerciseCase::BusySplitTurn
@@ -723,6 +731,7 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             ExerciseCase::LegacyMana => "exercise_legacy_mana",
             ExerciseCase::BusySplitRelease => "exercise_busy_split_release",
             ExerciseCase::BusySplitStop => "exercise_busy_split_stop",
+            ExerciseCase::BusyLevelStop => "exercise_busy_level_stop",
             ExerciseCase::BusySplitTurn => "exercise_busy_split_turn",
             ExerciseCase::Shutdown => "exercise_shutdown",
             ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
@@ -979,6 +988,48 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         )
         .await
         .map_err(|e| format!("node-boot vocation preparation: {e:?}"))?;
+        let next_sword_level = if level_boundary {
+            use crate::durability::character_build::{
+                BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState,
+            };
+            let before = h
+                .root
+                .read_character_build_state(&authority, fence.character_id)
+                .await
+                .map_err(debug)?;
+            let mut skills = before.skills();
+            let sword_level = skills[2].0;
+            let next_level = sword_level + 1;
+            let required = formula
+                .required(before.vocation(), 3, next_level)
+                .ok_or("next sword level")?;
+            let tries = required
+                .checked_sub(10)
+                .ok_or("sword level requires at least ten tries")?;
+            skills[2] = (sword_level, tries);
+            let after = DurableBuildState::new(before.vocation(), before.magic(), skills)
+                .map_err(debug)?;
+            slot.commit_build(
+                &h.root,
+                &authority,
+                &h.node,
+                gameplay,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(id(79)).map_err(debug)?,
+                    cause: BuildCause::Training,
+                    before,
+                    after,
+                    pruned_stance: None,
+                },
+                &formula,
+                None,
+            )
+            .await
+            .map_err(|e| format!("sword level boundary preparation: {e:?}"))?;
+            Some(next_level)
+        } else {
+            None
+        };
         drop(slot);
         if legacy_mana {
             let gameplay = owner.current_quest_fence(admitted.game_session_id).await
@@ -1131,13 +1182,13 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         );
         let exercise_event = matches!(case, ExerciseCase::AtomicStop);
         let boundary = match case {
-            _ if split_boundary => Some(1_788_494_400), // September opening
-            ExerciseCase::AtomicStop => Some(1_788_494_400),
-            ExerciseCase::TerminalReadback => Some(1_795_410_000), // November closing
+            _ if split_boundary => Some(1_788_508_800), // September opening
+            ExerciseCase::AtomicStop => Some(1_788_508_800),
+            ExerciseCase::TerminalReadback => Some(1_795_424_400), // November closing
             _ => None,
         };
         let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
-        let lead = if split_boundary { 3 } else { 1 };
+        let lead = if level_boundary { 0 } else if split_boundary { 3 } else { 1 };
         let exercise_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - lead));
         let begin = boxed_training_command(&owner, admitted, command, 67, &start, Some(&items));
         let result = if second_start {
@@ -1173,7 +1224,7 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         drop(exercise_clock);
         if split_boundary {
             let edge = boundary.ok_or("opening boundary")?;
-            let _clock = test_clock::set(schedule.clone(), edge + 1);
+            let _clock = test_clock::set(schedule.clone(), edge + if level_boundary { 4 } else { 1 });
             owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
             if matches!(case, ExerciseCase::SplitBoundary) {
                 use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;
@@ -1254,7 +1305,7 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                         let release = owner.release_terminal(admitted, TerminalRelease::StaffKick(controller.transport));
                         assert_eq!(with_busy_commit(owner.root, 2, true, release).await?, GraceExpiryResult::Released);
                     }
-                    ExerciseCase::BusySplitStop => {
+                    ExerciseCase::BusySplitStop | ExerciseCase::BusyLevelStop => {
                         use oteryn_protocol_oteryn::CommandStatus;
                         assert_eq!(
                             with_busy_commit(
@@ -1297,7 +1348,13 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             let receipts: Vec<(i32, i64)> = sqlx::query_as(
                 "SELECT charges_before - charges_after, gain FROM game_character_exercise_receipts ORDER BY committed_character_revision"
             ).fetch_all(&h.pool).await?;
-            assert_eq!(receipts, [(1, 7), (1, 14)]);
+            if let Some(level) = next_sword_level {
+                assert_eq!(receipts, [(1, 14), (1, 14)]);
+                let build = h.root.read_character_build_state(&authority, fence.character_id).await?;
+                assert_eq!(build.skills()[2], (level, 18));
+            } else {
+                assert_eq!(receipts, [(1, 7), (1, 14)]);
+            }
             drop(owner);
             drop(authority);
             drop(seal);
