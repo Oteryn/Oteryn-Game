@@ -15,6 +15,8 @@ mod m39_sample_tests;
 pub(super) mod published_markers;
 mod selector_partitions;
 pub mod spike_mound;
+#[cfg(test)]
+mod vengoth_tests;
 
 mod wave;
 pub use wave::Wave;
@@ -1075,7 +1077,7 @@ impl Callback {
                 && !self.has_personal_state()
                 && self.teleport.is_some()
                 && self.selector.position.is_some()
-                && self.selector.ordinal == Some(0)
+                && (self.selector.ordinal == Some(0) || vengoth_entrance(&self.key).is_some())
                 && self.return_on_failure
         })
     }
@@ -1781,6 +1783,45 @@ pub(super) fn parse(text: &str) -> Result<Vec<Callback>, String> {
     parse_with_provenance(text, false)
 }
 
+fn vengoth_entrance(key: &str) -> Option<(u16, u32, u32)> {
+    match key {
+        "oteryn:quest-callback/q115-feaster-zarganash-32962" => Some((32962, 977, 2)),
+        "oteryn:quest-callback/q115-feaster-zarganash-32963" => Some((32963, 976, 3)),
+        _ => None,
+    }
+}
+
+fn validate_feaster_vengoth(callback: &Callback) -> Result<(), String> {
+    let Some((x, appearance, line)) = vengoth_entrance(&callback.key) else {
+        return Ok(());
+    };
+    // Compare the entire typed record so added predicates, effects, and state fail closed.
+    let expected = serde_json::from_value::<Callback>(serde_json::json!({
+        "key": callback.key,
+        "quest": "oteryn:quest.feaster_of_souls_quest",
+        "trigger": "step_in",
+        "actor_kind": "player",
+        "selector": {"position": Position { x, y: 31497, floor: -7 }, "appearance": appearance},
+        "lever": null,
+        "reversible": false,
+        "passages": [],
+        "teleport": Position { x: 33647, y: 31438, floor: -10 },
+        "storage": [],
+        "minimum_level": 250,
+        "offerings": [],
+        "return_on_failure": true,
+        "sources": [
+            format!("crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:{line}"),
+            "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+        ]
+    }));
+    if expected.is_ok_and(|expected| expected == *callback) {
+        Ok(())
+    } else {
+        Err(format!("invalid callback {}", callback.key))
+    }
+}
+
 fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, String> {
     let document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
     if document.schema != 1 || document.callbacks.len() > MAX_CALLBACKS {
@@ -1788,6 +1829,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
     }
     let mut keys = BTreeSet::new();
     for callback in &document.callbacks {
+        validate_feaster_vengoth(callback)?;
         let selector = &callback.selector;
         let valid_pos = |p: Position| (-15..=0).contains(&p.floor);
         let unique_offerings: BTreeSet<_> = callback.offerings.iter().map(|o| o.position).collect();
