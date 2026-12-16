@@ -1122,6 +1122,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/cyclopedia.rs", 3),
     ("gameplay_transport/postgres_tests/dawnport_trial.rs", 1),
     ("gameplay_transport/postgres_tests/depot_dice.rs", 1),
+    // E01's shop/bank relog fixture supplies combat only; its qualified room stays None.
+    (
+        "gameplay_transport/postgres_tests/e01_shop_bank_relog.rs",
+        1,
+    ),
     // Q6's condition-potion fixture supplies only combat; its qualified room stays None.
     ("gameplay_transport/postgres_tests/condition_potions.rs", 1),
     // W05d's native Cake tile fixtures supply combat only, never qualification.
@@ -1412,6 +1417,8 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     ("gameplay_transport/postgres_tests/q115_feaster.rs", 1),
+    // The player-trade relog fixture binds its test-only room as both rooms (import + construction).
+    ("gameplay_transport/postgres_tests/player_trade_relog.rs", 2),
     ("gameplay_transport/postgres_tests/wrath_payback.rs", 1),
 ];
 
