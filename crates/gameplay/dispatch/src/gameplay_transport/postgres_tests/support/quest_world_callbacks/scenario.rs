@@ -51,7 +51,7 @@ async fn latch_premium(
 }
 
 pub(crate) fn scenario(name: &str, trigger: Position, lever_fixture: bool) -> TestResult {
-    scenario_case(name, trigger, lever_fixture, None, None)
+    scenario_case(name, trigger, lever_fixture, None,None)
 }
 
 pub(crate) fn install_rooms<'a>(
@@ -72,36 +72,25 @@ pub(crate) fn stateless_scenario(
     trigger: Position,
     expected_destination: Position,
 ) -> TestResult {
-    scenario_case(name, trigger, false, Some(expected_destination), None)
+    scenario_case(name, trigger, false, Some(expected_destination),None)
 }
 
-type CustomCase =
-    for<'a> fn(
-        &'a mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-        &'a mut AdmittedSession,
-        &'a Harness,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+type CustomCase = for<'a> fn(
+    &'a mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    &'a mut AdmittedSession,
+    &'a Harness,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
 
-#[allow(
-    dead_code,
-    reason = "the caller tests are mounted in only their PostgreSQL shard"
-)]
+#[allow(dead_code, reason = "the caller tests are mounted in only their PostgreSQL shard")]
 pub(crate) fn npc_scenario(trigger: Position, case: CustomCase) -> TestResult {
-    scenario_case(
-        "conditional-quest-greetings",
-        trigger,
-        false,
-        None,
-        Some(case),
-    )
+    scenario_case("conditional-quest-greetings", trigger, false, None, Some(case))
 }
 
 fn scenario_case(
     name: &str,
     trigger: Position,
     lever_fixture: bool,
-    stateless_destination: Option<Position>,
-    custom: Option<CustomCase>,
+    stateless_destination: Option<Position>,custom:Option<CustomCase>,
 ) -> TestResult {
     use super::super::demon_helmet_access_fixtures as demon_helmet;
     let demon_access = demon_helmet::matches(name);
@@ -180,35 +169,26 @@ fn scenario_case(
     let maior = name == super::super::maior_native_fixtures::NAME;
     let light = name == super::super::thalassara_light_fixtures::NAME;
     let phosphorus_difficulty = name == super::super::phosphorus_fight_fixtures::DIFFICULTY_NAME;
-    let phosphorus_fight =
-        phosphorus_difficulty || name == super::super::phosphorus_fight_fixtures::NAME;
+    let phosphorus_fight = phosphorus_difficulty || name == super::super::phosphorus_fight_fixtures::NAME;
     let phosphorus_field = name == super::super::phosphorus_field_fixtures::NAME;
     let mimar = name == super::super::mimar_encounter_fixtures::NAME;
     let recifar_gong = recifar && variant == super::super::recifar_fixtures::GONG_VARIANT;
     let doctor_marrow = recifar && variant == super::super::recifar_fixtures::MARROW_VARIANT;
     let within_tides = name == super::super::shards_research_fixtures::WITHIN_TIDES;
-    let within_aster =
-        within_tides && variant == super::super::shards_research_fixtures::ASTER_VARIANT;
-    let within_marapur =
-        within_tides && variant == super::super::shards_research_fixtures::MARAPUR_VARIANT;
-    let coastal_timira =
-        within_tides && variant == super::super::shards_research_fixtures::COASTAL_TIMIRA_VARIANT;
-    let within_coastal = coastal_timira
-        || (within_tides && variant == super::super::shards_research_fixtures::COASTAL_VARIANT);
-    let within_secret =
-        within_tides && variant == super::super::shards_research_fixtures::SECRET_VARIANT;
-    let within_winter =
-        within_tides && variant == super::super::shards_research_fixtures::WINTER_VARIANT;
-    let timira_ending = within_tides && variant == super::super::timira_fixtures::ENDING_VARIANT;
-    let timira_shore = within_tides && variant == super::super::timira_fixtures::SHORE_VARIANT;
+    let within_aster = within_tides && variant == super::super::shards_research_fixtures::ASTER_VARIANT;
+    let within_marapur = within_tides && variant == super::super::shards_research_fixtures::MARAPUR_VARIANT;
+    let coastal_timira = within_tides && variant == super::super::shards_research_fixtures::COASTAL_TIMIRA_VARIANT;
+    let within_coastal = coastal_timira || (within_tides && variant == super::super::shards_research_fixtures::COASTAL_VARIANT);
+    let within_secret = within_tides && variant == super::super::shards_research_fixtures::SECRET_VARIANT;
+    let within_winter = within_tides && variant == super::super::shards_research_fixtures::WINTER_VARIANT;
+    let timira_ending =
+        within_tides && variant == super::super::timira_fixtures::ENDING_VARIANT;
+    let timira_shore =
+        within_tides && variant == super::super::timira_fixtures::SHORE_VARIANT;
     let timira_waves = within_tides && variant == super::super::timira_fixtures::WAVES_VARIANT;
     let timira_bonus = within_tides && variant == super::super::timira_fixtures::BONUS_VARIANT;
     let timira_party = within_tides && variant == super::super::timira_fixtures::PARTY_VARIANT;
-    let within_timira = timira_ending
-        || timira_shore
-        || timira_waves
-        || timira_bonus
-        || timira_party
+    let within_timira = timira_ending || timira_shore || timira_waves || timira_bonus || timira_party
         || (within_tides && variant == super::super::timira_fixtures::VARIANT);
     let within_observatory = within_tides && variant == super::super::observatory_fixtures::VARIANT;
     let within_lovers = within_tides && variant == super::super::lovers_fixtures::VARIANT;
@@ -219,8 +199,7 @@ fn scenario_case(
     let full_shards = name == super::super::shards_research_fixtures::NAME
         && variant == super::super::shards_research_fixtures::FULL_VARIANT;
     let seal_chapter = name == super::super::shards_research_fixtures::SEALING;
-    let shards_research =
-        within_tides || seal_chapter || name == super::super::shards_research_fixtures::NAME;
+    let shards_research = within_tides || seal_chapter || name == super::super::shards_research_fixtures::NAME;
     let carrot = name.starts_with("m07-carrot-");
     let ring_offering = name == "m07-ring-offering"
         || name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME;
@@ -244,8 +223,7 @@ fn scenario_case(
     );
     let m07_lion = name.starts_with("m07/lion-");
     let dread_lord = name == "dreamer-dread-lord-scroll";
-    let nightmare_document =
-        name == super::super::nightmare_document_levers_fixtures::NIGHTMARE_DOCUMENT;
+    let nightmare_document = name == super::super::nightmare_document_levers_fixtures::NIGHTMARE_DOCUMENT;
     use super::super::m07_dreamer_riddle_fixtures;
     let dreamer_riddle = m07_dreamer_riddle_fixtures::matches(name);
     let m07_dreamer = name.starts_with("m07/dreamer-lever-");
@@ -281,10 +259,7 @@ fn scenario_case(
     let m03_use = name == super::super::qengine_m03_use_fixtures::NAME;
     let qd_world = name.starts_with(super::super::qd_world_fixtures::PREFIX);
     let elemental_pin = name.starts_with("qn1-elemental-");
-    let qm50 = matches!(
-        name,
-        "goblin-merchant-elevator-upper" | "goblin-merchant-elevator-upper-busy"
-    );
+    let qm50 = matches!(name, "goblin-merchant-elevator-upper" | "goblin-merchant-elevator-upper-busy");
     let q115_pits = name == super::super::qengine_m03_pits_fixtures::TRAP;
     let m03_pits = name == super::super::qengine_m03_pits_fixtures::NAME;
     let nomads_window = name.starts_with(super::super::qengine_m02_use_fixtures::NAME);
@@ -342,8 +317,7 @@ fn scenario_case(
     }
     let tibia_tales_hallowed = name == "qengine-rewards-tibia-tales-hallowed";
     let tibia_tales_physical = matches!(
-        name,
-        "qengine-rewards-tibia-tales-spider-cult" | "qengine-rewards-tibia-tales-jack"
+        name, "qengine-rewards-tibia-tales-spider-cult" | "qengine-rewards-tibia-tales-jack"
     );
     let ghost_cliff = name == "waterfall-cliff" && variant == "ghost";
     let cursed_crystal_vortex = name == "cursed-crystal-vortex";
@@ -360,9 +334,7 @@ fn scenario_case(
     use super::super::courtyard_sightline_fixtures as courtyard;
     let courtyard_sightline = name == courtyard::NAME;
     let hunter_hymn = name == "hunter-hymn-piano";
-    use super::super::questpc7_eligibility_fixtures::{
-        MAKE_BELIEVE_CASE, POCARO, STOREHOUSE, WAYLAND,
-    };
+    use super::super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, POCARO, STOREHOUSE, WAYLAND};
     let make_believe = name == MAKE_BELIEVE_CASE;
     use super::super::lantern_standard_fixtures as lantern;
     let lantern_standard = name == lantern::NAME;
@@ -396,13 +368,7 @@ fn scenario_case(
         || qd_world
         || engenc_asura
         || cook_journey
-        || shards_research
-        || recifar
-        || mimar
-        || maior
-        || light
-        || phosphorus_field
-        || phosphorus_fight
+        || shards_research || recifar || mimar || maior || light || phosphorus_field || phosphorus_fight
         || full_bewitched
         || annual_vintage
         || pirate_torch
@@ -478,10 +444,7 @@ fn scenario_case(
             ..trigger
         }
     } else if tinder_ice {
-        Position {
-            x: trigger.x + 1,
-            ..trigger
-        }
+        Position { x: trigger.x + 1, ..trigger }
     } else if spike_pad {
         Position {
             y: trigger.y - 1,
@@ -720,10 +683,7 @@ fn scenario_case(
     } else if barbarian_horn {
         super::super::qm48_mammoth_fixtures::horn_start(trigger)
     } else if lions_fountain {
-        Position {
-            y: trigger.y - 1,
-            ..trigger
-        }
+        Position { y: trigger.y - 1, ..trigger }
     } else if qm48 || m44 {
         Position {
             x: trigger.x,
@@ -871,8 +831,7 @@ fn scenario_case(
                 | "questpc2-albinius-portals-exact"
                 | "questpc2-albinius-portals-combined"
                 | "classic-rottin-disrepair"
-                | "threatened-dreams-npc"
-                | "threatened-dreams-npc-reconnect"
+                | "threatened-dreams-npc" | "threatened-dreams-npc-reconnect"
                 | "conditional-quest-greetings"
         );
     let rotten_purchase = name == "rotten-blood-access-purchase";
@@ -900,18 +859,7 @@ fn scenario_case(
         super::super::qd_world_fixtures::callback(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::callback()?
-    } else if annual_vintage
-        || full_bewitched
-        || pirate_torch
-        || cook_journey
-        || shards_research
-        || recifar
-        || mimar
-        || maior
-        || light
-        || phosphorus_field
-        || phosphorus_fight
-    {
+    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research || recifar || mimar || maior || light || phosphorus_field || phosphorus_fight {
         // These journeys replace the starter crop with their packed World cells.
         callback("qready1-bewitched-contribution")?
     } else if engenc_asura {
@@ -925,14 +873,9 @@ fn scenario_case(
     } else if tibia_tales_hallowed {
         callback("tibia-tales/sanctify-grave-4208")?
     } else if tibia_tales_physical {
-        super::super::tibia_tales_fixtures::physical_callbacks(if name.ends_with("-jack") {
-            "jack-statue"
-        } else {
-            "spider-egg-"
-        })?
-        .into_iter()
-        .next()
-        .ok_or("native quest source")?
+        super::super::tibia_tales_fixtures::physical_callbacks(
+            if name.ends_with("-jack") { "jack-statue" } else { "spider-egg-" },
+        )?.into_iter().next().ok_or("native quest source")?
     } else if name == "qengine-rewards-tibia-tales-booze" {
         callback("tibia-tales/fill-ale-bottle")?
     } else if name == "qengine-rewards-tibia-tales-exterminator" {
@@ -1255,24 +1198,10 @@ fn scenario_case(
         let source = callback.selector.native.as_ref().ok_or("sarcophagus")?;
         let ritual = callback.effects.shared_ritual.as_ref().ok_or("ritual")?;
         let area: Vec<_> = (ritual.area_min.x..=ritual.area_max.x)
-            .flat_map(|x| {
-                (ritual.area_min.y..=ritual.area_max.y).map(move |y| Position {
-                    x,
-                    y,
-                    floor: trigger.floor,
-                })
-            })
+            .flat_map(|x| (ritual.area_min.y..=ritual.area_max.y)
+                .map(move |y| Position { x, y, floor: trigger.floor }))
             .collect();
-        world_cells(
-            &callback,
-            trigger,
-            source.appearance,
-            source.ordinal,
-            &[],
-            &[],
-            None,
-            &area,
-        )?
+        world_cells(&callback, trigger, source.appearance, source.ordinal, &[], &[], None, &area)?
     } else if blood_brothers {
         super::super::blood_brothers_fixtures::world(&callback, trigger)?
     } else if ghost_cliff {
@@ -1286,10 +1215,7 @@ fn scenario_case(
         super::super::questpc8_wrath_source_dragon::world()?
     } else if name == "authored-wrath-hunt" {
         super::super::questpc8_wrath_hunt_fixtures::world()?
-    } else if matches!(
-        name,
-        "authored-wrath-opening" | "authored-colours-opening" | "authored-colours-intake-claim"
-    ) {
+    } else if matches!(name, "authored-wrath-opening" | "authored-colours-opening" | "authored-colours-intake-claim") {
         super::super::questpc8_wrath_opening_fixtures::world()?
     } else if name == "authored-winterlight" {
         super::super::questpc8_winterlight_fixtures::world()?
@@ -1324,6 +1250,7 @@ fn scenario_case(
         let mut terrain = callback.clone();
         terrain.selector.appearance = Some(25269);
         super::world_with_objects(&terrain, trigger, &[], &[25783])?
+
     } else if name == "authored-braindeath" {
         super::super::quest_callbacks_fixtures::source_world((32546, 31522, -11), 0, 1983, 0)?
     } else if name == "authored-kormarak" {
@@ -1370,9 +1297,7 @@ fn scenario_case(
         super::world_with_cells(&callback, trigger, &cells)?
     } else if name == super::super::isle_of_evil_corpse_claims_fixtures::NAME {
         super::world_with_cells(
-            &callback,
-            trigger,
-            &super::super::isle_of_evil_corpse_claims_fixtures::cells(trigger),
+            &callback, trigger, &super::super::isle_of_evil_corpse_claims_fixtures::cells(trigger),
         )?
     } else if matches!(
         name,
@@ -1560,11 +1485,7 @@ fn scenario_case(
             &[],
         )?
     } else if foolish_basket {
-        let source = callback
-            .selector
-            .native
-            .as_ref()
-            .ok_or("basket placement")?;
+        let source = callback.selector.native.as_ref().ok_or("basket placement")?;
         world_ordinal(&callback, trigger, source.appearance, source.ordinal)?
     } else if name == super::super::qengine_rewards_fixtures::cq29_quest_contacts::THIEVES {
         world_ordinal(&callback, trigger, 7892, 1)?
@@ -1592,8 +1513,7 @@ fn scenario_case(
     };
     run(async |admin| {
         let h = if lions_fountain
-            || custom.is_some()
-            || blood_brothers
+            || custom.is_some() || blood_brothers
             || (foolish_basket && variant == "bozo")
             || twenty_miles
             || lantern_standard
@@ -1685,10 +1605,7 @@ fn scenario_case(
                 eprintln!("POSTGRES_DATABASE_READY l6_small_ruby_native_pickup version={version}");
             }
         }
-        let recovery = if koshei
-            || name == "threatened-dreams-npc-reconnect"
-            || classic_native == Some("key-door-recovery")
-        {
+        let recovery = if koshei || name == "threatened-dreams-npc-reconnect" || classic_native == Some("key-door-recovery") {
             let source = super::super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
             Some(source)
@@ -1714,24 +1631,10 @@ fn scenario_case(
         let world = if inquisition_reward {
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::compiled_region(
-                TilePos {
-                    x: trigger.x - 2,
-                    y: trigger.y - 2,
-                    floor: trigger.floor,
-                },
-                TilePos {
-                    x: trigger.x + 2,
-                    y: trigger.y + 2,
-                    floor: trigger.floor,
-                },
-                TilePos {
-                    x: start.x,
-                    y: start.y,
-                    floor: start.floor,
-                },
-                generation
-                    .native_gameplay()
-                    .ok_or("Inquisition reward native profiles")?,
+                TilePos { x: trigger.x - 2, y: trigger.y - 2, floor: trigger.floor },
+                TilePos { x: trigger.x + 2, y: trigger.y + 2, floor: trigger.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Inquisition reward native profiles")?,
             )?
         } else if demon_access {
             demon_helmet::world(
@@ -1742,55 +1645,26 @@ fn scenario_case(
             )?
         } else if orcsoberfest {
             super::super::qc_pinned_world::crop(
-                generation
-                    .native_gameplay()
-                    .ok_or("festival native policies")?,
+                generation.native_gameplay().ok_or("festival native policies")?,
                 start,
                 &[trigger, callback.teleport.ok_or("festival island landing")?],
             )?
         } else if oteryn_gameplay_quests::quest::world_callbacks::light_period::owns(&callback) {
             use crate::map::overlay::TilePos;
-            let start = TilePos {
-                x: start.x,
-                y: start.y,
-                floor: start.floor,
-            };
-            let source = TilePos {
-                x: trigger.x,
-                y: trigger.y,
-                floor: trigger.floor,
-            };
+            let start = TilePos { x: start.x, y: start.y, floor: start.floor };
+            let source = TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
             super::super::source_world_crop::world(
-                start,
-                source,
-                start,
-                generation
-                    .native_gameplay()
-                    .ok_or("light-period native policies")?,
+                start, source, start, generation.native_gameplay().ok_or("light-period native policies")?,
             )?
         } else if name.starts_with("banshees-fourth-seal") {
-            let [offering] = callback.offerings.as_slice() else {
-                return Err("fourth-seal offering".into());
-            };
+            let [offering] = callback.offerings.as_slice() else { return Err("fourth-seal offering".into()) };
             super::super::qc_pinned_world::crop(
-                generation
-                    .native_gameplay()
-                    .ok_or("native fourth-seal policies")?,
+                generation.native_gameplay().ok_or("native fourth-seal policies")?,
                 start,
-                &[
-                    trigger,
-                    offering.position,
-                    callback.teleport.ok_or("fourth-seal landing")?,
-                ],
+                &[trigger, offering.position, callback.teleport.ok_or("fourth-seal landing")?],
             )?
         } else if calassa {
-            calassa_comb_door::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("Calassa native policies")?,
-                &callback,
-                start,
-            )?
+            calassa_comb_door::world(generation.native_gameplay().ok_or("Calassa native policies")?, &callback, start)?
         } else if inquisition_ward {
             use crate::map::overlay::TilePos;
             let landing = callback.teleport.ok_or("ward landing")?;
@@ -1801,45 +1675,19 @@ fn scenario_case(
                     y: start.y.min(retreat.y),
                     floor: landing.floor.min(retreat.floor),
                 },
-                TilePos {
-                    x: trigger.x,
-                    y: trigger.y.max(retreat.y),
-                    floor: trigger.floor,
-                },
-                TilePos {
-                    x: start.x,
-                    y: start.y,
-                    floor: start.floor,
-                },
+                TilePos { x: trigger.x, y: trigger.y.max(retreat.y), floor: trigger.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
                 generation.native_gameplay().ok_or("ward native policies")?,
             )?
         } else if liquid_black {
-            seashell::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("seashell native policies")?,
-            )?
+            seashell::world(generation.native_gameplay().ok_or("seashell native policies")?)?
         } else if tinder_ice {
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::compiled_region(
-                TilePos {
-                    x: trigger.x - 1,
-                    y: trigger.y - 1,
-                    floor: trigger.floor,
-                },
-                TilePos {
-                    x: trigger.x + 1,
-                    y: trigger.y + 1,
-                    floor: trigger.floor,
-                },
-                TilePos {
-                    x: start.x,
-                    y: start.y,
-                    floor: start.floor,
-                },
-                generation
-                    .native_gameplay()
-                    .ok_or("Chyllfroest native content")?,
+                TilePos { x: trigger.x - 1, y: trigger.y - 1, floor: trigger.floor },
+                TilePos { x: trigger.x + 1, y: trigger.y + 1, floor: trigger.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Chyllfroest native content")?,
             )?
         } else if let Some(route) = classic_native {
             super::super::classic_quest_native_fixtures::world(
@@ -1877,11 +1725,7 @@ fn scenario_case(
                 generation
                     .native_gameplay()
                     .ok_or("Make Believe native policies")?,
-                &[
-                    (WAYLAND.x, WAYLAND.y),
-                    (POCARO.x, POCARO.y),
-                    (STOREHOUSE.x, STOREHOUSE.y),
-                ],
+                &[(WAYLAND.x, WAYLAND.y), (POCARO.x, POCARO.y), (STOREHOUSE.x, STOREHOUSE.y)],
             )?
         } else if hot_cuisine_books {
             use crate::map::overlay::TilePos;
@@ -1932,9 +1776,7 @@ fn scenario_case(
             )?
         } else if spirithunters {
             super::super::spirithunters_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("Spirithunters native policies")?,
+                generation.native_gameplay().ok_or("Spirithunters native policies")?,
                 &callback,
             )?
         } else if explorer {
@@ -1967,28 +1809,14 @@ fn scenario_case(
                 generation.native_gameplay().ok_or("qd native policies")?,
             )?
         } else if phosphorus_fight {
-            super::super::phosphorus_fight_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("Phosphorus native policies")?,
-            )?
+            super::super::phosphorus_fight_fixtures::world(generation.native_gameplay().ok_or("Phosphorus native policies")?)?
         } else if phosphorus_field {
-            super::super::phosphorus_field_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("Phosphorus native policies")?,
-            )?
+            super::super::phosphorus_field_fixtures::world(generation.native_gameplay().ok_or("Phosphorus native policies")?)?
         } else if light {
-            super::super::thalassara_light_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("Thalassara native policies")?,
-            )?
+            super::super::thalassara_light_fixtures::world(generation.native_gameplay().ok_or("Thalassara native policies")?)?
         } else if maior {
             super::super::maior_native_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native Maior Domus source")?,
+                generation.native_gameplay().ok_or("native Maior Domus source")?,
             )?
         } else if mimar {
             super::super::mimar_encounter_fixtures::world(
@@ -1996,16 +1824,12 @@ fn scenario_case(
             )?
         } else if recifar {
             super::super::recifar_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native Recifar source")?,
+                generation.native_gameplay().ok_or("native Recifar source")?,
                 start,
             )?
         } else if magnolia {
             super::super::magnolia_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native Magnolia source")?,
+                generation.native_gameplay().ok_or("native Magnolia source")?,
                 start,
             )?
         } else if within_timira {
@@ -2015,41 +1839,29 @@ fn scenario_case(
             )?
         } else if within_mountains {
             super::super::mountainous_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native Mountainous Matters source")?,
+                generation.native_gameplay().ok_or("native Mountainous Matters source")?,
             )?
         } else if within_nihaka {
             super::super::nihaka_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native Moonfall wedding source")?,
+                generation.native_gameplay().ok_or("native Moonfall wedding source")?,
             )?
         } else if within_lovers {
             super::super::lovers_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native wedding omens source")?,
+                generation.native_gameplay().ok_or("native wedding omens source")?,
             )?
         } else if within_observatory {
             super::super::observatory_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native observatory source")?,
+                generation.native_gameplay().ok_or("native observatory source")?,
             )?
         } else if within_coastal {
             super::super::shards_research_fixtures::coastal_world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native Marapur coast source")?,
+                generation.native_gameplay().ok_or("native Marapur coast source")?,
                 start,
                 coastal_timira,
             )?
         } else if shards_research {
             super::super::shards_research_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("Marapur research source")?,
+                generation.native_gameplay().ok_or("Marapur research source")?,
                 start,
                 full_shards,
             )?
@@ -2059,9 +1871,7 @@ fn scenario_case(
             )?
         } else if annual_vintage {
             super::super::annual_vintage_journey_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native winterberry cellar")?,
+                generation.native_gameplay().ok_or("native winterberry cellar")?,
             )?
         } else if pirate_torch {
             super::super::pirate_torch_journey_fixtures::world(
@@ -2178,29 +1988,15 @@ fn scenario_case(
                 generation.native_gameplay().ok_or("M03 native policies")?,
             )?
         } else if gravedigger {
-            drefia::world(
-                generation.native_gameplay().ok_or("Drefia policies")?,
-                &callback,
-            )?
+            drefia::world(generation.native_gameplay().ok_or("Drefia policies")?, &callback)?
         } else if let Some(dive) = retained_dive {
             dive.world(generation.native_gameplay().ok_or("native dive policies")?)?
         } else if sea_serpent_telescope {
             use crate::map::overlay::TilePos;
-            let source = TilePos {
-                x: trigger.x,
-                y: trigger.y,
-                floor: trigger.floor,
-            };
-            let lookout = TilePos {
-                x: start.x,
-                y: start.y,
-                floor: start.floor,
-            };
+            let source = TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
+            let lookout = TilePos { x: start.x, y: start.y, floor: start.floor };
             super::super::source_world_crop::world(
-                source,
-                lookout,
-                lookout,
-                generation.native_gameplay().ok_or("telescope policies")?,
+                source, lookout, lookout, generation.native_gameplay().ok_or("telescope policies")?,
             )?
         } else if qm47 {
             super::super::qm47_mead_dispatch_fixtures::world(
@@ -2330,11 +2126,7 @@ fn scenario_case(
                     .ok_or("Tower Defence policies")?,
             )?
         } else if too_hot_finale {
-            too_hot_finale::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("Brainstealer native policies")?,
-            )?
+            too_hot_finale::world(generation.native_gameplay().ok_or("Brainstealer native policies")?)?
         } else if too_hot_research {
             super::super::too_hot_research_fixtures::world(
                 generation.native_gameplay().ok_or("Too Hot policies")?,
@@ -2370,9 +2162,7 @@ fn scenario_case(
             )?
         } else if nightmare_document {
             super::super::nightmare_document_levers_fixtures::nightmare_world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native Dreamer policies")?,
+                generation.native_gameplay().ok_or("native Dreamer policies")?,
                 &callback,
             )?
         } else if dread_lord {
@@ -2384,9 +2174,7 @@ fn scenario_case(
             )?
         } else if dreamer_riddle {
             m07_dreamer_riddle_fixtures::world(
-                generation
-                    .native_gameplay()
-                    .ok_or("native Dreamer policies")?,
+                generation.native_gameplay().ok_or("native Dreamer policies")?,
                 &callback,
                 variant == "solved",
             )?
@@ -2457,8 +2245,7 @@ fn scenario_case(
         };
         let world = if tibia_tales_physical {
             super::super::tibia_tales_fixtures::physical_world(
-                trigger,
-                generation.native_gameplay().ok_or("native")?,
+                trigger, generation.native_gameplay().ok_or("native")?,
             )?
         } else if tibia_tales_hallowed {
             super::super::tibia_tales_fixtures::hallowed_world(
@@ -2577,22 +2364,16 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
-            "qengine-rewards-grimvale-story" if variant == "ancient-feud" => callback
-                .effects
-                .encounter
-                .as_ref()
-                .map(|room| room.minimum_level),
+            "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
+                callback.effects.encounter.as_ref().map(|room| room.minimum_level)
+            }
             demon_oak::NAME => Some(120),
             _ if koshei => Some(150),
             _ if magnolia || full_shards => Some(550),
             _ if phosphorus_field => Some(1_000),
             _ if light || phosphorus_fight => Some(300),
-            _ if within_timira
-                || coastal_timira
-                || name == super::super::shards_research_fixtures::NAME =>
-            {
-                Some(250)
-            }
+            _ if within_timira || coastal_timira
+                || name == super::super::shards_research_fixtures::NAME => Some(250),
             _ if mimar => Some(350),
             // The starter staff still has to land a real hit through the mine leader's
             // physical resistance, defence and armor, independent of the content digest's rolls.
@@ -2603,8 +2384,7 @@ fn scenario_case(
             "regional-hunt-dialogue-daniel" => Some(29),
             _ if regional_hunt_dialogue => Some(60),
             "catalogue-npc-calendar" | "catalogue-npc-scoped" => Some(35),
-            "questpc7-eligibility-high"
-            | "questpc7-eligibility-outfit-high"
+            "questpc7-eligibility-high" | "questpc7-eligibility-outfit-high"
             | super::super::questpc7_eligibility_fixtures::OUTFIT_JOURNAL_CASE => Some(1000),
             MAKE_BELIEVE_CASE => Some(300),
             "qengine-rewards-feaster-prefix" | "qengine-rewards-feaster-thaian" => Some(250),
@@ -2724,54 +2504,25 @@ fn scenario_case(
             )?
         } else if cursed_crystal_vortex {
             use crate::map::overlay::TilePos;
-            let at = TilePos {
-                x: start.x,
-                y: start.y,
-                floor: start.floor,
-            };
-            let landing =
-                crate::gameplay_transport::quest_callbacks::temporary_portal::CARRIED_PORTALS[0]
-                    .portal
-                    .destination;
+            let at = TilePos { x: start.x, y: start.y, floor: start.floor };
+            let landing = crate::gameplay_transport::quest_callbacks::temporary_portal::CARRIED_PORTALS[0].portal.destination;
             super::super::source_world_crop::compiled_step_passage(
                 [at, TilePos { x: at.x - 1, ..at }, landing],
-                generation
-                    .native_gameplay()
-                    .ok_or("Cursed Crystal policies")?,
+                generation.native_gameplay().ok_or("Cursed Crystal policies")?,
             )?
         } else if erayo {
             let landing = callback.teleport.ok_or("Erayo stair landing")?;
-            let refusal = callback
-                .failure_teleport
-                .ok_or("Erayo refusal destination")?;
-            let tile = |p: Position| crate::map::overlay::TilePos {
-                x: p.x,
-                y: p.y,
-                floor: p.floor,
-            };
+            let refusal = callback.failure_teleport.ok_or("Erayo refusal destination")?;
+            let tile = |p: Position| crate::map::overlay::TilePos { x: p.x, y: p.y, floor: p.floor };
             super::super::source_world_crop::compiled_step_passage(
                 [tile(start), tile(landing), tile(refusal)],
-                generation
-                    .native_gameplay()
-                    .ok_or("Erayo native policies")?,
+                generation.native_gameplay().ok_or("Erayo native policies")?,
             )?
         } else if beregar_foundation {
             super::super::source_world_crop::compiled_region(
-                crate::map::overlay::TilePos {
-                    x: start.x.min(trigger.x),
-                    y: start.y.min(trigger.y),
-                    floor: trigger.floor,
-                },
-                crate::map::overlay::TilePos {
-                    x: start.x.max(trigger.x),
-                    y: start.y.max(trigger.y),
-                    floor: trigger.floor,
-                },
-                crate::map::overlay::TilePos {
-                    x: start.x,
-                    y: start.y,
-                    floor: start.floor,
-                },
+                crate::map::overlay::TilePos { x: start.x.min(trigger.x), y: start.y.min(trigger.y), floor: trigger.floor },
+                crate::map::overlay::TilePos { x: start.x.max(trigger.x), y: start.y.max(trigger.y), floor: trigger.floor },
+                crate::map::overlay::TilePos { x: start.x, y: start.y, floor: start.floor },
                 generation.native_gameplay().ok_or("Beregar policies")?,
             )?
         } else if cursed_crystal_stairs || beregar {
@@ -2927,18 +2678,12 @@ fn scenario_case(
                 6
             } else if name.starts_with("spring_into_life/") {
                 4
-            } else if custom.is_some() {
-                16
-            } else if classic_npc || qd_world {
+            }else if custom.is_some(){16}else if classic_npc || qd_world {
                 5
             } else if monk {
                 4
             } else if let Some(ritual) = &callback.effects.shared_ritual {
-                2 + ritual
-                    .waves
-                    .iter()
-                    .map(|wave| usize::from(wave.attempts))
-                    .sum::<usize>()
+                2 + ritual.waves.iter().map(|wave| usize::from(wave.attempts)).sum::<usize>()
             } else if timira_party {
                 17 // Two players, Nilavarna, both naga waves, Timira and her peaceful NPC.
             } else if phosphorus_difficulty {
@@ -2948,13 +2693,7 @@ fn scenario_case(
                 || annual_vintage
                 || pirate_torch
                 || cook_journey
-                || shards_research
-                || recifar
-                || mimar
-                || maior
-                || light
-                || phosphorus_field
-                || phosphorus_fight
+                || shards_research || recifar || mimar || maior || light || phosphorus_field || phosphorus_fight
                 || callback.effects.encounter.is_some()
                 || inquisition_ward
             {
@@ -3156,13 +2895,7 @@ fn scenario_case(
             || annual_vintage
             || pirate_torch
             || cook_journey
-            || shards_research
-            || recifar
-            || mimar
-            || maior
-            || light
-            || phosphorus_field
-            || phosphorus_fight
+            || shards_research || recifar || mimar || maior || light || phosphorus_field || phosphorus_fight
             || orcsoberfest
         {
             let journal =
@@ -3307,15 +3040,8 @@ fn scenario_case(
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice()).bind(activation_frame_binding.as_slice()).execute(&h.pool).await?;
         if name == "authored-tinder-box" || last_creep {
-            let event = if last_creep {
-                "last_creep_standing"
-            } else {
-                "tinder_box"
-            };
-            Box::pin(super::super::seasonal_callbacks_fixtures::seed(
-                &mut owner, &h, event, !offseason,
-            ))
-            .await?;
+            let event = if last_creep { "last_creep_standing" } else { "tinder_box" };
+            Box::pin(super::super::seasonal_callbacks_fixtures::seed(&mut owner, &h, event, !offseason)).await?;
         }
         let fresh = super::super::fresh_fixture::fresh::Source::new(0)?.request()?;
         h.root
@@ -3377,10 +3103,7 @@ fn scenario_case(
             // Initialization uses common cast fixtures; project the actually seeded
             // durable level before evaluating source NPC eligibility.
             owner.states.level_refresh.mark([fence.character_id]);
-            pin_scenario_future!(
-                owner.refresh_level_up_vitals(deps.actor, admitted.game_session_id)
-            )
-            .await;
+            pin_scenario_future!(owner.refresh_level_up_vitals(deps.actor, admitted.game_session_id)).await;
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
             assert_eq!(
@@ -3428,11 +3151,7 @@ fn scenario_case(
         owner.admit_quest_session(&admitted).await;
         if orcsoberfest {
             let in_season = !name.ends_with("-closed");
-            let date = if in_season {
-                "2026-10-09"
-            } else {
-                "2026-10-16"
-            };
+            let date = if in_season { "2026-10-09" } else { "2026-10-16" };
             // Seed the active reset pointer; the normal fenced STEP writes the score and journal.
             sqlx::query(
                 "INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) \
@@ -3449,9 +3168,7 @@ fn scenario_case(
             .execute(&h.pool)
             .await?;
             sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
-                .bind(owner.world_id.as_bytes().as_slice())
-                .execute(&h.pool)
-                .await?;
+                .bind(owner.world_id.as_bytes().as_slice()).execute(&h.pool).await?;
             owner.reset_epoch = 1;
             let opened = in_season && !name.ends_with("-free-account");
             let payload = oteryn_protocol_oteryn::world_spatial::encode_step_intent(
@@ -3461,29 +3178,15 @@ fn scenario_case(
             if opened {
                 assert_eq!(wire(&owner, &mut admitted, 1, 1, payload).await?, reply);
             }
-            let expected = if opened {
-                callback.teleport.ok_or("destination")?
-            } else {
-                trigger
-            };
+            let expected = if opened { callback.teleport.ok_or("destination")? } else { trigger };
             assert_eq!(
-                owner
-                    .runtime
-                    .lock()
-                    .await
-                    .read_actor_position(deps.actor)
-                    .map_err(debug)?
-                    .position(),
+                owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position(),
                 local(expected),
             );
             let scores: Vec<(String, bool)> = sqlx::query_as(
                 "SELECT season_start::text,(score->>'joined')::boolean FROM game_event_minigame_scores WHERE event_key='orcsoberfest'",
             ).fetch_all(&h.pool).await?;
-            let state = h
-                .root
-                .read_character_quest_state(&authority, fence.character_id)
-                .await
-                .map_err(debug)?;
+            let state = h.root.read_character_quest_state(&authority, fence.character_id).await.map_err(debug)?;
             let track = &callback.storage.first().ok_or("festival track")?.track;
             if opened {
                 assert_eq!(scores, vec![(date.to_owned(), true)]);
@@ -3503,26 +3206,19 @@ fn scenario_case(
                 command,
                 COMMAND_TYPE_QUEST_LOG_QUERY,
                 encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(debug)?,
-            )
-            .await?;
-            let Some(QuestLogView::List(entries)) =
-                decode_quest_log(&response).map_err(debug)?.view
+            ).await?;
+            let Some(QuestLogView::List(entries)) = decode_quest_log(&response).map_err(debug)?.view
             else {
                 return Err("festival quest log list".into());
             };
-            let journal =
-                oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+            let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             let listed = journal.content.active().quests();
             assert_eq!(
-                entries
-                    .iter()
-                    .find(|entry| {
-                        usize::try_from(entry.quest_index)
-                            .ok()
-                            .and_then(|index| listed.get(index))
-                            .is_some_and(|quest| quest.key == callback.quest)
-                    })
-                    .map(|entry| entry.completed),
+                entries.iter().find(|entry| {
+                    usize::try_from(entry.quest_index).ok()
+                        .and_then(|index| listed.get(index))
+                        .is_some_and(|quest| quest.key == callback.quest)
+                }).map(|entry| entry.completed),
                 opened.then_some(false),
             );
             return Ok(());
@@ -3670,92 +3366,50 @@ fn scenario_case(
         } else if phosphorus_fight {
             owner.admit_premium(id(40), admitted.game_session_id);
             if phosphorus_difficulty {
-                pin_scenario_future!(super::super::phosphorus_fight_fixtures::exercise_selected(
-                    &mut owner,
-                    &mut admitted,
-                    &h
-                ))
-                .await?;
+                pin_scenario_future!(super::super::phosphorus_fight_fixtures::exercise_selected(&mut owner, &mut admitted, &h)).await?;
             } else {
-                pin_scenario_future!(super::super::phosphorus_fight_fixtures::exercise(
-                    &mut owner,
-                    &mut admitted,
-                    &h
-                ))
-                .await?;
+            pin_scenario_future!(super::super::phosphorus_fight_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
             }
         } else if phosphorus_field {
-            pin_scenario_future!(super::super::phosphorus_field_fixtures::exercise(
-                &mut owner,
-                &mut admitted
-            ))
-            .await?;
+            pin_scenario_future!(super::super::phosphorus_field_fixtures::exercise(&mut owner, &mut admitted)).await?;
         } else if light {
             owner.admit_premium(id(40), admitted.game_session_id);
-            pin_scenario_future!(super::super::thalassara_light_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h
-            ))
-            .await?;
+            pin_scenario_future!(super::super::thalassara_light_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if maior {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::maior_native_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if mimar {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::mimar_encounter_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if doctor_marrow {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::recifar_fixtures::exercise_marrow(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if recifar_gong {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::recifar_fixtures::exercise_gong(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if recifar {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::recifar_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if magnolia {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::magnolia_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if seal_chapter {
             owner.admit_premium(id(40), admitted.game_session_id);
-            pin_scenario_future!(
-                super::super::shards_research_fixtures::seal_with_saved_blessed_flask(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                )
-            )
-            .await?;
+            pin_scenario_future!(super::super::shards_research_fixtures::seal_with_saved_blessed_flask(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if within_marapur {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::shards_research_fixtures::assemble_the_asuri_talisman_and_enter_marapur(
@@ -3763,165 +3417,95 @@ fn scenario_case(
             )).await?;
         } else if within_coastal {
             owner.admit_premium(id(40), admitted.game_session_id);
-            pin_scenario_future!(
-                super::super::shards_research_fixtures::brew_the_beaver_cure(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                    coastal_timira,
-                )
-            )
-            .await?;
+            pin_scenario_future!(super::super::shards_research_fixtures::brew_the_beaver_cure(
+                &mut owner, &mut admitted, &h, coastal_timira,
+            )).await?;
         } else if within_secret {
             owner.admit_premium(id(40), admitted.game_session_id);
-            pin_scenario_future!(
-                super::super::shards_research_fixtures::uncover_three_secret_chambers(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                )
-            )
-            .await?;
+            pin_scenario_future!(super::super::shards_research_fixtures::uncover_three_secret_chambers(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if within_winter {
             owner.admit_premium(id(40), admitted.game_session_id);
-            pin_scenario_future!(
-                super::super::shards_research_fixtures::hunt_the_winter_bloom(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                )
-            )
-            .await?;
+            pin_scenario_future!(super::super::shards_research_fixtures::hunt_the_winter_bloom(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if within_aster {
             owner.admit_premium(id(40), admitted.game_session_id);
-            pin_scenario_future!(
-                super::super::shards_research_fixtures::hunt_the_moonlight_aster(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                )
-            )
-            .await?;
+            pin_scenario_future!(super::super::shards_research_fixtures::hunt_the_moonlight_aster(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if timira_shore {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::timira_fixtures::exercise_ordinary_water(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if timira_ending {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::timira_fixtures::exercise_ending(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if timira_party {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::timira_fixtures::exercise_party(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if timira_bonus {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::timira_fixtures::exercise_chests(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if timira_waves {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::timira_fixtures::exercise_waves(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if within_timira {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::timira_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if within_mountains {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::mountainous_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if within_nihaka {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::nihaka_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if within_lovers {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::lovers_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if within_observatory {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::observatory_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if within_tides {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::shards_research_fixtures::investigate_asuri(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if shards_research {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::shards_research_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                initial_level.unwrap_or(250),
-                full_shards,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h, initial_level.unwrap_or(250), full_shards,
+            )).await?;
         } else if cook_journey {
             owner.admit_premium(id(40), admitted.game_session_id);
-            assert!(
-                owner
-                    .session_premium_gate(admitted.game_session_id)
-                    .await
-                    .premium_current()
-            );
+            assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
             if variant == super::super::cook_journey_fixtures::BULLWRECK_VARIANT {
                 pin_scenario_future!(super::super::cook_journey_fixtures::exercise_bullwreck(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                ))
-                .await?;
+                    &mut owner, &mut admitted, &h,
+                )).await?;
             } else {
                 pin_scenario_future!(super::super::cook_journey_fixtures::exercise(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                ))
-                .await?;
+                    &mut owner, &mut admitted, &h,
+                )).await?;
             }
         } else if annual_vintage {
             pin_scenario_future!(super::super::annual_vintage_journey_fixtures::exercise(
@@ -3938,15 +3522,12 @@ fn scenario_case(
             ))
             .await?;
         } else if full_bewitched {
-            pin_scenario_future!(
-                super::super::qready1_world_clocks_fixtures::bewitched_exercise(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                    &callback,
-                )
-            )
-            .await?;
+            pin_scenario_future!(super::super::qready1_world_clocks_fixtures::bewitched_exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &callback,
+            )).await?;
         } else if name.starts_with("bewitched/offer-") {
             pin_scenario_future!(super::super::qready1_world_clocks_fixtures::bewitched(
                 &mut owner,
@@ -3981,13 +3562,7 @@ fn scenario_case(
         } else if let Some(dive) = retained_dive {
             Box::pin(dive.exercise(&owner, &mut admitted, &h)).await?;
         } else if name == "sea-serpent-telescope" {
-            Box::pin(super::super::sea_serpent_fixtures::exercise(
-                &owner,
-                &mut admitted,
-                &h,
-                &callback,
-            ))
-            .await?;
+            Box::pin(super::super::sea_serpent_fixtures::exercise(&owner, &mut admitted, &h, &callback)).await?;
         } else if qm47 {
             pin_scenario_future!(super::super::qm47_mead_dispatch_fixtures::exercise(
                 &mut owner,
@@ -4042,14 +3617,7 @@ fn scenario_case(
             ))
             .await?;
         } else if too_hot_finale {
-            Box::pin(too_hot_finale::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &authority,
-                &callback,
-            ))
-            .await?;
+            Box::pin(too_hot_finale::exercise(&mut owner, &mut admitted, &h, &authority, &callback)).await?;
         } else if too_hot_research {
             pin_scenario_future!(super::super::too_hot_research_fixtures::exercise(
                 &mut owner,
@@ -4087,23 +3655,9 @@ fn scenario_case(
             ))
             .await?;
         } else if name == demon_oak::REWARD {
-            Box::pin(demon_oak::reward(
-                &mut owner,
-                &mut admitted,
-                &h,
-                fence,
-                &callback,
-            ))
-            .await?;
+            Box::pin(demon_oak::reward(&mut owner, &mut admitted, &h, fence, &callback)).await?;
         } else if demon_oak {
-            Box::pin(demon_oak::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                fence,
-                &callback,
-            ))
-            .await?;
+            Box::pin(demon_oak::exercise(&mut owner, &mut admitted, &h, fence, &callback)).await?;
         } else if m07_realm {
             pin_scenario_future!(super::super::m07_realm_trials_fixtures::exercise(
                 &mut owner,
@@ -4123,16 +3677,9 @@ fn scenario_case(
             ))
             .await?;
         } else if nightmare_document {
-            Box::pin(
-                super::super::nightmare_document_levers_fixtures::exercise_nightmare_document(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                    fence.item_fence(),
-                    &callback,
-                ),
-            )
-            .await?;
+            Box::pin(super::super::nightmare_document_levers_fixtures::exercise_nightmare_document(
+                &mut owner, &mut admitted, &h, fence.item_fence(), &callback,
+            )).await?;
         } else if dread_lord {
             pin_scenario_future!(
                 super::super::m07_dreamer_levers_fixtures::exercise_dread_lord(
@@ -4147,13 +3694,7 @@ fn scenario_case(
             )
             .await?;
         } else if dreamer_riddle {
-            Box::pin(m07_dreamer_riddle_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &callback,
-                variant == "solved",
-            ))
-            .await?;
+            Box::pin(m07_dreamer_riddle_fixtures::exercise(&mut owner, &mut admitted, &callback, variant == "solved")).await?;
         } else if m07_dreamer {
             pin_scenario_future!(super::super::m07_dreamer_levers_fixtures::exercise(
                 &mut owner,
@@ -4175,15 +3716,8 @@ fn scenario_case(
             .await?;
         } else if erayo {
             Box::pin(super::super::assassin_erayo_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &deps,
-                fence,
-                &callback,
-                variant,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h, &deps, fence, &callback, variant,
+            )).await?;
         } else if failure_landing {
             super::super::conditional_callback_failure_fixtures::exercise(
                 &owner,
@@ -4241,8 +3775,7 @@ fn scenario_case(
         } else if firewater {
             Box::pin(super::super::q115_firewater_fixtures::exercise(
                 &owner, &admitted, &h, &authority,
-            ))
-            .await?;
+            )).await?;
         } else if reward_fluids {
             pin_scenario_future!(super::super::l6_reward_fluids_fixtures::exercise(
                 &owner, admitted, &h, &authority,
@@ -4332,8 +3865,7 @@ fn scenario_case(
                     .await?
                     .ok_or("active reset epoch")?;
                 deps.initialize(&owner).await;
-                deps.bind_lease(next.item_fence.ok_or("fresh reset Item fence")?)
-                    .await?;
+                deps.bind_lease(next.item_fence.ok_or("fresh reset Item fence")?).await?;
                 owner.admit_progression_session(&mut next).await;
                 pin_scenario_future!(super::super::l6_world_pickups_fixtures::exercise(
                     &owner, &mut next, &h, 1,
@@ -4365,14 +3897,7 @@ fn scenario_case(
             ))
             .await?;
         } else if griffinclaw {
-            Box::pin(q115_druid_griffinclaw::exercise(
-                &owner,
-                &mut admitted,
-                &h,
-                &callback,
-                fence,
-            ))
-            .await?;
+            Box::pin(q115_druid_griffinclaw::exercise(&owner, &mut admitted, &h, &callback, fence)).await?;
         } else if m44_flower {
             pin_scenario_future!(super::super::m44_flower_lifecycle_fixtures::exercise(
                 &owner,
@@ -4384,11 +3909,7 @@ fn scenario_case(
             .await?;
         } else if lions_fountain {
             Box::pin(super::super::q115_lions_rock_fixtures::exercise(
-                &owner,
-                &mut admitted,
-                &h,
-                fence,
-                variant == "full",
+                &owner, &mut admitted, &h, fence, variant == "full",
             ))
             .await?;
         } else if m44_amphora {
@@ -4455,8 +3976,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "l6-ruby-profile" {
-            pin_scenario_future!(super::super::l6_ruby_profile_fixtures::exercise(&owner, &h))
-                .await?;
+            pin_scenario_future!(super::super::l6_ruby_profile_fixtures::exercise(&owner, &h)).await?;
         } else if floor_profiles {
             pin_scenario_future!(super::super::l6_floor_profiles_fixtures::exercise(
                 &mut owner,
@@ -4726,12 +4246,8 @@ fn scenario_case(
             .await?;
         } else if name == "sea-of-light" {
             Box::pin(super::super::sea_of_light_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &authority,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h, &authority,
+            )).await?;
         } else if name == "catalogue-npc-xp" {
             pin_scenario_future!(super::super::npc_program_fixtures::exercise_xp(
                 &mut owner,
@@ -4770,14 +4286,7 @@ fn scenario_case(
             ))
             .await?;
         } else if liquid_black {
-            Box::pin(seashell::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &callback,
-                variant == "lost-ack",
-            ))
-            .await?;
+            Box::pin(seashell::exercise(&mut owner, &mut admitted, &h, &callback, variant == "lost-ack")).await?;
         } else if name == "engitem-native-seal-paint" {
             pin_scenario_future!(super::super::engitem_seal_paint_fixtures::exercise(
                 &mut owner,
@@ -4799,12 +4308,8 @@ fn scenario_case(
             .await?;
         } else if yakchal {
             Box::pin(super::super::ice_islands_ritual_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &callback,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h, &callback,
+            )).await?;
         } else if name == "engitem-targuna-selected-tool" {
             pin_scenario_future!(super::super::srv7_reliable_ram_fixtures::exercise_selected(
                 &mut owner,
@@ -4824,15 +4329,9 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "galthen-tree" {
-            Box::pin(
-                super::super::world_callback_clocks_fixtures::exercise_galthen_tree(
-                    &owner,
-                    &mut admitted,
-                    &h,
-                    &callback,
-                    variant == "full",
-                ),
-            )
+            Box::pin(super::super::world_callback_clocks_fixtures::exercise_galthen_tree(
+                &owner, &mut admitted, &h, &callback, variant == "full",
+            ))
             .await?;
         } else if name == "qengine-rewards-smith-story" {
             super::super::questpc7_smith_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
@@ -4889,14 +4388,8 @@ fn scenario_case(
             super::super::questpc7_goblin_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name.starts_with("spring_into_life/") {
             Box::pin(seasonal_hatch::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &callback,
-                trigger,
-                variant == "outside",
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h, &callback, trigger, variant == "outside",
+            )).await?;
         } else if name == "qengine-rewards-feaster-thaian" {
             super::super::questpc7_feaster_thaian_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
@@ -4922,12 +4415,8 @@ fn scenario_case(
                 )
                 .await?;
             } else {
-                super::super::questpc7_grimvale_story_fixtures::exercise(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                )
-                .await?;
+                super::super::questpc7_grimvale_story_fixtures::exercise(&mut owner, &mut admitted, &h)
+                    .await?;
             }
         } else if name == "qengine-rewards-grimvale-contacts" {
             super::super::questpc7_grimvale_fixtures::contacts(&mut owner, &mut admitted, &h)
@@ -4947,9 +4436,7 @@ fn scenario_case(
                 &mut admitted,
                 &h,
                 match variant {
-                    "rift-runner" => {
-                        Some(super::super::s06_rift_runner_fixtures::ScrollUse::Shortcut)
-                    }
+                    "rift-runner" => Some(super::super::s06_rift_runner_fixtures::ScrollUse::Shortcut),
                     "rift-runner-inventory" => {
                         Some(super::super::s06_rift_runner_fixtures::ScrollUse::Inventory)
                     }
@@ -4959,12 +4446,8 @@ fn scenario_case(
             .await?;
         } else if matches!(name, "questpc7-hero" | "questpc7-hero-shared") {
             super::super::questpc7_hero_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                name == "questpc7-hero-shared",
-            )
-            .await?;
+                &mut owner, &mut admitted, &h, name == "questpc7-hero-shared",
+            ).await?;
         } else if name == "questpc7-hydra" {
             super::super::questpc7_hydra_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
             // An activated pointer is a boot/reset-consumer precondition, as in
@@ -5001,17 +4484,12 @@ fn scenario_case(
             .await?;
         } else if name == "token-exchanges" && variant == "emael" {
             pin_scenario_future!(super::super::emael_catalysts_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
+                &mut owner, &mut admitted, &h,
             ))
             .await?;
         } else if name == "token-exchanges" && variant.starts_with("banner-return-") {
             pin_scenario_future!(super::super::banner_return_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                variant,
+                &mut owner, &mut admitted, &h, variant,
             ))
             .await?;
         } else if name == "token-exchanges" {
@@ -5020,9 +4498,7 @@ fn scenario_case(
                     .await?;
             }
             pin_scenario_future!(super::super::token_exchanges_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
+                &mut owner, &mut admitted, &h,
             ))
             .await?;
         } else if hot_cuisine_books {
@@ -5058,20 +4534,9 @@ fn scenario_case(
             )
             .await?;
         } else if foolish_basket && variant == "bozo" {
-            super::super::what_a_foolish_quest_fixtures::exercise_bozo(
-                &mut owner,
-                &mut admitted,
-                &h,
-            )
-            .await?;
+            super::super::what_a_foolish_quest_fixtures::exercise_bozo(&mut owner, &mut admitted, &h).await?;
         } else if foolish_basket {
-            super::super::what_a_foolish_quest_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &callback,
-            )
-            .await?;
+            super::super::what_a_foolish_quest_fixtures::exercise(&mut owner, &mut admitted, &h, &callback).await?;
         } else if name == "l1-warmaster-wardrobe" {
             super::super::questpc7_world_outfit_fixtures::exercise(
                 &mut owner,
@@ -5206,7 +4671,9 @@ fn scenario_case(
             // Keep this nested native settlement out of the general reward
             // dispatcher's active poll frame.
             pin_scenario_future!(super::super::ordinary_corpse_decay_fixtures::exercise_drag(
-                &owner, &admitted, &h,
+                &owner,
+                &admitted,
+                &h,
             ))
             .await?;
         } else if last_creep {
@@ -5217,23 +4684,10 @@ fn scenario_case(
                 _ => TrialScenario::Personal,
             };
             Box::pin(super::super::m23_last_creep_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                !offseason,
-                scenario,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h, !offseason, scenario,
+            )).await?;
         } else if calassa {
-            Box::pin(calassa_comb_door::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &callback,
-                start,
-                name,
-            ))
-            .await?;
+            Box::pin(calassa_comb_door::exercise(&mut owner, &mut admitted, &h, &callback, start, name)).await?;
         } else if qengine_reward || shared_rewards {
             pin_scenario_future!(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,
@@ -5424,14 +4878,9 @@ fn scenario_case(
             ))
             .await?;
         } else if tinder_ice {
-            Box::pin(
-                super::super::questpc8_authored_programmes_fixtures::exercise_tinder_ice(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                    &callback,
-                ),
-            )
+            Box::pin(super::super::questpc8_authored_programmes_fixtures::exercise_tinder_ice(
+                &mut owner, &mut admitted, &h, &callback,
+            ))
             .await?;
         } else if name == "authored-tinder-box" {
             pin_scenario_future!(
@@ -5439,7 +4888,7 @@ fn scenario_case(
                     &mut owner,
                     &mut admitted,
                     &h,
-                    !offseason,
+!offseason,
                     variant == "repeat",
                 ),
             )
@@ -5532,21 +4981,12 @@ fn scenario_case(
             }
         } else if inquisition_reward {
             Box::pin(super::super::inquisition_ward_fixtures::exercise_reward(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &authority,
-                &world,
-                trigger,
+                &mut owner, &mut admitted, &h, &authority, &world, trigger,
             ))
             .await?;
         } else if inquisition_ward {
             Box::pin(super::super::inquisition_ward_fixtures::exercise(
-                &owner,
-                deps.actor,
-                admitted.game_session_id,
-                &callback,
-                variant,
+                &owner, deps.actor, admitted.game_session_id, &callback, variant,
             ))
             .await?;
         } else if vampire_coffin {
@@ -5606,10 +5046,7 @@ fn scenario_case(
         } else if ghost_cliff {
             use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
-            owner
-                .runtime
-                .lock()
-                .await
+            owner.runtime.lock().await
                 .set_staff_visibility(deps.actor, admitted.game_session_id, true, false)
                 .map_err(debug)?;
             let outcome = crate::gameplay_transport::connection::regression_routed_step(
@@ -5620,13 +5057,8 @@ fn scenario_case(
             )
             .await?;
             assert_eq!(outcome.disposition, StepDisposition::Moved);
-            let position = owner
-                .runtime
-                .lock()
-                .await
-                .read_actor_position(deps.actor)
-                .map_err(debug)?
-                .position();
+            let position = owner.runtime.lock().await
+                .read_actor_position(deps.actor).map_err(debug)?.position();
             assert_eq!(
                 position,
                 local(trigger),
@@ -5636,14 +5068,8 @@ fn scenario_case(
             assert!(map.facts.movement_effects_since(0).is_empty());
         } else if beregar_foundation {
             Box::pin(super::super::beregar_railway_fixtures::exercise_foundation(
-                &mut owner,
-                &mut admitted,
-                &h,
-                fence,
-                &callback,
-                trigger,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h, fence, &callback, trigger,
+            )).await?;
         } else if outfit_world
             || (callback.effects != Default::default() && !name.starts_with("crystal-stairs-"))
             || callback.quest == "oteryn:quest.waterfall_quest" && stateless_destination.is_none()
@@ -5813,12 +5239,7 @@ fn scenario_case(
             super::super::quest_hunter_hymn_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
         } else if name == "authored-colours-intake-claim" {
-            super::super::questpc8_colours_opening_fixtures::intake_and_claim(
-                &mut owner,
-                &mut admitted,
-                &h,
-            )
-            .await?;
+            super::super::questpc8_colours_opening_fixtures::intake_and_claim(&mut owner, &mut admitted, &h).await?;
         } else if name == "authored-colours-opening" {
             super::super::questpc8_colours_opening_fixtures::exercise(
                 &mut owner,
@@ -5875,9 +5296,7 @@ fn scenario_case(
                 &authority,
             )
             .await?;
-        } else if let Some(case) = custom {
-            case(&mut owner, &mut admitted, &h).await?;
-        } else if name == "conditional-quest-greetings" {
+        }else if let Some(case)=custom{case(&mut owner,&mut admitted,&h).await?;} else if name == "conditional-quest-greetings" {
             pin_scenario_future!(
                 super::super::conditional_quest_greetings_fixtures::exercise(
                     &mut owner,
@@ -5888,22 +5307,15 @@ fn scenario_case(
             )
             .await?;
         } else if name == "threatened-dreams-npc-reconnect" && !variant.is_empty() {
-            pin_scenario_future!(
-                super::super::threatened_dreams_fixtures::exercise_other_reconnect(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                    variant,
-                )
-            )
-            .await?;
+            pin_scenario_future!(super::super::threatened_dreams_fixtures::exercise_other_reconnect(
+                &mut owner, &mut admitted, &h, variant,
+            )).await?;
         } else if name.starts_with("threatened-dreams-npc") {
             pin_scenario_future!(super::super::threatened_dreams_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
-                &authority,
-                name == "threatened-dreams-npc-reconnect",
+                &authority, name == "threatened-dreams-npc-reconnect",
             ))
             .await?;
         } else if name == "classic-rottin-disrepair" {
@@ -5941,23 +5353,12 @@ fn scenario_case(
             )
             .await?;
         } else if name == "questpc2-gnomus-ordnance" {
-            let npc = super::super::questpc2_gnomus_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &authority,
-            )
-            .await?;
+            let npc = super::super::questpc2_gnomus_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
+                .await?;
             if matches!(variant, "escort" | "bonus") {
                 super::super::questpc2_gnomus_fixtures::escort_turn_in(
-                    &mut owner,
-                    &mut admitted,
-                    &h,
-                    &authority,
-                    npc,
-                    variant == "bonus",
-                )
-                .await?;
+                    &mut owner, &mut admitted, &h, &authority, npc, variant == "bonus",
+                ).await?;
             }
         } else if name == "questpc2-gerimor-assignments" {
             super::super::questpc2_gerimor_fixtures::exercise(
@@ -6000,14 +5401,8 @@ fn scenario_case(
             .await?;
         } else if name.starts_with("banshees-fourth-seal") {
             Box::pin(super::super::banshees_fourth_seal_fixtures::exercise(
-                &owner,
-                &mut admitted,
-                &h,
-                &callback,
-                origin,
-                name.ends_with("-splash"),
-            ))
-            .await?;
+                &owner, &mut admitted, &h, &callback, origin, name.ends_with("-splash"),
+            )).await?;
         } else if matches!(
             name,
             "outlaw-camp-entrance"
@@ -6064,13 +5459,8 @@ fn scenario_case(
             .await?;
         } else if blood_brothers {
             Box::pin(super::super::blood_brothers_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &callback,
-                trigger,
-            ))
-            .await?;
+                &mut owner, &mut admitted, &h, &callback, trigger,
+            )).await?;
         } else if callback.item_on_target.is_some()
             || name == "outlaw-camp-door"
             || name == "travelling-trader-delivery"
