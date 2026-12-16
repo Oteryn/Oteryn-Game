@@ -7,7 +7,7 @@ impl SessionCommands {
         &self,
         admitted: &AdmittedSession,
         key: CommittedCommandKey,
-        notice: TeamFinderNotice,
+        notice: Option<TeamFinderNotice>,
     ) {
         if let Ok(commands) = self.0.lock()
             && let Some(entry) = commands.get(&admitted.game_session_id)
@@ -17,7 +17,7 @@ impl SessionCommands {
                 .pending_delivery
                 .is_some_and(|pending| pending.committed_receipt == Some(key))
         {
-            state.team_finder_notice = Some((key, notice));
+            state.team_finder_notice = notice.map(|notice| (key, notice));
         }
     }
 
