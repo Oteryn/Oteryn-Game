@@ -529,6 +529,7 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
 /// The Tibia Global guild window's Guild chat button opens the guild room in the chat window.
 #[test]
 fn guild_chat_button_opens_the_guild_room() -> TestResult {
+    use oteryn_client_runtime::guild::GuildCommand;
     let (mut app, mut commands, outbox) = capable()?;
     press(&mut app, 10, ctrl())?;
     drain(&mut commands);
@@ -542,6 +543,11 @@ fn guild_chat_button_opens_the_guild_room() -> TestResult {
     click(&mut app, Some(11))?;
     let chat = with_link(&app, |link| link.chat_panel())?;
     assert!(chat.guild_open && chat.open);
+    // Opening the room from the selected guild window asks for the current Message of the Day.
+    assert_eq!(
+        commands.try_recv()?,
+        PlayCommand::Guild(GuildCommand::ChatOwn)
+    );
     assert!(commands.try_recv().is_err());
     Ok(())
 }
