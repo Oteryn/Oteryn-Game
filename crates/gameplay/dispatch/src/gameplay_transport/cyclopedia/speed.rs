@@ -48,7 +48,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (snapshot, map_position.map, membership)
         };
         let subareas = discovery_roster(map);
-        let bonus = self
+        let (earned, active) = self
             .root
             .read_cyclopedia_speed(self.character, self.holder, fence, &subareas, area)
             .await
@@ -62,9 +62,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         runtime
-            .set_player_discovery_speed(actor, session, bonus)
+            .set_player_discovery_speed(actor, session, active)
             .ok()?;
-        Some(bonus)
+        Some(earned)
     }
 
     pub(super) async fn cyclopedia_speed_wire(

@@ -1,6 +1,7 @@
 //! Derive the bonus from fenced, persisted completion; never retain a drifting count.
 use super::*;
 impl DurabilityRoot {
+    /// Return the earned discovery reward and its active contribution.
     pub async fn read_cyclopedia_speed(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -8,9 +9,9 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         subareas: &[(u32, u32)],
         current_area: Option<u32>,
-    ) -> Result<u16, CharacterProgressionError> {
+    ) -> Result<(u16, u16), CharacterProgressionError> {
         if subareas.is_empty() || subareas.len() > 512 {
-            return Ok(0);
+            return Ok((0, 0));
         }
         let recovery = authority
             .record_for(self)
@@ -28,7 +29,7 @@ impl DurabilityRoot {
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
             let Some(row) = row else {
                 tx.commit(deadline).await?;
-                return Ok(Ok(0));
+                return Ok(Ok((0, 0)));
             };
             if !BasicArea::reads_content_digest(&row.try_get::<Vec<u8>,_>("catalogue_digest")?) {
                 return Err(DurabilityError::InvalidStoredState);
@@ -40,9 +41,10 @@ impl DurabilityRoot {
             let mains = completion.mains();
             let rules = crate::domain::cyclopedia::DiscoverySpeed::embedded().ok_or(DurabilityError::InvalidStoredState)?;
             let eligible = current_area.is_some_and(|area| completion.area(area).is_complete());
-            let bonus = rules.bonus(mains.completed as u32, mains.total as u32, eligible);
+            let earned = rules.bonus(mains.completed as u32, mains.total as u32, true);
+            let active = if eligible { earned } else { 0 };
             tx.commit(deadline).await?;
-            Ok(Ok(bonus))
+            Ok(Ok((earned, active)))
         })).await?
     }
 }
