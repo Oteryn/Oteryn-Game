@@ -65,6 +65,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let backpack = generation_item_facts(native, &bag.backpack.definition).ok()?;
         let id = CommandId::new(command.command_id).ok()?;
         let request = RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             additional_items: Vec::new(),
             command: CommandRef::new(command.game_session_id, id),

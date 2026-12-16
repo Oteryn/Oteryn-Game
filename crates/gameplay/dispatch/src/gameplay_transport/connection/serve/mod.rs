@@ -44,6 +44,8 @@ mod snapshot;
 mod spell_catalog;
 mod spell_repair;
 pub(in crate::gameplay_transport) mod stash_recovery;
+#[cfg(feature = "qualification-clock")]
+pub(in crate::gameplay_transport) mod step_clock_trace;
 mod target_move;
 mod wake_exit;
 #[cfg(test)]
@@ -243,6 +245,7 @@ struct ServeState {
     world_clock_pacer: WorldClockDeltaPacer,
     world_clock: WorldClockSource,
     world_map: Option<SessionMapView>,
+    map_resync_pending: bool,
     quest_log: Option<QuestLogState>,
     container_views: Option<ContainerViewState>,
     visibility: Option<SessionVisibility>,
@@ -277,6 +280,39 @@ struct ServeState {
     require_session_binding: bool,
     admitted: AdmittedSession,
     policy: LivenessPolicy,
+}
+
+/// L2: the sole owner of a socket's session-binding requirement. Once a
+/// same-socket replacement commits (an activity switch, a Channel -> House
+/// transfer or a House -> Channel return), every later destination on that
+/// socket requires the explicit GameSession binding, because the destination
+/// restarts generation1/command1 and an unbound source frame would otherwise
+/// count against it. A new socket starts under the fresh/cold policy.
+struct SocketBinding {
+    origin: GameSessionId,
+    required: bool,
+}
+
+impl SocketBinding {
+    fn new(admitted: AdmittedSession) -> Self {
+        Self {
+            origin: admitted.game_session_id,
+            required: false,
+        }
+    }
+
+    /// A committed replacement, even one that keeps the session id.
+    fn replaced(&mut self) {
+        self.required = true;
+    }
+
+    /// The requirement for the destination about to build its ingress.
+    fn observe(&mut self, admitted: AdmittedSession) -> bool {
+        if admitted.game_session_id != self.origin {
+            self.required = true;
+        }
+        self.required
+    }
 }
 
 /// A wire command belongs to one GameSession, even when a successor restarts
@@ -358,6 +394,13 @@ impl ServeEnd {
     ) -> ConnectionEnd {
         if let Self::Closed(error) = &self {
             crate::gameplay_transport::listener::transport_owner(admitted);
+            crate::durability::set_holder_session_generations(
+                admitted.continuity.connection_generation,
+                admitted
+                    .item_fence
+                    .map(|fence| fence.character_lease_generation),
+            );
+
             crate::gameplay_transport::tcp_tls::record_protocol_failure(error);
         }
         let reason = match &self {
@@ -532,6 +575,8 @@ where
     // Staff visibility shares the view cadence; input/timer ticks must not turn
     // best-effort reads into continuous contention for the gameplay DB holder.
     let mut next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
+    let jail_poll_interval = std::time::Duration::from_secs(1);
+    let mut next_jail_refresh = tokio::time::Instant::now() + jail_poll_interval;
     let mut integrity = integrity::Integrity::default();
     let root_authority = authority;
     // Keep one guard across owner changes. It must also drop the transferred
@@ -539,7 +584,7 @@ where
     let mut server_messages = None;
     let mut scoped_authority: Option<A> = None;
     let mut activity_input = None;
-    let mut require_session_binding = false;
+    let mut binding = SocketBinding::new(admitted);
     let mut handoff_effect_start = None;
     loop {
         crate::gameplay_transport::listener::transport_owner(admitted);
@@ -662,7 +707,7 @@ where
                 house_transfer::Join {
                     policy,
                     integrity: &mut integrity,
-                    require_session_binding,
+                    require_session_binding: binding.observe(admitted),
                     deadline: join_deadline.take(),
                     repaired_io: repaired_io.take(),
                 },
@@ -697,6 +742,15 @@ where
                 start_hold_refused(stream, admitted, policy).await
             };
         };
+        if join_stage(
+            join_deadline,
+            Box::pin(authority.reconcile_jail(admitted, true)),
+        )
+        .await
+            != Some(true)
+        {
+            return join_unavailable_by(stream, admitted, generation, join_deadline).await;
+        }
         record_join_progress("baseline", admitted.first_entry);
         let Some(baseline) = join_stage(join_deadline, Box::pin(authority.observe(actor))).await
         else {
@@ -758,7 +812,7 @@ where
         if let Some(cursor) = handoff_effect_start.take() {
             session.movement_effect_revision = cursor;
         }
-        session.require_session_binding = require_session_binding;
+        session.require_session_binding = binding.observe(admitted);
         if server_messages.is_none() {
             server_messages =
                 crate::gameplay_transport::raid_notices::ServerMessageConnection::join(
@@ -790,7 +844,7 @@ where
             .await
             {
                 Ok(Some((next, cursor))) => {
-                    require_session_binding = true;
+                    binding.replaced();
                     handoff_effect_start = cursor;
                     activity_input = Some((
                         std::mem::take(&mut session.frames),
@@ -859,7 +913,7 @@ where
             .await
             {
                 Ok(Some((next, cursor))) => {
-                    require_session_binding = true;
+                    binding.replaced();
                     handoff_effect_start = cursor;
                     activity_input = Some((
                         std::mem::take(&mut session.frames),
@@ -887,6 +941,10 @@ where
             } else {
                 None
             };
+            if tokio::time::Instant::now() >= next_jail_refresh {
+                let _ = authority.reconcile_jail(session.admitted, false).await;
+                next_jail_refresh = tokio::time::Instant::now() + jail_poll_interval;
+            }
             if staff_due
                 && !replayed
                     .as_ref()
@@ -903,7 +961,7 @@ where
                 .await
                 {
                     Ok(Some((next, cursor))) => {
-                        require_session_binding = true;
+                        binding.replaced();
                         handoff_effect_start = cursor;
                         activity_input = Some((
                             std::mem::take(&mut session.frames),

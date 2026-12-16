@@ -18,28 +18,49 @@ impl PlayerSpellState {
         health_bonus: u32,
         mana_bonus: u32,
     ) -> Result<bool, SpellCastDisposition> {
-        let max_health = self
-            .base_max_health
-            .checked_add(health_bonus)
-            .filter(|value| *value <= MAX_VITAL_POOL)
-            .ok_or(SpellCastDisposition::Rejected)?;
-        let max_mana = self
-            .base_max_mana
-            .checked_add(mana_bonus)
-            .filter(|value| *value <= MAX_VITAL_POOL)
+        let (max_health, max_mana) = self
+            .wheel_maxima(health_bonus, mana_bonus)
             .ok_or(SpellCastDisposition::Rejected)?;
         let changed = (self.facts.max_health, self.facts.max_mana) != (max_health, max_mana);
         if changed {
+            let revision = self
+                .revision
+                .checked_add(1)
+                .ok_or(SpellCastDisposition::Rejected)?;
             self.facts.max_health = max_health;
             self.facts.max_mana = max_mana;
             self.health = self.health.min(max_health);
             self.mana = self.mana.min(max_mana);
-            self.revision = self
-                .revision
-                .checked_add(1)
-                .ok_or(SpellCastDisposition::Rejected)?;
+            self.revision = revision;
         }
         Ok(changed)
+    }
+
+    fn wheel_maxima(&self, health_bonus: u32, mana_bonus: u32) -> Option<(u32, u32)> {
+        let health = self.base_max_health.checked_add(health_bonus)?;
+        let mana = self.base_max_mana.checked_add(mana_bonus)?;
+        (health <= MAX_VITAL_POOL && mana <= MAX_VITAL_POOL).then_some((health, mana))
+    }
+
+    /// Initialize a cold actor's pools against the qualified Wheel maxima.
+    /// A missing saved pair represents full pools. This is initial state, so it
+    /// does not advance the actor's vitals revision.
+    pub fn restore_admitted_vitals(
+        &mut self,
+        saved: Option<(u32, u32)>,
+        wheel_bonus: Option<(u32, u32)>,
+    ) {
+        if let Some((health, mana)) =
+            wheel_bonus.and_then(|(health, mana)| self.wheel_maxima(health, mana))
+        {
+            self.facts.max_health = health;
+            self.facts.max_mana = mana;
+            self.health = health;
+            self.mana = mana;
+        }
+        if let Some((health, mana)) = saved {
+            self.restore_saved_vitals(health, mana);
+        }
     }
 
     /// Knowledge supplied by the fenced durable Character owner, never by client intent.
@@ -567,10 +588,14 @@ impl PlayerSpellState {
             || self.facts.level <= oteryn_gameplay_progression::wheel::WHEEL_LEVEL_OFFSET;
         let clear_wheel_windows =
             wheel_disabled && (self.wheel_sanctuary.is_some() || self.wheel_focus_until.is_some());
+        let clamp_wheel_vitals = wheel_disabled
+            && (self.facts.max_health != self.base_max_health
+                || self.facts.max_mana != self.base_max_mana);
         let changed = self.premium_current != current
             || self.stored_promotion != promoted
             || self.facts.max_soul != maximum
-            || clear_wheel_windows;
+            || clear_wheel_windows
+            || clamp_wheel_vitals;
         let revision = if changed {
             self.revision
                 .checked_add(1)
@@ -588,15 +613,35 @@ impl PlayerSpellState {
             self.wheel_sanctuary = None;
             self.wheel_focus_until = None;
         }
+        if clamp_wheel_vitals {
+            self.facts.max_health = self.base_max_health;
+            self.facts.max_mana = self.base_max_mana;
+            self.health = self.health.min(self.base_max_health);
+            self.mana = self.mana.min(self.base_max_mana);
+        }
         self.revision = revision;
         Ok(changed)
     }
+    pub fn apply_owner_promotion_transition_at(
+        &mut self,
+        promoted: bool,
+        current: bool,
+        valid_until_micros: Option<u64>,
+        now: u64,
+    ) -> Result<bool, SpellCastDisposition> {
+        if self.stored_promotion != promoted || self.hunting_premium_current(now) != current {
+            self.settle_wheel_gift(now);
+        }
+        self.apply_owner_promotion_transition(promoted, current, valid_until_micros)
+    }
+
     pub fn expire_owner_premium(&mut self, now_micros: u64) -> Result<bool, SpellCastDisposition> {
         if self.premium_current
             && self
                 .premium_valid_until_micros
                 .is_none_or(|until| now_micros >= until)
         {
+            self.settle_wheel_gift(now_micros);
             self.apply_owner_premium_transition(false, None)
         } else {
             Ok(false)
@@ -610,6 +655,7 @@ impl PlayerSpellState {
     pub fn respawned(&self, now: SemanticTimeMicros) -> Option<Self> {
         let mut next = self.clone();
         crate::spell::actor_conditions::clear_on_lifecycle(&mut next);
+        next.skip_dead_wear_through(now.get() / 1_000);
         next.health = next.facts.max_health;
         next.mana = next.facts.max_mana;
         next.revision = next.revision.checked_add(1)?;

@@ -1,7 +1,7 @@
 //! Agent-side routing to the local authenticated GameNode.
 use oteryn_admin_contracts::{
-    ErrorCode as E, NODE_ADMIN_MAX_FRAME, NodeAdminReply, NodeAdminRequest, NodeReceipt, Operation,
-    Preview, Request, parse_json,
+    ErrorCode as E, MarketCancelPreviewReceipt, NODE_ADMIN_MAX_FRAME, NodeAdminReply,
+    NodeAdminRequest, NodeReceipt, Operation, Preview, Request, parse_json,
 };
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -30,6 +30,7 @@ pub(crate) enum Outcome {
         generation: String,
         preview: Preview,
     },
+    MarketCancelPreview(Box<MarketCancelPreviewReceipt>),
     NotIssued(E),
     ReadFailed,
     IssuedUnknown,
@@ -112,6 +113,16 @@ pub(crate) async fn execute(
                 generation: result.fenced_session_generation.as_str().into(),
                 preview,
             }
+        }
+        Ok(NodeAdminReply::MarketCancelPreview { receipt })
+            if request.dry_run
+                && request.operation == Operation::MarketOfferCancel.name()
+                && receipt.request_id == request.request_id
+                && receipt.operation_id == request.admin_operation_id
+                && uuid::Uuid::parse_str(&receipt.ledger_id).is_ok()
+                && crate::policy::timestamp(&receipt.completed_at).is_some() =>
+        {
+            Outcome::MarketCancelPreview(receipt)
         }
         Ok(NodeAdminReply::NotIssued { code }) => Outcome::NotIssued(code),
         Ok(NodeAdminReply::ReadFailed) => Outcome::ReadFailed,

@@ -6,7 +6,8 @@
 //!    actions; require the correlated `[2, title]` reply, then query and require the earned set.
 //! 3. Send `Select(title)`; require an accepted revision reply, then query and require the
 //!    selected-title state delta.
-//! 4. Send `Select` for a title not earned by the character; require rejection and query again
+//! 4. Send `Select` for a title not earned by the character; require the typed capability-756
+//!    refusal `[2, title]` and query again
 //!    to prove that the earned set and selected title did not change.
 //! 5. Send `Unlock(Reigning Drome Champion)` to exercise the expiring-title path. If accepted,
 //!    select it and require it in the projection; if the playable server cannot establish the
@@ -17,7 +18,7 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::character_info::{
     CAPABILITY_CHARACTER_INFO_V1, COMMAND_TYPE_CHARACTER_INFO, CharacterInfoOperation,
-    CharacterTitle, PageRequest,
+    CharacterTitle, PageRequest, encode_ineligible_title,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,6 +135,19 @@ fn inert_refusal(status: CommandStatus, payload: &[u8], before: &Titles, after: 
     status == CommandStatus::Rejected && payload.is_empty() && before == after
 }
 
+/// The native client negotiates capability 756, so an unearned Select names the title.
+fn typed_title_refusal(
+    status: CommandStatus,
+    payload: &[u8],
+    refused: CharacterTitle,
+    before: &Titles,
+    after: &Titles,
+) -> bool {
+    status == CommandStatus::Rejected
+        && payload == encode_ineligible_title(refused)
+        && before == after
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xc1).await?;
     let initial_session = client.join_snapshot().game_session_id;
@@ -180,7 +194,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step 4 refusal: character unexpectedly earned the complete title catalogue")?;
     let rejection = command(&mut client, CharacterInfoOperation::Select(Some(refused))).await?;
     let retained = query(&mut client).await?;
-    if !inert_refusal(rejection.status, &rejection.payload, &selected, &retained) {
+    if !typed_title_refusal(rejection.status, &rejection.payload, refused, &selected, &retained) {
         return Err(format!(
             "step=select-unearned title={} observed={rejection:?} retained={retained:?}",
             refused.name()
@@ -282,6 +296,21 @@ mod tests {
         assert!(!inert_refusal(
             CommandStatus::Rejected,
             &[3],
+            &empty,
+            &empty
+        ));
+        let title = CharacterTitle::AdeptArmorer;
+        assert!(typed_title_refusal(
+            CommandStatus::Rejected,
+            &[2, title.id()],
+            title,
+            &empty,
+            &empty
+        ));
+        assert!(!typed_title_refusal(
+            CommandStatus::Rejected,
+            &[],
+            title,
             &empty,
             &empty
         ));

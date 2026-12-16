@@ -56,7 +56,9 @@ KATANA_PROPS = {
 }
 MEDUSA_CLAIM = "oteryn:reward-claim.quest.u7_3.the_medusa_quest"
 MEDUSA_GATES = [((33032, 32398, 11), 9565, 1060), ((33037, 32398, 11), 9565, 1060)]
-WRATH_EQUIPMENT_CLAIM = "oteryn:reward-claim.quest.u8_6.wrath_of_the_emperor.chest_items"
+WRATH_EQUIPMENT_CLAIM = (
+    "oteryn:reward-claim.quest.u8_6.wrath_of_the_emperor.chest_items"
+)
 WRATH_GLOBAL = (
     "https://web.archive.org/web/20261109171718id_/"
     "https://tibia.fandom.com/wiki/Wrath_of_the_Emperor_Quest#Mission_12:_Just_Rewards"
@@ -546,7 +548,9 @@ def capture(source_root, selected, root=ROOT, *, marid_lamp=False, route_access=
     }
     if WRATH_EQUIPMENT_CLAIM in selected:
         document["global_reward_source"] = WRATH_GLOBAL
-        document["selector_basis"] = "Crystal, Global silent on tile coordinates and UIDs"
+        document["selector_basis"] = (
+            "Crystal, Global silent on tile coordinates and UIDs"
+        )
     if startup_sha256 is not None:
         document["startup_sha256"] = startup_sha256
         document["startup"] = "data-global/startup/others/functions.lua:97-120"

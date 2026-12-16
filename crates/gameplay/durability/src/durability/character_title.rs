@@ -48,6 +48,13 @@ impl From<super::DurabilityError> for CharacterInfoReadError {
     }
 }
 
+/// The selection decision under the current character/session fence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleSelection {
+    Selected(u64),
+    Ineligible(CharacterTitle),
+}
+
 struct Sources {
     charm: Option<&'static charm::Source>,
     completion: Option<&'static completion::Source>,
@@ -140,6 +147,48 @@ fn revoked_conditional_titles(facts: TitleFacts) -> Vec<i16> {
         })
         .map(|title| i16::from(title.id()))
         .collect()
+}
+
+/// Quest exchanges run under the Character root lock and read current earned titles.
+pub(super) async fn holds_required_titles(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    required: &[u8],
+    cosmetics: Option<&NativeCosmeticsView>,
+) -> Result<bool, super::DurabilityError> {
+    let now: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let ids: Vec<_> = required.iter().copied().map(i16::from).collect();
+    let held = sqlx::query_scalar::<_, i16>(
+        "SELECT title FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid \
+            AND title=ANY($2) AND (expires_at_unix_ms IS NULL OR expires_at_unix_ms>$3)",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(&ids)
+    .bind(now)
+    .fetch_all(&mut **tx)
+    .await?;
+    if held.len() != required.len() {
+        return Ok(false);
+    }
+
+    let mut live_facts = None;
+    for id in required {
+        let title = CharacterTitle::from_id(*id).ok_or(super::DurabilityError::InvalidStoredState)?;
+        if !title.permanent() {
+            if live_facts.is_none() {
+                let sources = Sources::new(cosmetics.cloned(), None);
+                live_facts = Some(read_title_facts(tx, character, now, &sources, false).await?);
+            }
+            if !live_facts.is_some_and(|facts| valid_at(qualify(title, facts), now)) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// One read of every native owner a title rule names (`TitleRule`). Absent owners count as
@@ -605,8 +654,13 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         title: Option<CharacterTitle>,
     ) -> Result<u64, CharacterAuthorityError> {
-        self.select_character_title_inner(authority, node, fence, title, None, None)
-            .await
+        match self
+            .select_character_title_inner(authority, node, fence, title, None, None)
+            .await?
+        {
+            TitleSelection::Selected(revision) => Ok(revision),
+            TitleSelection::Ineligible(_) => Err(CharacterAuthorityError::Rejected),
+        }
     }
 
     /// Client selection must reference an award still alive at the server's observation time
@@ -620,6 +674,26 @@ impl DurabilityRoot {
         now_unix_ms: i64,
         discovery: Option<DiscoveryRoster>,
     ) -> Result<u64, CharacterAuthorityError> {
+        match self
+            .select_character_title_outcome_at(authority, node, fence, title, now_unix_ms, discovery)
+            .await?
+        {
+            TitleSelection::Selected(revision) => Ok(revision),
+            TitleSelection::Ineligible(_) => Err(CharacterAuthorityError::Rejected),
+        }
+    }
+
+    /// Like `select_character_title_at`, but tells an unearned title apart from an
+    /// authority failure under the same character/session fence.
+    pub async fn select_character_title_outcome_at(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        title: Option<CharacterTitle>,
+        now_unix_ms: i64,
+        discovery: Option<DiscoveryRoster>,
+    ) -> Result<TitleSelection, CharacterAuthorityError> {
         if now_unix_ms < 0 {
             return Err(CharacterAuthorityError::Rejected);
         }
@@ -635,7 +709,7 @@ impl DurabilityRoot {
         title: Option<CharacterTitle>,
         now_unix_ms: Option<i64>,
         exploration: Option<exploration::Source>,
-    ) -> Result<u64, CharacterAuthorityError> {
+    ) -> Result<TitleSelection, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let character = fence.character_id;
@@ -673,7 +747,7 @@ impl DurabilityRoot {
                         let earned: Option<i16> = sqlx::query_scalar("SELECT title FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid AND title=$2 AND (expires_at_unix_ms IS NULL OR expires_at_unix_ms>$3) FOR UPDATE")
                             .bind(character.as_bytes().as_slice()).bind(i16::from(title.id())).bind(now)
                             .fetch_optional(&mut *tx).await?;
-                        if earned.is_none() { return Ok(Err(CharacterAuthorityError::Rejected)); }
+                        if earned.is_none() { return Ok(Ok(TitleSelection::Ineligible(title))); }
                     }
                     let revision: i64 = sqlx::query_scalar(
                         "INSERT INTO game_character_title_selection(character_id,title,revision) \
@@ -690,7 +764,7 @@ impl DurabilityRoot {
                         Ok(revision) => revision,
                         Err(_) => return Ok(Err(CharacterAuthorityError::Rejected)),
                     };
-                    Ok(Ok(revision))
+                    Ok(Ok(TitleSelection::Selected(revision)))
                 })
             })
             .await?

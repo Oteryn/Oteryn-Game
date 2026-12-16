@@ -71,3 +71,22 @@ async fn quest_scheduler_cancelled_on_reset() -> Result<(), Box<dyn std::error::
     assert_eq!(fired, ["unrelated occurrence", "replacement"]);
     Ok(())
 }
+
+#[test]
+fn quest_scheduler_parks_event_until_rescheduled() {
+    let mut scheduler = QuestScheduler::default();
+    scheduler.enqueue_parked("offering");
+    assert_eq!(scheduler.next_due_us(), None);
+    let mut fired = 0;
+    scheduler.run_due(
+        u64::MAX - 1,
+        |_| true,
+        |_, _| {
+            fired += 1;
+            None
+        },
+    );
+    assert_eq!(fired, 0);
+    assert!(scheduler.reschedule_first(|event| *event == "offering", |_| Some(5)));
+    assert_eq!(scheduler.next_due_us(), Some(5));
+}

@@ -1,3 +1,4 @@
+use super::activity_boss_spawn::PeriodicDamageAttribution;
 use super::*;
 
 /// `COMBAT01-DAMAGE-RECEIPTS-PER-CREATURE-GENERATION` (`docs/contracts/RESOURCE_LIMITS_REGISTRY.json`;
@@ -46,6 +47,8 @@ pub struct DamageReceipts {
     /// The owner clock (ms) of the turn that committed the lethal receipt, when that turn
     /// supplied one. Set once by the lethal commit; a replay never changes it.
     lethal_at_ms: Option<u64>,
+    /// Player attribution of the actual lethal condition pulse, separate from command replay.
+    pub(super) lethal_periodic_player: Option<PeriodicDamageAttribution>,
     /// EQMOD2: source-owned streams have their own clock, never a player command number.
     pub(super) reflection_marks: std::collections::BTreeMap<[u8; 32], u64>,
 }
@@ -717,12 +720,29 @@ impl ChannelActorCarrier {
                 enqueue_us,
             );
         }
-        if self
-            .encounter_hooks
-            .as_ref()
-            .is_some_and(|hooks| hooks.blocks_staged_damage(ExactActorRef(actor_ref), now_ms))
-        {
-            return Err(CarrierError::PositionContextMismatch);
+        if let Some(hooks) = self.encounter_hooks.take() {
+            let actor = ExactActorRef(actor_ref);
+            let result = if hooks.supports_local_damage(actor) {
+                hooks.damage(
+                    self,
+                    continuity,
+                    actor_ref,
+                    command,
+                    attacker,
+                    fail_before_write,
+                    None,
+                    max_sub_ordinal,
+                    now_ms,
+                )
+            } else {
+                hooks
+                    .blocks_staged_damage(actor, now_ms)
+                    .then_some(Err(CarrierError::PositionContextMismatch))
+            };
+            self.encounter_hooks = Some(hooks);
+            if let Some(result) = result {
+                return result;
+            }
         }
         let (index, staged, result) = self.prepare_creature_damage_inner_bounded_source(
             continuity,
@@ -900,6 +920,7 @@ impl ChannelActorCarrier {
             health,
             committed,
             damage_contributors,
+            spell_combat,
             ..
         } = &self.slots[index]
         else {
@@ -935,6 +956,13 @@ impl ChannelActorCarrier {
         if *health == 0 {
             return Err(CarrierError::CreatureNotActionable);
         }
+        if spell_combat
+            .encounter_vulnerability_ms
+            .as_ref()
+            .is_some_and(|interval| !now_ms.is_some_and(|now| interval.contains(&now)))
+        {
+            return Err(CarrierError::PlanConflict);
+        }
         if let Some(attacker) = attacker {
             if deferred {
                 if let Some((lease, session, _, _)) =
@@ -966,11 +994,18 @@ impl ChannelActorCarrier {
         // Resolve Crystal's onHealthChange callback after replay, from the real HP slot.
         // The receipt retains the original request: retrying at a new HP fraction cannot
         // change the already committed hit or its damage attribution.
+        let herald_immune = !health_change_resolved
+            && super::activity_boss_spawn::herald_occupies_fire_field(
+                self.runtime_scope,
+                &self.slots[index],
+            )?;
         let (effective_damage, arbaziloth_shields, mimar_protected) = match &self.slots[index] {
             Slot::CreatureOccupied { spell_combat, .. } => {
                 let damage = if health_change_resolved {
                     // Periodic owner turns have already resolved each tick against its current HP.
                     damage
+                } else if herald_immune {
+                    0
                 } else {
                     match spell_combat.soulpit {
                         Some(tag) => tag.incoming_health_change(
@@ -988,6 +1023,14 @@ impl ChannelActorCarrier {
                     }
                     None => damage,
                 };
+                let damage = if spell_combat.thalassara_fanatic_armed {
+                    super::thalassara_fanatic::stop_at_petrification(*health, damage)
+                } else {
+                    damage
+                };
+                let damage = spell_combat
+                    .phosphorus_hall
+                    .map_or(damage, |hall| hall.limit_damage(*health, damage, now_ms));
                 let damage = spell_combat.encounter_damage_floor.map_or(damage, |floor| {
                     damage.min(health.saturating_sub(floor).max(0))
                 });
@@ -1019,11 +1062,24 @@ impl ChannelActorCarrier {
         };
         let original_health = *health;
         let mut damage_phase_health = original_health;
+        if !health_change_resolved
+            && self.has_linked_waves(index)
+            && let Some(source) = source
+        {
+            let heal = self.linked_wave_preheal(continuity, actor_ref, source, binding, ordinal)?;
+            if heal > 0
+                && let Slot::CreatureOccupied { spell_combat, .. } = &self.slots[index]
+            {
+                damage_phase_health = original_health
+                    .saturating_add(heal)
+                    .min(spell_combat.maximum_health);
+            }
+        }
         let mut actual_damage = effective_damage;
         let mut prepared_w01_conditions = None;
         // Source prepareDeath can cancel the complete hit while healing or
         // transforming HP. This fact is independent of before/after HP deltas.
-        let mut source_damage_canceled = mimar_protected;
+        let mut source_damage_canceled = herald_immune || mimar_protected;
         if !health_change_resolved
             && let Slot::CreatureOccupied {
             spell_combat,
@@ -1131,6 +1187,34 @@ impl ChannelActorCarrier {
         if let Some(forms) = &mut activity_boss_forms {
             actual_damage =
                 forms.limit_damage(damage_phase_health, actual_damage, now_ms.unwrap_or(0));
+        }
+        let revival = match &self.slots[index] {
+            Slot::CreatureOccupied { spell_combat, .. } => spell_combat
+                .moonsnow
+                .cancel_damage(effective_damage >= original_health, original_health),
+            _ => None,
+        };
+        if let Some((_, restored)) = revival {
+            damage_phase_health = restored;
+            actual_damage = 0;
+            source_damage_canceled = true;
+        }
+        let mut encounter_rebirth = None;
+        if let Slot::CreatureOccupied { spell_combat, .. } = &self.slots[index]
+            && let Some(mut guard) = spell_combat.encounter_rebirth.clone()
+            && let Some(health) = guard.intercept(
+                self,
+                continuity,
+                damage_phase_health,
+                spell_combat.maximum_health,
+                actual_damage,
+                now_ms.unwrap_or_default(),
+            )?
+        {
+            damage_phase_health = health;
+            source_damage_canceled = true;
+            actual_damage = 0;
+            encounter_rebirth = Some(guard);
         }
         let next = damage_phase_health
             .checked_sub(actual_damage)
@@ -1253,6 +1337,13 @@ impl ChannelActorCarrier {
         }
         spell_combat.activity_boss_forms = activity_boss_forms;
         spell_combat.arbaziloth_shields = arbaziloth_shields;
+        if let Some((stage, _)) = revival {
+            spell_combat.moonsnow = stage;
+        }
+
+        if encounter_rebirth.is_some() {
+            spell_combat.encounter_rebirth = encounter_rebirth;
+        }
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;
         }
@@ -1576,6 +1667,7 @@ impl ChannelActorCarrier {
         // outlives, and is never evicted independently of, its projection, so a retained
         // projection can never re-mint a second occurrence for the same death.
         self.retain_corpse_projection(projected);
+        self.record_spawn_dependency_death(actor);
         if let Some(at) = death_at_ms
             && let Some((source, ordinal)) = self.locate_spawn_cell(actor)
         {

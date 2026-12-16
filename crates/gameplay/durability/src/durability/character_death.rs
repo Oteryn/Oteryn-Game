@@ -141,6 +141,25 @@ pub enum CharacterDeathOutcome {
     AlreadyCommitted(CommittedCharacterDeath),
 }
 
+/// A fresh runtime commit carries the account checked under the same fence.
+#[derive(Debug)]
+pub enum RuntimeDeathOutcome {
+    Committed {
+        receipt: CommittedCharacterDeath,
+        account_id: String,
+    },
+    AlreadyCommitted(CommittedCharacterDeath),
+}
+
+impl RuntimeDeathOutcome {
+    fn into_death_outcome(self) -> CharacterDeathOutcome {
+        match self {
+            Self::Committed { receipt, .. } => CharacterDeathOutcome::Committed(receipt),
+            Self::AlreadyCommitted(receipt) => CharacterDeathOutcome::AlreadyCommitted(receipt),
+        }
+    }
+}
+
 /// An owner-prepared checkpoint, not proof of current authority or that all live
 /// training has been drained. The caller retains it until settlement and supplies
 /// its original formula digest. The normal build/death writers independently
@@ -207,6 +226,7 @@ impl DurabilityRoot {
     ) -> Result<CharacterDeathOutcome> {
         self.commit_character_death_inner(authority, node, fence, request, None, None, None)
             .await
+            .map(RuntimeDeathOutcome::into_death_outcome)
     }
 
     /// Build-aware death writer. The formula comes from the owning content loader;
@@ -230,6 +250,7 @@ impl DurabilityRoot {
             None,
         )
         .await
+        .map(RuntimeDeathOutcome::into_death_outcome)
     }
 
     /// Consume the Character's pending respawn (DEATH-0 §3.4) under the

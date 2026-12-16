@@ -914,7 +914,10 @@ async fn assert_player_strikes(
         states
             .get_mut(&runtime, victim.0, victim.1)
             .ok_or("victim")?
-            .install_equipped_invisibility(true);
+            .install_equipped_invisibility(vec![[1;16]]);
+ states
+            .get_mut(&runtime, victim.0, victim.1)
+            .ok_or("victim")?.install_equipped_wear(vec![crate::spell::cast::EquippedWear::new([1;16], 0, u64::MAX, Default::default())]);
         assert!(states.player_hidden_from(&runtime, caster, victim.0, owner.owner_now()));
     }
     let generation = admitted.continuity.connection_generation;

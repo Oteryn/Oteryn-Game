@@ -8,8 +8,7 @@ use oteryn_protocol_oteryn::world_interaction::{
 };
 use std::time::Duration;
 
-/// Canary configmanager.cpp:337 `PUSH_DELAY`: 1000 ms between committed pushes (`PUSH-RL-03`).
-const PUSH_DELAY: Duration = Duration::from_millis(1000);
+use crate::gameplay_transport::creature_push::PUSH_DELAY;
 
 enum PushRequest {
     Legacy(PushIntent),

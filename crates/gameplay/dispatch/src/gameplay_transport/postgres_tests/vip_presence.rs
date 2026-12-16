@@ -24,6 +24,8 @@ mod commands;
 mod login;
 #[path = "vip_presence/progression.rs"]
 mod progression;
+#[path = "vip_presence/sw2.rs"]
+mod sw2;
 
 #[test]
 fn vip_presence_postgres_cross_node_login_logout_consent_and_privacy() -> TestResult {

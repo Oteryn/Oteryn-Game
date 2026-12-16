@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct NativeDecision {
     epoch: u64,
+    #[serde(default, skip_serializing_if = "crate::owner::encounters::empty")]
+    encounters: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recipes: Option<crate::recipes::Selected>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     nomads: Option<crate::variants::NomadCamp>,
     fury_gates: Option<String>,
@@ -19,15 +23,23 @@ pub struct NativeDecision {
     grimvale_full_moon: bool,
     flower_month: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    river_flowing: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    down_the_drain: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     seasonal_hatch_date: Option<(u8, u8)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thornfire_stage: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    swamp_fever: Option<crate::owner::ContributionPhase>,
 }
 
 impl NativeDecision {
     pub fn capture(day: &DailyWorldChanges) -> Self {
         Self {
             epoch: day.reset_epoch,
+            recipes: day.recipes.installed().then_some(day.recipes),
+            encounters: day.encounters,
             nomads: day.nomads,
             fury_gates: day.fury_gates.map(str::to_owned),
             fury_exit: day.fury_exit.into(),
@@ -42,13 +54,18 @@ impl NativeDecision {
             }),
             grimvale_full_moon: day.grimvale_full_moon,
             flower_month: day.flower_month,
+            river_flowing: day.river_flowing,
+            down_the_drain: day.down_the_drain,
             seasonal_hatch_date: day.seasonal_hatch_date,
             thornfire_stage: (day.thornfire_stage != 0).then_some(day.thornfire_stage),
+            swamp_fever: day.swamp_fever,
         }
     }
     pub fn restore(&self) -> Result<DailyWorldChanges, crate::rules::RuleError> {
         let invalid = crate::rules::RuleError::NativeBinding;
         if self.epoch == 0
+            || !self.recipes.unwrap_or_default().validate()
+            || !crate::owner::encounters::valid(self.encounters)
             || self
                 .fury_gates
                 .as_ref()
@@ -81,8 +98,10 @@ impl NativeDecision {
             return Err(invalid);
         }
         Ok(DailyWorldChanges {
+            recipes: self.recipes.unwrap_or_default(),
             spirit_grounds: self.spirit_grounds,
             reset_epoch: self.epoch,
+            encounters: self.encounters,
             nomads: self.nomads,
             fury_gates: self.fury_gates.as_ref().map(|_| fury_exit),
             fury_exit,
@@ -92,8 +111,14 @@ impl NativeDecision {
             oriental_trader,
             grimvale_full_moon: self.grimvale_full_moon,
             flower_month: self.flower_month,
+            river_flowing: self.river_flowing,
+            down_the_drain: self.down_the_drain,
             seasonal_hatch_date: self.seasonal_hatch_date,
+            swamp_fever: self.swamp_fever,
             stampede: false,
+            noodles_anchor: None,
+            dog_lady: false,
+            noodles_state: None,
             lake_state: Default::default(),
             fire_from_the_earth: false,
             world_counters: false,

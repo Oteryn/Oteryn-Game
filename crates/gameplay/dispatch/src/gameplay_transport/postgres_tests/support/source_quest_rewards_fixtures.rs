@@ -83,6 +83,7 @@ pub(super) async fn reward_premium(
     claim: &str,
 ) -> TestResult<Option<SpellPremiumCoordinator>> {
     if claim != "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_oasis"
+        && claim != "oteryn:reward-claim.quest.u7_8.hunter_outfits.elane_crossbow"
         && !paradox_reward(claim)
         && !claim.starts_with("oteryn:reward-claim.quest.u7_8.the_shattered_isles.")
         && !claim.starts_with("oteryn:reward-claim.quest.u8_54.the_new_frontier.")

@@ -197,6 +197,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         native_owner_turn(room, "profile_start", "entered");
         let execution_now = now;
+        runtime.drive_protected_boss(now).map_err(|_| ())?;
         let native_pending = states.native_profile_pass.pending();
         let primal_pending = states.primal_callbacks.normal_pending();
         let _ = states
@@ -852,10 +853,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     source_heals::execute(runtime, &mut states.native_self_heals, &mut states.native_self_heal_content, native, &proposals);
                     pending.finish_heals();
                 }
+                let tile_heal_due = source_heals::execute_tile_ticks(
+                    runtime, &mut states.native_self_heals, native, room, &mut map, now,
+                ).await;
                 if !pending.fields_known() {
-                owner
-                    .tick_creature_fields(&mut map, runtime, states, native, now, native_health_names)
-                    .await?;
+                let herald_parties = if runtime.activity_herald_is_alive() {
+                    let (tx, authority) = map.scope_transaction();
+                    Some(crate::durability::world_party::read_world_party_views_for_death_in_transaction(
+                        tx, owner.root, authority, runtime,
+                    ).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?)
+                } else { None };
+                let tick = owner.tick_creature_fields(
+                    &mut map, runtime, states, attack, native, now, native_health_names,
+                ).await;
+                if let Some(views) = herald_parties {
+                    runtime.freeze_herald_periodic_parties(views);
+                }
+                tick?;
+                owner.queue_herald_periodic_kill(runtime, states, attack)
+                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                 pending.finish_fields();
                 }
                 if !map.validate_transaction(runtime).await {
@@ -905,6 +921,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
                 drop(map);
                 let next_due = next_due.into_iter()
+                    .chain(tile_heal_due)
                     .chain(pending.source_due())
                     .chain(states.rotten_blood_callbacks.next_due_time())
                     .chain(states.native_callbacks.next_due_time())

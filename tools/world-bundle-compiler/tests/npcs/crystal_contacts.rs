@@ -9,6 +9,8 @@ fn crystal_npc_contacts_are_admitted_at_their_world_anchors() -> TestResult {
     let expected = [
         ("a_sleeping_dragon", (33242, 31213, 10)),
         ("death_npc", (32570, 32574, 11)),
+        // q115 train 2 (Make Believe) admits him at the TibiaWiki BR cell (page 67687).
+        ("doctor_marrow", (34008, 32640, 6)),
         ("ellipses", (33449, 32805, 11)),
         ("eustacios_spy_rat", (33857, 31334, 9)),
         ("habdel", (33225, 32434, 7)),
@@ -42,14 +44,7 @@ fn crystal_npc_contacts_are_admitted_at_their_world_anchors() -> TestResult {
     };
     let (spawns, _) = realize_spawns(&input, &resolver)?;
     let (npcs, report) = realize_npcs(&input, &resolver, &spawns)?;
-    for name in [
-        "brom",
-        "brutus",
-        "roughington",
-        "shadowpunch",
-        "victor",
-        "doctor_marrow",
-    ] {
+    for name in ["brom", "brutus", "roughington", "shadowpunch", "victor"] {
         let key = format!("oteryn:npc.{name}");
         assert!(
             project.families.npc_placements.iter().all(|p| p.npc != key),

@@ -585,9 +585,9 @@ async fn rotation_with_intent(
         sqlx::query(
             "CREATE FUNCTION w05b_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$
          BEGIN
-             NEW.activated_at = TIMESTAMPTZ '2026-06-13 06:00 Europe/Berlin'
+             NEW.activated_at = TIMESTAMPTZ '2026-06-13 10:00 Europe/Berlin'
                  + (NEW.reset_epoch::integer - 1) * interval '1 day';
-             NEW.reset_month = to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin') - interval '6 hours', 'YYYY-MM');
+             NEW.reset_month = to_char(game_server_save_day(NEW.activated_at),'YYYY-MM');
              RETURN NEW;
          END $$",
         )

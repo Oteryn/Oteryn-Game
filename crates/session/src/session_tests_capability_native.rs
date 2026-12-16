@@ -732,7 +732,9 @@ fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> R
                     count,
                     unit_price: 12,
                 };
-                200
+                // q115 train 2 raised MAX_OFFERS to 1,382 (30,446-byte plain window), so
+                // 300 detailed offers keep the window above it; 200 before.
+                300
             ],
             details: vec![
                 NpcQuoteDetails {
@@ -740,7 +742,7 @@ fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> R
                     maximum_quantity,
                     packed: None,
                 };
-                200
+                300
             ],
         };
         let mut bytes = npc_service::encode_npc_trade_window_for(&window, true)

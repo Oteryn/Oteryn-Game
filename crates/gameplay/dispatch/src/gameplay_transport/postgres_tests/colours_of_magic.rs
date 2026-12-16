@@ -38,9 +38,9 @@ fn colours_of_magic_winning_bonus_is_world_scoped_and_expires_postgres() -> Test
 
 async fn settlement(h: &Harness) -> TestResult {
     let (opens, closes, expires): (i64, i64, i64) = sqlx::query_as(
-        "SELECT (extract(epoch FROM timestamptz '2026-03-15 06:00 Europe/Berlin')*1000)::bigint,
-                (extract(epoch FROM timestamptz '2026-03-23 06:00 Europe/Berlin')*1000)::bigint,
-                (extract(epoch FROM timestamptz '2026-03-30 06:00 Europe/Berlin')*1000)::bigint",
+        "SELECT (extract(epoch FROM timestamptz '2026-03-15 10:00 Europe/Berlin')*1000)::bigint,
+                (extract(epoch FROM timestamptz '2026-03-23 10:00 Europe/Berlin')*1000)::bigint,
+                (extract(epoch FROM timestamptz '2026-03-30 10:00 Europe/Berlin')*1000)::bigint",
     )
     .fetch_one(&h.pool)
     .await?;

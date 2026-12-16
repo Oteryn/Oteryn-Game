@@ -55,6 +55,10 @@ fn departure_line(route: &TravelRoute) -> &'static str {
 
 fn refusal(intent: &NpcTalkIntent, cause: TravelRefusal) -> npc_command::NpcTalkOutcome {
     let line = match cause {
+        TravelRefusal::HoneymoonIneligible => "Sorry, not possible.",
+        TravelRefusal::SinbeardCheese => {
+            "Scarab cheese? You smell like dragon breath! Get off my boat at once!"
+        }
         TravelRefusal::UnavailableRoute => "I'm sorry but I don't sail there.",
         TravelRefusal::PremiumRequired => {
             "I'm sorry, but you need a premium account in order to travel."
@@ -262,7 +266,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(entry) = book.get(&context.2) else {
                 return ordinary;
             };
-            if entry.travel_routes.is_empty() {
+            if entry.travel_routes.is_empty()
+                || (context.2 == "oteryn:npc.rascalio"
+                    && npc_command::service_context::live_npc(
+                        &runtime,
+                        actor,
+                        session,
+                        intent.npc_actor,
+                    )
+                    .is_none_or(|npc| {
+                        (npc.position.x, npc.position.y, npc.position.floor) != (32259, 31643, 7)
+                    }))
+            {
                 return ordinary;
             }
             let Some(fence) = command.item_fence else {
@@ -576,6 +591,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 "So you are saying you're looking for someone to take you to Vengoth?".into()
             } else if harlow {
                 format!("Want me to bring you to Vengoth again for {fare} gold?")
+            } else if route.accepts_sail_pass() && fare == 0 {
+                format!(
+                    "Your Sail Pass will cover the trip to {}. Do you wish to set sail?",
+                    route.display_name()
+                )
             } else {
                 format!(
                     "Do you seek a passage to {} for {fare} gold?",
@@ -697,7 +717,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     intent,
                     departure_line(&prompt.route).into(),
                 );
-                result.inventory_changed = prompt.fare > 0;
+                result.inventory_changed = prompt.fare > 0 || prompt.route.accepts_sail_pass();
                 if let Some(conversation) = result.conversation.as_mut() {
                     conversation.open = None;
                 }
@@ -736,14 +756,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if current.item_fence() != prompt.fence {
             return None;
         }
-        let runtime = self.runtime.lock().await;
-        self.states.npc_conversations.current_npc(
-            &self.states.chat,
-            &runtime,
-            actor,
-            command.game_session_id,
-            intent,
-        )?;
         let derive = |slot: u8| {
             super::super::npc_trade_command::derived(
                 format!("oteryn:npc-travel:v1:{slot}").as_bytes(),
@@ -752,6 +764,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let occurrence = TravelOccurrence::from_bytes(derive(0)).ok()?;
+        #[cfg(not(test))]
+        let haunted = PaidTravelRequest::is_haunted_darashia(&prompt.route);
+        #[cfg(not(test))]
+        let diversion = haunted
+            && self
+                .root
+                .haunted_travel_diversion(current.character_id, occurrence.as_bytes())
+                .await
+                .ok()?;
+        let runtime = self.runtime.lock().await;
+        self.states.npc_conversations.current_npc(
+            &self.states.chat,
+            &runtime,
+            actor,
+            command.game_session_id,
+            intent,
+        )?;
         let authored = &prompt.route.route.destination;
         let mut destination = crate::durability::character_last_position::LastPositionCell {
             x: authored.x,
@@ -759,12 +788,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             floor: authored.floor,
         };
         if PaidTravelRequest::is_haunted_darashia(&prompt.route) {
-            // Fixture entropy is reproducible; live entropy is private to the server.
             #[cfg(test)]
-            let seed = runtime.content_pin().server_artifact_digest();
-            #[cfg(not(test))]
-            let seed = super::SecureIdentifiers::random()?;
-            if ghostship::diverts_to_ghostship(seed, occurrence)? {
+            let diversion = ghostship::diverts_to_ghostship(
+                runtime.content_pin().server_artifact_digest(),
+                occurrence,
+            )?;
+            if diversion {
                 destination = PaidTravelRequest::GHOSTSHIP_DESTINATION;
             }
         }
@@ -825,6 +854,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             route: prompt.route.clone(),
             postman_catalogue: self.quest_catalogue.clone(),
+            sail_pass_content_digest: prompt
+                .route
+                .accepts_sail_pass()
+                .then(|| native.source_digest()),
             fee: FeeBurnRequest {
                 cause: FeeBurnCause::NpcTravel {
                     service: prompt.route.service.clone(),

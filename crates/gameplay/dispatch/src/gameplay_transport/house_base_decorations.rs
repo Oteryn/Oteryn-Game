@@ -49,6 +49,39 @@ fn catalogue() -> Option<&'static Catalogue> {
 }
 fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
     let catalogue = catalogue()?;
+    // Crystal items.xml:24109-24129 identifies the dormant pair. Global
+    // requires an enchanted emerald to charge either form.
+    static DORMANT_DRACOYLE_ROTATION: Pair = Pair {
+        item_id: 9040,
+        target: 9035,
+        kind: None,
+        noop: false,
+    };
+    // Crystal 201189f8 items.xml:35424-35427. Static placement rotation
+    // changes the map definition without converting a live container graph.
+    static DRAWER_ROTATION: Pair = Pair {
+        item_id: 17358,
+        target: 17356,
+        kind: None,
+        noop: false,
+    };
+    static VERDANT_HEAD_ROTATION: Pair = Pair {
+        item_id: 26096,
+        target: 23398,
+        kind: None,
+        noop: false,
+    };
+    if rotate
+        && let Some(pair) = [
+            &DORMANT_DRACOYLE_ROTATION,
+            &DRAWER_ROTATION,
+            &VERDANT_HEAD_ROTATION,
+        ]
+        .into_iter()
+        .find(|pair| pair.item_id == id)
+    {
+        return Some((pair, false));
+    }
     if !rotate && let Some(pair) = catalogue.windows.iter().find(|pair| pair.item_id == id) {
         return Some((pair, true));
     }
@@ -118,6 +151,9 @@ fn qualified_timed_chain(
 }
 fn item_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
+}
+pub(super) fn is_static_rotatable(key: &str) -> bool {
+    item_id(key).is_some_and(|id| source_rule(id, true).is_some())
 }
 fn outcome(disposition: UseDisposition) -> Option<UseOutcome> {
     Some(UseOutcome {
@@ -509,12 +545,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return outcome(UseDisposition::NotPossible);
         };
-        // House pacing consumes the immutable base collision map. Admit only transformations
-        // preserving its walkability; projectile presentation uses the actual target facts.
-        if policy.record().attributes.blocks_movement.is_none()
-            || policy.record().attributes.blocks_movement
-                != after.record().attributes.blocks_movement
-        {
+        let before_solid = policy.record().attributes.blocks_movement;
+        let after_solid = after.record().attributes.blocks_movement;
+        // Movement and placement consume this exact release from the House owner.
+        let releases_verdant_head = rotate
+            && (rule.item_id, rule.target, before_solid, after_solid)
+                == (26096, 23398, Some(true), Some(false));
+        if before_solid.is_none() || (before_solid != after_solid && !releases_verdant_head) {
             return outcome(UseDisposition::NotPossible);
         }
         {
@@ -561,6 +598,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             before_key: definition.production_key,
             after_key,
             intent,
+            rotate,
             house_cell: [
                 i32::from(house_cell.x),
                 i32::from(house_cell.y),

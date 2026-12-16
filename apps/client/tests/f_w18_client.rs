@@ -167,15 +167,17 @@ async fn replay(mut peer: DuplexStream) -> Result<()> {
     ];
     let mut sequence = 40;
     for (id, (kind, payload, reply)) in (1..).zip(exchanges) {
+        // Every ordinary command names the admitted GameSession `uuid(1)` (field 16).
         assert_eq!(
             read_frame(&mut peer).await?,
-            wire::encode_client_command(
+            wire::encode_client_command_for_session(
                 1,
                 &wire::ClientCommandValue {
                     command_id: id,
                     command_type: kind,
                     payload,
-                }
+                },
+                &uuid(1),
             )?
         );
         if id == 2 {

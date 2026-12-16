@@ -511,6 +511,14 @@ def source_speed_pin(source, qengine):
             20094: None,
             20189: None,
             20190: None,
+            # Hidden Threats key fragments and keys are not equipment and carry no speed.
+            27263: None,
+            27264: None,
+            27265: None,
+            27266: None,
+            27267: None,
+            27268: None,
+            27269: None,
             30362: None,
             30363: None,
             30364: None,
@@ -1046,12 +1054,15 @@ def main():
     from ranged_item_profiles import apply_authoring
     from srx1_profile_updates import exact_source_keys, omit_unknown_attributes
     from timed_item_profiles import PLASMA, equip_expiry_updates
+    from weapon_equip_requirements import SLOT_FACTS, complete
 
     capture = load_capture(ROOT)
     forge_owners = owners(ROOT)
+    equipment_facts = json.loads((ROOT / SLOT_FACTS).read_bytes())
     for name, document, _ in srx3:
         apply_capture_stats(document, capture)
         project(document, forge_owners)
+        document["records"] = complete(document, equipment_facts, packet=True)["records"]
         if name == "M25-GALTHEN-YIELDS":
             apply_authoring(ROOT, document)
         if name == "SRX3-BOSS-YIELDS":

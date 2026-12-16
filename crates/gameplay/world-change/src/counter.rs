@@ -17,8 +17,9 @@ pub enum CounterKind {
     PoacherCaves,
     Thornfire,
     Roshamuul,
+    Nimmersatt,
 }
-pub const COUNTER_COUNT: usize = 11;
+pub const COUNTER_COUNT: usize = 12;
 
 impl CounterKind {
     pub const COUNT: usize = COUNTER_COUNT;
@@ -34,6 +35,7 @@ impl CounterKind {
         Self::PoacherCaves,
         Self::Thornfire,
         Self::Roshamuul,
+        Self::Nimmersatt,
     ];
     pub const fn key(self) -> &'static str {
         match self {
@@ -48,6 +50,7 @@ impl CounterKind {
             Self::Roshamuul => "roshamuul",
             Self::PoacherCaves => "poacher_caves",
             Self::Thornfire => "thornfire",
+            Self::Nimmersatt => "nimmersatts_lair",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
@@ -107,6 +110,7 @@ pub enum Credit {
         ordinal: u8,
     },
     VoiceMage,
+    BreachHit,
     Extinguished,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,6 +146,7 @@ impl CounterState {
             stage: match kind {
                 CounterKind::DemonWars => 3,
                 CounterKind::FireEarth => earth_active as u8,
+                CounterKind::Nimmersatt => crate::breach::NIMMERSATT.stage_at_reset(epoch),
                 _ => 1,
             },
             phase_version: 1,
@@ -155,6 +160,10 @@ impl CounterState {
     }
     pub fn validate(self, kind: CounterKind) -> Result<(), CounterError> {
         let valid = match kind {
+            CounterKind::Nimmersatt => {
+                crate::breach::NIMMERSATT.valid(self.stage, self.counts[0])
+                    && self.counts[1..] == [0, 0]
+            }
             CounterKind::DemonWars => (1..=5).contains(&self.stage),
             CounterKind::MagesTower => (1..=4).contains(&self.stage),
             CounterKind::TheirMastersVoice => {
@@ -222,7 +231,8 @@ impl CounterState {
                 .ok_or(CounterError::Overflow)?;
             next.entered_epoch = next.epoch;
         }
-        if (kind == CounterKind::PoacherCaves && next.stage != self.stage)
+        if (kind == CounterKind::Nimmersatt && next.epoch != self.epoch)
+            || (kind == CounterKind::PoacherCaves && next.stage != self.stage)
             || (kind == CounterKind::FireFeathered && self.stage == 3 && next.stage == 1)
             || (kind == CounterKind::TheirMastersVoice
                 && (next.stage != self.stage || next.counts[1] != self.counts[1]))
@@ -267,6 +277,11 @@ impl CounterState {
         }
         let mut next = self;
         match (kind, credit) {
+            (CounterKind::Nimmersatt, Credit::BreachHit) => {
+                (next.stage, next.counts[0]) = crate::breach::NIMMERSATT
+                    .hit(self.stage, self.counts[0])
+                    .ok_or(CounterError::InvalidCredit)?;
+            }
             (kind, Credit::Task(lane)) if kind.cooperative_goals().is_some() => {
                 if lane > 1 || lane >= next.stage {
                     return Err(CounterError::InvalidCredit);
@@ -339,7 +354,7 @@ impl CounterState {
             (CounterKind::FireFeathered, Credit::Kill(0..=1) | Credit::MissionComplete) => {}
             (CounterKind::MagesTower, Credit::Kill(0)) => add(&mut next.counts[0], 1)?,
             (CounterKind::MagesTower, Credit::Kill(1))
-                if next.stage == 1 && next.counts[0] >= 2000 =>
+                if next.stage == 1 && next.counts[0] >= MAGES_TOWER_WORLD_KILLS =>
             {
                 next.stage = 2;
                 next.counts[0] = 0;
@@ -473,6 +488,10 @@ impl CounterState {
         }
 
         match kind {
+            CounterKind::Nimmersatt => {
+                next.stage = crate::breach::NIMMERSATT.stage_at_reset(epoch);
+                next.counts = [0; 3];
+            }
             CounterKind::PoacherCaves => {
                 if next.counts[0] >= p.poacher_caves.goal(next.stage) {
                     next.stage = next.stage % 3 + 1;
@@ -938,6 +957,88 @@ mod tests {
             let saved = pending.at_save(kind, 1, false, &parameters, 0)?;
             assert_eq!(saved.stage, stage, "kill counts {counts:?}");
         }
+        Ok(())
+    }
+}
+
+/// Personal participation required in a projected World phase.
+#[derive(Debug, Clone, Copy)]
+pub struct PersonalPhaseGate {
+    pub kind: CounterKind,
+    pub stage: u8,
+    pub credit_lane: u8,
+    pub minimum: u64,
+    pub center: (i32, i32, i16),
+    pub radius: u32,
+    pub exit: (i32, i32, i16),
+}
+
+impl PersonalPhaseGate {
+    pub fn contains(self, (x, y, floor): (i32, i32, i16)) -> bool {
+        let (cx, cy, z) = self.center;
+        floor == z && x.abs_diff(cx) <= self.radius && y.abs_diff(cy) <= self.radius
+    }
+
+    pub fn awards_credit(self, kind: CounterKind, credit: Credit) -> bool {
+        self.kind == kind && credit == Credit::Kill(self.credit_lane)
+    }
+
+    pub fn qualifies(self, count: u64) -> bool {
+        count >= self.minimum
+    }
+}
+
+// Crystal creaturescripts_raging_mage_1.lua:17–28 and BR revision 409775.
+// The native projection uses the fixed tower arena around the boss spawn.
+pub const PERSONAL_PHASE_GATES: [PersonalPhaseGate; 1] = [PersonalPhaseGate {
+    kind: CounterKind::MagesTower,
+    stage: 2,
+    credit_lane: 0,
+    minimum: 250,
+    center: (33142, 31529, 2),
+    radius: 10,
+    exit: (33142, 31529, 3),
+}];
+
+pub const MAGES_TOWER_WORLD_KILLS: u64 = 2000;
+pub const MAGESLAYER: &str = "oteryn:achievement/mageslayer";
+pub const MAGESLAYER_GOAL: u32 = 2;
+
+impl CounterState {
+    /// The death that converts the energized mage begins the final encounter.
+    /// Crystal's Mageslayer branch applies to energized defeats before conversion.
+    pub fn mageslayer_credit(self, after: Self, credit: Credit) -> bool {
+        self.stage == 1 && after.stage == 1 && credit == Credit::Kill(1)
+    }
+}
+
+#[cfg(test)]
+mod personal_phase_tests {
+    use super::*;
+
+    #[test]
+    fn mages_tower_personal_phase_gate_and_achievement_edges() -> Result<(), CounterError> {
+        let [gate] = PERSONAL_PHASE_GATES;
+        let (x, y, floor) = gate.center;
+        assert!(gate.contains((x + 10, y - 10, floor)));
+        assert!(!gate.contains((x + 11, y, floor)));
+        assert!(!gate.contains(gate.exit));
+        assert!(gate.awards_credit(gate.kind, Credit::Kill(0)));
+        assert!(!gate.awards_credit(gate.kind, Credit::Kill(1)));
+        assert!(!gate.awards_credit(CounterKind::FireEarth, Credit::Kill(0)));
+        assert!(!gate.qualifies(0));
+        assert!(!gate.qualifies(249));
+        assert!(gate.qualifies(250));
+        let mut state = CounterState::new(gate.kind, 1, false);
+        let kill = Credit::Kill(1);
+        let parameters = Parameters::default();
+        assert!(state.mageslayer_credit(state.credit(gate.kind, kill, &parameters, 1)?, kill));
+        assert!(!state.mageslayer_credit(state, Credit::Kill(0)));
+        state.counts[0] = MAGES_TOWER_WORLD_KILLS;
+        let after = state.credit(gate.kind, kill, &parameters, 1)?;
+        assert_eq!(after.stage, gate.stage);
+        assert!(!state.mageslayer_credit(after, kill));
+        assert!(!after.mageslayer_credit(after, kill));
         Ok(())
     }
 }

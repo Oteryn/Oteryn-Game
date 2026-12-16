@@ -8,6 +8,7 @@ use oteryn_gameplay_domain::domain::timed_item_host::resolve_timed_definition;
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
+pub mod blue_present;
 pub mod event_containers;
 
 /// Its own tag, so no combat or world-item draw shifts.

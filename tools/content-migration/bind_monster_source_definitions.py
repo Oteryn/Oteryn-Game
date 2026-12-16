@@ -154,7 +154,7 @@ def bind_nibblemaw_wave(root: Path, creatures):
             closure[section][index] = authored
 
 
-def bind_definitions(root: Path, generated: dict[str, bytes]):
+def bind_definitions(root: Path, generated: dict[str, bytes], *, drome_combat=False):
     result = dict(generated)
     creatures = json.loads(result[CREATURES])
     ledger = root / "content/creatures/official-balance.json"
@@ -181,6 +181,10 @@ def bind_definitions(root: Path, generated: dict[str, bytes]):
     explicit_reference_levels(creatures)
     bind_attack_definitions(root, creatures)
     bind_nibblemaw_wave(root, creatures)
+    if drome_combat:
+        from tibiadrome_combat_profiles import bind_drome_combat
+
+        bind_drome_combat(creatures)
     creatures["source_definitions_sha256"] = definition_digest(root)
     result[CREATURES] = canonical(creatures) + b"\n"
     manifest = json.loads(result[MANIFEST])

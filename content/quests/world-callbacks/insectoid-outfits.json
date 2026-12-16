@@ -1,0 +1,142 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/hive-insectoid-claim-0",
+      "quest": "oteryn:quest.authored.insectoid_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33482,
+          "y": 31199,
+          "floor": -1
+        },
+        "ordinal": 2,
+        "appearance": 13408
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "The Hive requires an active scent and more War Experience.",
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/hive/insectoid-claims",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/hive/insectoid-claims": 0
+      },
+      "completes": false,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.insectoid",
+          "addons": 0
+        }
+      },
+      "achievements": [],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/7/definition:sha256:1e1df5556b80e196a4f0db423dbf4561c6737bc18f7207b6bee6df486d88e8de",
+        "tibiawiki-br:45931@401315; cumulative War Experience, western tower remains and rewards",
+        "native:content/world/placements/region-z01-x130-y121.b3:sha256:ab09aa7157ba7b409bcb3bcfe27ba3d46f1add7c7ea64423af95e8ed4052427e"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/hive-insectoid-claim-1",
+      "quest": "oteryn:quest.authored.insectoid_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33482,
+          "y": 31199,
+          "floor": -1
+        },
+        "ordinal": 2,
+        "appearance": 13408
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "The Hive requires an active scent and more War Experience.",
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/hive/insectoid-claims",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/hive/insectoid-claims": 0
+      },
+      "completes": false,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.insectoid",
+          "addons": 1
+        }
+      },
+      "achievements": [],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/7/definition:sha256:1e1df5556b80e196a4f0db423dbf4561c6737bc18f7207b6bee6df486d88e8de",
+        "tibiawiki-br:45931@401315; cumulative War Experience, western tower remains and rewards",
+        "native:content/world/placements/region-z01-x130-y121.b3:sha256:ab09aa7157ba7b409bcb3bcfe27ba3d46f1add7c7ea64423af95e8ed4052427e"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/hive-insectoid-claim-2",
+      "quest": "oteryn:quest.authored.insectoid_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33482,
+          "y": 31199,
+          "floor": -1
+        },
+        "ordinal": 2,
+        "appearance": 13408
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "The Hive requires an active scent and more War Experience.",
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/hive/insectoid-claims",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/hive/insectoid-claims": 0
+      },
+      "completes": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.insectoid",
+          "addons": 2
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/bane_of_the_hive"
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/7/definition:sha256:1e1df5556b80e196a4f0db423dbf4561c6737bc18f7207b6bee6df486d88e8de",
+        "tibiawiki-br:45931@401315; cumulative War Experience, western tower remains and rewards",
+        "native:content/world/placements/region-z01-x130-y121.b3:sha256:ab09aa7157ba7b409bcb3bcfe27ba3d46f1add7c7ea64423af95e8ed4052427e"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/admin/agent",
+    "crates/admin/analytics-worker",
     "crates/admin/contracts",
     "crates/gameplay/dispatch",
     "crates/gameplay/npc",

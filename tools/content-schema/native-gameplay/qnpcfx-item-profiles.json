@@ -224,7 +224,7 @@
   "canonical_inputs": [
     {
       "path": "content/items/definitions/items-00000-00499.json",
-      "sha256": "b25abc6264eb52159f46e9f6ac8570a534c6ccbebc9df57909cbf0770663241f"
+      "sha256": "0c37b9e698f7b9617a38646d86b82b1538505e1577616651e9794c52a926f68d"
     },
     {
       "path": "content/items/definitions/items-00500-00999.json",
@@ -248,7 +248,7 @@
     },
     {
       "path": "content/items/definitions/items-05500-05999.json",
-      "sha256": "295781d83b6b7a0c58679e15d8be7c05bf10ef904872f888ae39e19f27f50d3d"
+      "sha256": "04e63dad8464f60fe482a7d82c2a7eda166221dbfa06dcf80ab79c64e2f322e3"
     },
     {
       "path": "content/items/definitions/items-10000-10499.json",
@@ -256,7 +256,7 @@
     },
     {
       "path": "content/items/definitions/items-10500-10999.json",
-      "sha256": "a5c496743a0a9df3ae7900318214f43a3355d44831c44b0bac1e476372b637c2"
+      "sha256": "61c6be30f302f9bcf7171ac8f732d996dcb9ec3af133fb4563c97d1d93be2da2"
     },
     {
       "path": "content/items/definitions/items-15500-15999.json",
@@ -268,7 +268,7 @@
     },
     {
       "path": "content/items/definitions/items-16500-16999.json",
-      "sha256": "4ed096ca5ece48a5a7adbe676c083ec2c34dbd53b71fd33f9a472e7137d479d3"
+      "sha256": "fb3a35216d2d91b87e252b1f4a3995db8858e60d1a49f6550d3d2169802a5925"
     },
     {
       "path": "content/items/definitions/items-17000-17499.json",
@@ -276,7 +276,7 @@
     },
     {
       "path": "content/items/definitions/items-17500-17999.json",
-      "sha256": "a860a4eb283b5542bad5a59a3a1c03118430ef2d86957b28c8a9754c92040673"
+      "sha256": "52385988fa1379041aecf68fca6626bd3d1b1f12cd9c9ae7666a3e51b3e294cb"
     },
     {
       "path": "content/items/definitions/items-18000-18499.json",
@@ -284,7 +284,7 @@
     },
     {
       "path": "content/items/definitions/items-18500-18999.json",
-      "sha256": "fdaebfdcb1ab4c2dce192b1d5ec41749faed06d66f5852f0d4bc34a33c0e6971"
+      "sha256": "36d52d4629d0bf6e4cbec05255d1673bcfe6297061439318e9a4dfbf221966a4"
     },
     {
       "path": "content/items/definitions/items-19500-19999.json",
@@ -312,7 +312,7 @@
     },
     {
       "path": "content/items/definitions/items-24500-24999.json",
-      "sha256": "b0b34a8333f2dbc9b961fabd03d6b73d7577cab767c46395d6d3ed5d3937b374"
+      "sha256": "a543e739ad71b7907a90cb6b487d944e596ae203146c2c608c8e8669a76f2147"
     },
     {
       "path": "content/items/definitions/items-25000-25499.json",
@@ -324,7 +324,7 @@
     },
     {
       "path": "content/items/definitions/items-27500-27999.json",
-      "sha256": "69b2ae55ca5150b8798551fb7855a083bf61ec96c96c5c51336aadb5ea8897b1"
+      "sha256": "3b28873a0ec9a19e49f9d35f7dd8b16eca1411638314c2967d1b49fa622e7c62"
     },
     {
       "path": "content/items/definitions/items-28000-28499.json",
@@ -340,7 +340,7 @@
     },
     {
       "path": "content/items/definitions/items-29500-29999.json",
-      "sha256": "6dd89815945b881cdba586679ffbb04d9bc0b18657d3527b936725fee279c551"
+      "sha256": "0e88a2248285360783627085ce7cc1277768b7b22b7c32cd9bb345cda140a184"
     },
     {
       "path": "content/items/definitions/items-30000-30499.json",
@@ -348,7 +348,7 @@
     },
     {
       "path": "content/items/definitions/items-31000-31499.json",
-      "sha256": "bdfd5dca347ecab1e25c1a8fc6917d40bd06d06a8e5ba9cdb522aeb7e8f37e58"
+      "sha256": "c6538314016008b1722f63e3ffb130a011189909646a7c3d76355374a9c07b67"
     },
     {
       "path": "content/items/definitions/items-31500-31999.json",
@@ -356,7 +356,7 @@
     },
     {
       "path": "content/items/definitions/items-32000-32499.json",
-      "sha256": "552f82c575a3aba0c93629fdfbcdb391353ce8c0bbaa60d69ba80ec6912df0d6"
+      "sha256": "768c96cfe22356a68b697739a0827ce7ef2c7f255f6ac6a90ba73e5f715efd24"
     },
     {
       "path": "content/items/definitions/items-32500-32999.json",
@@ -364,7 +364,7 @@
     },
     {
       "path": "content/items/definitions/items-33000-33499.json",
-      "sha256": "f637ed128df792197eec9de1ffca7985ed2021865ba74784a8ed816575cb8e3d"
+      "sha256": "f0fbf407a2114cc97265e08954c3147e3715d339c03510f8dd2ec599ce5d4393"
     }
   ],
   "binding_input": {

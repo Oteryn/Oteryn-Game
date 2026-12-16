@@ -69,6 +69,13 @@ pub(super) async fn refusal(
              SELECT 1 FROM game_bazaar_escrows WHERE seller_character_id=$1::uuid
                AND world_id=$2::uuid AND state IN ('ESCROWED','INVALID')
          )
+         OR EXISTS (
+             SELECT 1 FROM game_character_roots r WHERE r.character_id = $1::uuid AND (
+                 game_platform_enforcement_jail_active(r.character_id, r.account_id, game_platform_enforcement_now_ms())
+                 OR EXISTS (SELECT FROM game_platform_enforcement_jail_releases j
+                            WHERE j.character_id = r.character_id AND j.account_id = r.account_id)
+             )
+         )
          OR EXISTS (SELECT 1 FROM game_character_pending_channel_placements WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_arrivals WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_respawns WHERE character_id=$1::uuid)

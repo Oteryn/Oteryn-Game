@@ -47,6 +47,162 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/nomads-land-cave-passage",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33205,
+            "y": 32531,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33248,
+        "y": 32534,
+        "floor": -8
+      },
+      "effects": {
+        "native_teleport_from": {
+          "x": 33205,
+          "y": 32530,
+          "floor": -8
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "https://raw.githubusercontent.com/Lavovskii/grimorio/dbeee0138a54b30a74dd690c4a7e6fab514c8db0/_questski/tools/briefs/aritos-task-quest.md",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:617-620",
+        "content/world/placements/region-z07-x129-y127.b3",
+        "content/world/placements/region-z08-x129-y127.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nomads-land-entrance",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33207,
+            "y": 32537,
+            "floor": -6
+          },
+          "ordinal": 0,
+          "appearance": 7356
+        }
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/nomads_land_entrance_opened",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_1/tibia_tales/nomads_land_entrance_opened": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i2524",
+        "alternatives": [
+          "oteryn:item.tibia.i2873",
+          "oteryn:item.tibia.i2874",
+          "oteryn:item.tibia.i2875",
+          "oteryn:item.tibia.i2876",
+          "oteryn:item.tibia.i2877",
+          "oteryn:item.tibia.i2879",
+          "oteryn:item.tibia.i2880",
+          "oteryn:item.tibia.i2881",
+          "oteryn:item.tibia.i2882",
+          "oteryn:item.tibia.i2885",
+          "oteryn:item.tibia.i2893",
+          "oteryn:item.tibia.i2901",
+          "oteryn:item.tibia.i2902",
+          "oteryn:item.tibia.i2903",
+          "oteryn:item.tibia.i2904",
+          "oteryn:item.tibia.i3465",
+          "oteryn:item.tibia.i3477",
+          "oteryn:item.tibia.i3478",
+          "oteryn:item.tibia.i3479",
+          "oteryn:item.tibia.i3480"
+        ],
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "offerings": [
+        {
+          "position": {
+            "x": 33205,
+            "y": 32537,
+            "floor": -6
+          },
+          "item": "oteryn:item.tibia.i3307",
+          "count": 1
+        }
+      ],
+      "return_on_failure": false,
+      "failure_message": "The passage remains closed.",
+      "effects": {
+        "pour_fluid": 1,
+        "target_transform": {
+          "position": {
+            "x": 33206,
+            "y": 32536,
+            "floor": -6
+          },
+          "from": 1085,
+          "to": 7181,
+          "reset_after_ms": 120000
+        },
+        "magic": {
+          "position": {
+            "x": 33206,
+            "y": 32536,
+            "floor": -6
+          },
+          "effect": 3
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/nomad_entrance.lua:1-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/fluids.lua:171-185",
+        "content/world/placements/region-z06-x129-y127.b3"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/nomads-land-pillar",
       "quest": "oteryn:quest.tibia_tales",
       "trigger": "use",

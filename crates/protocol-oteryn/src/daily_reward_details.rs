@@ -55,12 +55,12 @@ impl Details {
         out.extend(self.epoch.to_le_bytes());
         for day in self.days {
             for t in [day.free, day.premium] {
-                if t.cosmetic_tokens > 10
-                    || t.prey_wildcards > 2
-                    || t.temple_scrolls > 1
+                if t.cosmetic_tokens > 20
+                    || t.prey_wildcards > 4
+                    || t.temple_scrolls > 2
                     || t.bounty_tokens > 1
                     || !matches!(t.xp_percent, 0 | 10 | 20 | 25 | 50)
-                    || !matches!(t.xp_minutes, 0 | 30 | 45 | 60)
+                    || !matches!(t.xp_minutes, 0 | 30 | 45 | 60 | 90 | 120)
                     || (t.xp_percent == 0) != (t.xp_minutes == 0)
                 {
                     return Err("invalid tier");
@@ -205,4 +205,21 @@ mod tests {
         assert!(invalid.encode().is_err());
         Ok(())
     }
+}
+
+#[test]
+fn double_daily_rewards_details_round_trip() -> Result<(), &'static str> {
+    let mut details = Details::empty(1);
+    details.days[1].premium.prey_wildcards = 4;
+    details.days[2].premium.temple_scrolls = 2;
+    details.days[6].premium.xp_minutes = 120;
+    details.days[6].premium.xp_percent = 50;
+    details.days[4].premium.cosmetic_tokens = 20;
+    for reset in [None, Some(1_791_000_000_000)] {
+        details.next_reset_at = reset;
+        assert_eq!(Details::decode(&details.encode()?)?, details);
+    }
+    details.days[6].premium.xp_minutes = 121;
+    assert!(details.encode().is_err());
+    Ok(())
 }

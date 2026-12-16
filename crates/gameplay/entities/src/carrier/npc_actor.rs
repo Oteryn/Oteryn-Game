@@ -150,13 +150,52 @@ impl NpcPlacementTable {
 }
 
 impl ChannelRuntimeV1 {
-    /// Move an already admitted Rashid actor when the server-save weekday changes.
+    /// Current positioned holder of a Character, for non-authoritative NPC follow projection.
+    /// A fenced, disconnected, stale or absent player is not a follow destination.
+    pub fn bound_character_position(
+        &self,
+        character: &[u8; 16],
+    ) -> Option<super::MovementLocalPosition> {
+        self.owner_fence().ok()?;
+        let context = self.pinned_position_context();
+        for entry in &self.carrier.attackers {
+            let Some(lease) = entry.authority.lease else {
+                continue;
+            };
+            if entry.authority.fence.is_some() || lease.character_id().as_bytes() != character {
+                continue;
+            }
+            let Some(Slot::Occupied {
+                generation,
+                game_session_id: Some(_),
+                committed: true,
+                position: Some(position),
+                lifecycle,
+                ..
+            }) = self.carrier.slots.get(entry.index)
+            else {
+                continue;
+            };
+            if *generation == entry.generation
+                && lifecycle.control_loss.is_none()
+                && position.context == context
+            {
+                return Some(super::MovementLocalPosition {
+                    x: position.position.x,
+                    y: position.position.y,
+                    floor: position.position.floor,
+                });
+            }
+        }
+        None
+    }
+
+    /// Move an already admitted Rashid actor when the server-save weekday destination changes.
     /// The pinned donor schedule teleports his existing actor and resets masterPos.
     /// Preserve the actor identity while advancing the ordinary visibility position revision.
     pub fn rotate_rashid_at(&mut self, unix_ms: i64) -> Result<bool, NpcPlacementError> {
         self.owner_fence().map_err(NpcPlacementError::Carrier)?;
         let expected = crate::rashid_schedule::destination_at(unix_ms).placement;
-        let next = cell(expected)?;
         let Some(index) = self.carrier.slots.iter().position(|slot| matches!(slot,
             Slot::NpcOccupied { key, hireling: None, .. } if key.as_ref() == crate::rashid_schedule::RASHID_NPC_KEY))
         else { return Ok(false); };
@@ -173,6 +212,43 @@ impl ChannelRuntimeV1 {
             at,
             unix_ms,
         ) {
+            return Ok(false);
+        }
+        self.relocate_service_npc_slot(index, expected)
+    }
+
+    /// Move an existing, non-hireling NPC without invalidating its entity handle.
+    pub fn relocate_service_npc(
+        &mut self,
+        actor: ExactActorRef,
+        next: NpcPlacement,
+    ) -> Result<bool, NpcPlacementError> {
+        self.owner_fence().map_err(NpcPlacementError::Carrier)?;
+        if self.npc_key(actor).is_none() {
+            return Ok(false);
+        }
+        let index = self
+            .carrier
+            .validate_ref(&self.continuity, actor.0)
+            .map_err(NpcPlacementError::Carrier)?;
+        self.relocate_service_npc_slot(index, next)
+    }
+
+    fn relocate_service_npc_slot(
+        &mut self,
+        index: usize,
+        expected: NpcPlacement,
+    ) -> Result<bool, NpcPlacementError> {
+        let next = cell(expected)?;
+        let Slot::NpcOccupied {
+            position,
+            hireling: None,
+            ..
+        } = &self.carrier.slots[index]
+        else {
+            return Ok(false);
+        };
+        if position.position == next {
             return Ok(false);
         }
         let revision = position
@@ -604,10 +680,10 @@ mod tests {
 
     #[test]
     fn rashid_weekday_rotation_preserves_actor_and_does_not_recentre_wandering() {
-        let thursday_save = 9 * 3_600_000;
-        let friday_save = thursday_save + 86_400_000;
+        const THURSDAY_SAVE: i64 = 9 * 3_600_000;
+        const FRIDAY_SAVE: i64 = THURSDAY_SAVE + 86_400_000;
         let mut runtime = runtime(2);
-        let thursday = crate::rashid_schedule::destination_at(thursday_save).placement;
+        let thursday = crate::rashid_schedule::destination_at(THURSDAY_SAVE).placement;
         let actor = runtime
             .place_npcs(
                 &table(vec![npc(
@@ -632,7 +708,7 @@ mod tests {
             .borrow_movement_position()
             .commit_cardinal(original, wandered)
             .expect("wander");
-        assert_eq!(runtime.rotate_rashid_at(friday_save - 1), Ok(false));
+        assert_eq!(runtime.rotate_rashid_at(THURSDAY_SAVE), Ok(false));
         assert_eq!(
             runtime
                 .borrow_movement_position()
@@ -641,8 +717,8 @@ mod tests {
                 .position(),
             wandered
         );
-        assert_eq!(runtime.rotate_rashid_at(friday_save), Ok(true));
-        let friday = crate::rashid_schedule::destination_at(friday_save).placement;
+        assert_eq!(runtime.rotate_rashid_at(FRIDAY_SAVE), Ok(true));
+        let friday = crate::rashid_schedule::destination_at(FRIDAY_SAVE).placement;
         let moved = runtime
             .borrow_movement_position()
             .read(actor)
@@ -656,7 +732,7 @@ mod tests {
             }
         );
         assert_eq!(moved.revision(), 3);
-        assert_eq!(runtime.rotate_rashid_at(friday_save + 1), Ok(false));
+        assert_eq!(runtime.rotate_rashid_at(FRIDAY_SAVE + 1), Ok(false));
     }
 
     #[test]
