@@ -2054,6 +2054,8 @@ fn area_candidates(
 
 #[path = "native_combat_cast/delayed_strikes.rs"]
 pub(in crate::gameplay_transport) mod delayed_strikes;
+#[path = "native_combat_cast/empowerment.rs"]
+mod empowerment;
 /// All facts originate in the actual owner, static qualified content and the same SQL Item
 /// transaction. Missing Premium/learning/Wheel/elemental/magnitude is refused before RNG.
 #[path = "native_combat_cast/monk_equipment.rs"]
@@ -2084,11 +2086,17 @@ fn presentation_requests(
             })
     };
     let effect = monk_impact.or_else(|| {
+        if matches!(
+            spell["identity"]["key"].as_str(),
+            Some(monk_equipment::SHIELD_BASH | monk_equipment::SHIELD_SLAM)
+        ) {
+            return Some(crate::gameplay_transport::spell_presentations::SHIELD_ATTACK_IMPACT);
+        }
         spell["execution"]["native_behavior"]["parameters"]["effect_asset_binding"].as_str()
     });
     let Some(effect) = effect else {
-        // Shield Slam has an authored cast cue and no qualified impact cue.
-        return if spell["identity"]["key"] == monk_equipment::SHIELD_SLAM {
+        // Divine Empowerment shows its field items and uses the authored cast cue.
+        return if spell["execution"]["native_behavior"]["key"] == "owned_field_buff" {
             Ok(cast_cue().into_iter().collect())
         } else {
             reject()
@@ -2702,7 +2710,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let native_combat = monk_equipment::applies(spell)
             || matches!(&spell.execution, Execution::NativeProfile(p) if matches!(
             p.spell()["execution"]["native_behavior"]["key"].as_str(), Some("wheel_combat" | "avatar_state"
-                | "monster_ai_override" | "mass_spirit_mend" | "mana_shield_capacity" | "delayed_strike")));
+                | "monster_ai_override" | "mass_spirit_mend" | "mana_shield_capacity" | "delayed_strike" | "owned_field_buff")));
         if !native_combat
             && !is_source_self(spell)
             && !ordinary_combat::applicable(spell)

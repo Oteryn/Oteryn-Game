@@ -1693,7 +1693,8 @@ impl ChannelRuntimeV1 {
                 self.spawn_deadlines.pop_first();
                 continue;
             };
-            if matches!(pending.step, RespawnStep::Due | RespawnStep::Retry) {
+            // Occupancy retries belong to the same occurrence and keep its chosen creature.
+            if pending.step == RespawnStep::Due {
                 self.select_weighted_respawn(point, due_micros)?;
             }
             let timing = self.spawn_timing(point)?;

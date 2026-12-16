@@ -234,6 +234,18 @@ pub(super) fn paid(
     let Plan::Delayed(plan) = paid.plan else {
         return Err(SpellCastDisposition::Rejected.into());
     };
+    if let NativeDelayedPlan::CreateField {
+        positions,
+        cooldown_ms,
+        ..
+    } = plan.as_ref()
+    {
+        if positions.is_empty() {
+            return Err(SpellCastDisposition::TargetIllegal.into());
+        }
+        paid.plan = Plan::Combat(Box::new(combat(None, Some(*cooldown_ms), None)));
+        return Ok((paid, Some(*plan)));
+    }
     let NativeDelayedPlan::Cast {
         immediate,
         cooldown_ms,
