@@ -2,6 +2,9 @@
 import os
 from pathlib import Path
 import re
+import sys
+
+ROUTED_ROWS = {112: "E01.client"}
 
 PHASES = Path(__file__).resolve().parents[3] / "apps/game-server/src/qualification/client_phases"
 
@@ -29,7 +32,9 @@ def selected_rows():
         if max(start, length) >= 2**64:
             return {}
 
-    selected = {}
+    # E01 is recorded by the routed dispatch case in seam_stages. It shares
+    # the indexed batch with the live-node producers.
+    selected = {row: False for index, row in ROUTED_ROWS.items() if start <= index < start + length}
     dispatch = (PHASES / "world.rs").read_text()
     for index, premium, scenario, direct_client in re.findall(
         r'e2e_row_selected\((\d+)\) \{\s*'
@@ -44,4 +49,8 @@ def selected_rows():
 
 
 if __name__ == "__main__":
-    print(int(any(selected_rows().values())))
+    rows = selected_rows()
+    if len(sys.argv) == 2:
+        print(int(sys.argv[1] in rows))
+    else:
+        print(int(any(rows.values())))
