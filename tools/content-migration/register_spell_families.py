@@ -1912,6 +1912,17 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    # The Monster uses the existing private reward corpse and Ground scene owners.
+    import cradle_item_profiles
+
+    cradle_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     # Carry the exact explicit-empty Lua witness into the frozen native provider too.
     import primal_reference_overlay
 
