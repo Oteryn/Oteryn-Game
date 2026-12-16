@@ -804,6 +804,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .command_ingress
                 .complete_committed_receipt(&lost, Arc::clone(&proof), rejected, &payload)
                 .ok_or(Rejected)?;
+            if let Some(notice) = self.states.command_ingress.take_team_finder_notice(key)
+                && !rejected
+            {
+                notice.publish(self, lost);
+            }
             Some(proof)
         } else {
             None
