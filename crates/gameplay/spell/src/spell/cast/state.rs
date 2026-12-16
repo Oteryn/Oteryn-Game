@@ -822,3 +822,51 @@ mod recovery_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod divine_empowerment_tests {
+    use super::*;
+    use crate::foundation::MovementLocalPosition;
+    use crate::spell::chain::TilePosition;
+
+    #[test]
+    fn divine_empowerment_checks_standing_and_stops_at_field_expiry() -> Result<(), &'static str> {
+        let mut player = PlayerSpellState::new(
+            CharacterCastFacts {
+                vocation: Vocation::RoyalPaladin,
+                level: 100,
+                magic_level: 10,
+                max_health: 1_000,
+                max_mana: 500,
+                max_soul: 100,
+            },
+            0,
+            0,
+        )
+        .ok_or("qualified caster")?;
+        let field = TilePosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
+        player.install_divine_empowerment(vec![field], field, 5_000_000, 1_000_000, 6, 0);
+        let away = MovementLocalPosition {
+            x: 12,
+            y: 10,
+            floor: 7,
+        };
+        player.poll_divine_empowerment(away, 999_999);
+        assert_eq!(player.divine_empowerment_percent(999_999), 6);
+        player.poll_divine_empowerment(away, 1_000_000);
+        assert_eq!(player.divine_empowerment_percent(1_000_000), 0);
+        let standing = MovementLocalPosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
+        player.poll_divine_empowerment(standing, 2_000_000);
+        assert_eq!(player.divine_empowerment_percent(4_999_999), 6);
+        assert_eq!(player.divine_empowerment_percent(5_000_000), 0);
+        Ok(())
+    }
+}
