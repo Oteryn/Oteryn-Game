@@ -32,19 +32,33 @@ struct Row {
 
 impl Row {
     fn new() -> Self {
-        Self { started: std::time::Instant::now(), step: 0 }
+        Self {
+            started: std::time::Instant::now(),
+            step: 0,
+        }
     }
 
     fn pass(&mut self, step: usize, observed: impl std::fmt::Debug) {
         self.step = step;
-        evidence(&format!("W15A_CHECK step={step} status=PASS observed={observed:?}"));
+        evidence(&format!(
+            "W15A_CHECK step={step} status=PASS observed={observed:?}"
+        ));
     }
 
     fn finish(self, result: TestResult) {
         let (status, detail) = match result {
             Ok(()) if self.step == 7 => ("PASS", None),
-            Ok(()) => ("FAIL", Some(format!("step-{}:journey-ended-before-lifecycle", self.step + 1))),
-            Err(error) => ("FAIL", Some(format!("step-{}:{error}", self.step + 1).replace(' ', "_"))),
+            Ok(()) => (
+                "FAIL",
+                Some(format!(
+                    "step-{}:journey-ended-before-lifecycle",
+                    self.step + 1
+                )),
+            ),
+            Err(error) => (
+                "FAIL",
+                Some(format!("step-{}:{error}", self.step + 1).replace(' ', "_")),
+            ),
         };
         if let Some(gap) = &detail {
             evidence(&format!("W15A_GAP {gap}"));
@@ -57,13 +71,20 @@ impl Row {
     }
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(&mut row, clients))).await;
-    row.finish(match result {
-        Ok(result) => result,
-        Err(_) => Err("deadline:timeout-waiting-for-server-frame".into()),
-    });
+    let result = character_prep::from_npc_fixture(
+        clients,
+        fixture,
+        NPC,
+        Duration::from_secs(180),
+        async |client| journey(&mut row, clients, client).await,
+    )
+    .await;
+    row.finish(result);
 }
 
 async fn send(
@@ -72,11 +93,14 @@ async fn send(
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
     let payload = wire::encode_quest_log_query(query)
         .map_err(|error| format!("quest-query-encode:{error:?}"))?;
-    Ok(client.session_mut().gated_command(
-        runtime::CAPABILITY_QUEST_LOG_V1,
-        runtime::COMMAND_TYPE_QUEST_LOG_QUERY,
-        &payload,
-    ).await?)
+    Ok(client
+        .session_mut()
+        .gated_command(
+            runtime::CAPABILITY_QUEST_LOG_V1,
+            runtime::COMMAND_TYPE_QUEST_LOG_QUERY,
+            &payload,
+        )
+        .await?)
 }
 
 async fn query(
@@ -87,8 +111,10 @@ async fn query(
     if reply.status != CommandStatus::Accepted || !reply.payload.is_empty() {
         return Err(format!("query={query:?}:reply={reply:?}").into());
     }
-    let delta = client.session_mut()
-        .read_gated_delta(runtime::STATE_DOMAIN_QUEST_LOG, 1).await?;
+    let delta = client
+        .session_mut()
+        .read_gated_delta(runtime::STATE_DOMAIN_QUEST_LOG, 1)
+        .await?;
     wire::decode_quest_log(&delta.payload)
         .map_err(|error| format!("query={query:?}:delta-decode={error:?}").into())
 }
@@ -109,9 +135,19 @@ fn listed(log: &wire::QuestLog) -> TestResult<Vec<wire::QuestListEntry>> {
     }
 }
 
-fn started_quest(before: &[wire::QuestListEntry], after: &[wire::QuestListEntry]) -> TestResult<u32> {
-    Ok(after.iter().find(|entry| before.iter().all(|old| old.quest_index != entry.quest_index))
-        .ok_or("mission-start-produced-no-new-quest-index")?.quest_index)
+fn started_quest(
+    before: &[wire::QuestListEntry],
+    after: &[wire::QuestListEntry],
+) -> TestResult<u32> {
+    Ok(after
+        .iter()
+        .find(|entry| {
+            before
+                .iter()
+                .all(|old| old.quest_index != entry.quest_index)
+        })
+        .ok_or("mission-start-produced-no-new-quest-index")?
+        .quest_index)
 }
 
 fn line(log: &wire::QuestLog, index: u32) -> TestResult<wire::QuestLine> {
@@ -130,14 +166,18 @@ async fn talk(
     let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
         npc_actor: actor,
         text: text.into(),
-    }).map_err(|error| format!("npc={NPC}:text={text}:encode={error:?}"))?;
+    })
+    .map_err(|error| format!("npc={NPC}:text={text}:encode={error:?}"))?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let reply = loop {
-        let reply = client.session_mut().gated_command(
-            npc::CAPABILITY_NPC_SERVICE_V1,
-            npc::COMMAND_TYPE_NPC_TALK_INTENT,
-            &payload,
-        ).await?;
+        let reply = client
+            .session_mut()
+            .gated_command(
+                npc::CAPABILITY_NPC_SERVICE_V1,
+                npc::COMMAND_TYPE_NPC_TALK_INTENT,
+                &payload,
+            )
+            .await?;
         if reply.status != CommandStatus::Accepted {
             return Err(format!("npc={NPC}:text={text}:reply={reply:?}").into());
         }
@@ -155,24 +195,38 @@ async fn talk(
         break reply;
     };
     loop {
-        let delta = client.session_mut()
-            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
-        if delta.server_sequence <= reply.server_sequence { continue; }
+        let delta = client
+            .session_mut()
+            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1)
+            .await?;
+        if delta.server_sequence <= reply.server_sequence {
+            continue;
+        }
         let conversation = npc::decode_npc_conversation(&delta.payload)
             .map_err(|error| format!("npc={NPC}:text={text}:conversation={error:?}"))?;
         if conversation.open.map(|(open, _)| open) == Some(actor) {
             return Ok(conversation.lines);
         }
-        return Err(format!("npc={NPC}:text={text}:unexpected-conversation={conversation:?}").into());
+        return Err(
+            format!("npc={NPC}:text={text}:unexpected-conversation={conversation:?}").into(),
+        );
     }
 }
 
-async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+async fn journey(
+    row: &mut Row,
+    clients: &SeamClients<'_>,
+    mut client: DevClientSession,
+) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let mut client = connect_world(clients, 0xa1).await?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
 
     let initial = query(&mut client, &wire::QuestLogQuery::List).await?;
     let initial_list = match &initial.view {
@@ -181,24 +235,40 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     };
     row.pass(1, &initial_list);
 
-    let npc = metadata.npcs.npcs.iter().find(|npc| npc.key == NPC)
+    let npc = metadata
+        .npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == NPC)
         .ok_or_else(|| format!("npc-command-not-sent:content:{NPC}"))?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        npc.placements.iter().any(|place| place.floor == at.floor
-            && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3)
-    }).ok_or_else(|| format!("npc-command-not-sent:no-player-walking-route-to:{NPC}"))?;
-    walk(&mut client, world, &path).await?;
-    let actor = client.world_entities().and_then(|entities| entities.iter().find(|entry| {
-        entry.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|place| {
-            entry.position.x == i32::from(place.x) && entry.position.y == i32::from(place.y)
-                && entry.position.floor == -i16::from(place.floor)
+        npc.placements.iter().any(|place| {
+            place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
         })
-    })).map(|entry| entry.entity).ok_or_else(|| format!("npc-command-not-sent:actor-not-visible:{NPC}"))?;
+    })
+    .ok_or_else(|| format!("npc-command-not-sent:no-player-walking-route-to:{NPC}"))?;
+    walk(&mut client, world, &path).await?;
+    let actor = client
+        .world_entities()
+        .and_then(|entities| {
+            entities.iter().find(|entry| {
+                entry.kind == oteryn_dev_client::EntityKind::Npc
+                    && npc.placements.iter().any(|place| {
+                        entry.position.x == i32::from(place.x)
+                            && entry.position.y == i32::from(place.y)
+                            && entry.position.floor == -i16::from(place.floor)
+                    })
+            })
+        })
+        .map(|entry| entry.entity)
+        .ok_or_else(|| format!("npc-command-not-sent:actor-not-visible:{NPC}"))?;
     talk(&mut client, actor, "hi").await?;
     talk(&mut client, actor, "amulet").await?;
     let accepted = talk(&mut client, actor, "yes").await?;
     if !accepted.iter().any(|text| text.contains("Dormovo")) {
-        return Err(format!("npc={NPC}:yes:observed={accepted:?}:missing-mission-confirmation").into());
+        return Err(
+            format!("npc={NPC}:yes:observed={accepted:?}:missing-mission-confirmation").into(),
+        );
     }
     row.pass(2, &accepted);
 
@@ -206,17 +276,47 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let started_list = listed(&query(&mut client, &wire::QuestLogQuery::List).await?)?;
     let started_index = started_quest(&initial_list, &started_list)?;
     settle_rate(&mut client).await?;
-    let before = line(&query(&mut client, &wire::QuestLogQuery::Quest { quest_index: started_index }).await?, started_index)?;
+    let before = line(
+        &query(
+            &mut client,
+            &wire::QuestLogQuery::Quest {
+                quest_index: started_index,
+            },
+        )
+        .await?,
+        started_index,
+    )?;
     row.pass(3, &before);
     settle_rate(&mut client).await?;
-    let tracked = query(&mut client, &wire::QuestLogQuery::Track { quest_indexes: vec![started_index] }).await?;
-    if tracked.tracked.iter().all(|entry| entry.quest_index != started_index) {
+    let tracked = query(
+        &mut client,
+        &wire::QuestLogQuery::Track {
+            quest_indexes: vec![started_index],
+        },
+    )
+    .await?;
+    if tracked
+        .tracked
+        .iter()
+        .all(|entry| entry.quest_index != started_index)
+    {
         return Err(format!("track={started_index}:delta={tracked:?}").into());
     }
     row.pass(4, started_index);
     settle_rate(&mut client).await?;
-    let invalid = started_list.iter().map(|entry| entry.quest_index).max().unwrap_or(0).saturating_add(1);
-    let refusal = send(&mut client, &wire::QuestLogQuery::Quest { quest_index: invalid }).await?;
+    let invalid = started_list
+        .iter()
+        .map(|entry| entry.quest_index)
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1);
+    let refusal = send(
+        &mut client,
+        &wire::QuestLogQuery::Quest {
+            quest_index: invalid,
+        },
+    )
+    .await?;
     if refusal.status != CommandStatus::Rejected || !refusal.payload.is_empty() {
         return Err(format!("invalid-quest={invalid}:reply={refusal:?}").into());
     }
@@ -225,42 +325,92 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     talk(&mut client, actor, "herbs").await?;
     let progressed = talk(&mut client, actor, "yes").await?;
     if !progressed.iter().any(|text| text.contains("Dawnfire")) {
-        return Err(format!("npc={NPC}:herbs-yes:observed={progressed:?}:missing-mission-confirmation").into());
+        return Err(format!(
+            "npc={NPC}:herbs-yes:observed={progressed:?}:missing-mission-confirmation"
+        )
+        .into());
     }
     settle_rate(&mut client).await?;
     let changed_list = listed(&query(&mut client, &wire::QuestLogQuery::List).await?)?;
     let changed_index = started_index;
-    if changed_list.iter().all(|entry| entry.quest_index != changed_index) {
+    if changed_list
+        .iter()
+        .all(|entry| entry.quest_index != changed_index)
+    {
         return Err(format!("mission-progress-removed-quest={changed_index}").into());
     }
     settle_rate(&mut client).await?;
-    let changed = line(&query(&mut client, &wire::QuestLogQuery::Quest { quest_index: changed_index }).await?, changed_index)?;
+    let changed = line(
+        &query(
+            &mut client,
+            &wire::QuestLogQuery::Quest {
+                quest_index: changed_index,
+            },
+        )
+        .await?,
+        changed_index,
+    )?;
     if changed == before {
-        return Err(format!("mission-command-accepted-but-missing-delta:before={before:?}:after={changed:?}").into());
+        return Err(format!(
+            "mission-command-accepted-but-missing-delta:before={before:?}:after={changed:?}"
+        )
+        .into());
     }
     settle_rate(&mut client).await?;
-    let tracked = query(&mut client, &wire::QuestLogQuery::Track { quest_indexes: vec![changed_index] }).await?;
-    if tracked.tracked.iter().all(|entry| entry.quest_index != changed_index) {
+    let tracked = query(
+        &mut client,
+        &wire::QuestLogQuery::Track {
+            quest_indexes: vec![changed_index],
+        },
+    )
+    .await?;
+    if tracked
+        .tracked
+        .iter()
+        .all(|entry| entry.quest_index != changed_index)
+    {
         return Err(format!("changed-track={changed_index}:delta={tracked:?}").into());
     }
     row.pass(6, &changed);
 
-    if client.session_mut().logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if client.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
         return Err("logout:server-refused".into());
     }
     drop(client);
     let mut client = connect_world(clients, 0xa2).await?;
     let durable_list = listed(&query(&mut client, &wire::QuestLogQuery::List).await?)?;
-    if durable_list.iter().all(|entry| entry.quest_index != changed_index) {
-        return Err(format!("fresh-admission:list-missing-quest={changed_index}:observed={durable_list:?}").into());
+    if durable_list
+        .iter()
+        .all(|entry| entry.quest_index != changed_index)
+    {
+        return Err(format!(
+            "fresh-admission:list-missing-quest={changed_index}:observed={durable_list:?}"
+        )
+        .into());
     }
     settle_rate(&mut client).await?;
-    let durable = line(&query(&mut client, &wire::QuestLogQuery::Quest { quest_index: changed_index }).await?, changed_index)?;
+    let durable = line(
+        &query(
+            &mut client,
+            &wire::QuestLogQuery::Quest {
+                quest_index: changed_index,
+            },
+        )
+        .await?,
+        changed_index,
+    )?;
     if durable != changed {
-        return Err(format!("fresh-admission:durable-mismatch:expected={changed:?}:observed={durable:?}").into());
+        return Err(format!(
+            "fresh-admission:durable-mismatch:expected={changed:?}:observed={durable:?}"
+        )
+        .into());
     }
     row.pass(7, &durable);
-    if client.session_mut().logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if client.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
         return Err("final-logout:server-refused".into());
     }
     Ok(())
@@ -272,8 +422,14 @@ mod tests {
 
     #[test]
     fn journey_regression_requires_a_new_quest_index() {
-        let old = wire::QuestListEntry { quest_index: 1, completed: false };
-        let changed = wire::QuestListEntry { completed: true, ..old };
+        let old = wire::QuestListEntry {
+            quest_index: 1,
+            completed: false,
+        };
+        let changed = wire::QuestListEntry {
+            completed: true,
+            ..old
+        };
         assert!(started_quest(&[old], &[old]).is_err());
         assert!(started_quest(&[old], &[changed]).is_err());
     }
@@ -283,7 +439,10 @@ mod tests {
         assert!(listed(&wire::QuestLog::default()).is_err());
         let log = wire::QuestLog {
             map_marks: Vec::new(),
-            view: Some(wire::QuestLogView::List(vec![wire::QuestListEntry { quest_index: 7, completed: false }])),
+            view: Some(wire::QuestLogView::List(vec![wire::QuestListEntry {
+                quest_index: 7,
+                completed: false,
+            }])),
             tracked: Vec::new(),
         };
         assert!(listed(&log).is_ok_and(|entries| entries[0].quest_index == 7));
