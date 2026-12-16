@@ -2291,6 +2291,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Drive local regeneration when the periodic owner turn is waiting.
+    fn tick_native_regeneration(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+    ) -> Option<(u64, ActorVitals)> {
+        None
+    }
+
     /// ATTACK-1b: one `ATTACK_TARGET_INTENT` (command 11) of the admitted actor, applied by the
     /// Channel owner; `None` stops attacking. `command_id` is the CommandId of the command, whose
     /// `CommandRef` starts the new target's swing lineage.

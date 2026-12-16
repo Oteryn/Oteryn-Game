@@ -2755,6 +2755,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    fn tick_native_regeneration(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        self.advance_actor_regeneration(actor, admitted)
+    }
+
     async fn retry_house_login_awards(&self, admitted: AdmittedSession) {
         ComposedFreshAdmission::retry_house_login_awards(self, admitted).await;
     }

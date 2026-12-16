@@ -8,6 +8,29 @@ pub use oteryn_gameplay_progression::regeneration::{
     FOOD_TICK_MS, RegenerationRate, RegenerationState, effective, rate,
 };
 
+impl PlayerSpellState {
+    /// Advance the local regeneration clock without processing durable conditions.
+    pub fn advance_native_regeneration(&mut self, now: u64, in_protection_zone: bool) -> bool {
+        let sampled = now - now % 1_000;
+        if self.regeneration_next_tick_us.is_some_and(|due| due > sampled)
+            || !self.conditions.accepts_time(now)
+        {
+            return false;
+        }
+        let mut next = self.clone();
+        step_due(&mut next, sampled, in_protection_zone);
+        let changed = next.vitals() != self.vitals();
+        if changed {
+            let Some(revision) = self.revision.checked_add(1) else {
+                return false;
+            };
+            next.revision = revision;
+        }
+        *self = next;
+        changed
+    }
+}
+
 /// Every condition consumer advances the same clock before consuming due conditions.
 pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zone: bool) {
     let due = state.regeneration_next_tick_us.unwrap_or(now);
