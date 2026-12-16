@@ -103,10 +103,18 @@ async fn exercise(h: &Harness, relocate: bool) -> TestResult {
     let base_key = "oteryn:item.tibia.i3052";
     let base_revision = index.revision(base_key).ok_or("Life Ring revision")?;
     let backpack_key = "oteryn:item.tibia.i2854";
-    seed_custody(h, [
-        (70, backpack_key, index.revision(backpack_key).ok_or("backpack revision")?),
-        (90, base_key, base_revision),
-    ]).await?;
+    seed_custody(
+        h,
+        [
+            (
+                70,
+                backpack_key,
+                index.revision(backpack_key).ok_or("backpack revision")?,
+            ),
+            (90, base_key, base_revision),
+        ],
+    )
+    .await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
@@ -120,13 +128,17 @@ async fn exercise(h: &Harness, relocate: bool) -> TestResult {
         let mut runtime = owner.runtime.lock().await;
         assert_eq!(
             crate::gameplay_transport::actor_spell::qualified_protection_zone(
-                &mut runtime, owner.movement_cells(), actor,
+                &mut runtime,
+                owner.movement_cells(),
+                actor,
             ),
             Some(false),
         );
         let mut states = owner.states.spell_states.lock().await;
-        states.get_mut(&runtime, actor, session)
-            .ok_or("actor spell state")?.restore_saved_vitals(25, 0);
+        states
+            .get_mut(&runtime, actor, session)
+            .ok_or("actor spell state")?
+            .restore_saved_vitals(25, 0);
     }
     let item = ItemKey::Instance(id(90));
     let command = |admitted: super::AdmittedSession, command_id| UseCommand {
@@ -147,73 +159,81 @@ async fn exercise(h: &Harness, relocate: bool) -> TestResult {
         EquipmentMoveResult::Committed,
     );
     if relocate {
-            owner.clock_origin -= Duration::from_secs(7);
-            {
-                let mut runtime = owner.runtime.lock().await;
-                let mut states = owner.states.spell_states.lock().await;
-                let mut destination = runtime
-                    .read_actor_position(actor)
-                    .map_err(debug)?
-                    .position();
-                destination.x -= 1;
-                assert!(
-                    crate::gameplay_transport::item_use::temple_scroll::temple_landing(
-                        &mut runtime,
-                        &mut states,
-                        owner.movement_cells(),
-                        actor,
-                        session,
-                        destination,
-                        &crate::map::floor::BundleDoors(map.facts()),
-                        owner.owner_now(),
-                        true,
-                    )
-                );
-                assert_eq!(
-                    crate::gameplay_transport::actor_spell::qualified_protection_zone(
-                        &mut runtime,
-                        owner.movement_cells(),
-                        actor,
-                    ),
-                    Some(true),
-                );
-            }
-            owner.tick_timed_items().await;
-            assert_eq!(
-                {
-                    let runtime = owner.runtime.lock().await;
-                    let states = owner.states.spell_states.lock().await;
-                    states.get(&runtime, actor, session).ok_or("player")?.vitals().health
-                },
-                27,
-                "credit the pulse earned outside protection"
+        owner.clock_origin -= Duration::from_secs(7);
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            let mut destination = runtime
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position();
+            destination.x -= 1;
+            assert!(
+                crate::gameplay_transport::item_use::temple_scroll::temple_landing(
+                    &mut runtime,
+                    &mut states,
+                    owner.movement_cells(),
+                    actor,
+                    session,
+                    destination,
+                    &crate::map::floor::BundleDoors(map.facts()),
+                    owner.owner_now(),
+                    true,
+                )
             );
+            assert_eq!(
+                crate::gameplay_transport::actor_spell::qualified_protection_zone(
+                    &mut runtime,
+                    owner.movement_cells(),
+                    actor,
+                ),
+                Some(true),
+            );
+        }
+        owner.tick_timed_items().await;
+        assert_eq!(
+            {
+                let runtime = owner.runtime.lock().await;
+                let states = owner.states.spell_states.lock().await;
+                states
+                    .get(&runtime, actor, session)
+                    .ok_or("player")?
+                    .vitals()
+                    .health
+            },
+            27,
+            "credit the pulse earned outside protection"
+        );
     } else {
         let full_ms: i64 = sqlx::query_scalar(
             "SELECT remaining_ms FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid",
         ).bind(id(90).as_slice()).fetch_one(&h.pool).await?;
-            owner.clock_origin -= Duration::from_millis(u64::try_from(full_ms - 500)?);
-            assert_eq!(
-                move_equipment(&owner, actor, command(admitted, 2), unequip).await,
-                EquipmentMoveResult::Committed
-            );
-            sqlx::raw_sql(
-                "CREATE FUNCTION delay_ring_placement() RETURNS trigger LANGUAGE plpgsql AS $$
+        owner.clock_origin -= Duration::from_millis(u64::try_from(full_ms - 500)?);
+        assert_eq!(
+            move_equipment(&owner, actor, command(admitted, 2), unequip).await,
+            EquipmentMoveResult::Committed
+        );
+        sqlx::raw_sql(
+            "CREATE FUNCTION delay_ring_placement() RETURNS trigger LANGUAGE plpgsql AS $$
                  BEGIN PERFORM pg_sleep(0.75); RETURN NEW; END $$;
                  CREATE TRIGGER delay_ring_placement AFTER INSERT ON game_character_equipment_slots
                  FOR EACH ROW EXECUTE FUNCTION delay_ring_placement();",
-            )
-            .execute(&h.pool)
-            .await?;
-            assert_eq!(
-                move_equipment(&owner, actor, command(admitted, 3), equip).await,
-                EquipmentMoveResult::Committed
-            );
+        )
+        .execute(&h.pool)
+        .await?;
+        assert_eq!(
+            move_equipment(&owner, actor, command(admitted, 3), equip).await,
+            EquipmentMoveResult::Committed
+        );
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
-        let state = states.get(&runtime, actor, session).ok_or("reworn ring state")?;
+        let state = states
+            .get(&runtime, actor, session)
+            .ok_or("reworn ring state")?;
         assert!(
-            state.equipped_remaining_ms(&id(90), owner.owner_now().get()).is_some_and(|ms| ms > 0),
+            state
+                .equipped_remaining_ms(&id(90), owner.owner_now().get())
+                .is_some_and(|ms| ms > 0),
             "placement latency cannot spend wear",
         );
     }
