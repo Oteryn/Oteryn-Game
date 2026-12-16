@@ -60,6 +60,16 @@ jobs:
           bash -n tools/qualification/node_boot/run.sh
           echo 'NODE_BOOT_EVIDENCE static_validation=PASS shell=parsed'
 
+      - name: Verify C19a replay against capability-gated local fixture
+        if: inputs.scope == 'entry'
+        run: |
+          set -euo pipefail
+          replay_test=tests::e2e_c19a::e2e_c19a_starter_backpack_replay
+          replay_log="$RUNNER_TEMP/c19a-local-fixture.txt"
+          env -u E2E_ALL_CAPTURE_DIR cargo +1.100.1 test --locked -p oteryn-session --lib "$replay_test" -- --exact --nocapture | tee "$replay_log"
+          grep -Fxq "test $replay_test ... ok" "$replay_log"
+          grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"
+
       - name: Run node boot qualification
         env:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
@@ -94,6 +104,7 @@ jobs:
           fi
           if [[ "$QUALIFICATION_SCOPE" == entry ]]; then
             grep -Eq '^SEAM_EVIDENCE world_fixture role=core phase=first_entry position=' "$evidence"
-            grep -Eq '^SEAM_EVIDENCE e2e_all scenario=C19a\.client status=CAPTURED( |$)' "$evidence"
+            grep -Eq '^SEAM_EVIDENCE e2e_capture scenario=C19a\.client status=CAPTURED( |$)' "$evidence"
+            grep -Fxq 'SEAM_EVIDENCE e2e_all scenario=C19a.client replay=e2e_c19a_starter_backpack_replay status=PASS' "$evidence"
           fi
           grep -E '^(NODE_BOOT_EVIDENCE |SEAM_EVIDENCE |NODE_BOOT_RESULT=)' "$evidence" >> "$GITHUB_STEP_SUMMARY" || true

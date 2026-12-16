@@ -5,9 +5,13 @@ use super::*;
 use crate::tests::{BoxError, admission_with, join_peer_with};
 use oteryn_protocol_oteryn::{encode_state_delta, item_view};
 
+// The physical fixture captures the negotiated inventory bytes without
+// repacking them. Match the options that extend the inventory domain.
 const SELECTED: &[u32] = &[
     item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
     CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+    item_view::CAPABILITY_ITEM_APPEARANCE_V1,
 ];
 
 /// Starter backpack row as the client shows it, plus every carried entry line.
@@ -50,7 +54,7 @@ fn fixture() -> Result<(Vec<u8>, u64, String), BoxError> {
         ));
     }
     let backpack = ItemEntry {
-        appearance_id: 0,
+        appearance_id: 17,
         handle: ItemHandle::new(3).unwrap_or(ItemHandle::MIN),
         item_definition_ref: std::num::NonZeroU32::new(2854).unwrap_or(std::num::NonZeroU32::MIN),
         count: std::num::NonZeroU32::MIN,
@@ -58,13 +62,28 @@ fn fixture() -> Result<(Vec<u8>, u64, String), BoxError> {
     };
     let inventory = CharacterInventory {
         main_backpack: Some(backpack),
+        equipment: vec![item_view::EquippedItem {
+            slot: item_view::EquipmentSlot::Head,
+            item: ItemEntry {
+                appearance_id: 18,
+                handle: ItemHandle::new(4).unwrap_or(ItemHandle::MIN),
+                item_definition_ref: std::num::NonZeroU32::new(3370)
+                    .unwrap_or(std::num::NonZeroU32::MIN),
+                ..backpack
+            },
+        }],
         ..CharacterInventory::default()
     };
-    Ok((
-        item_view::encode_character_inventory(&inventory).map_err(|error| format!("{error:?}"))?,
-        1,
-        visible(Some(&inventory)),
-    ))
+    let snapshot = item_view::encode_character_inventory_with_appearances(&inventory, true, true)
+        .map_err(|error| format!("{error:?}"))?;
+    // The local fallback must exercise the same capability-gated fields.
+    assert!(
+        item_view::decode_character_inventory_with_appearances(&snapshot, false, true).is_err()
+    );
+    assert!(
+        item_view::decode_character_inventory_with_appearances(&snapshot, true, false).is_err()
+    );
+    Ok((snapshot, 1, visible(Some(&inventory))))
 }
 
 #[test]
