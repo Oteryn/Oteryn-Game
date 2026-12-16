@@ -160,3 +160,9 @@ migration = "apps/game-server/migrations/3980_quest_blessing_purchases.sql"
 sql = "game_npc_quest_blessing_guard"
 rust = "crates/gameplay/durability/src/durability/npc_purchase/quest_stage.rs::quest_blessing_price"
 parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qbind_terminal.rs::qbind_terminal_pilgrimage_final_report_completes"
+
+[[formula]]
+migration = "apps/game-server/migrations/4227_store_services_remainder.sql"
+sql = "game_store_prey_capacity_guard"
+rust = "crates/gameplay/durability/src/durability/daily_reward_effects.rs::grant"
+parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs::store_wildcard_packs_credit_once_and_refuse_over_cap_before_debit"
