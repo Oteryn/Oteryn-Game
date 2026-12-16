@@ -34,10 +34,17 @@ impl Outbox {
                 )
             }
             COMMAND_TYPE_ANALYSER_NPC_PRICES => {
-                oteryn_client_ui::analyser::protocol::npc_prices_result(
-                    &mut lock(&self.0).analyser,
-                    result,
-                );
+                use oteryn_client_ui::analyser::protocol::{
+                    npc_prices_result, supply_quote_result,
+                };
+                let mut mailbox = lock(&self.0);
+                if oteryn_session::analyser_catalogue::decode_npc_price_request(&command.payload)
+                    .is_ok_and(|(_, sell)| sell)
+                {
+                    supply_quote_result(&mut mailbox.analyser, result);
+                } else {
+                    npc_prices_result(&mut mailbox.analyser, result);
+                }
             }
             _ => {}
         }
@@ -83,8 +90,10 @@ impl Outbox {
             };
             let detail = (session.feature_selected(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
                 && session.feature_selected(CAPABILITY_REFUSAL_DETAIL_V1))
-                .then(|| oteryn_client_ui::analyser::protocol::refusal_feedback(reply.status, &reply.payload))
-                .flatten();
+            .then(|| {
+                oteryn_client_ui::analyser::protocol::refusal_feedback(reply.status, &reply.payload)
+            })
+            .flatten();
             let message = if let Some(detail) = detail {
                 Some(detail)
             } else if reply.payload.is_empty() {
@@ -104,10 +113,7 @@ impl Outbox {
         Err(error)
     }
 
-    pub(crate) fn analyser_catalogue_result(
-        &self,
-        result: &oteryn_session::GatedCommandResult,
-    ) {
+    pub(crate) fn analyser_catalogue_result(&self, result: &oteryn_session::GatedCommandResult) {
         oteryn_client_ui::analyser::protocol::catalogue_result(&mut lock(&self.0).analyser, result);
     }
 
@@ -161,11 +167,9 @@ pub(in crate::play) fn reduce(
         match event {
             SessionEvent::AnalyserFacts(delta) => {
                 for fact in &delta.value {
-                    mailbox.combat_capture.observe(
-                        fact,
-                        &mut mailbox.capture_player_hits,
-                        None,
-                    );
+                    mailbox
+                        .combat_capture
+                        .observe(fact, &mut mailbox.capture_player_hits, None);
                 }
                 oteryn_client_ui::analyser::protocol::apply(&mut mailbox.analyser, &delta.value)
             }
@@ -196,12 +200,14 @@ pub(in crate::play) fn reduce(
                 if let oteryn_session::ServerMessage::PartyLoot(loot) = &delta.value
                     && (loot.tracker.is_some() || loot.dropped_tracker_fragments != 0)
                 {
-                    let (race, items) = loot
-                        .tracker
-                        .as_ref()
-                        .map_or((None, &[][..]), |tracker| (tracker.race, tracker.items.as_slice()));
+                    let (race, items) = loot.tracker.as_ref().map_or((None, &[][..]), |tracker| {
+                        (tracker.race, tracker.items.as_slice())
+                    });
                     oteryn_client_ui::analyser::protocol::party_loot_tracker(
-                        &mut mailbox.analyser, race, items, loot.dropped_tracker_fragments,
+                        &mut mailbox.analyser,
+                        race,
+                        items,
+                        loot.dropped_tracker_fragments,
                     );
                 }
             }

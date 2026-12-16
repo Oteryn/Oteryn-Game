@@ -252,6 +252,10 @@ pub fn reset(panel: &mut Panel) {
         item_info: std::mem::take(&mut panel.item_info),
         npc_prices: std::mem::take(&mut panel.npc_prices),
         npc_prices_pending: std::mem::take(&mut panel.npc_prices_pending),
+        supply_quotes: std::mem::take(&mut panel.supply_quotes),
+        supply_quote_pending: std::mem::take(&mut panel.supply_quote_pending),
+        supply_quote_refusals: panel.supply_quote_refusals,
+        supply_quote_retry_at: panel.supply_quote_retry_at,
         price_input: std::mem::take(&mut panel.price_input),
         goal_xp: remaining,
         goal_input: remaining.map_or_else(String::new, |value| value.to_string()),
@@ -407,6 +411,98 @@ pub fn catalogue_result(
         }),
     );
     false
+}
+
+/// Supplies with a confirmed non-currency identity and no cached quote result.
+fn unquoted_supplies(panel: &Panel) -> impl Iterator<Item = u32> + '_ {
+    panel
+        .supply
+        .keys()
+        .chain(
+            panel
+                .reports
+                .values()
+                .flat_map(|report| report.supply.keys()),
+        )
+        .filter(|id| {
+            !panel.supply_quotes.contains_key(id)
+                && panel
+                    .item_info
+                    .get(id)
+                    .is_some_and(|info| info.coin_worth == 0)
+        })
+        .copied()
+}
+
+const MAX_SUPPLY_QUOTE_REFUSALS: u8 = 2;
+
+pub fn needs_supply_quotes(panel: &Panel) -> bool {
+    panel.selected
+        && panel.capabilities.npc_prices
+        && panel.supply_quote_pending.is_empty()
+        && panel
+            .supply_quote_retry_at
+            .is_none_or(|retry_at| std::time::Instant::now() >= retry_at)
+        && unquoted_supplies(panel).next().is_some()
+}
+
+pub fn supply_quote_request(
+    panel: &mut Panel,
+) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
+    use oteryn_client_runtime::analyser::{
+        CAPABILITY_ANALYSER_NPC_PRICES_V1, COMMAND_TYPE_ANALYSER_NPC_PRICES, MAX_ITEMS,
+        encode_npc_sell_price_request,
+    };
+    if !needs_supply_quotes(panel) || !panel.catalogue_pending.is_empty() {
+        return None;
+    }
+    let mut ids = Vec::new();
+    for id in unquoted_supplies(panel) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+        if ids.len() == MAX_ITEMS {
+            break;
+        }
+    }
+    let payload = encode_npc_sell_price_request(&ids).ok()?;
+    panel.supply_quote_pending = ids;
+    Some(oteryn_client_runtime::raw_feature::FeatureCommand {
+        capability: CAPABILITY_ANALYSER_NPC_PRICES_V1,
+        kind: COMMAND_TYPE_ANALYSER_NPC_PRICES,
+        payload,
+    })
+}
+
+pub fn supply_quote_result(
+    panel: &mut Panel,
+    result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+) {
+    use oteryn_client_runtime::{CommandStatus, analyser::decode_npc_prices};
+    let requested = std::mem::take(&mut panel.supply_quote_pending);
+    if requested.is_empty() {
+        return;
+    }
+    if matches!(
+        result.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) && let Ok(rows) = decode_npc_prices(&result.payload)
+        && rows.iter().map(|row| row.0).eq(requested)
+    {
+        std::sync::Arc::make_mut(&mut panel.supply_quotes).extend(rows);
+        panel.supply_quote_refusals = 0;
+        panel.supply_quote_retry_at = None;
+    } else {
+        // Back off on typed refusals and malformed replies as well as empty legacy refusals.
+        panel.supply_quote_refusals += 1;
+        let delay = if panel.supply_quote_refusals >= MAX_SUPPLY_QUOTE_REFUSALS {
+            panel.supply_quote_refusals = 0;
+            std::time::Duration::from_secs(5)
+        } else {
+            std::time::Duration::from_secs(1)
+        };
+        panel.supply_quote_retry_at = Some(std::time::Instant::now() + delay);
+    }
 }
 
 /// Read the next page of NPC buy quotes for resolved non-currency loot.
