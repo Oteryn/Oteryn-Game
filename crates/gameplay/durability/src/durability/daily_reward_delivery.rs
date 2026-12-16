@@ -34,6 +34,7 @@ pub struct DailyRewardView {
     pub epoch: u64,
     pub next_reset_at: i64,
     pub double_rewards: bool,
+    pub reset_date: i32,
     pub instant_access_tokens: u32,
     pub history: Vec<oteryn_protocol_oteryn::daily_reward::details::Receipt>,
     pub lane_day: u8,
@@ -87,9 +88,9 @@ impl DurabilityRoot {
             if !current(&mut tx, &node, fence, command).await? {
                 return Ok(Err(DailyRewardClaimError::AuthorityRejected));
             }
-            let reset: Option<(String, i64, i64)> = sqlx::query_as("SELECT h.reset_epoch::text,h.reset_at_unix_ms, (extract(epoch FROM game_server_save_at(DATE '1970-01-01' + (h.reset_day + 1)::integer)) * 1000)::bigint FROM public.game_world_reset_history h WHERE h.world_id=encode($1,'hex')::uuid ORDER BY h.reset_epoch DESC LIMIT 1")
+            let reset: Option<(String, i64, i64, i32)> = sqlx::query_as("SELECT h.reset_epoch::text,h.reset_at_unix_ms, (extract(epoch FROM game_server_save_at(DATE '1970-01-01' + (h.reset_day + 1)::integer)) * 1000)::bigint, to_char(DATE '1970-01-01' + h.reset_day::integer, 'YYYYMMDD')::integer FROM public.game_world_reset_history h WHERE h.world_id=encode($1,'hex')::uuid ORDER BY h.reset_epoch DESC LIMIT 1")
                 .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let Some((epoch, reset_at, next_reset_at)) = reset else { return Ok(Err(DailyRewardClaimError::ResetWindowUnavailable)); };
+            let Some((epoch, reset_at, next_reset_at, reset_date)) = reset else { return Ok(Err(DailyRewardClaimError::ResetWindowUnavailable)); };
             let epoch = epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
             let state = load_state(&mut tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes()).await?;
             let receipt = load_receipt(&mut tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes(), epoch).await?;
@@ -108,7 +109,7 @@ impl DurabilityRoot {
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let purchased = super::store::reward_access::available(&mut tx,fence.character_id.as_bytes(),fence.runtime_scope.world_id().as_bytes()).await?;
             let instant_access_tokens = u32::try_from(tokens.unwrap_or(0).saturating_add(purchased).min(i64::from(u32::MAX))).map_err(|_| DurabilityError::InvalidStoredState)?;
-            Ok(Ok(DailyRewardView { epoch, next_reset_at, double_rewards: oteryn_gameplay_foundation::scheduled_events::rates_at(reset_at.div_euclid(1000)).double_daily_rewards, instant_access_tokens, lane_day, streak, jokers, receipt, settled, history }))
+            Ok(Ok(DailyRewardView { epoch, next_reset_at, reset_date, double_rewards: oteryn_gameplay_foundation::scheduled_events::rates_at(reset_at.div_euclid(1000)).double_daily_rewards, instant_access_tokens, lane_day, streak, jokers, receipt, settled, history }))
         })).await?
     }
 
