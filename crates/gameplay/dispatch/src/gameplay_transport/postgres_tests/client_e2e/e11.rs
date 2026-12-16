@@ -16,10 +16,10 @@ fn client_e2e_e11_gift_shows_receipt_and_refuses_insufficient_coins() -> TestRes
 
 pub(super) async fn platform(
     h: &Harness,
-) -> TestResult<crate::gameplay_transport::store::StorePlatform> {
+) -> TestResult<Arc<tokio::sync::Mutex<crate::native_admission_source::coins::CoinClient>>> {
     use super::super::store_fixtures::uuid;
     use crate::{
-        durability::guild_chat_fixture as chars, native_admission_source::store::StoreClient,
+        durability::guild_chat_fixture as chars,
     };
 
     let recipient = chars::sid(91, 1);
@@ -45,8 +45,7 @@ pub(super) async fn platform(
     state
         .wallets
         .insert(uuid(&account), peer::Wallet::default());
-    let client = StoreClient::new(Box::new(peer::NoStore), "platform-test".into())
-        .with_coins(Some(peer::client(&Arc::new(Mutex::new(state)))));
+    let client = peer::client(&Arc::new(Mutex::new(state)));
     Ok(Arc::new(tokio::sync::Mutex::new(client)))
 }
 

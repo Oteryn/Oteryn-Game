@@ -265,6 +265,7 @@ operations! {
     SanctionBanCharacter => ("sanction.ban.character", 2, Command, R3, "game.sanction.ban", BanParams, BanCharacterResult),
     SanctionList => ("sanction.list", 1, Query, R1, "game.sanction.read", Page, SanctionPage),
     SanctionMute => ("sanction.mute", 2, Command, R2, "game.sanction.write", MuteParams, MuteResult),
+    SanctionNamelock => ("sanction.namelock", 3, Command, R3, "game.sanction.write", NamelockParams, NamelockResult),
     SanctionNotationAdd => ("sanction.notation.add", 2, Command, R2, "game.sanction.write", NotationParams, NotationResult),
     SanctionRevoke => ("sanction.revoke", 2, Command, R3, "game.sanction.ban", RevokeParams, RevokeResult),
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
@@ -322,6 +323,7 @@ impl Operation {
             Self::SanctionBanAccount
                 | Self::SanctionBanCharacter
                 | Self::SanctionMute
+                | Self::SanctionNamelock
                 | Self::SanctionNotationAdd
                 | Self::SanctionRevoke
                 | Self::SanctionUnmute
@@ -410,6 +412,7 @@ impl Operation {
             | Self::PlayerTeleport
             | Self::SanctionBanCharacter
             | Self::SanctionMute
+            | Self::SanctionNamelock
             | Self::SanctionUnmute => present(&target.character_id) && present(&target.world_id),
             Self::SanctionBanAccount => present(&target.account_ref),
             Self::SanctionList | Self::SanctionNotationAdd | Self::SanctionRevoke => {

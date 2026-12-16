@@ -129,6 +129,7 @@ pub enum PlayerHitKind {
     Death,
     LifeDrain,
     ManaDrain,
+    Drowning,
 }
 impl PlayerHitKind {
     pub fn from_element(element: Option<&str>) -> Self {
@@ -143,6 +144,7 @@ impl PlayerHitKind {
             Some("death") => Self::Death,
             Some("life_drain") => Self::LifeDrain,
             Some("mana_drain") => Self::ManaDrain,
+            Some("drowning") => Self::Drowning,
             _ => Self::Mitigated,
         }
     }
@@ -170,7 +172,7 @@ impl PlayerHitKind {
             Self::Death => Some("Death Resistance"),
             Self::LifeDrain => Some("Life Drain Resistance"),
             Self::ManaDrain => Some("Mana Drain Resistance"),
-            Self::Mitigated | Self::Undefined => None,
+            Self::Mitigated | Self::Undefined | Self::Drowning => None,
         }
     }
 }

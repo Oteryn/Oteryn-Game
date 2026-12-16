@@ -18,6 +18,8 @@ use {
 
 #[path = "spell_magnitude_owner_tests/cults.rs"]
 mod cults;
+#[path = "spell_magnitude_owner_tests/monster_reflection.rs"]
+mod monster_reflection;
 #[path = "spell_magnitude_owner_tests/soul_war.rs"]
 mod soul_war;
 #[path = "spell_magnitude_owner_tests/soulpit_hex.rs"]
@@ -174,7 +176,7 @@ fn fixture_with_immunity(
             health_hidden: false,
         },
     };
-    let policies = if native_source.is_some() {
+    let policies = if native_source.is_some() && soul_war {
         static NATIVE: std::sync::OnceLock<CompiledCreaturePolicies> = std::sync::OnceLock::new();
         NATIVE.get_or_init(|| {
             let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
@@ -228,6 +230,10 @@ fn fixture_with_immunity(
                     )
                     .expect("real source creature slot"),
             )
+        } else if let Some(key) = native_source {
+            runtime
+                .admit_pinned_monster_lab_creature(position, key, 20)
+                .expect("real creature slot with the source identity")
         } else {
             runtime
                 .admit_pinned_test_creature(MovementLocalPosition { ..position })
@@ -2622,7 +2628,8 @@ fn delayed_snapshot_selection_keeps_current_gems_and_focus_exactly_once() {
         combat.hits[0].bonus_percent = 0;
         combat.hits[0].side_percent = None;
         let hit = combat.hits[0].clone();
-        for (focus, expected) in [(true, 163), (false, 130)] {
+        let (focused, unfocused) = if echo { (163, 130) } else { (206, 173) };
+        for (focus, expected) in [(true, focused), (false, unfocused)] {
             if !focus {
                 f.state
                     .complete_wheel_focus_cast(false, 100_000)
@@ -2644,8 +2651,8 @@ fn delayed_snapshot_selection_keeps_current_gems_and_focus_exactly_once() {
                 Ok(expected)
             );
             // 100 minus source creature mitigation5%; then retained10% plus
-            // current gem20% and current Focus35% (or zero after consumption),
-            // then the current flat7 rather than the cast-time flat50.
+            // current gem20% and current Focus35% (or zero after consumption).
+            // Echo adds the current flat7. Divine Grenade adds the planted flat50.
             owner
                 .validate_current(&f.runtime, &f.state, &f.attributes, &[])
                 .expect("fresh owner binding remains intact");
@@ -2688,8 +2695,8 @@ fn delayed_snapshot_selection_keeps_current_gems_and_focus_exactly_once() {
                 assert_eq!((low, high), (1, 10_000));
                 low
             }),
-            Ok(147),
-            "current gem critical14.2%, target mitigation5%, source30%, current flat7"
+            Ok(if echo { 147 } else { 190 }),
+            "current gem critical14.2%, target mitigation5%, source30%, spell's flat bonus"
         );
     }
 }

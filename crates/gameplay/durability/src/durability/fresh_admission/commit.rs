@@ -324,13 +324,17 @@ impl FreshAdmissionStore {
             return Ok(FreshAdmissionDurableOutcomeV1::ExistingCommitted(receipt));
         }
         let initial = checked(b.initial_commit())?;
+        let character = initial.character_id();
+        if super::platform_streams::enforcement::namelock::is_active(&mut tx, character.as_bytes()).await? {
+            return Ok(FreshAdmissionDurableOutcomeV1::RejectedNamelock);
+        }
         let service_blocked: bool = sqlx::query_scalar(
             "SELECT game_admin_enforcement_banned($1::uuid,encode($2,'hex')::uuid)
                  OR EXISTS(SELECT FROM game_character_roots
                            WHERE character_id=encode($2,'hex')::uuid AND lifecycle IN(3,4))",
         )
         .bind(&b.account_id)
-        .bind(initial.character_id().as_bytes().as_slice())
+        .bind(character.as_bytes().as_slice())
         .fetch_one(&mut *tx)
         .await?;
         if service_blocked { return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority); }

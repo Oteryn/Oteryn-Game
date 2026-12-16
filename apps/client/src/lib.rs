@@ -25,6 +25,10 @@ pub mod cyclopedia;
 #[cfg(bevy_shell)]
 pub mod desktop_startup;
 pub mod device_login;
+// E01 shop and bank replay of the routed server recordings; the wire decoding stays out of client-ui.
+#[cfg(test)]
+#[path = "features/0081-npc-shop/tests/e01_recording.rs"]
+mod e01_recording;
 pub mod hud_error;
 pub mod input;
 #[cfg(all(target_os = "linux", feature = "bevy-shell"))]
