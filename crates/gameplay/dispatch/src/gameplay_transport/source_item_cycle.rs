@@ -93,17 +93,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .as_ref()
                             .and_then(super::npc_voice::NpcVoiceCycle::next_due_us),
                     )
-                    // A held durability holder reschedules the Item deadline pass
-                    // on a short owner wake instead of the next ordinary sweep.
+                    .map(|due| due.saturating_sub(now))
+                    // Item deadlines use the same monotonic clock as the owner sleep.
                     .chain(
-                        (states.next_item_deadline_pass_us != 0)
-                            .then_some(states.next_item_deadline_pass_us),
+                        (states.next_item_deadline_pass_us != 0).then(|| {
+                            states.next_item_deadline_pass_us.saturating_sub(self.item_deadline_clock_us())
+                        }),
                     )
                     .min()
-                    .map_or(1_000_000, |due| {
+                    .map_or(1_000_000, |remaining| {
                         // An unavailable due producer cannot cause a busy loop.
                         // A newly committed schedule wakes this pass immediately.
-                        let remaining = due.saturating_sub(now);
                         if remaining == 0 {
                             50_000
                         } else {
@@ -456,6 +456,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
+    fn item_deadline_clock_us(&self) -> u64 {
+        let elapsed = tokio::time::Instant::now()
+            .saturating_duration_since(tokio::time::Instant::from_std(self.clock_origin));
+        u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)
+    }
+
     pub(super) async fn drain_source_item_deadlines(&self) {
         let Some(source) = self
             .active_generation
@@ -470,7 +476,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (scope, generation) = {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
-            let now = self.owner_now().get();
+            let now = self.item_deadline_clock_us();
             if now < states.next_item_deadline_pass_us
                 || runtime.owner_fence().is_err()
                 || source.source_digest() != runtime.content_pin().server_artifact_digest()
@@ -508,8 +514,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // whole sweep for a holder that another pass held. Other outcomes,
             // including unknown commits, keep the ordinary sweep cadence.
             let retry_at = self
-                .owner_now()
-                .get()
+                .item_deadline_clock_us()
                 .saturating_add(SOURCE_ITEM_HOLDER_RETRY_US);
             let mut states = self.states.spell_states.lock().await;
             states.next_item_deadline_pass_us = states.next_item_deadline_pass_us.min(retry_at);
