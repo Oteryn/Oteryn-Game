@@ -1263,7 +1263,11 @@ impl ChannelRuntimeV1 {
         let ordinal = usize::from(point.ordinal);
         let mut timing = definition.timing(ordinal)?;
         use oteryn_gameplay_foundation::scheduled_events;
-        let mut rate = scheduled_events::current_rates().spawn;
+        let rates = scheduled_events::current_rates();
+        let mut rate = rates.spawn;
+        if rates.rapid_respawn {
+            rate = rate.saturating_mul(scheduled_events::RAPID_RESPAWN_RATE / scheduled_events::NEUTRAL_RATE);
+        }
         let trial_rate = self
             .competitive_respawn
             .filter(|(_, until)| std::time::Instant::now() < *until)

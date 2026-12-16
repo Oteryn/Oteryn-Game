@@ -27,6 +27,8 @@ use std::sync::OnceLock;
 const SCHEDULE: &str = include_str!("../../../../content/encounters/event-schedule/schedule.json");
 /// `data/global.lua:69-73`: the neutral rate of every schedule.
 pub const NEUTRAL_RATE: u32 = 100;
+/// Rapid Respawn multiplier for eligible home spawns.
+pub const RAPID_RESPAWN_RATE: u32 = 500;
 const EXALTATION_OVERLOAD: &str = "Exaltation Overload";
 const ISLANDS: &str =
     include_str!("../../../../content/world/areas/islands/islands-00000-00062.json");
@@ -41,6 +43,7 @@ pub struct EventRates {
     pub loot: u32,
     pub boss_loot: u32,
     pub spawn: u32,
+    pub rapid_respawn: bool,
     pub skill: u32,
     pub fast_exercise: bool,
     pub double_daily_rewards: bool,
@@ -55,6 +58,7 @@ impl Default for EventRates {
             loot: NEUTRAL_RATE,
             boss_loot: NEUTRAL_RATE,
             spawn: NEUTRAL_RATE,
+            rapid_respawn: false,
             skill: NEUTRAL_RATE,
             fast_exercise: false,
             double_daily_rewards: false,
@@ -131,6 +135,8 @@ struct SourceRates {
     lootrate: Option<u32>,
     bosslootrate: Option<u32>,
     spawnrate: Option<u32>,
+    #[serde(default)]
+    rapid_respawn: bool,
     skillrate: Option<u32>,
     #[serde(default)]
     fastexercise: bool,
@@ -192,6 +198,7 @@ impl Schedule {
                 return Err(ScheduleError::EndBeforeStart(event.name));
             }
             let rate = |rate: Option<u32>| rate.unwrap_or(NEUTRAL_RATE);
+            let legacy_rapid_respawn = event.ingame.spawnrate == Some(RAPID_RESPAWN_RATE);
             events.push(ScheduledEvent {
                 start_unix,
                 end_unix,
@@ -199,7 +206,12 @@ impl Schedule {
                     experience: rate(event.ingame.exprate),
                     loot: rate(event.ingame.lootrate),
                     boss_loot: rate(event.ingame.bosslootrate),
-                    spawn: rate(event.ingame.spawnrate),
+                    spawn: if legacy_rapid_respawn {
+                        NEUTRAL_RATE
+                    } else {
+                        rate(event.ingame.spawnrate)
+                    },
+                    rapid_respawn: legacy_rapid_respawn || event.ingame.rapid_respawn,
                     skill: rate(event.ingame.skillrate),
                     fast_exercise: event.ingame.fastexercise,
                     double_daily_rewards: event.ingame.double_daily_rewards,
@@ -276,6 +288,7 @@ impl Schedule {
                 loot: compound(active.loot, event.rates.loot),
                 boss_loot: compound(active.boss_loot, event.rates.boss_loot),
                 spawn: compound(active.spawn, event.rates.spawn),
+                rapid_respawn: active.rapid_respawn || event.rates.rapid_respawn,
                 skill: compound(active.skill, event.rates.skill),
                 fast_exercise: active.fast_exercise || event.rates.fast_exercise,
                 double_daily_rewards: active.double_daily_rewards
@@ -601,6 +614,20 @@ mod tests {
         assert_eq!(schedule.rates_at(START), active);
         assert_eq!(schedule.rates_at(END), active);
         assert_eq!(schedule.rates_at(END + 1), EventRates::default());
+    }
+
+    #[test]
+    fn legacy_rapid_respawn_normalizes_before_generic_rate_compounding() -> Result<(), ScheduleError> {
+        let schedule = Schedule::parse(
+            r#"{"events":[
+                {"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/01/2030","ingame":{"spawnrate":500}},
+                {"name":"Spawn bonus","startdate":"01/01/2030","enddate":"01/01/2030","ingame":{"spawnrate":200}}
+            ]}"#,
+        )?;
+        let rates = schedule.rates_at(1_893_456_000);
+        assert!(rates.rapid_respawn);
+        assert_eq!(rates.spawn, 200);
+        Ok(())
     }
 
     #[test]
