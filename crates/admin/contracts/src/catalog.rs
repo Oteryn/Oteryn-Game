@@ -5,8 +5,8 @@ use crate::{
     CharacterDisconnectResult, CharacterRescueParams, CharacterRescueResult, CompensationParams,
     CompensationResult, ConfiscationParams, ConfiscationResult, DbQueryReadParams,
     DbQueryReadResult, EnforcementId as CanonicalId, NodeEnrollResult, NodeIdentityParams,
-    NodeRemoveResult, PlacementParams, PlacementResult, RiskClass, StaffRenameParams,
-    StaffRenameResult, WireError,
+    NodeRemoveResult, PlacementParams, PlacementResult, RiskClass, StaffParams, StaffRenameParams,
+    StaffRenameResult, StaffResult, WireError,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -150,42 +150,55 @@ closed!(AnalyticsCatalog { metrics: Vec<AnalyticsMetric> });
 
 // Keep the wire name, risk, and schema pair together so every catalog entry is exported.
 macro_rules! operations {
-    ($($variant:ident => ($name:literal, $phase:literal, $kind:ident, $risk:ident, $perm:literal, $params:ty, $result:ty)),+ $(,)?) => {
+    (
+        $($variant:ident => ($name:literal, $phase:literal, $kind:ident, $risk:ident, $perm:literal, $params:ty, $result:ty),)+
+        @staff {
+            $($staff:ident => ($staff_name:literal, $staff_permission:literal)),+ $(,)?
+        }
+    ) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
         pub enum Operation {
-            $(#[serde(rename = $name)] $variant),+
+            $(#[serde(rename = $name)] $variant,)+
+            $(#[serde(rename = $staff_name)] $staff),+
         }
 
         impl Operation {
-            pub const ALL: [Self; [$(Self::$variant),+].len()] = [$(Self::$variant),+];
+            pub const ALL: [Self; [$(Self::$variant,)+ $(Self::$staff),+].len()] = [$(Self::$variant,)+ $(Self::$staff),+];
 
             pub fn name(self) -> &'static str {
-                match self { $(Self::$variant => $name),+ }
+                match self { $(Self::$variant => $name,)+ $(Self::$staff => $staff_name),+ }
+            }
+
+            pub fn is_staff_write(self) -> bool {
+                matches!(self, $(Self::$staff)|+)
             }
 
             pub fn phase(self) -> u8 {
-                match self { $(Self::$variant => $phase),+ }
+                match self { $(Self::$variant => $phase,)+ $(Self::$staff => 2),+ }
             }
 
             pub fn kind(self) -> crate::Kind {
-                match self { $(Self::$variant => crate::Kind::$kind),+ }
+                match self { $(Self::$variant => crate::Kind::$kind,)+ $(Self::$staff => crate::Kind::Command),+ }
             }
 
             /// Base minimum. Use minimum_for_params for named queries.
             pub fn minimum(self) -> RiskClass {
-                match self { $(Self::$variant => RiskClass::$risk),+ }
+                match self { $(Self::$variant => RiskClass::$risk,)+ $(Self::$staff => RiskClass::R3),+ }
             }
 
             pub fn permission(self) -> &'static str {
-                match self { $(Self::$variant => $perm),+ }
+                match self { $(Self::$variant => $perm,)+ $(Self::$staff => $staff_permission),+ }
             }
 
             fn decode_params(self, value: &Value) -> Result<(), WireError> {
-                match self { $(Self::$variant => decode::<$params>(value)),+ }
+                match self { $(Self::$variant => decode::<$params>(value),)+ $(Self::$staff)|+ => serde_json::from_value::<StaffParams>(value.clone())?.validate(self), }
             }
 
             pub fn validate_result(self, value: &Value) -> Result<(), WireError> {
-                match self { $(Self::$variant => decode::<$result>(value)),+ }
+                match self {
+                    $(Self::$variant => decode::<$result>(value),)+
+                    $(Self::$staff)|+ => serde_json::from_value::<StaffResult>(value.clone())?.validate_for(self),
+                }
             }
 
             pub(crate) fn insert_schemas(out: &mut std::collections::BTreeMap<String, String>) -> Result<(), WireError> {
@@ -207,6 +220,8 @@ macro_rules! operations {
             PlayerInventoryV2(crate::ItemCorrectionCandidate),
             #[schemars(skip)]
             ActivityQuery(crate::ActivityResult),
+            #[schemars(skip)]
+            Staff(StaffResult),
         }
     };
 }
@@ -280,6 +295,13 @@ operations! {
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
     WorldSpawnCreature => ("world.spawn.creature", 3, Command, R2, "game.world.events", crate::adm_g13::CreatureSpawnParams, crate::adm_g13::CreatureSpawnResult),
     WorldStateSet => ("world.state.set", 2, Command, R3, "game.world.config", WorldStateParams, WorldStateResult),
+    @staff {
+        StaffBan => ("staff.ban", "game.sanction.ban"),
+        StaffNamelock => ("staff.namelock", "game.sanction.ban"),
+        StaffNotation => ("staff.notation", "game.sanction.write"),
+        StaffUnban => ("staff.unban", "game.sanction.ban"),
+        StaffWarning => ("staff.warning", "game.sanction.write"),
+    }
 }
 
 fn decode<T: serde::de::DeserializeOwned>(value: &Value) -> Result<(), WireError> {
@@ -296,6 +318,9 @@ impl Operation {
     pub fn minimum_for_params(self, params: &Value) -> Result<RiskClass, WireError> {
         if self == Self::AnalyticsQuery {
             return Ok(serde_json::from_value::<AnalyticsQueryParams>(params.clone())?.minimum());
+        }
+        if self.is_staff_write() {
+            return Ok(serde_json::from_value::<StaffParams>(params.clone())?.minimum(self));
         }
         if self == Self::CharacterItemCompensate {
             return Ok(
@@ -320,15 +345,16 @@ impl Operation {
     }
 
     pub fn is_sanction_write(self) -> bool {
-        matches!(
-            self,
-            Self::SanctionBanAccount
-                | Self::SanctionBanCharacter
-                | Self::SanctionMute
-                | Self::SanctionNotationAdd
-                | Self::SanctionRevoke
-                | Self::SanctionUnmute
-        )
+        self.is_staff_write()
+            || matches!(
+                self,
+                Self::SanctionBanAccount
+                    | Self::SanctionBanCharacter
+                    | Self::SanctionMute
+                    | Self::SanctionNotationAdd
+                    | Self::SanctionRevoke
+                    | Self::SanctionUnmute
+            )
     }
 
     pub fn validate_target(self, target: &crate::Target) -> Result<(), WireError> {
@@ -417,7 +443,12 @@ impl Operation {
             | Self::SanctionBanCharacter
             | Self::SanctionMute
             | Self::SanctionUnmute => present(&target.character_id) && present(&target.world_id),
-            Self::SanctionBanAccount => present(&target.account_ref),
+            Self::StaffNamelock => present(&target.account_ref) && present(&target.character_id),
+            Self::StaffBan
+            | Self::StaffNotation
+            | Self::StaffUnban
+            | Self::StaffWarning
+            | Self::SanctionBanAccount => present(&target.account_ref),
             Self::SanctionList | Self::SanctionNotationAdd | Self::SanctionRevoke => {
                 present(&target.character_id) || present(&target.account_ref)
             }

@@ -469,7 +469,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
 | `result.schema.json` | `e329cf8f93f619fea4bb3d799e475de366fcd89219c2e3bb3a400c16e0c32890` |
-| `revisions/2/result.schema.json` | `991787bb4effe0bcd6c1097ad511f3194b7f68e571bb4c175ebc1727bd73ae05` |
+| `revisions/2/result.schema.json` | `18a5cef254b5d4f4c73877be9d05d48079f510aa144aa1a479cca3f3856c83c2` |
 | `sanction.ban.account.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
 | `sanction.ban.account.result.schema.json` | `db1ccfd7b14ad506d116c87986f83a1840bb39e8a353ee90bc7729f16e2b8850` |
 | `sanction.ban.character.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
