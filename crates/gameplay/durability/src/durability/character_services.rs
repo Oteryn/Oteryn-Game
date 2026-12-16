@@ -148,7 +148,7 @@ impl DurabilityRoot {
             if decision.is_none() && command == "CancelCharacterDeletion"
                 && let Ok(intent) = CharacterCommandIntentV2::decode(&raw)
                 && !operation_decided_by_another_profile(&mut tx, &operation).await?
-                && record_pending_cancel(&mut tx, &intent).await?
+                && record_pending_cancel(&mut tx, &intent, &raw).await?
             {
                 commit_semantic_transaction(tx, deadline).await?;
             }
@@ -375,6 +375,7 @@ async fn service_revision_decided(
 async fn record_pending_cancel(
     tx: &mut Tx<'_>,
     intent: &CharacterCommandIntentV2,
+    raw: &[u8],
 ) -> Result<bool, DurabilityError> {
     let character = text(intent, "character_id")?;
     let account = text(intent, "account_id")?;
@@ -402,11 +403,11 @@ async fn record_pending_cancel(
     }
     let issued = i64::try_from(issued).map_err(|_| DurabilityError::Unavailable)?;
     let result = sqlx::query(
-        "UPDATE game_character_service_deletions SET pending_cancel_issued_at=$3
+        "UPDATE game_character_service_deletions SET pending_cancel_issued_at=$3,pending_cancel_sha256=sha256($4)
          WHERE character_id=$1::uuid AND operation_id=$2::uuid AND finalized_at IS NULL
            AND $3 <= effective_at AND (pending_cancel_issued_at IS NULL OR $3 < pending_cancel_issued_at)",
     )
-    .bind(character).bind(text(intent, "deletion_operation_id")?).bind(issued)
+    .bind(character).bind(text(intent, "deletion_operation_id")?).bind(issued).bind(raw)
     .execute(&mut **tx).await?;
     Ok(result.rows_affected() != 0)
 }
@@ -503,9 +504,21 @@ async fn decide(
         let expires = text(intent, "expires_at_source")?
             .parse::<u64>()
             .map_err(|_| DurabilityError::Unavailable)?;
+        let retained = if command == "CancelCharacterDeletion" {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT FROM game_character_service_deletions
+                 WHERE character_id=$1::uuid AND account_id=$2::uuid AND operation_id=$3::uuid
+                   AND finalized_at IS NULL AND pending_cancel_sha256=sha256($4))",
+            )
+            .bind(text(intent, "character_id")?).bind(account)
+            .bind(text(intent, "deletion_operation_id")?).bind(raw)
+            .fetch_one(&mut **tx).await?
+        } else {
+            false
+        };
         code = if issued > (now as u64).saturating_add(5) {
             "CHAR_CMD_INTENT_INVALID"
-        } else if expires <= now as u64 {
+        } else if expires <= now as u64 && !retained {
             "CHAR_CMD_INTENT_EXPIRED"
         } else if sqlx::query_scalar::<_, bool>("SELECT game_account_closure_closed($1::uuid)")
             .bind(account)
@@ -530,6 +543,18 @@ async fn decide(
                 }
             }
         };
+        if retained && !restored && code != "CHAR_CMD_OK" {
+            sqlx::query(
+                "UPDATE game_character_service_deletions
+                 SET pending_cancel_issued_at=NULL,pending_cancel_sha256=NULL
+                 WHERE character_id=$1::uuid AND operation_id=$2::uuid
+                   AND pending_cancel_sha256=sha256($3)",
+            )
+            .bind(text(intent, "character_id")?)
+            .bind(text(intent, "deletion_operation_id")?)
+            .bind(raw)
+            .execute(&mut **tx).await?;
+        }
     }
     // A failed cancel did not consume the schedule. Leave its outcome pending
     // after restore so it cannot replace a lost decision with a new refusal.
