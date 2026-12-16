@@ -26,11 +26,48 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
         "i12" | "premium" => {}
         #[cfg(feature = "qualification-spawn")]
         "w19a-shop" => {}
+        _ if fixture_items(profile).is_some() => {}
         _ => {
             spell_build(profile)?;
         }
     }
     Some((session, profile))
+}
+
+/// The most Item entries one `items:` request grants; the control line stays within its bound.
+pub(crate) const FIXTURE_ITEM_ENTRIES: usize = 8;
+/// The most of one Item an `items:` request grants.
+pub(crate) const FIXTURE_ITEM_QUANTITY: u32 = 100;
+/// Reserved fixture command ids below the `i12` and `w19a-shop` slots.
+const FIXTURE_ITEMS_COMMAND_BASE: u64 = u64::MAX - 32;
+
+/// `items:<id>x<count>,...`: a canonical (ids strictly ascending, no leading zeros) list of
+/// Items for the fixture character. Only `prepare_request` (the fixture gate) hands it to the
+/// mint, and a malformed list is no profile at all.
+fn fixture_items(profile: &str) -> Option<Vec<(u32, u32)>> {
+    let list = profile.strip_prefix("items:")?;
+    let canonical = |text: &str| {
+        !text.is_empty()
+            && text.len() <= 10
+            && text.bytes().all(|byte| byte.is_ascii_digit())
+            && !text.starts_with('0')
+    };
+    let mut items: Vec<(u32, u32)> = Vec::new();
+    for entry in list.split(',') {
+        let (id, quantity) = entry.split_once('x')?;
+        if !canonical(id) || !canonical(quantity) {
+            return None;
+        }
+        let (id, quantity) = (id.parse().ok()?, quantity.parse().ok()?);
+        if !(1..=FIXTURE_ITEM_QUANTITY).contains(&quantity)
+            || items.last().is_some_and(|&(last, _)| last >= id)
+            || items.len() == FIXTURE_ITEM_ENTRIES
+        {
+            return None;
+        }
+        items.push((id, quantity));
+    }
+    Some(items)
 }
 
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
@@ -910,6 +947,19 @@ async fn prepare_build(
         runtime_scope: current.current_runtime_scope(),
         scope_ownership_generation: current.current_scope_generation(),
     };
+    if let Some(items) = fixture_items(profile) {
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            fence,
+            native,
+            deadline,
+            &items,
+            FIXTURE_ITEMS_COMMAND_BASE,
+        )
+        .await;
+    }
     let item_fixture: Option<(&[(u32, u32)], u64)> = match profile {
         "i12" => Some((&[(3456, 1), (10310, 1)], u64::MAX)),
         #[cfg(feature = "qualification-spawn")]
@@ -2377,6 +2427,66 @@ mod tests {
         assert!(matches!(request, Ok(((), _, "w19a-shop"))));
         #[cfg(not(feature = "qualification-spawn"))]
         assert_eq!(request, Err(EarlyRefusal::MalformedRequest));
+    }
+
+    const ITEMS_SESSION: &str = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
+
+    #[test]
+    fn items_request_is_refused_outside_the_fixture_gate() {
+        let bytes = format!("qualify {ITEMS_SESSION} items:10009x1,25244x2\n");
+        // Without the gate the grant never reaches the mint, whatever the list.
+        assert_eq!(
+            prepare_request(false, Some(()), bytes.as_bytes()),
+            Err(EarlyRefusal::FixtureDisabled)
+        );
+        let prepared = prepare_request(true, Some(()), bytes.as_bytes());
+        assert!(matches!(prepared, Ok(((), _, "items:10009x1,25244x2"))));
+        assert_eq!(
+            fixture_items("items:10009x1,25244x2"),
+            Some(vec![(10009, 1), (25244, 2)])
+        );
+    }
+
+    #[test]
+    fn items_request_accepts_only_a_canonical_bounded_list() {
+        for profile in [
+            "items:",
+            "items:10009",
+            "items:10009x0",
+            "items:10009x101",
+            "items:010009x1",
+            "items:10009x01",
+            "items:10009x1,10009x1",
+            "items:25244x1,10009x1",
+            "items:10009x1,",
+            "items:-1x1",
+            "items:99999999999x1",
+            "items:1x1,2x1,3x1,4x1,5x1,6x1,7x1,8x1,9x1",
+            "items:10009x1 knight",
+        ] {
+            assert!(fixture_items(profile).is_none(), "{profile}");
+            let bytes = format!("qualify {ITEMS_SESSION} {profile}\n");
+            assert_eq!(
+                prepare_request(true, Some(()), bytes.as_bytes()),
+                Err(EarlyRefusal::MalformedRequest),
+                "{profile}"
+            );
+        }
+        assert_eq!(
+            fixture_items("items:1x1,2x1,3x1,4x1,5x1,6x1,7x1,8x100").map(|items| items.len()),
+            Some(8)
+        );
+    }
+
+    #[test]
+    fn longest_items_request_fits_the_control_request_bound() {
+        let list = (0..FIXTURE_ITEM_ENTRIES as u32)
+            .map(|index| format!("{}x{FIXTURE_ITEM_QUANTITY}", 4_000_000_000 + index))
+            .collect::<Vec<_>>()
+            .join(",");
+        let line = format!("qualify {ITEMS_SESSION} items:{list}\n");
+        assert!(fixture_items(&format!("items:{list}")).is_some());
+        assert!(line.len() <= CONTROL_REQUEST_BYTES, "{}", line.len());
     }
 
     #[test]

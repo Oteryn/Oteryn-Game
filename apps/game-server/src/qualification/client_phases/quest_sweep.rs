@@ -1102,38 +1102,21 @@ impl Journey<'_, '_> {
                 }
             }
         }
-        let expected = predecessor_tracks(
+        let mut original = BTreeMap::new();
+        if let Some(branch) = branch {
+            let keys: Vec<String> = branch_ranges(branch)?.into_keys().collect();
+            original = self.tracks_by_key(&keys).await?;
+        }
+        let (rows, undo) = seed_plan(
             self.catalogue,
             quest,
             stages,
+            branch,
             &current,
             &receipted,
+            &original,
             now_seconds()?,
         )?;
-        let mut rows: BTreeMap<String, SeedRow> = expected
-            .into_iter()
-            .map(|(track, value)| {
-                let row = SeedRow {
-                    quest: quest.to_owned(),
-                    track: track.clone(),
-                    value,
-                };
-                (track, row)
-            })
-            .collect();
-        let mut undo = Vec::new();
-        if let Some(branch) = branch {
-            let keys: Vec<String> = branch_ranges(branch)?.into_keys().collect();
-            let original = self.tracks_by_key(&keys).await?;
-            let mut stored = original.clone();
-            stored.extend(rows.values().map(|row| (row.track.clone(), row.value)));
-            for seed in branch_seeds(self.catalogue, branch, &stored)? {
-                if seed.quest != quest {
-                    undo.push((seed.clone(), original.get(&seed.track).copied()));
-                }
-                rows.insert(seed.track.clone(), seed);
-            }
-        }
         if rows.is_empty() {
             return Err("no-authored-predecessors-to-seed".into());
         }
@@ -1325,12 +1308,43 @@ impl Journey<'_, '_> {
         Ok(())
     }
 
+    /// Mints the items the quest never hands out again through the qualification fixture's
+    /// audited control request, then reloads the session so it carries them.
+    async fn grant_items(&mut self, items: &[(u32, u32)]) -> TestResult {
+        let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
+        let session = uuid_text(self.client.join_snapshot().game_session_id.as_bytes());
+        let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tools/qualification/node_boot/provision.py");
+        let spec = items
+            .iter()
+            .map(|(id, count)| format!("{id}:{count}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let status = tokio::task::spawn_blocking(move || {
+            provision_python()
+                .arg(script)
+                .args(["--socket", &socket, "--session", &session, "--items", &spec])
+                .status()
+        })
+        .await??;
+        if !status.success() {
+            return Err("branch-item-grant-refused".into());
+        }
+        let (result, _, _, _) = logout_retrying_busy(self.client).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err("grant-logout-refused".into());
+        }
+        wait_character_released(self.clients, self.fixture_index).await?;
+        *self.client = connect_character(self.clients, 0x77, self.fixture_index).await?;
+        Ok(())
+    }
+
     /// Runs one exclusive alternative on a clean character for the quest: what the main journey
     /// consumed that this branch needs is handed back by replaying the authored stages that give
     /// it, then the earlier stages and the branch's own prerequisites are seeded.
     async fn isolate(&mut self, key: &str, quest: &Quest, check: &Check<'_>) -> TestResult {
         // The inventory is read before the reset, which leaves it as the main journey left it.
-        let (prefix, givers, branch) = match &check.action {
+        let (prefix, givers, grants, branch) = match &check.action {
             Action::Stage(stage, callback) => {
                 let index = quest
                     .stages
@@ -1338,13 +1352,10 @@ impl Journey<'_, '_> {
                     .position(|candidate| std::ptr::eq(candidate, *stage))
                     .unwrap_or(0);
                 let needs = branch_item_needs(callback)?;
-                let stock = self.carried(needs.keys())?;
+                let stock = self.carried(plan_item_keys(&quest.stages, index, &needs).iter())?;
                 let missing = item_shortfall(&needs, &stock)?;
-                (
-                    index,
-                    replay_plan(&quest.stages, index, &missing, &stock)?,
-                    Some(*callback),
-                )
+                let (givers, grants) = replay_plan(&quest.stages, index, &missing, &stock)?;
+                (index, givers, grant_requests(&grants)?, Some(*callback))
             }
             Action::Chest(_, chest) => (
                 chest_prefix(
@@ -1355,6 +1366,7 @@ impl Journey<'_, '_> {
                     now_seconds()?,
                 )?,
                 Vec::new(),
+                Vec::new(),
                 None,
             ),
             _ => return Err("isolated-check-unsupported".into()),
@@ -1363,20 +1375,24 @@ impl Journey<'_, '_> {
             .await?;
         let mut undo = Vec::new();
         let result = async {
+            for request in &grants {
+                self.grant_items(request).await?;
+            }
             for giver in givers {
-                self.seed_isolated(key, &quest.stages[..giver], None)
-                    .await?;
                 let stage = &quest.stages[giver];
                 let callback = stage
                     .trigger
                     .callback
                     .as_ref()
                     .ok_or("branch-item-giver-without-callback")?;
+                let (scope, own) = giver_seed_scope(&quest.stages, giver, callback);
+                undo.extend(self.seed_isolated(key, scope, own).await?);
                 self.stage(key, stage, callback).await?;
             }
-            undo = self
-                .seed_isolated(key, &quest.stages[..prefix], branch)
-                .await?;
+            undo.extend(
+                self.seed_isolated(key, &quest.stages[..prefix], branch)
+                    .await?,
+            );
             match &check.action {
                 Action::Stage(stage, callback) => self.stage(key, stage, callback).await,
                 Action::Chest(claim, chest) => self.chest(key, claim, chest).await,
@@ -1922,6 +1938,49 @@ fn predecessor_tracks(
     Ok(expected)
 }
 
+/// Foreign-quest rows an isolated run seeded, with the value to put back.
+type ForeignUndo = Vec<(SeedRow, Option<i64>)>;
+
+/// The offline track rows an isolated run seeds: what the `stages` before it leave behind, then
+/// the prerequisites of `branch` on tracks of any quest. The foreign rows come back with their
+/// earlier value (`original`, the stored branch tracks) so the caller can restore them.
+#[allow(clippy::too_many_arguments)] // The pure core of `seed_predecessors`, one input per source.
+fn seed_plan(
+    catalogue: &QuestStateCatalogue,
+    quest: &str,
+    stages: &[Stage],
+    branch: Option<&Value>,
+    current: &BTreeMap<String, i64>,
+    receipted: &BTreeSet<String>,
+    original: &BTreeMap<String, i64>,
+    now: i64,
+) -> TestResult<(BTreeMap<String, SeedRow>, ForeignUndo)> {
+    let expected = predecessor_tracks(catalogue, quest, stages, current, receipted, now)?;
+    let mut rows: BTreeMap<String, SeedRow> = expected
+        .into_iter()
+        .map(|(track, value)| {
+            let row = SeedRow {
+                quest: quest.to_owned(),
+                track: track.clone(),
+                value,
+            };
+            (track, row)
+        })
+        .collect();
+    let mut undo = Vec::new();
+    if let Some(branch) = branch {
+        let mut stored = original.clone();
+        stored.extend(rows.values().map(|row| (row.track.clone(), row.value)));
+        for seed in branch_seeds(catalogue, branch, &stored)? {
+            if seed.quest != quest {
+                undo.push((seed.clone(), original.get(&seed.track).copied()));
+            }
+            rows.insert(seed.track.clone(), seed);
+        }
+    }
+    Ok((rows, undo))
+}
+
 /// The inclusive range one branch needs on each track it reads: its `storage` entries, `requires`
 /// and `activation`, intersected per track.
 fn branch_ranges(callback: &Value) -> TestResult<BTreeMap<String, (i64, i64)>> {
@@ -2088,34 +2147,87 @@ fn produced_items(callback: &Value) -> Vec<(String, u64)> {
     given
 }
 
+/// Every item key the replay plan can look at: the branch's own needs and, since a replayed
+/// producer is held to its own inputs, the needs of every earlier stage. The inventory snapshot
+/// covers all of them, so an item the fixture already holds is never minted a second time.
+fn plan_item_keys(
+    stages: &[Stage],
+    index: usize,
+    needs: &BTreeMap<String, (u64, u64)>,
+) -> BTreeSet<String> {
+    let mut keys: BTreeSet<String> = needs.keys().cloned().collect();
+    for stage in &stages[..index.min(stages.len())] {
+        if let Some(callback) = &stage.trigger.callback
+            && let Ok(inputs) = branch_item_needs(callback)
+        {
+            keys.extend(inputs.into_keys());
+        }
+    }
+    keys.retain(|key| item_id(key).is_ok());
+    keys
+}
+
+/// Whether the wire driver can execute the stage's authored callback as a replay: its trigger is
+/// one `stage` drives, and a map use carries no item on a selected instance (the driver only
+/// uses the bare object).
+fn replay_drivable(stage: &Stage, callback: &Value) -> bool {
+    match stage.trigger.kind.as_str() {
+        "npc_dialogue" | "terrain_use" | "door_use" => true,
+        "task_board_use" => callback["programme"].as_str() == Some("weekly"),
+        "map_use" | "step_in" => !callback["item_on_target"].is_object(),
+        _ => false,
+    }
+}
+
+/// What to seed before a replayed producer runs: the producer's own prerequisites alone. Seeding
+/// the stages before it would fold every earlier producer in, and a sibling that shares its
+/// prerequisites would push the progression past the value the chosen one needs.
+fn giver_seed_scope<'a>(
+    _stages: &'a [Stage],
+    _giver: usize,
+    callback: &'a Value,
+) -> (&'a [Stage], Option<&'a Value>) {
+    (&[], Some(callback))
+}
+
+/// The stages to replay, in order, and the items to grant instead.
+type ReplayPlan = (Vec<usize>, Vec<(String, u64)>);
+
 /// The stages before `index`, in order, whose authored callbacks hand back the missing items,
-/// with the stages that supply their own inputs. A missing item without an earlier giver fails.
+/// with the stages that supply their own inputs. An item no earlier stage hands out (the main
+/// journey consumed it and the quest never gives it again) comes back as a fixture grant: the
+/// total the branch needs, as the fixture mint tops the character up to it.
 fn replay_plan(
     stages: &[Stage],
     index: usize,
     missing: &[(String, u64)],
     stock: &BTreeMap<String, u64>,
-) -> Result<Vec<usize>, String> {
+) -> Result<ReplayPlan, String> {
     let mut plan = BTreeSet::new();
+    let mut grants = BTreeMap::<String, u64>::new();
     let mut queue: Vec<(String, u64, usize)> = missing
         .iter()
         .map(|(item, count)| (item.clone(), *count, index))
         .collect();
     while let Some((item, count, before)) = queue.pop() {
-        let giver = (0..before.min(stages.len()))
-            .rev()
-            .find(|&stage| {
-                stages[stage]
-                    .trigger
-                    .callback
-                    .as_ref()
-                    .is_some_and(|callback| {
-                        produced_items(callback)
+        let giver = (0..before.min(stages.len())).rev().find(|&stage| {
+            stages[stage]
+                .trigger
+                .callback
+                .as_ref()
+                .is_some_and(|callback| {
+                    replay_drivable(&stages[stage], callback)
+                        && produced_items(callback)
                             .iter()
                             .any(|(given, amount)| *given == item && *amount >= count)
-                    })
-            })
-            .ok_or_else(|| format!("branch-item-unprovisionable:{item}"))?;
+                })
+        });
+        let Some(giver) = giver else {
+            let total = count + stock.get(&item).copied().unwrap_or(0);
+            let granted = grants.entry(item).or_insert(0);
+            *granted = (*granted).max(total);
+            continue;
+        };
         if !plan.insert(giver) {
             continue;
         }
@@ -2130,7 +2242,28 @@ fn replay_plan(
             }
         }
     }
-    Ok(plan.into_iter().collect())
+    Ok((plan.into_iter().collect(), grants.into_iter().collect()))
+}
+
+/// The fixture request for the granted items: `(Tibia item id, count)` in the ascending id order
+/// the node's control parser requires, at most [`MAX_FIXTURE_ITEM_ENTRIES`] per request.
+fn grant_requests(grants: &[(String, u64)]) -> TestResult<Vec<Vec<(u32, u32)>>> {
+    let mut items = grants
+        .iter()
+        .map(|(item, count)| {
+            let count = u32::try_from(*count).map_err(|_| "branch-item-grant-too-large")?;
+            if count == 0 || count > crate::node::serve::FIXTURE_ITEM_QUANTITY {
+                return Err("branch-item-grant-too-large".into());
+            }
+            Ok((item_id(item)?, count))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    items.sort_unstable();
+    items.dedup_by_key(|(id, _)| *id);
+    Ok(items
+        .chunks(crate::node::serve::FIXTURE_ITEM_ENTRIES)
+        .map(<[_]>::to_vec)
+        .collect())
 }
 
 /// Every outfit and addon grant key that any callback of the quest, alternatives included, writes.
@@ -3177,7 +3310,8 @@ mod tests {
         let empty: BTreeMap<String, u64> = needs.keys().map(|key| (key.clone(), 0)).collect();
         let missing = item_shortfall(&needs, &empty)?;
         assert!(!missing.is_empty());
-        let plan = replay_plan(&quest.stages, index, &missing, &empty)?;
+        let (plan, grants) = replay_plan(&quest.stages, index, &missing, &empty)?;
+        assert!(grants.is_empty());
         assert!(plan.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(plan.iter().all(|&stage| stage < index));
         for (item, count) in &missing {
@@ -3217,12 +3351,15 @@ mod tests {
             .map(|(key, (minimum, _))| (key.clone(), *minimum))
             .collect();
         assert!(item_shortfall(&needs, &held)?.is_empty());
-        assert!(replay_plan(&quest.stages, index, &[], &held)?.is_empty());
+        assert_eq!(
+            replay_plan(&quest.stages, index, &[], &held)?,
+            (Vec::new(), Vec::new())
+        );
         Ok(())
     }
 
     #[test]
-    fn shortfall_names_an_item_that_must_be_absent_and_one_nobody_hands_out() -> TestResult {
+    fn shortfall_names_an_item_that_must_be_absent_and_grants_one_nobody_hands_out() -> TestResult {
         let absent = branch_item_needs(&serde_json::json!({
             "inventory": [{"item": "oteryn:item.tibia.i1", "minimum": 0, "maximum": 0}],
         }))?;
@@ -3237,12 +3374,198 @@ mod tests {
             "completes": false,
             "trigger": {"kind": "npc_dialogue", "callback": {"key": "k"}},
         }))?;
-        let wanted = [("oteryn:item.tibia.i2".to_owned(), 1)];
-        assert!(
-            replay_plan(&[stage], 1, &wanted, &BTreeMap::new())
-                .err()
-                .is_some_and(|error| error.starts_with("branch-item-unprovisionable"))
+        // The item no stage gives is no failure: it becomes a fixture grant of the whole need.
+        let wanted = [("oteryn:item.tibia.i10009".to_owned(), 1)];
+        let held = BTreeMap::from([("oteryn:item.tibia.i10009".to_owned(), 1)]);
+        assert_eq!(
+            replay_plan(&[stage], 1, &wanted, &held)?,
+            (Vec::new(), vec![("oteryn:item.tibia.i10009".to_owned(), 2)])
         );
+        Ok(())
+    }
+
+    #[test]
+    fn replay_snapshot_covers_the_inputs_of_every_earlier_producer() -> TestResult {
+        let stage = |key: &str, callback: Value| {
+            stage_fixture(serde_json::json!({
+                "key": key,
+                "completes": false,
+                "trigger": {"kind": "npc_dialogue", "callback": callback},
+            }))
+        };
+        let kit = "oteryn:item.tibia.i4863";
+        let made = "oteryn:item.tibia.i4864";
+        let stages = [
+            stage(
+                "assign",
+                serde_json::json!({"key": "a", "give": {"item": kit, "count": 1}}),
+            )?,
+            stage(
+                "prepare",
+                serde_json::json!({
+                    "key": "p",
+                    "take": [{"item": kit, "count": 1}],
+                    "give": {"item": made, "count": 1},
+                }),
+            )?,
+        ];
+        let needs = BTreeMap::from([(made.to_owned(), (1, u64::MAX))]);
+        let keys = plan_item_keys(&stages, 2, &needs);
+        assert!(keys.contains(kit) && keys.contains(made), "{keys:?}");
+        // The fixture holds the kit: the producer replays alone, nothing hands the kit out again.
+        let stock = BTreeMap::from([(kit.to_owned(), 1), (made.to_owned(), 0)]);
+        let missing = item_shortfall(&needs, &stock)?;
+        assert_eq!(
+            replay_plan(&stages, 2, &missing, &stock)?,
+            (vec![1], Vec::new())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn replay_never_picks_a_producer_the_wire_driver_cannot_execute() -> TestResult {
+        let carried = stage_fixture(serde_json::json!({
+            "key": "prepare",
+            "completes": false,
+            "trigger": {"kind": "carried_use", "callback": {
+                "key": "p", "give": {"item": "oteryn:item.tibia.i4864", "count": 1}}},
+        }))?;
+        let selected = stage_fixture(serde_json::json!({
+            "key": "collect",
+            "completes": false,
+            "trigger": {"kind": "map_use", "callback": {
+                "key": "c",
+                "item_on_target": {"item": "oteryn:item.tibia.i4867", "count": 1,
+                    "replacement": "oteryn:item.tibia.i4868", "selected_instance": true}}},
+        }))?;
+        let plain = stage_fixture(serde_json::json!({
+            "key": "recover",
+            "completes": false,
+            "trigger": {"kind": "map_use", "callback": {
+                "key": "r", "effects": {"item_reward": {"item": "oteryn:item.tibia.i4847", "count": 1}}}},
+        }))?;
+        assert!(!replay_drivable(
+            &carried,
+            carried.trigger.callback.as_ref().ok_or("cb")?
+        ));
+        assert!(!replay_drivable(
+            &selected,
+            selected.trigger.callback.as_ref().ok_or("cb")?
+        ));
+        assert!(replay_drivable(
+            &plain,
+            plain.trigger.callback.as_ref().ok_or("cb")?
+        ));
+        let missing = [
+            ("oteryn:item.tibia.i4864".to_owned(), 1),
+            ("oteryn:item.tibia.i4868".to_owned(), 1),
+            ("oteryn:item.tibia.i4847".to_owned(), 1),
+        ];
+        let (plan, grants) =
+            replay_plan(&[carried, selected, plain], 3, &missing, &BTreeMap::new())?;
+        assert_eq!(plan, vec![2]);
+        assert_eq!(
+            grants
+                .iter()
+                .map(|(item, _)| item.as_str())
+                .collect::<Vec<_>>(),
+            ["oteryn:item.tibia.i4864", "oteryn:item.tibia.i4868"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn every_served_replay_runs_only_executable_producers() -> TestResult {
+        let mut planned = 0;
+        for entry in served_entries()?.values() {
+            let Entry::Quest(quest) = entry else { continue };
+            for (index, stage) in quest.stages.iter().enumerate() {
+                for branch in &stage.trigger.alternatives {
+                    let needs = branch_item_needs(branch)?;
+                    let keys = plan_item_keys(&quest.stages, index, &needs);
+                    let stock: BTreeMap<String, u64> =
+                        keys.into_iter().map(|key| (key, 0)).collect();
+                    let Ok(missing) = item_shortfall(&needs, &stock) else {
+                        continue;
+                    };
+                    let (plan, _) = replay_plan(&quest.stages, index, &missing, &stock)?;
+                    for giver in plan {
+                        let callback = quest.stages[giver].trigger.callback.as_ref().ok_or("cb")?;
+                        assert!(replay_drivable(&quest.stages[giver], callback));
+                        planned += 1;
+                    }
+                }
+            }
+        }
+        assert!(planned > 0);
+        Ok(())
+    }
+
+    #[test]
+    fn replayed_producer_seeds_only_its_own_prerequisites() -> TestResult {
+        let lowered = load_embedded_quest_state(SERVED_CONTENT_REVISION)
+            .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+        let catalogue = lowered.catalogue();
+        let now = now_seconds()?;
+        let mut checked = 0;
+        for (key, entry) in &served_entries()? {
+            let Entry::Quest(quest) = entry else { continue };
+            for (giver, stage) in quest.stages.iter().enumerate() {
+                let Some(callback) = &stage.trigger.callback else {
+                    continue;
+                };
+                let Some(transition) = catalogue.transition(text(&callback["key"])?) else {
+                    continue;
+                };
+                // The producers whose sibling earlier in the quest shares their prerequisites.
+                if transition.completes || stage.key != "cut-ice-second-site" {
+                    continue;
+                }
+                let (scope, own) = giver_seed_scope(&quest.stages, giver, callback);
+                let (rows, _) = seed_plan(
+                    catalogue,
+                    key,
+                    scope,
+                    own,
+                    &BTreeMap::new(),
+                    &BTreeSet::new(),
+                    &BTreeMap::new(),
+                    now,
+                )?;
+                let tracks: BTreeMap<String, i64> = rows
+                    .values()
+                    .map(|row| (row.track.clone(), row.value))
+                    .collect();
+                assert!(
+                    catalogue.evaluate(transition, &tracks, now).is_ok(),
+                    "{key} {tracks:?}"
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn ungiven_shortfall_maps_to_ascending_bounded_fixture_requests() -> TestResult {
+        let grants: Vec<(String, u64)> = [25244, 10009]
+            .iter()
+            .map(|id| (format!("oteryn:item.tibia.i{id}"), 1))
+            .collect();
+        assert_eq!(grant_requests(&grants)?, vec![vec![(10009, 1), (25244, 1)]]);
+        let many: Vec<(String, u64)> = (1..=9)
+            .map(|id| (format!("oteryn:item.tibia.i{id}"), 1))
+            .collect();
+        let chunks = grant_requests(&many)?;
+        assert_eq!(chunks.len(), 2);
+        assert!(
+            chunks
+                .iter()
+                .all(|chunk| chunk.len() <= crate::node::serve::FIXTURE_ITEM_ENTRIES)
+        );
+        assert!(grant_requests(&[("oteryn:item.tibia.i1".to_owned(), 1_000)]).is_err());
+        assert!(grant_requests(&[("oteryn:creature.rat".to_owned(), 1)]).is_err());
         Ok(())
     }
 
