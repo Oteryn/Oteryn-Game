@@ -76,7 +76,7 @@ pub(super) async fn bid_in_transaction(
                 if matches!(&error, sqlx::Error::Database(database)
                     if database.code().as_deref() == Some("55P03"))
                 {
-                    HouseOwnershipError::Unavailable(DurabilityError::RootUnavailable)
+                    HouseOwnershipError::ConcurrentChange
                 } else {
                     error.into()
                 }
