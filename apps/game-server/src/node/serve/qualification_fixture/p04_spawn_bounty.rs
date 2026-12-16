@@ -46,10 +46,13 @@ impl<'a> SpawnBounty<'a> {
             .bind(room.compiled().client_digest().as_slice())
             .bind(room.frame_binding().digest().as_slice())
             .execute(&harness.pool).await?;
+        let content_generation = Some(room.compiled().server_digest());
         let board = TaskBoardData {
             bounty: BountyBoard {
                 state: BountyStatus::Active,
                 active: Some(BountyTask {
+                    content_generation,
+                    rarity_bonus_raised_grade: Some(false),
                     elite: false,
                     dust: 0,
                     race: RAT.into(),
@@ -79,6 +82,7 @@ impl<'a> SpawnBounty<'a> {
         Ok(Self {
             harness,
             catalogue: Arc::new(TaskBoardCatalogue {
+                content_generation,
                 creatures: Vec::new(),
                 items: Default::default(),
                 gameplay_content_revision: "content-1".into(),
