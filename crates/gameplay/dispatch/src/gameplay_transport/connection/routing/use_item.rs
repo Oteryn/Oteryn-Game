@@ -204,10 +204,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .continuity
         .selected_capabilities
         .contains(CAPABILITY_ITEM_USE_V1)
-        // Cube receipts belong to Channel sessions. A named-House handoff has
-        // its own session and must reach its owner after the shared trade check.
-        && !admitted.item_fence.is_some_and(|fence| matches!(fence.runtime_scope,
-            crate::foundation::RuntimeScopeRefV1::Instance { .. }))
         && let Ok(intent) = &decoded
         && intent.use_with.is_none()
         && intent.use_with_map_item.is_none()
@@ -217,17 +213,26 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             UseTarget::Item(_) | UseTarget::ItemByDefinition(_)
         )
     {
+        let use_command = UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: command.command_id,
+            item_fence: admitted.item_fence,
+        };
         // A committed Cube may have consumed the last source unit. Probe its
         // receipt even if the original handle no longer resolves.
         let source = match intent.target {
             UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
             _ => None,
         };
-        let use_command = UseCommand {
-            game_session_id: admitted.game_session_id,
-            command_id: command.command_id,
-            item_fence: admitted.item_fence,
-        };
+        if let UseTarget::Item(handle) = intent.target
+            && source.is_none()
+            && let Some(outcome) = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                authority.replay_stamina_extension_handle(actor, use_command, handle),
+            ).await.map_err(|_| issued_unknown)?.map_err(|_| issued_unknown)?
+        {
+            return Ok(Dispatch::Use(outcome));
+        }
         let receipt = ledger.zip(reference);
         if let Some((ledger, reference)) = receipt {
             ledger.set_use_receipt(
@@ -858,7 +863,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         // The consumable writer may have sent a commit before its timeout or lost ACK.
                         let outcome = tokio::time::timeout(
                             std::time::Duration::from_secs(10),
-                            authority.use_item_completion(
+                            authority.use_item_handle_completion(
                                 actor,
                                 UseCommand {
                                     game_session_id: admitted.game_session_id,
@@ -866,6 +871,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                                     item_fence: admitted.item_fence,
                                 },
                                 key,
+                                handle,
                             ),
                         ).await.map_err(|_| issued_unknown)?.ok_or(issued_unknown)?;
                         if authority.item_use_pending(actor, admitted.game_session_id).await { return Err(issued_unknown); }

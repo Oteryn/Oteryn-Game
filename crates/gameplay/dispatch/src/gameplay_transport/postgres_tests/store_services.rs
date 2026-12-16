@@ -10,6 +10,13 @@ use oteryn_protocol_oteryn::store as wire;
 use std::sync::{Arc, Mutex};
 
 #[test]
+fn store_wildcard_packs_credit_once_and_refuse_over_cap_before_debit() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-wildcards", || {
+        scenario(Scenario::Wildcards)
+    })
+}
+
+#[test]
 fn store_xp_boost_replays_and_refuses_wrong_tier_and_an_active_boost() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -87,6 +94,7 @@ fn store_premium_time_registers_exact_platform_days_and_replays_without_regranti
 }
 
 enum Scenario {
+    Wildcards,
     XpBoost,
     Blessings,
     Rollback,
@@ -199,6 +207,10 @@ fn scenario(scenario: Scenario) -> TestResult {
             "oteryn-game/store-consumer".into(),
         ))));
         let debits = match scenario {
+            Scenario::Wildcards => {
+                wildcards(&h, &owner, admitted).await?;
+                vec![100, 100, 25, 25]
+            }
             Scenario::XpBoost => {
                 xp_boost(&h, &owner, admitted).await?;
                 vec![30]
@@ -232,6 +244,8 @@ fn scenario(scenario: Scenario) -> TestResult {
     })
 }
 
+const PACK_FIVE: &str = "store:prey-wildcards-5";
+const PACK_TWENTY: &str = "store:prey-wildcards-20";
 const PREMIUM: &str = "store:premium-30d";
 const ACCESS: &str = "store:instant-reward-access";
 const WEEKLY: &str = "store:permanent-weekly-task-expansion";
@@ -244,6 +258,14 @@ fn catalogue() -> TestResult<RuntimeCatalogue> {
         "schema":"OTERYN_STORE_RUNTIME_CATALOGUE/v1",
         "source":{"crystal":"201189f871d23597b82caf88fd611454a2ddefb8"},
         "offers":[{
+            "key":PACK_FIVE, "category":"extras.useful-things", "title":"5 Prey Wildcards",
+            "price":25, "currency":"TIBIA_COIN", "source_line":6536,
+            "service":{"kind":"prey_wildcards","count":5}
+        }, {
+            "key":PACK_TWENTY, "category":"extras.useful-things", "title":"20 Prey Wildcards",
+            "price":100, "currency":"TIBIA_COIN", "source_line":6536,
+            "service":{"kind":"prey_wildcards","count":20}
+        }, {
             "key":XP_TIER_ONE, "category":"boosts", "title":"XP Boost",
             "price":30, "currency":"TIBIA_COIN", "source_line":6485,
             "service":{"kind":"xp_boost","tier":1}
@@ -306,6 +328,32 @@ async fn command_purchase(
     let (status, bytes) =
         execute_with_catalogue(owner, admitted, command, &payload, |_| Some(catalogue)).await;
     Ok((status, bytes))
+}
+
+async fn wildcards(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let catalogue = catalogue()?;
+    for (index, (seed, pack, price, expected)) in [
+        (60, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
+        (60, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
+        (61, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
+        (62, PACK_TWENTY, 100, wire::StorePurchaseCode::OfferUnavailable),
+        (63, PACK_FIVE, 25, wire::StorePurchaseCode::Accepted),
+        (64, PACK_FIVE, 25, wire::StorePurchaseCode::Accepted),
+    ].into_iter().enumerate() {
+        let result = buy(owner, admitted, &catalogue, (index + 1) as u64, seed, (pack, price)).await?;
+        assert_eq!(result.code, expected);
+    }
+    let settled: (i16, i64, i64, i64) = sqlx::query_as(
+        "SELECT balance,(SELECT count(*) FROM game_account_prey_wildcard_entries WHERE kind='STORE'),
+                (SELECT count(*) FROM store_delivery_receipts),(SELECT count(*) FROM store_receipt_outbox)
+         FROM game_account_prey_wildcards",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(settled, (50, 4, 4, 4));
+    Ok(())
 }
 
 async fn xp_boost(
