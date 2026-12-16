@@ -19,6 +19,8 @@ use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
+#[path = "interaction_sweep.rs"]
+mod interaction_sweep;
 #[path = "mp/mount.rs"]
 mod mp;
 pub(in crate::qualification) use mp::legacy_d150;
@@ -806,6 +808,17 @@ async fn walk(
     .await
 }
 
+#[derive(Debug)]
+struct WalkLandingRedirect(String);
+
+impl std::fmt::Display for WalkLandingRedirect {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for WalkLandingRedirect {}
+
 async fn walk_with_landings(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
@@ -922,10 +935,9 @@ async fn walk_with_landing_budget(
         verdict::Harness::global().progress("walk");
         let after = client.world_spatial().actor_position;
         if Some(tile(after)?) != expected {
-            return Err(format!(
+            return Err(Box::new(WalkLandingRedirect(format!(
                 "town step changed position unexpectedly: {before:?} -> {after:?}"
-            )
-            .into());
+            ))));
         }
         for event in client.take_events() {
             observe(&event);
@@ -1203,6 +1215,10 @@ pub(super) async fn journeys(
         started.elapsed().as_millis()
     ));
     let groups = verdict::Groups::from_env()?;
+    if groups.only("interaction_sweep") {
+        let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
+        return interaction_sweep::run(&sweep.clients(clients), world, &bytes).await;
+    }
     // The required core keeps its ordinary pair; packet journeys own a separate pair.
     let mut client = connect_world(clients, 0x70).await?;
     let entered_at = tile(client.world_spatial().actor_position)?;
@@ -3377,10 +3393,14 @@ pub(super) async fn journeys(
     let mp_selected = groups.runs("mp");
     let sweep_selected = groups.runs("creature_sweep")
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
-    if mp_selected || sweep_selected {
+    let interaction_selected = groups.opted_in("interaction_sweep");
+    if mp_selected || sweep_selected || interaction_selected {
         let [mp_first, mp_second, sweep] = extra_world_fixtures(clients, packet_clients).await?;
         if sweep_selected {
             creature_sweep::run(&sweep.clients(clients), world, &generation.rewards).await?;
+        }
+        if interaction_selected {
+            interaction_sweep::run(&sweep.clients(clients), world, &bytes).await?;
         }
         if mp_selected {
             mp::run(
