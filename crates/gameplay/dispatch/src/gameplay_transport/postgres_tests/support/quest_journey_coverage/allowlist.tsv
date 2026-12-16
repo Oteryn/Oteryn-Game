@@ -128,7 +128,6 @@ journey-uncovered	oteryn:quest.emperor_s_cookies_quest	content/quests/definition
 journey-uncovered	oteryn:quest.factions	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.falconer_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.fanfare_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.feaster_of_souls_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.feral_trappers_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.ferumbras_ascension_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.festive_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
@@ -231,7 +230,6 @@ journey-uncovered	oteryn:quest.skeleton_decoration_quest	content/quests/definiti
 journey-uncovered	oteryn:quest.skull_of_ratha	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.small_health_potion	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.soil_guardian_outfits_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-journey-uncovered	oteryn:quest.soul_war_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.spike_task	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.spirithunters_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.stampede_mini_world_change	content/quests/definitions/quests-00200-00299.json:1	C6
