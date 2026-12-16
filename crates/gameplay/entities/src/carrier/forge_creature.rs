@@ -3,7 +3,7 @@ use super::*;
 use oteryn_gameplay_domain::domain::echo_warden::EchoVariant;
 use oteryn_gameplay_domain::domain::forge_creature::{
     FIENDISH_RESPAWN_MICROS, FIENDISH_SIMULTANEOUS_MAX, ForgeCreature, ForgeSpawnCandidate,
-    INFLUENCED_SIMULTANEOUS_MAX, plan_fiendish_tick,
+    INFLUENCED_SIMULTANEOUS_MAX, OVERLOAD_FIENDISH_SIMULTANEOUS_MAX, plan_fiendish_tick,
 };
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -185,7 +185,12 @@ impl ChannelRuntimeV1 {
             .iter()
             .filter(|(_, due)| holds_slot(*due))
             .count();
-        let available = usize::from(FIENDISH_SIMULTANEOUS_MAX).saturating_sub(held);
+        let population_cap = if overload {
+            OVERLOAD_FIENDISH_SIMULTANEOUS_MAX
+        } else {
+            FIENDISH_SIMULTANEOUS_MAX
+        };
+        let available = usize::from(population_cap).saturating_sub(held);
         let mut candidates = Vec::new();
         let mut actors = Vec::new();
         let mut existing = Vec::new();
@@ -220,7 +225,7 @@ impl ChannelRuntimeV1 {
                 .try_into()
                 .unwrap_or_default(),
         );
-        let plan = plan_fiendish_tick(now, seed, &existing, &candidates);
+        let plan = plan_fiendish_tick(now, seed, &existing, &candidates, population_cap);
         let reverts_at = now
             .saturating_add(FIENDISH_LIFETIME.as_micros() as u64)
             .min(LIVE_DEADLINE - 1);
@@ -378,7 +383,7 @@ mod tests {
         )
         .map_err(|error| format!("{error:?}"))?;
         let _clock = test_clock::set(schedule, 1_893_456_000);
-        let mut current = forge_population_fixture(10);
+        let mut current = forge_population_fixture(12);
         let forge_actors = |current: &ChannelRuntimeV1| {
             current
                 .spawn_point_creatures()
@@ -408,6 +413,10 @@ mod tests {
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(influenced(&current), 2);
         let before = fiends(&current);
+        assert_eq!(
+            before.len(),
+            usize::from(OVERLOAD_FIENDISH_SIMULTANEOUS_MAX)
+        );
         let killed = *before.first().ok_or("missing fiendish creature")?;
         current
             .set_test_creature_health(killed, 0)
