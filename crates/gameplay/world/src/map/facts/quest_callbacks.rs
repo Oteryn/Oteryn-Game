@@ -1016,6 +1016,9 @@ pub struct PreparedTimedScene<'a> {
 }
 
 impl PreparedTimedScene<'_> {
+    pub fn item_key(&self) -> Option<u64> {
+        self.creation.map(|(id, _, _)| id.get())
+    }
     fn release(&self, states: &mut CallbackStates) {
         states.reserved.remove(&self.key);
         states.reserved_positions.remove(&self.position);

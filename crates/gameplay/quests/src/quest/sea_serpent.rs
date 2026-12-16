@@ -80,23 +80,23 @@ pub(super) fn evaluate(mut state: [i64; 6], roll: Option<u8>) -> Result<[i64; 6]
 pub(super) fn message(changes: &[QuestTrackChange]) -> Option<&'static str> {
     let observation = changes.iter().find(|change| change.track == TRACKS[5])?;
     const MESSAGES: [&str; 17] = [
-        "Set another bait before looking again.",
-        "You lost sight of it.",
-        "There is no sea serpent in sight.",
-        "It is pulling away. Tell the captain to gain speed!",
-        "Several shadows are moving below. You've found the right spot.",
-        "You see a speck straight ahead.",
-        "You see a speck to starboard.",
-        "You see a speck to larboard.",
-        "You see a dot straight ahead.",
-        "You see a dot to starboard.",
-        "You see a dot to larboard.",
-        "You see a shadow straight ahead.",
-        "You see a shadow to starboard.",
-        "You see a shadow to larboard.",
-        "You see a huge shadow straight ahead.",
-        "You see a huge shadow to starboard.",
-        "You see a huge shadow to larboard.",
+        "You should set a new bait first.",
+        "Oops! You lost it.",
+        "You see water as far as the eye can reach. No sea serpent in sight.",
+        "It's getting away! You should tell the captain to gain speed!",
+        "There are multiple shadows under the surface. This has to be the right location.",
+        "You see dot under the surface straight ahead of you.",
+        "You see dot under the surface. It is to the starboard side.",
+        "You see dot under the surface. It is on the larboard side.",
+        "You see a dot under the surface straight ahead of you.",
+        "You see a dot under the surface. It is to the starboard side.",
+        "You see a dot under the surface. It is on the larboard side.",
+        "You see a shadow under the surface straight ahead of you.",
+        "You see a shadow under the surface. It is to the starboard side.",
+        "You see a shadow under the surface. It is on the larboard side.",
+        "You see a huge shadow under the surface straight ahead of you.",
+        "You see a huge shadow under the surface. It is to the starboard side.",
+        "You see a huge shadow under the surface. It is on the larboard side.",
     ];
     MESSAGES
         .get(usize::try_from(observation.after.checked_sub(1)?).ok()?)
@@ -179,7 +179,12 @@ mod tests {
         let changes = catalogue
             .evaluate_with_roll(transition, &stored, 0, Some(10))
             .map_err(|err| format!("{err:?}"))?;
-        assert!(telescope.committed_message(&changes).is_some());
+        assert_eq!(
+            telescope.committed_message(&changes),
+            Some(
+                "There are multiple shadows under the surface. This has to be the right location."
+            )
+        );
         assert!(
             changes
                 .iter()

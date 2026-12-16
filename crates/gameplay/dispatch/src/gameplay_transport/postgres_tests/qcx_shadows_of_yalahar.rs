@@ -47,7 +47,8 @@ fn telas_disassembler_transforms_one_selected_corpse_and_replays_once() -> TestR
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("q115-disassembler", || {
         run(async |admin| {
-            let h = Harness::create_with_admission_seed(admin, "q115_disassembler", true, false).await?;
+            let h = Harness::create_with_admission_seed(admin, "q115_disassembler", true, false)
+                .await?;
             let result = exercise(&h, true).await;
             h.cleanup().await?;
             result
@@ -64,20 +65,66 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         .await
         .map_err(debug)?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) =
+    let (controller, activated) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
-    let deps = Dependencies::with_content_and_capacity(
-        pin.into_channel_pin(),
-        crate::content::qualify_native_entry_room(world).map_err(debug)?,
+    let generation = controller.active().ok_or("active generation")?;
+    let native = generation.native_gameplay().ok_or("native profiles")?;
+    let source = through_disassembly
+        .then(|| super::qc_pinned_world::world_near(native, &[]))
+        .transpose()?;
+    let (pin, room) = if let Some(source) = &source {
+        let start = source.start();
+        let start = crate::content::NativeEntryStart {
+            x: i32::from(start.x),
+            y: i32::from(start.y),
+            floor: -i16::from(start.floor),
+        };
+        let frame = source.frame_binding_digest(world);
+        let map = source.map_revision_digest();
+        let cells = source
+            .movement_cells(activated.qualified_room().movement_cells())
+            .map_err(debug)?;
+        let room = activated
+            .qualified_room()
+            .bundle_view(cells, frame, map, start)
+            .ok_or("bundle room")?;
+        let pin = crate::content::channel_content_pin::ChannelContentPin::from_activation(
+            world,
+            1,
+            generation.identity().server_artifact_digest(),
+            generation.identity().client_artifact_digest(),
+            frame,
+            map,
+            (start.x, start.y, start.floor),
+        );
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice())
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(frame.as_slice()).execute(&h.pool).await?;
+        (pin, room)
+    } else {
+        (
+            activated.into_channel_pin(),
+            crate::content::qualify_native_entry_room(world).map_err(debug)?,
+        )
+    };
+    let mut deps = Dependencies::with_content_and_capacity(
+        pin,
+        room,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        7,
+        16,
     )?;
+    if through_disassembly {
+        deps.combat_room = Some(deps.room.clone());
+    }
     deps.runtime
         .lock()
         .await
         .initialize_first_entry_position(deps.actor)
         .map_err(debug)?;
-    let generation = controller.active().ok_or("active generation")?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     owner.quest_catalogue = Some(Arc::new(
@@ -87,6 +134,12 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
             .clone(),
     ));
     let mut admitted = deps.admitted;
+    if through_disassembly {
+        admitted.first_entry = super::FirstEntryOutcome::Positioned;
+        owner.admit_progression_session(&mut admitted).await;
+        deps.initialize(&owner).await;
+    }
+    owner.admit_premium(id(40), admitted.game_session_id);
     owner
         .refresh_quest_session(admitted.game_session_id, true)
         .await;
@@ -122,6 +175,22 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         Some(activation),
         Some(h.root.clone()),
     );
+    if through_disassembly {
+        level(h, native, 75).await?;
+        owner.premium_coordinator = Some(&premium);
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h,
+            &owner,
+            &admitted,
+            &[(MISSION.to_owned(), 2)],
+            92,
+        )
+        .await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+        return exercise_disassembler(h, &mut owner, &mut admitted, telas, &mut command).await;
+    }
 
     converse(
         &mut owner,
@@ -208,9 +277,6 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         2,
         "five distinct researchers finish the errand"
     );
-    if through_disassembly {
-        exercise_disassembler(h, &mut owner, &mut admitted, telas, &mut command).await?;
-    }
     Ok(())
 }
 
@@ -308,18 +374,26 @@ async fn exercise_disassembler(
 ) -> TestResult {
     use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
     use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Position};
-    use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseDisposition, UseIntent, UseTarget,
+    };
     use std::num::NonZeroU64;
 
     let catalogue = owner.quest_catalogue.as_deref().ok_or("quest catalogue")?;
     let callbacks = reward_callbacks::load_for(catalogue).map_err(debug)?;
     let callback = |suffix: &str| {
-        callbacks.iter().find(|row| row.key == format!("oteryn:quest-reward/shadows-of-yalahar/{suffix}"))
+        callbacks
+            .iter()
+            .find(|row| row.key == format!("oteryn:quest-reward/shadows-of-yalahar/{suffix}"))
             .ok_or("Telas callback")
     };
     let rule = callback("m04-disassemble")?;
     let corpse_target = rule.corpse_target.as_ref().ok_or("corpse rule")?;
-    let replacement = corpse_target.transform.as_ref().ok_or("corpse transform")?.replacement;
+    let replacement = corpse_target
+        .transform
+        .as_ref()
+        .ok_or("corpse transform")?
+        .replacement;
     let tool = rule.carried_item.as_deref().ok_or("disassembler")?;
     let race = rule.creature_target.as_deref().ok_or("corpse race")?;
     let part = callback("m04-finish")?.take.first().ok_or("part hand-in")?;
@@ -330,40 +404,73 @@ async fn exercise_disassembler(
     }
     // Seed Black Bert's supplies. All stage changes and the tool issue go through Telas's TALK.
     super::item_look_fixtures::seed_main_backpack(h, &supplies).await?;
-    for step in ["m02-start", "m02-finish", "m03-start", "m03-finish", "m04-start"] {
+    for step in [
+        "m02-start",
+        "m02-finish",
+        "m03-start",
+        "m03-finish",
+        "m04-start",
+    ] {
         converse(owner, admitted, telas, npc_command, "mission").await?;
-        let changed = callback(step)?.storage.iter().find(|s| !s.preserve).ok_or("stage change")?;
+        let changed = callback(step)?
+            .storage
+            .iter()
+            .find(|s| !s.preserve)
+            .ok_or("stage change")?;
         assert_eq!(progress(h, &changed.track).await?, changed.set, "{step}");
     }
     converse(owner, admitted, telas, npc_command, "mission").await?;
-    assert_eq!(progress(h, &rule.storage[0].track).await?, 1, "a short hand-in keeps the mission open");
+    assert_eq!(
+        progress(h, &rule.storage[0].track).await?,
+        1,
+        "a short hand-in keeps the mission open"
+    );
     let tool_id: sqlx::types::Uuid = sqlx::query_scalar(
         "SELECT item_instance_id FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1",
     ).bind(tool).fetch_one(&h.pool).await?;
 
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let actor = admitted.runtime_actor.ok_or("player")?;
-    let at = owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
-    let target = Position { x: at.x.try_into()?, y: (at.y+1).try_into()?, floor: -i8::try_from(at.floor)? };
+    let at = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    let target = Position {
+        x: at.x.try_into()?,
+        y: (at.y + 1).try_into()?,
+        floor: -i8::try_from(at.floor)?,
+    };
     super::questpc7_goblin_fixtures::stalker_death(owner, admitted, race, target, 7800).await?;
-    let other = Position { x: (at.x+1).try_into()?, ..target };
+    let other = Position {
+        x: (at.x + 1).try_into()?,
+        ..target
+    };
     super::questpc7_goblin_fixtures::stalker_death(owner, admitted, race, other, 7801).await?;
     let original = format!("oteryn:item.tibia.i{}", corpse_target.appearance);
     let bodies: Vec<(sqlx::types::Uuid, i64)> = sqlx::query_as(
         "SELECT p.item_instance_id,p.duration_millis FROM game_spell_field_temporal_schedules p
          JOIN game_corpse_source_races source USING(item_instance_id)
          WHERE source.race_key=$1 AND p.source_stage=1 AND p.target_production_key=$2",
-    ).bind(race).bind(&original).fetch_all(&h.pool).await?;
+    )
+    .bind(race)
+    .bind(&original)
+    .fetch_all(&h.pool)
+    .await?;
     assert_eq!(bodies.len(), 2);
     for (body, duration) in bodies {
-        super::corpse_decay_fixtures::set_corpse_age(h,*body.as_bytes(),duration).await?;
+        super::corpse_decay_fixtures::set_corpse_age(h, *body.as_bytes(), duration).await?;
     }
     owner.drain_source_item_deadlines().await;
 
     let ids: Vec<sqlx::types::Uuid> = sqlx::query_scalar(
         "SELECT item_instance_id FROM game_item_instances WHERE definition_production_key=$1 ORDER BY item_instance_id",
     ).bind(&original).fetch_all(&h.pool).await?;
-    let [selected, adjacent] = ids.as_slice() else { return Err("expected two golem bodies".into()) };
+    let [selected, adjacent] = ids.as_slice() else {
+        return Err("expected two golem bodies".into());
+    };
 
     // Pin the first percentile of the part outcome inside this test database only.
     let draw = (0..100).find(|roll| {
@@ -379,7 +486,9 @@ async fn exercise_disassembler(
              FOR EACH ROW EXECUTE FUNCTION q115_part_draw();",
     ).execute(&h.pool).await?;
     sqlx::query("INSERT INTO q115_fixture_draw VALUES($1)")
-        .bind(i16::from(draw)).execute(&h.pool).await?;
+        .bind(i16::from(draw))
+        .execute(&h.pool)
+        .await?;
 
     let intent = UseIntent {
         target: UseTarget::Item(NonZeroU64::MIN),
@@ -388,21 +497,52 @@ async fn exercise_disassembler(
         use_with_position: None,
     };
     let use_tool = async |command_id| -> TestResult<UseDisposition> {
-        let fence = owner.current_quest_fence(admitted.game_session_id).await.map_err(debug)?.ok_or("quest fence")?;
-        let outcome = owner.use_carried_quest_item(actor, UseCommand {
-            game_session_id: admitted.game_session_id, command_id, item_fence: Some(fence.item_fence()),
-        }, &intent, Some(ItemKey::Instance(*tool_id.as_bytes())), Some(*selected.as_bytes()), None, false)
-            .await.map_err(debug)?.ok_or("corpse USE outcome")?;
+        let fence = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(debug)?
+            .ok_or("quest fence")?;
+        let outcome = owner
+            .use_carried_quest_item(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id,
+                    item_fence: Some(fence.item_fence()),
+                },
+                &intent,
+                Some(ItemKey::Instance(*tool_id.as_bytes())),
+                Some(*selected.as_bytes()),
+                None,
+                false,
+            )
+            .await
+            .map_err(debug)?
+            .ok_or("corpse USE outcome")?;
         Ok(outcome.disposition)
     };
     assert_eq!(use_tool(7810).await?, UseDisposition::Committed);
-    assert_eq!(use_tool(7810).await?, UseDisposition::Committed, "identical ingress replays");
-    assert_eq!(use_tool(7811).await?, UseDisposition::Rejected, "a fresh command cannot reuse the transformed body");
+    assert_eq!(
+        use_tool(7810).await?,
+        UseDisposition::Committed,
+        "identical ingress replays"
+    );
+    assert_eq!(
+        use_tool(7811).await?,
+        UseDisposition::Rejected,
+        "a fresh command cannot reuse the transformed body"
+    );
     let bodies: Vec<(sqlx::types::Uuid, String)> = sqlx::query_as(
         "SELECT i.item_instance_id,i.definition_production_key FROM game_item_instances i
           JOIN game_item_ground_locations g USING(item_instance_id) WHERE i.item_instance_id IN ($1,$2) ORDER BY i.item_instance_id",
     ).bind(selected).bind(adjacent).fetch_all(&h.pool).await?;
-    assert_eq!(bodies, [(*selected, format!("oteryn:item.tibia.i{replacement}")), (*adjacent, original)]);
+    assert_eq!(
+        bodies,
+        [
+            (*selected, format!("oteryn:item.tibia.i{replacement}")),
+            (*adjacent, original)
+        ]
+    );
     let receipt: (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_quest_corpse_transforms),
                 (SELECT count(*) FROM game_item_instances WHERE item_instance_id=$1 AND lifecycle=1),
@@ -415,18 +555,33 @@ async fn exercise_disassembler(
     let remaining: i64 = sqlx::query_scalar(
         "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances
          WHERE definition_production_key=$1 AND lifecycle=1",
-    ).bind(&part.item).fetch_one(&h.pool).await?;
+    )
+    .bind(&part.item)
+    .fetch_one(&h.pool)
+    .await?;
     assert_eq!(remaining, 0, "Telas consumes the exact hand-in");
     let (next, next_due): (String, i64) = sqlx::query_as(
         "SELECT p.target_production_key,p.expires_at_unix_ms-m.materialized_at
          FROM game_spell_field_temporal_schedules p JOIN game_item_mint_receipts m
            ON m.transaction_id=p.source_transaction_id AND m.item_instance_id=p.item_instance_id
          WHERE p.item_instance_id=$1 AND p.definition_production_key=$2",
-    ).bind(selected).bind(format!("oteryn:item.tibia.i{replacement}")).fetch_one(&h.pool).await?;
-    super::corpse_decay_fixtures::set_corpse_age(h,*selected.as_bytes(),next_due).await?;
-    owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+    )
+    .bind(selected)
+    .bind(format!("oteryn:item.tibia.i{replacement}"))
+    .fetch_one(&h.pool)
+    .await?;
+    super::corpse_decay_fixtures::set_corpse_age(h, *selected.as_bytes(), next_due).await?;
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .next_item_deadline_pass_us = 0;
     owner.drain_source_item_deadlines().await;
-    assert_eq!(super::corpse_decay_fixtures::current_definition(h,*selected.as_bytes()).await?, next);
+    assert_eq!(
+        super::corpse_decay_fixtures::current_definition(h, *selected.as_bytes()).await?,
+        next
+    );
 
     Ok(())
 }
