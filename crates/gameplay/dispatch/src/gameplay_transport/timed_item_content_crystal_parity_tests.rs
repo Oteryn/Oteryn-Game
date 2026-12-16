@@ -302,6 +302,7 @@ mod t3_rings {
             revision: 1,
             combat_mode: None,
             items: vec![EquippedItem {
+                wear: None,
                 slot,
                 tier: 0,
                 quantity: 1,
@@ -324,6 +325,12 @@ mod t3_rings {
         )
         .expect("player spell state");
         install_conditions(&mut state, &equipment, native);
+        state.install_equipped_wear(vec![crate::spell::cast::EquippedWear::new(
+            movement.item,
+            0,
+            duration_ms,
+            Default::default(),
+        )]);
         (equipment, state)
     }
 
@@ -361,6 +368,7 @@ mod t3_rings {
                 install_conditions(&mut state, &equipment, native);
             }
             let now = second * 1_000_000;
+            state.settle_equipped_wear(now / 1000, false);
             assert!(
                 state
                     .source_take_next_due(now, Default::default())

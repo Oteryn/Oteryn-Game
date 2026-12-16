@@ -5,6 +5,10 @@ use crate::daily::DailyWorldChanges;
 pub mod creature_cycle;
 pub mod seasonal;
 pub mod timed_hatch;
+use serde::Deserialize;
+use std::sync::OnceLock;
+
+pub mod encounters;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
@@ -12,7 +16,8 @@ pub const CATALOGUE_JSON: &str =
 
 /// Resource bookkeeping only. A quest must fence and debit its resource in the same
 /// transaction; a tally alone never grants transport, rewards or activation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ContributionKind {
     Coal,
     Corpses,
@@ -35,6 +40,172 @@ pub fn add_contribution(tally: u64, amount: u32) -> Option<u64> {
     (amount > 0)
         .then(|| tally.checked_add(u64::from(amount)))
         .flatten()
+}
+
+/// A funded service opens for the reset immediately after its collection epoch.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContributionBinding {
+    pub resource: ContributionKind,
+    pub item: String,
+    pub npc: String,
+    pub keyword: String,
+    pub goal: std::num::NonZeroU32,
+}
+
+impl ContributionBinding {
+    pub fn accepted(&self, tally: u64, carried: u32) -> u32 {
+        self.goal
+            .get()
+            .saturating_sub(u32::try_from(tally).unwrap_or(u32::MAX))
+            .min(carried)
+    }
+
+    pub fn funded(&self, tally: u64) -> bool {
+        tally >= u64::from(self.goal.get())
+    }
+
+    pub fn funding_epoch(reset_epoch: u64) -> Option<u64> {
+        reset_epoch.checked_sub(1)
+    }
+}
+
+/// Only qualified authored contribution services can be invoked by an NPC or gate.
+pub fn contribution_bindings() -> &'static [(String, ContributionBinding)] {
+    static BINDINGS: OnceLock<Vec<(String, ContributionBinding)>> = OnceLock::new();
+    BINDINGS.get_or_init(|| {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(CATALOGUE_JSON) else {
+            return Vec::new();
+        };
+        value["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|entry| {
+                entry["status"] == "QUALIFIED"
+                    && entry["trigger"]["kind"] == "shared_item_contribution"
+            })
+            .filter_map(|entry| {
+                Some((
+                    entry["key"].as_str()?.to_owned(),
+                    serde_json::from_value(entry["binding"].clone()).ok()?,
+                ))
+            })
+            .collect()
+    })
+}
+
+pub fn contribution_for_npc(npc: &str) -> Option<&'static ContributionBinding> {
+    contribution_bindings()
+        .iter()
+        .find_map(|(_, binding)| (binding.npc == npc).then_some(binding))
+}
+
+#[cfg(test)]
+mod contribution_tests {
+    use super::*;
+
+    #[test]
+    fn steamship_world_funding_caps_debit_and_opens_on_following_epoch() -> Result<(), &'static str>
+    {
+        let binding = contribution_for_npc("oteryn:npc.junkar_thais").ok_or("Steamship binding")?;
+        let goal = u64::from(binding.goal.get());
+        assert_eq!(binding.accepted(goal - 1, 100), 1);
+        assert_eq!(binding.accepted(goal, 100), 0);
+        assert_eq!(binding.accepted(u64::MAX, 100), 0);
+        assert_eq!(binding.accepted(0, 0), 0);
+        assert!(!binding.funded(goal - 1));
+        assert!(binding.funded(goal));
+        assert_eq!(ContributionBinding::funding_epoch(0), None);
+        assert_eq!(ContributionBinding::funding_epoch(1), Some(0));
+        assert_eq!(ContributionBinding::funding_epoch(2), Some(1));
+        Ok(())
+    }
+}
+
+/// Selects a saved-day phase from the retiring day's custody-backed tally.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContributionPhase {
+    BelowThreshold,
+    Funded,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContributionRule {
+    pub resource: ContributionKind,
+    pub item: String,
+    pub drop_creature: String,
+    pub threshold: std::num::NonZeroU64,
+}
+
+pub fn contribution_rule(key: &str) -> Option<&'static ContributionRule> {
+    static RULES: std::sync::OnceLock<std::collections::BTreeMap<String, ContributionRule>> =
+        std::sync::OnceLock::new();
+    RULES
+        .get_or_init(|| {
+            let Ok(catalogue) = serde_json::from_str::<serde_json::Value>(CATALOGUE_JSON) else {
+                return Default::default();
+            };
+            catalogue["entries"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| {
+                    let key = entry["key"].as_str()?;
+                    if entry["status"] != "QUALIFIED" {
+                        return None;
+                    }
+                    let rule = serde_json::from_value(entry.get("contribution")?.clone()).ok()?;
+                    Some((key.to_owned(), rule))
+                })
+                .collect()
+        })
+        .get(key)
+}
+
+impl ContributionRule {
+    pub fn suppresses_loot(&self, phase: Option<ContributionPhase>) -> bool {
+        phase == Some(ContributionPhase::Funded)
+    }
+
+    pub fn phase(&self, tally: u64) -> ContributionPhase {
+        if tally >= self.threshold.get() {
+            ContributionPhase::Funded
+        } else {
+            ContributionPhase::BelowThreshold
+        }
+    }
+}
+
+#[cfg(test)]
+mod swamp_fever_contribution_tests {
+    use super::*;
+
+    #[test]
+    fn swamp_fever_retires_at_threshold_and_returns_after_an_unfunded_day() -> Result<(), String> {
+        let rule = contribution_rule("swamp_fever").ok_or("missing swamp fever policy")?;
+        let mut day = DailyWorldChanges::roll(1, 6, 13, |_| 0);
+        assert!(!is_active(&day, "swamp_fever"));
+        let threshold = rule.threshold.get();
+        day.swamp_fever = Some(rule.phase(threshold - 1));
+        assert!(is_active(&day, "swamp_fever"));
+        assert!(!rule.suppresses_loot(day.swamp_fever));
+        let gates = crate::bindings::raid_requirements().map_err(|_| "invalid raid gates")?;
+        assert_eq!(
+            gates
+                .get("raid:venore.feverishcitizens")
+                .map(String::as_str),
+            Some("swamp_fever")
+        );
+        day.swamp_fever = Some(rule.phase(threshold));
+        assert!(!is_active(&day, "swamp_fever"));
+        assert!(rule.suppresses_loot(day.swamp_fever));
+        day.swamp_fever = Some(rule.phase(0));
+        assert!(is_active(&day, "swamp_fever"));
+        Ok(())
+    }
 }
 
 /// Annual UTC calendar window, inclusive start and exclusive end.
@@ -111,6 +282,20 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
             _ => (1..=3).contains(&day.counter_stages[kind.index()]),
         };
     }
+    if day.recipes.active().any(|(definition, variant)| {
+        key == definition.key && !matches!(variant.key.as_str(), "open_water" | "sealed")
+            || key
+                .split_once('/')
+                .is_some_and(|(family, choice)| family == definition.key && choice == variant.key)
+    }) {
+        return true;
+    }
+    if let Some(encounter) = encounters::definitions()
+        .iter()
+        .find(|entry| entry.key == key)
+    {
+        return encounter.is_open(day.encounters);
+    }
     match key {
         "spirit_grounds" => day.spirit_grounds_binding().is_some(),
         "nomads" => day.nomads.is_some(),
@@ -122,6 +307,10 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         // The Mummy's Curse ordered jars run with the shared World counters.
         "the_mummy_s_curse" => day.world_counters,
         "twisted_waters" => day.lake_state != crate::contribution::LakeState::Clean,
+        "swamp_fever" => day.swamp_fever == Some(ContributionPhase::BelowThreshold),
+        crate::escort::NOODLES_CHANGE => day.noodles_anchor.is_some(),
+        "river_runs_deep" => day.river_flowing == Some(true),
+        "down_the_drain" => day.down_the_drain == Some(true),
         // Preserve main's independently admitted, epoch-bound static layers.
         "fury_gates" => day.fury_gates.is_some(),
         key if crate::daily::FURY_LAYERS.contains(&key) => {
@@ -217,3 +406,18 @@ mod creature_cycle_tests {
 #[cfg(test)]
 #[path = "owner/seasonal_tests.rs"]
 mod seasonal_tests;
+
+#[cfg(test)]
+#[test]
+fn spider_nest_reset_opens_and_closes_with_its_own_draw() {
+    let open = DailyWorldChanges::roll(1, 1, 1, |_| 0);
+    let sealed = DailyWorldChanges::roll(2, 1, 1, |purpose| {
+        if purpose == "spider_nest" {
+            u64::MAX
+        } else {
+            0
+        }
+    });
+    assert!(is_active(&open, "spider_nest"));
+    assert!(!is_active(&sealed, "spider_nest"));
+}

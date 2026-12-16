@@ -24,6 +24,24 @@ enum Case {
     Wire,
     Pause,
     Moves,
+    Stages,
+}
+
+#[test]
+fn torch_burns_across_ground_and_nested_container_moves_and_expires_in_place() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    on_big_stack(Case::Moves)
+}
+
+#[test]
+fn torch_deadline_uses_original_boundary_across_burn_stages() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    on_big_stack(Case::Stages)
 }
 
 #[test]
@@ -42,15 +60,6 @@ fn torch_use_pauses_remaining_burn_and_replays_without_toggling_again() -> TestR
     };
     drop(admin);
     on_big_stack(Case::Pause)
-}
-
-#[test]
-fn torch_burns_across_ground_and_nested_container_moves_and_expires_in_place() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    drop(admin);
-    on_big_stack(Case::Moves)
 }
 
 fn on_big_stack(case: Case) -> TestResult {
@@ -88,9 +97,10 @@ fn scenario(case: Case) -> TestResult {
             Case::Wire => "torch_wire",
             Case::Pause => "torch_pause",
             Case::Moves => "torch_custody",
+            Case::Stages => "torch_stages",
         };
         eprintln!("POSTGRES_CASE_STARTED {name}");
-        let harness = Harness::create_with_admission_seed(admin, name, false, false).await?;
+        let harness = Harness::create_with_admission_seed(admin, name, true, false).await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -99,7 +109,7 @@ fn scenario(case: Case) -> TestResult {
             .await
             .map_err(debug)?;
         let world = WorldId::decode(&id(42)).map_err(debug)?;
-        let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+        let (controller, pin) = fixture_content(world)?;
         let generation = controller.active().ok_or("active content")?;
         let native = generation.native_gameplay().ok_or("native content")?;
         let map = fixture_map(world, native)?;
@@ -234,6 +244,7 @@ fn scenario(case: Case) -> TestResult {
                 1,
                 &payload,
                 Some(reference),
+                None,
             )
             .await?;
             assert_eq!(disposition, UseDisposition::Committed);
@@ -244,7 +255,7 @@ fn scenario(case: Case) -> TestResult {
         let (deadline, remaining) = timer(pool).await?;
         assert!(deadline.is_some() && remaining.is_none());
 
-        if case == Case::Moves {
+        if matches!(case, Case::Moves | Case::Stages) {
             let ground = LoopTarget::Ground(WorldTilePosition {
                 x: 6,
                 y: 0,
@@ -261,43 +272,53 @@ fn scenario(case: Case) -> TestResult {
                 LoopMoveResult::Committed
             );
             assert_eq!(timer(pool).await?, relit);
-            // Put the first stage 20 seconds in the past. The next stage uses
-            // the original boundary, even when the deadline worker runs late.
-            shift_deadline(pool, 620_000).await?;
-            owner.drain_source_item_deadlines().await;
-            assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2923".into(), 1));
-            let medium = relit.0.ok_or("relit deadline")? - 320_000;
-            assert_eq!(timer(pool).await?, (Some(medium), None));
-            assert_eq!(use_torch(6).await?, Some(UseDisposition::Committed));
-            assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2922".into(), 1));
-            assert_eq!(use_torch(7).await?, Some(UseDisposition::Committed));
-            assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2923".into(), 1));
-            let relit_medium = timer(pool).await?;
-            // Make the medium and short stages due together. The spent stub
-            // remains in the same slot with its own donor removal duration.
-            shift_deadline(pool, 600_000).await?;
-            owner
-                .states
-                .spell_states
-                .lock()
-                .await
-                .next_item_deadline_pass_us = 0;
-            owner.drain_source_item_deadlines().await;
-            assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2926".into(), 1));
-            assert_eq!(timer(pool).await?, relit_medium);
-            assert_eq!(use_torch(8).await?, Some(UseDisposition::NotPossible));
-            shift_deadline(pool, 300_000).await?;
-            owner
-                .states
-                .spell_states
-                .lock()
-                .await
-                .next_item_deadline_pass_us = 0;
-            owner.drain_source_item_deadlines().await;
-            assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2926".into(), 2));
-            let nested: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid)")
+            if case == Case::Moves {
+                // Model a delayed deadline pass without sleeping or altering the production clock.
+                shift_deadline(pool, 1_500_000).await?;
+                owner.drain_source_item_deadlines().await;
+                assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2926".into(), 2));
+                let nested: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid)")
                 .bind(id(TORCH).as_slice()).fetch_one(pool).await?;
-            assert!(!nested);
+                assert!(!nested);
+            } else {
+                // Put the first stage 20 seconds in the past. The next stage uses
+                // the original boundary, even when the deadline worker runs late.
+                shift_deadline(pool, 620_000).await?;
+                owner.drain_source_item_deadlines().await;
+                assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2923".into(), 1));
+                let medium = relit.0.ok_or("relit deadline")? - 320_000;
+                assert_eq!(timer(pool).await?, (Some(medium), None));
+                assert_eq!(use_torch(6).await?, Some(UseDisposition::Committed));
+                assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2922".into(), 1));
+                assert_eq!(use_torch(7).await?, Some(UseDisposition::Committed));
+                assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2923".into(), 1));
+                let relit_medium = timer(pool).await?;
+                // Make the medium and short stages due together. The spent stub
+                // remains in the same slot with its own donor removal duration.
+                shift_deadline(pool, 600_000).await?;
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .next_item_deadline_pass_us = 0;
+                owner.drain_source_item_deadlines().await;
+                assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2926".into(), 1));
+                assert_eq!(timer(pool).await?, relit_medium);
+                assert_eq!(use_torch(8).await?, Some(UseDisposition::NotPossible));
+                shift_deadline(pool, 300_000).await?;
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .next_item_deadline_pass_us = 0;
+                owner.drain_source_item_deadlines().await;
+                assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2926".into(), 2));
+                let nested: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid)")
+                .bind(id(TORCH).as_slice()).fetch_one(pool).await?;
+                assert!(!nested);
+            }
         } else if case == Case::Pause {
             shift_deadline(pool, 120_000).await?;
             assert_eq!(use_torch(2).await?, Some(UseDisposition::Committed));
@@ -321,7 +342,39 @@ fn scenario(case: Case) -> TestResult {
             .fetch_one(pool)
             .await?;
             assert_eq!(resumed, paused.1.map(|remaining| at + remaining));
+            let now: i64 = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
+            )
+            .fetch_one(pool)
+            .await?;
+            let resumed = resumed.ok_or("resumed deadline")? - now;
+            let paused = paused.1.ok_or("paused budget")?;
+            assert!((paused - 10_000..=paused).contains(&resumed));
             assert_eq!(remaining, None);
+        } else if case == Case::Wire {
+            use crate::gameplay_transport::connection::ControlLossResult;
+
+            check_legacy_session_fence(pool, session).await?;
+            assert_eq!(
+                owner
+                    .lose_control(deps.admitted, std::time::Duration::ZERO, None)
+                    .await,
+                ControlLossResult::Recorded
+            );
+            let (state, has_transport, outcome): (i16, bool, i16) = sqlx::query_as(
+                "SELECT s.session_state, s.current_transport_ref IS NOT NULL,
+                    game_torch_use(encode($1,'hex')::uuid, s.game_session_id, 2, decode('01','hex'),
+                        s.scope_ownership_generation, s.current_generation, NULL, NULL, NULL, NULL)
+                 FROM game_durability_reconnect_sessions s
+                 WHERE s.game_session_id=encode($2,'hex')::uuid",
+            )
+            .bind(id(TORCH).as_slice())
+            .bind(session.as_bytes().as_slice())
+            .fetch_one(pool)
+            .await?;
+            assert_eq!((state, has_transport, outcome), (1, false, 2));
+            assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2921".into(), 1));
+            assert_eq!(timer(pool).await?, (deadline, None));
         }
         eprintln!("POSTGRES_CASE_COMPLETED {name}");
         drop(owner);
@@ -329,6 +382,67 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+// The source profiles are supplied in the test activation only while the
+// separate content lane owns the corresponding production profile inputs.
+fn fixture_content(
+    world: WorldId,
+) -> TestResult<(
+    crate::content::ContentActivationController,
+    crate::content::NativeEntryContentPin,
+)> {
+    use sha2::{Digest, Sha256};
+    let mut input =
+        super::death_ml_loss_composed_fixtures::production_input_with_source("content-1", None)?;
+    let profiles = input.item_profiles.as_mut().ok_or("profile pin")?;
+    let mut document: serde_json::Value = serde_json::from_slice(&profiles.bytes)?;
+    let bindings: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../imports/crystalserver/bindings/items.json",
+    )))?;
+    let records = document["records"].as_array_mut().ok_or("profiles")?;
+    let unlit = records
+        .iter()
+        .find(|r| r["production_binding"]["external_id"] == "2920")
+        .ok_or("base torch profile")?
+        .clone();
+    // Crystal 201189f8 data/items/items.xml:6317-6349.
+    for (id, name, weight) in [
+        (2921, "lit torch", 500),
+        (2922, "torch", 500),
+        (2923, "lit torch", 450),
+        (2924, "torch", 500),
+        (2925, "lit torch", 400),
+        (2926, "burnt down torch", 350),
+    ] {
+        let id_text = id.to_string();
+        if records
+            .iter()
+            .any(|r| r["production_binding"]["external_id"] == id_text)
+        {
+            continue;
+        }
+        let binding = bindings["bindings"]
+            .as_array()
+            .ok_or("bindings")?
+            .iter()
+            .find(|r| r["external_id"] == id_text)
+            .ok_or("exact torch source binding")?;
+        let mut profile = unlit.clone();
+        profile["authoring"]["item"]["key"] = format!("candidate:item/{id}").into();
+        profile["production_binding"] = binding.clone();
+        profile["production_definition"]["production_key"] = binding["target"]["key"].clone();
+        profile["semantics"]["physical"]["value"]["weight"]["value"] = weight.into();
+        profile["semantics"]["presentation"]["value"]["name"]["value"] = name.into();
+        records.push(profile);
+    }
+    profiles.bytes = serde_json::to_vec(&document)?;
+    profiles.sha256 = Sha256::digest(&profiles.bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    crate::content::native_gameplay::test_support::try_activate_input(world, &input).map_err(debug)
 }
 
 fn fixture_map(
@@ -373,4 +487,56 @@ fn fixture_map(
         },
     )
     .map_err(debug)
+}
+
+async fn check_legacy_session_fence(
+    pool: &sqlx::PgPool,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    // Exercise the pre-fresh session encoding against real torch custody and
+    // character guards. Roll back the fixture rewrite and the torch transition.
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "UPDATE game_durability_reconnect_sessions
+         SET fresh_replay_key=NULL, initial_fresh_replay_key=NULL, session_state=1,
+             control_loss_epoch=1, original_grace_deadline=0, predecessor_generation=current_generation
+         WHERE game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(session.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
+    let use_torch = "SELECT game_torch_use(encode($1,'hex')::uuid, s.game_session_id,
+            $3::int, decode('01','hex'), s.scope_ownership_generation, s.current_generation,
+            NULL, NULL, NULL, NULL)
+        FROM game_durability_reconnect_sessions s
+        WHERE s.game_session_id=encode($2,'hex')::uuid";
+    let outcome: i16 = sqlx::query_scalar(use_torch)
+        .bind(id(TORCH).as_slice())
+        .bind(session.as_bytes().as_slice())
+        .bind(2_i32)
+        .fetch_one(&mut *tx)
+        .await?;
+    assert_eq!(
+        outcome, 1,
+        "active legacy session can extinguish its lit torch"
+    );
+    sqlx::query(
+        "UPDATE game_durability_reconnect_sessions SET session_state=2, current_transport_ref=NULL
+         WHERE game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(session.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
+    let outcome: i16 = sqlx::query_scalar(use_torch)
+        .bind(id(TORCH).as_slice())
+        .bind(session.as_bytes().as_slice())
+        .bind(3_i32)
+        .fetch_one(&mut *tx)
+        .await?;
+    assert_eq!(
+        outcome, 2,
+        "reconnectable legacy session cannot relight the torch"
+    );
+    tx.rollback().await?;
+    Ok(())
 }

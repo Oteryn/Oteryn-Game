@@ -1,6 +1,7 @@
 //! Channel-local callback projection, sharing the bundle's existing fact/view owner.
 use super::*;
 use crate::content::{QualifiedSpellTile, SpellTileLookupError};
+use crate::durability::quest_state::capture_pickup::CapturedCreature;
 use crate::foundation::CommandRef;
 use sha2::{Digest, Sha256};
 use std::num::NonZeroU64;
@@ -80,6 +81,37 @@ struct DynamicPortal {
     entry: Option<EntryId>,
     owner_revision: Option<u64>,
     expires: Option<u64>,
+    action: Option<u16>,
+    arrival_effect: Option<u16>,
+}
+
+/// The server-owned StepIn binding of a live dynamic portal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuestPortalStep {
+    pub destination: TilePos,
+    pub arrival_effect: Option<u16>,
+    pub action: Option<u16>,
+    entry: Option<EntryId>,
+}
+
+/// A temporary world object with a StepIn destination, unique by appearance in its area.
+pub struct TemporaryQuestPortal {
+    pub min: TilePos,
+    pub max: TilePos,
+    pub appearance: u16,
+    pub action: u16,
+    pub destination: TilePos,
+    pub duration_us: u64,
+    pub arrival_effect: u16,
+}
+
+impl TemporaryQuestPortal {
+    pub fn contains(&self, pos: TilePos) -> bool {
+        pos.floor == self.min.floor
+            && pos.floor == self.max.floor
+            && (self.min.x..=self.max.x).contains(&pos.x)
+            && (self.min.y..=self.max.y).contains(&pos.y)
+    }
 }
 
 /// Already qualified facts for one atomic, Channel-local callback projection.
@@ -122,6 +154,7 @@ pub enum QuestCallbackProjection {
         after: EntryFacts,
         restore: EntryFacts,
         due: u64,
+        floor_change_walkable: bool,
     },
     /// Restore a bounded remote group independently of the source lever deadline.
     TimedPassages {
@@ -176,6 +209,14 @@ type EffectScope = (
 );
 type ScopedMovementEffect = (u64, Option<EffectScope>, TilePos, u16);
 
+/// The movement owner records this only when it removes the exact creature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CapturedMovementItem {
+    pub position: TilePos,
+    pub appearance: u16,
+    pub creature: CapturedCreature,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct CallbackStates {
     pub(super) feroxa_phase: Option<Arc<super::feroxa_map_phases::FeroxaMapPhase>>,
@@ -189,16 +230,20 @@ pub(super) struct CallbackStates {
     arena_pillars: BTreeMap<u64, [u8; 16]>,
     arena_recreated: BTreeMap<TilePos, arena_pillars::RecreatedPillar>,
     pub(super) movement_items: BTreeMap<TilePos, Vec<view::ComposedEntry>>,
+    captures: BTreeMap<u64, CapturedMovementItem>,
     movement_sequence: u64,
     pub(super) movement_effects: std::collections::VecDeque<ScopedMovementEffect>,
     pub(super) creature_visuals: std::collections::VecDeque<(u64, CreatureVisualKind)>,
     movement_speech: std::collections::VecDeque<(u64, MovementSpeech)>,
     movement_decays: BTreeMap<(u64, u64), MovementDecay>,
+    timed_placements: BTreeMap<(u64, EntryId), TilePos>,
     delayed_movement_effects: Vec<(u64, TilePos, u16)>,
     timed_base_items: BTreeMap<u64, u64>,
+    timed_movement_items: BTreeMap<(u64, u64), TilePos>,
     portals: BTreeMap<TilePos, DynamicPortal>,
     solid_items: BTreeSet<TilePos>,
     timed_obstructions: BTreeMap<TilePos, (u64, u64)>,
+    light_period_solids: BTreeSet<(TilePos, u64)>,
     paid_scene_items: BTreeMap<CommandRef, (TilePos, u64, u16)>,
     scene_items: BTreeMap<(TilePos, u64, u16), (EntryId, bool)>,
     merchant_barricades: BTreeMap<u64, (TilePos, EntryId)>,
@@ -361,6 +406,7 @@ impl BundleFacts {
 impl CallbackStates {
     fn key_reserved(&self, key: u64) -> bool {
         self.reserved.contains(&key)
+            || self.captures.contains_key(&key)
             || view::placement_of(key)
                 .map(|(pos, _)| pos)
                 .or_else(|| self.movement_item(key).map(|(pos, _)| pos))
@@ -463,6 +509,8 @@ impl CallbackStates {
                         entry: None,
                         owner_revision: Some(revision),
                         expires: Some(*due),
+                        action: None,
+                        arrival_effect: None,
                     },
                 );
             }
@@ -498,6 +546,7 @@ impl CallbackStates {
                 after,
                 restore,
                 due,
+                floor_change_walkable,
             } => {
                 if *key == owner
                     || self.hidden.contains(key)
@@ -509,13 +558,15 @@ impl CallbackStates {
                     return false;
                 };
                 self.changed.insert(*key, (revision, *after));
+                let overlay =
+                    floor_change_walkable.then(|| (false, self.passable.insert(*key, true)));
                 self.movement_decays.insert(
                     (*due, *key),
                     MovementDecay {
                         revision,
                         restore: Some(*restore),
                         period: None,
-                        overlay: None,
+                        overlay,
                     },
                 );
             }
@@ -663,6 +714,8 @@ impl CallbackStates {
                             entry: Some(entry),
                             owner_revision: None,
                             expires: *expires,
+                            action: None,
+                            arrival_effect: None,
                         },
                     );
                 }
@@ -828,6 +881,11 @@ impl CallbackStates {
     pub(super) fn phase_has_dynamic_blocker(&self, pos: TilePos) -> bool {
         self.solid_items.contains(&pos)
             || self.timed_obstructions.contains_key(&pos)
+            || self
+                .light_period_solids
+                .range((pos, 0)..=(pos, u64::MAX))
+                .next()
+                .is_some()
             || self.scene_blocks(pos)
             || self.batch_blockers.contains(&pos)
             || self.merchant_barricades.values().any(|(at, _)| *at == pos)
@@ -844,13 +902,18 @@ impl CallbackStates {
             p.floor == -11 && (33415..=33445).contains(&p.x) && (31522..=31554).contains(&p.y)
         };
         self.movement_items.retain(|p, _| !cleared(p));
+        self.timed_movement_items.retain(|_, p| !cleared(p));
+        self.captures
+            .retain(|_, capture| !cleared(&capture.position));
         self.solid_items.retain(|p| !cleared(p));
         self.timed_obstructions.retain(|p, _| !cleared(p));
+        self.light_period_solids.retain(|(p, _)| !cleared(p));
         self.scene_items.retain(|(p, _, _), _| !cleared(p));
         self.paid_scene_items.retain(|_, (p, _, _)| !cleared(p));
         self.merchant_barricades.retain(|_, (pos, _)| !cleared(pos));
         self.batch_blockers.retain(|p| !inside(*p));
         self.portals.retain(|p, _| !cleared(p));
+        self.timed_placements.retain(|_, p| !cleared(p));
         self.presences.retain(|_, (p, _)| !cleared(p));
     }
 
@@ -882,14 +945,17 @@ impl CallbackStates {
             + self.actions.len()
             + self.hidden.len()
             + self.movement_decays.len()
+            + self.timed_placements.len()
             + self.delayed_movement_effects.len()
             + self.timed_base_items.len()
+            + self.timed_movement_items.len()
             + self.movement_effects.len()
             + self.creature_visuals.len()
             + self.movement_speech.len()
             + self.portals.len()
             + self.solid_items.len()
             + self.timed_obstructions.len()
+            + self.light_period_solids.len()
             + self.scene_items.len()
             + self.paid_scene_items.len()
             + self.merchant_barricades.len()
@@ -1004,6 +1070,59 @@ impl Drop for PreparedTimedScene<'_> {
     }
 }
 
+/// Holds the source revision, tile and capacity across the selected-item commit.
+pub struct PreparedTimedPlacement<'a> {
+    callbacks: &'a Mutex<Arc<CallbackStates>>,
+    key: u64,
+    after: (u64, EntryFacts),
+    position: TilePos,
+    id: EntryId,
+    facts: EntryFacts,
+    published: bool,
+}
+
+impl PreparedTimedPlacement<'_> {
+    pub fn publish(mut self, due: u64) {
+        let mut states = self
+            .callbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let states = Arc::make_mut(&mut states);
+        self.release(states);
+        states.changed.insert(self.key, self.after);
+        states
+            .movement_items
+            .entry(self.position)
+            .or_default()
+            .push(view::ComposedEntry {
+                source: view::EntrySource::Added(self.id),
+                facts: self.facts,
+            });
+        states
+            .timed_placements
+            .insert((due, self.id), self.position);
+        self.published = true;
+    }
+
+    fn release(&self, states: &mut CallbackStates) {
+        states.reserved.remove(&self.key);
+        states.reserved_positions.remove(&self.position);
+        states.scene_reserved_capacity -= 1;
+    }
+}
+
+impl Drop for PreparedTimedPlacement<'_> {
+    fn drop(&mut self) {
+        if !self.published {
+            let mut states = self
+                .callbacks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.release(Arc::make_mut(&mut states));
+        }
+    }
+}
+
 /// An unpublished scene holds its exact keys, new entry ids and overlay capacity.
 pub struct PreparedSceneClose {
     callbacks: Arc<Mutex<Arc<CallbackStates>>>,
@@ -1011,6 +1130,7 @@ pub struct PreparedSceneClose {
     positions: BTreeSet<TilePos>,
     capacity: usize,
     staged: Arc<CallbackStates>,
+    owner: u64,
     creations: Vec<(TilePos, usize, bool)>,
     published: bool,
 }
@@ -1058,6 +1178,12 @@ impl PreparedSceneClose {
                     .or_default()
                     .extend(entries.iter().skip(original).copied());
             }
+            states.scene_items.extend(
+                self.staged
+                    .scene_items
+                    .range((position, self.owner, 0)..=(position, self.owner, u16::MAX))
+                    .map(|(&key, &value)| (key, value)),
+            );
             if blocks {
                 states.solid_items.insert(position);
             }
@@ -1383,6 +1509,43 @@ impl BundleFacts {
         after: EntryFacts,
         due: u64,
     ) -> bool {
+        self.override_blocks(after) == Some(false)
+            && self.publish_timed_base_item(key, expected, before, after, due)
+    }
+
+    /// Project a timed startup state with the same revision and collision owner.
+    /// Both states must be immovable, non-ground native entries with known collision.
+    pub fn start_timed_tile_transform(
+        &self,
+        key: u64,
+        expected: u64,
+        before: EntryFacts,
+        after: EntryFacts,
+        due: u64,
+    ) -> bool {
+        self.timed_tile_replacement(before).is_some()
+            && self.timed_tile_replacement(after).is_some()
+            && self.publish_timed_base_item(key, expected, before, after, due)
+    }
+
+    pub fn timed_tile_replacement(&self, entry: EntryFacts) -> Option<bool> {
+        if entry.bound || entry.pickupable || entry.terrain_kind.is_some() {
+            return None;
+        }
+        self.override_blocks(entry).map(|blocked| !blocked)
+    }
+
+    fn publish_timed_base_item(
+        &self,
+        key: u64,
+        expected: u64,
+        before: EntryFacts,
+        after: EntryFacts,
+        due: u64,
+    ) -> bool {
+        let Some(passable) = self.override_blocks(after).map(|blocked| !blocked) else {
+            return false;
+        };
         let Some((pos, _)) = view::placement_of(key) else {
             return false;
         };
@@ -1393,7 +1556,6 @@ impl BundleFacts {
             // A native wall Item can carry a Terrain classification in the base palette.
             || !matches!(before.terrain_kind, None | Some(TerrainKind::Wall))
             || after.pickupable
-            || self.override_blocks(after) != Some(false)
             || expected >= u64::MAX - 1
         {
             return false;
@@ -1411,7 +1573,7 @@ impl BundleFacts {
         }
         let states = Arc::make_mut(&mut states);
         let revision = expected + 1;
-        let passable = states.passable.insert(key, true);
+        let previous_passable = states.passable.insert(key, passable);
         states.changed.insert(key, (revision, after));
         states.timed_base_items.insert(key, revision);
         states.movement_decays.insert(
@@ -1420,7 +1582,7 @@ impl BundleFacts {
                 revision,
                 restore: Some(before),
                 period: None,
-                overlay: Some((false, passable)),
+                overlay: Some((false, previous_passable)),
             },
         );
         true
@@ -1468,6 +1630,16 @@ impl BundleFacts {
         true
     }
 
+    /// A packed appearance alone cannot stand in for a live timed transformation.
+    pub fn timed_base_item_active(&self, key: u64) -> bool {
+        self.callbacks.lock().is_ok_and(|states| {
+            states
+                .changed
+                .get(&key)
+                .is_some_and(|(revision, _)| states.timed_base_items.get(&key) == Some(revision))
+        })
+    }
+
     pub fn next_movement_decay_time(&self) -> Option<u64> {
         let states = self.callbacks.lock().ok()?;
         states
@@ -1477,6 +1649,27 @@ impl BundleFacts {
             .map(|((due, _), _)| *due)
             .into_iter()
             .chain(states.portals.values().filter_map(|p| p.expires))
+            .chain(
+                states
+                    .timed_placements
+                    .first_key_value()
+                    .map(|((due, _), _)| *due),
+            )
+            .chain(
+                states
+                    .timed_movement_items
+                    .iter()
+                    .find(|((_, key), pos)| {
+                        !states.key_reserved(*key) && !states.position_reserved(**pos)
+                    })
+                    .map(|((due, _), _)| *due),
+            )
+            .chain(
+                states
+                    .timed_placements
+                    .first_key_value()
+                    .map(|((due, _), _)| *due),
+            )
             .chain(
                 states
                     .delayed_movement_effects
@@ -1495,6 +1688,23 @@ impl BundleFacts {
         };
         let states = Arc::make_mut(&mut states);
         let mut changed = 0;
+        while states
+            .timed_placements
+            .first_key_value()
+            .is_some_and(|((due, _), _)| *due <= now)
+        {
+            let Some(((_, id), position)) = states.timed_placements.pop_first() else {
+                break;
+            };
+            if let Some(entries) = states.movement_items.get_mut(&position) {
+                let before = entries.len();
+                entries.retain(|entry| entry.source != view::EntrySource::Added(id));
+                changed += usize::from(before != entries.len());
+                if entries.is_empty() {
+                    states.movement_items.remove(&position);
+                }
+            }
+        }
         states.timed_obstructions.retain(|pos, (due, key)| {
             if *due > now {
                 return true;
@@ -1512,6 +1722,23 @@ impl BundleFacts {
             changed += 1;
             false
         });
+        while states
+            .timed_placements
+            .first_key_value()
+            .is_some_and(|((due, _), _)| *due <= now)
+        {
+            let Some(((_, id), position)) = states.timed_placements.pop_first() else {
+                break;
+            };
+            if let Some(entries) = states.movement_items.get_mut(&position) {
+                let before = entries.len();
+                entries.retain(|entry| entry.source != view::EntrySource::Added(id));
+                changed += usize::from(before != entries.len());
+                if entries.is_empty() {
+                    states.movement_items.remove(&position);
+                }
+            }
+        }
         let expired: BTreeSet<_> = states
             .portals
             .values()
@@ -1571,6 +1798,27 @@ impl BundleFacts {
                 }
                 changed += 1;
             }
+        }
+        let expired_items: Vec<_> = states
+            .timed_movement_items
+            .range(..=(now, u64::MAX))
+            .filter(|((_, key), pos)| {
+                !states.key_reserved(*key) && !states.position_reserved(**pos)
+            })
+            .map(|(key, pos)| (*key, *pos))
+            .collect();
+        for (timer, pos) in expired_items {
+            let key = timer.1;
+            states.timed_movement_items.remove(&timer);
+            if let Some(entries) = states.movement_items.get_mut(&pos) {
+                let before = entries.len();
+                entries.retain(|entry| !matches!(entry.source, view::EntrySource::Added(id) if id.get() == key));
+                changed += before - entries.len();
+                if entries.is_empty() {
+                    states.movement_items.remove(&pos);
+                }
+            }
+            states.changed.remove(&key);
         }
         let effects: Vec<_> = states
             .delayed_movement_effects
@@ -1651,6 +1899,52 @@ impl BundleFacts {
             },
             close,
         )
+    }
+
+    /// Materialize a source-owned, attributed step marker. Its quest callback
+    /// owns admission; the marker has no unconditional map destination.
+    pub fn project_quest_death_portal(
+        &self,
+        owner: u64,
+        position: TilePos,
+        appearance: u16,
+        action: u16,
+        close: bool,
+    ) -> bool {
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
+            return false;
+        };
+        facts.bound = true;
+        facts.pickupable = false;
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        if self.house_tile(position)
+            || states.position_reserved(position)
+            || (!close && !states.has_capacity(3))
+        {
+            return false;
+        }
+        let states = Arc::make_mut(&mut states);
+        let previous = states.presences.get(&owner).map(|(_, id)| *id);
+        if !states.project(
+            owner,
+            &QuestCallbackProjection::ItemPresence {
+                position,
+                entry: facts,
+            },
+            close,
+        ) {
+            return false;
+        }
+        if close {
+            if let Some(id) = previous {
+                states.actions.remove(&id.get());
+            }
+        } else if let Some((_, id)) = states.presences.get(&owner) {
+            states.actions.insert(id.get(), Some(action));
+        }
+        true
     }
 
     /// A movement callback may use a served Item even if the bundle never places that state.
@@ -1807,11 +2101,12 @@ impl BundleFacts {
         let Ok(mut states) = self.callbacks.lock() else {
             return false;
         };
-        if states
-            .changed
-            .get(&key)
-            .map_or(0, |(revision, _)| *revision)
-            != expected
+        if states.captures.contains_key(&key)
+            || states
+                .changed
+                .get(&key)
+                .map_or(0, |(revision, _)| *revision)
+                != expected
             || !states.has_capacity(usize::from(!states.changed.contains_key(&key)))
         {
             return false;
@@ -1926,9 +2221,47 @@ impl BundleFacts {
         effect: u16,
         consume: impl FnOnce() -> bool,
     ) -> bool {
-        let Some(facts) = self.movement_item_facts(appearance) else {
+        self.create_movement_item_inner(pos, appearance, effect, None, |_| {
+            consume().then_some(None)
+        })
+    }
+
+    /// Tag the added item with the exact creature removed by the same callback.
+    pub(crate) fn create_captured_movement_item(
+        &self,
+        pos: TilePos,
+        appearance: u16,
+        effect: u16,
+        runtime: &mut crate::foundation::ChannelRuntimeV1,
+        creature: crate::foundation::ExactActorRef,
+    ) -> bool {
+        self.create_movement_item_inner(pos, appearance, effect, None, |key| {
+            CapturedCreature::remove(runtime, creature, key, appearance).map(Some)
+        })
+    }
+
+    /// Create a fixed source effect and its exact expiry in one map-owner turn.
+    pub fn create_timed_movement_item(&self, pos: TilePos, appearance: u16, expires: u64) -> bool {
+        self.create_movement_item_inner(pos, appearance, 0, Some(expires), |_| Some(None))
+    }
+
+    fn create_movement_item_inner(
+        &self,
+        pos: TilePos,
+        appearance: u16,
+        effect: u16,
+        expires: Option<u64>,
+        consume: impl FnOnce(u64) -> Option<Option<CapturedCreature>>,
+    ) -> bool {
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
             return false;
         };
+        if expires.is_some() {
+            if facts.pickupable || self.house_tile(pos) {
+                return false;
+            }
+            facts.bound = true;
+        }
         let Ok(mut states) = self.callbacks.lock() else {
             return false;
         };
@@ -1941,7 +2274,7 @@ impl BundleFacts {
         let Some(id) = super::super::overlay::EntryId::callback(sequence) else {
             return false;
         };
-        if !states.has_capacity(1 + usize::from(effect != 0)) {
+        if !states.has_capacity(1 + usize::from(effect != 0) + usize::from(expires.is_some())) {
             return false;
         }
         let entry = view::ComposedEntry {
@@ -1949,11 +2282,24 @@ impl BundleFacts {
             facts,
         };
         let states = Arc::make_mut(&mut states);
-        if !consume() {
+        let Some(creature) = consume(id.get()) else {
             return false;
-        }
+        };
         states.movement_sequence = sequence;
         states.movement_items.entry(pos).or_default().push(entry);
+        if let Some(expires) = expires {
+            states.timed_movement_items.insert((expires, id.get()), pos);
+        }
+        if let Some(creature) = creature {
+            states.captures.insert(
+                id.get(),
+                CapturedMovementItem {
+                    position: pos,
+                    appearance,
+                    creature,
+                },
+            );
+        }
         if effect != 0 {
             if states.movement_effects.len() == 512 {
                 states.movement_effects.pop_front();
@@ -1963,6 +2309,21 @@ impl BundleFacts {
                 .push_back((sequence, None, pos, effect));
         }
         true
+    }
+
+    pub fn captured_movement_item(&self, key: u64) -> Option<CapturedMovementItem> {
+        let states = self.callbacks.lock().ok()?;
+        let capture = *states.captures.get(&key)?;
+        states
+            .movement_items
+            .get(&capture.position)?
+            .iter()
+            .any(|entry| {
+                matches!(entry.source, view::EntrySource::Added(id) if id.get() == key)
+                    && entry.facts.appearance_id == capture.appearance
+                    && entry.facts.pickupable
+            })
+            .then_some(capture)
     }
 
     /// Final projection CAS for an exact native StepIn transfer.
@@ -2015,6 +2376,29 @@ impl BundleFacts {
     /// The physical owner supplies this exact volatile occurrence, position and
     /// appearance; base/DUR-03/world-change identities cannot be removed here.
     pub fn remove_movement_item(&self, pos: TilePos, key: u64, appearance: u16) -> bool {
+        self.remove_current_movement_item(pos, key, appearance, None, || true)
+    }
+
+    /// A timed terrain source is consumed only while its original lifetime is current.
+    pub fn consume_timed_movement_item(
+        &self,
+        pos: TilePos,
+        key: u64,
+        appearance: u16,
+        now: u64,
+        apply: impl FnOnce() -> bool,
+    ) -> bool {
+        self.remove_current_movement_item(pos, key, appearance, Some(now), apply)
+    }
+
+    fn remove_current_movement_item(
+        &self,
+        pos: TilePos,
+        key: u64,
+        appearance: u16,
+        now: Option<u64>,
+        apply: impl FnOnce() -> bool,
+    ) -> bool {
         if key >> 62 != 2 {
             return false;
         }
@@ -2038,9 +2422,23 @@ impl BundleFacts {
         }) else {
             return false;
         };
+        if now.is_some_and(|now| {
+            !states
+                .timed_movement_items
+                .range((
+                    std::ops::Bound::Excluded((now, u64::MAX)),
+                    std::ops::Bound::Unbounded,
+                ))
+                .any(|((_, entry), at)| *entry == key && *at == pos)
+        }) {
+            return false;
+        }
         let Some(sequence) = states.movement_sequence.checked_add(1) else {
             return false;
         };
+        if !apply() {
+            return false;
+        }
         let states = Arc::make_mut(&mut states);
         let Some(entries) = states.movement_items.get_mut(&pos) else {
             return false;
@@ -2053,9 +2451,84 @@ impl BundleFacts {
             .merchant_barricades
             .retain(|_, (_, id)| id.get() != key);
         states.changed.remove(&key);
+        states.captures.remove(&key);
         states.actions.remove(&key);
         states.movement_decays.retain(|(_, entry), _| *entry != key);
+        states
+            .timed_movement_items
+            .retain(|(_, entry), _| *entry != key);
         states.movement_sequence = sequence;
+        true
+    }
+
+    /// Project an exact shared source from the World clock. Keep its revision
+    /// across sunrise so a click from the previous night cannot harvest again.
+    pub fn project_light_period_item(
+        &self,
+        pos: TilePos,
+        appearance: u16,
+        visible: bool,
+        effect: u16,
+    ) -> bool {
+        let Some(id) = super::super::overlay::EntryId::world_change(pos, appearance) else {
+            return false;
+        };
+        if self.house_tile(pos) {
+            return false;
+        }
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        let source = view::EntrySource::Added(id);
+        let present = states
+            .movement_items
+            .get(&pos)
+            .is_some_and(|entries| entries.iter().any(|entry| entry.source == source));
+        if present == visible {
+            return true;
+        }
+        if states.position_reserved(pos) {
+            return false;
+        }
+        let states = Arc::make_mut(&mut states);
+        if visible {
+            let Some(mut facts) = self.movement_item_facts(appearance) else {
+                return false;
+            };
+            let key = id.get();
+            let previous = states.changed.get(&key);
+            let solid = (matches!(facts.definition, MapDefinition::Terrain(_))
+                || appearance == 39390)
+                && self.movement_solidities.get(&appearance) == Some(&true);
+            let additional = 1 + usize::from(previous.is_none()) + usize::from(solid);
+            let Some(revision) = previous.map_or(0, |(revision, _)| *revision).checked_add(1)
+            else {
+                return false;
+            };
+            if !states.has_capacity(additional) {
+                return false;
+            }
+            facts.pickupable = false;
+            facts.bound = true;
+            states.changed.insert(key, (revision, facts));
+            states
+                .movement_items
+                .entry(pos)
+                .or_default()
+                .push(view::ComposedEntry { source, facts });
+            if solid {
+                states.light_period_solids.insert((pos, key));
+            }
+        } else if let Some(entries) = states.movement_items.get_mut(&pos) {
+            entries.retain(|entry| entry.source != source);
+            if entries.is_empty() {
+                states.movement_items.remove(&pos);
+            }
+            states.light_period_solids.remove(&(pos, id.get()));
+        }
+        if effect != 0 {
+            states.emit_effect(None, pos, effect);
+        }
         true
     }
 
@@ -2254,8 +2727,81 @@ impl BundleFacts {
             .unwrap_or_default()
     }
 
-    /// Only live, current portals resolve; the timer and explicit removal retire both ends.
+    /// Publish the object and its StepIn binding together in Channel callback state.
+    /// The caller holds the Channel runtime across the live tile proof and this write.
+    pub fn create_temporary_quest_portal(
+        &self,
+        rule: &TemporaryQuestPortal,
+        pos: TilePos,
+        mut facts: EntryFacts,
+        now: u64,
+    ) -> bool {
+        if !rule.contains(pos)
+            || rule.action == 0
+            || rule.duration_us == 0
+            || facts.appearance_id != rule.appearance
+            || self.house_tile(pos)
+        {
+            return false;
+        }
+        let Some(expires) = now.checked_add(rule.duration_us) else {
+            return false;
+        };
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        if states.position_reserved(pos)
+            || states.portals.contains_key(&pos)
+            || states.movement_items.iter().any(|(&at, entries)| {
+                rule.contains(at)
+                    && entries
+                        .iter()
+                        .any(|entry| entry.facts.appearance_id == rule.appearance)
+            })
+            || !states.has_capacity(2)
+        {
+            return false;
+        }
+        let Some(sequence) = states.movement_sequence.checked_add(1) else {
+            return false;
+        };
+        let Some(entry) = EntryId::callback(sequence) else {
+            return false;
+        };
+        let states = Arc::make_mut(&mut states);
+        states.movement_sequence = sequence;
+        facts.bound = true;
+        facts.pickupable = false;
+        states
+            .movement_items
+            .entry(pos)
+            .or_default()
+            .push(view::ComposedEntry {
+                source: view::EntrySource::Added(entry),
+                facts,
+            });
+        states.portals.insert(
+            pos,
+            DynamicPortal {
+                owner: entry.get(),
+                destination: rule.destination,
+                entry: Some(entry),
+                owner_revision: None,
+                expires: Some(expires),
+                action: Some(rule.action),
+                arrival_effect: Some(rule.arrival_effect),
+            },
+        );
+        true
+    }
+
+    /// Resolve a current timed or scene-owned portal; the timer and explicit removal
+    /// retire both ends.
     pub fn quest_portal_destination(&self, pos: TilePos, now: u64) -> Option<TilePos> {
+        Some(self.quest_portal_step(pos, now)?.destination)
+    }
+
+    pub fn quest_portal_step(&self, pos: TilePos, now: u64) -> Option<QuestPortalStep> {
         let states = self.callbacks.lock().ok()?;
         let portal = states.portals.get(&pos)?;
         if portal.owner_revision.is_some_and(|revision| {
@@ -2264,10 +2810,24 @@ impl BundleFacts {
         }) {
             return None;
         }
+        if let (Some(_), Some(id)) = (portal.action, portal.entry)
+            && !states.movement_items.get(&pos).is_some_and(|entries| {
+                entries
+                    .iter()
+                    .any(|entry| entry.source == view::EntrySource::Added(id))
+            })
+        {
+            return None;
+        }
         portal
             .expires
             .is_none_or(|due| due > now)
-            .then_some(portal.destination)
+            .then_some(QuestPortalStep {
+                destination: portal.destination,
+                arrival_effect: portal.arrival_effect,
+                action: portal.action,
+                entry: portal.entry,
+            })
     }
     /// Source selector validation against the original bound placement, never a client id.
     pub fn quest_callback_matches(
@@ -2393,6 +2953,20 @@ impl BundleFacts {
         (palette.id == id).then_some(palette.facts.appearance_id)
     }
 
+    /// Qualify a floor-change transform using the same definition and collision
+    /// facts as native movement. Other remote transforms keep their collision.
+    pub fn walkable_floor_change(&self, entry: EntryFacts) -> bool {
+        let family = match entry.definition {
+            MapDefinition::Item(_) => Family::Item,
+            MapDefinition::Terrain(_) => Family::Terrain,
+        };
+        palette_mask(
+            family,
+            &format!("oteryn:terrain.tibia.i{}", entry.appearance_id),
+        ) != 0
+            && self.override_blocks(entry) == Some(false)
+    }
+
     /// A bridge replacement must already have unambiguous facts in the bundle palette.
     pub fn quest_callback_replacement(&self, key: u64, appearance: u16) -> Option<EntryFacts> {
         if let Some((_, x, y, z)) =
@@ -2420,7 +2994,7 @@ impl BundleFacts {
             // Source transforms may name a served state which is never placed in the base map.
             return self.movement_definitions.get(&appearance).copied();
         };
-        if entries.next().is_some() {
+        if entries.any(|entry| entry.facts != replacement.facts) {
             return None;
         }
         Some(replacement.facts)
@@ -2500,6 +3074,51 @@ impl BundleFacts {
         )
     }
 
+    pub fn stage_timed_item_placement(
+        &self,
+        key: u64,
+        expected: u64,
+        after: EntryFacts,
+        appearance: u16,
+    ) -> Option<PreparedTimedPlacement<'_>> {
+        let (position, _) = view::placement_of(key)?;
+        let facts = self.movement_item_facts(appearance)?;
+        if !matches!(facts.definition, MapDefinition::Item(_))
+            || facts.pickupable
+            || self.house_tile(position)
+        {
+            return None;
+        }
+        let next = expected.checked_add(1)?;
+        let mut states = self.callbacks.lock().ok()?;
+        if states.changed.get(&key).map_or_else(
+            || states.phase_revision(key).unwrap_or(0),
+            |(revision, _)| *revision,
+        ) != expected
+            || states.key_reserved(key)
+            || states.position_reserved(position)
+            || !states.has_capacity(3)
+        {
+            return None;
+        }
+        let sequence = states.movement_sequence.checked_add(1)?;
+        let id = EntryId::callback(sequence)?;
+        let current = Arc::make_mut(&mut states);
+        current.movement_sequence = sequence;
+        current.reserved.insert(key);
+        current.reserved_positions.insert(position);
+        current.scene_reserved_capacity += 1;
+        Some(PreparedTimedPlacement {
+            callbacks: &self.callbacks,
+            key,
+            after: (next, after),
+            position,
+            id,
+            facts,
+            published: false,
+        })
+    }
+
     /// Stage a single scene creation and its source reset before charging the offering.
     pub fn stage_timed_scene_creation(
         &self,
@@ -2522,6 +3141,7 @@ impl BundleFacts {
                 facts,
                 passable,
                 payment,
+                destination: None,
                 ..
             },
         ] = mutations.as_slice()
@@ -2579,6 +3199,32 @@ impl BundleFacts {
     /// Stage a scene close or one direct placement before committing its durable item moves.
     /// The map reservation survives custody I/O. Publish only after revalidating
     /// the scene's actors under the exclusive Channel runtime.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "stage the same inputs as the immediate projection"
+    )]
+    pub fn stage_scene(
+        &self,
+        key: u64,
+        expected: u64,
+        after: EntryFacts,
+        passages: &[u64],
+        replacements: &[(u64, EntryFacts, bool)],
+        projection: Option<&QuestCallbackProjection>,
+        close: bool,
+    ) -> Option<PreparedSceneClose> {
+        self.stage_scene_inner(
+            key,
+            expected,
+            after,
+            passages,
+            replacements,
+            close,
+            projection,
+        )
+    }
+
+    /// Stage a scene close before committing its durable item moves.
     pub fn stage_scene_close(
         &self,
         key: u64,
@@ -2588,7 +3234,7 @@ impl BundleFacts {
         replacements: &[(u64, EntryFacts, bool)],
         projection: Option<&QuestCallbackProjection>,
     ) -> Option<PreparedSceneClose> {
-        self.stage_scene(
+        self.stage_scene_inner(
             key,
             expected,
             after,
@@ -2623,14 +3269,14 @@ impl BundleFacts {
         }) {
             return None;
         }
-        self.stage_scene(key, expected, after, &[], &[], false, projection)
+        self.stage_scene_inner(key, expected, after, &[], &[], false, projection)
     }
 
     #[allow(
         clippy::too_many_arguments,
         reason = "shares scene reservation across projection phases"
     )]
-    fn stage_scene(
+    fn stage_scene_inner(
         &self,
         key: u64,
         expected: u64,
@@ -2658,6 +3304,10 @@ impl BundleFacts {
                             positions.insert(position);
                         }
                         QuestSceneMutation::Create {
+                            destination: Some(_),
+                            ..
+                        } => return None,
+                        QuestSceneMutation::Create {
                             position, passable, ..
                         } => {
                             positions.insert(position);
@@ -2680,6 +3330,12 @@ impl BundleFacts {
             _ => return None,
         };
         let mut current = self.callbacks.lock().ok()?;
+        if positions
+            .iter()
+            .any(|position| current.portals.contains_key(position))
+        {
+            return None;
+        }
         let mut staged = Arc::clone(&current);
         if !Self::project_quest_callback(
             &mut staged,
@@ -2721,6 +3377,7 @@ impl BundleFacts {
             positions,
             capacity,
             staged,
+            owner: key,
             creations,
             published: false,
         })
@@ -2755,6 +3412,7 @@ impl BundleFacts {
                 facts,
                 passable: true,
                 payment: Some(receipt),
+                destination: None,
                 reuse_existing: true,
             }],
             false,
@@ -3093,7 +3751,24 @@ impl BundleFacts {
                 .flatten()
                 .is_none_or(|tile| tile.flags().block_solid);
         }
-        self.base_collision_blocked(base, pos, baseline, &states, &rotations, None)
+        self.base_collision_blocked(base, pos, baseline, &states, &rotations, &[])
+    }
+
+    pub fn house_door_is_authored_open(&self, pos: TilePos, house: u32) -> bool {
+        let Some((_, Some(key))) = self.house_door_record(pos, house) else {
+            return false;
+        };
+        self.placements
+            .binary_search_by_key(&key, |(k, _)| *k)
+            .ok()
+            .is_some_and(|index| {
+                let palette = self.placements[index].1.palette;
+                !self.blocks(palette)
+                    && super::super::door_registry::closed_of(u32::from(
+                        self.palette[palette as usize].facts.appearance_id,
+                    ))
+                    .is_some()
+            })
     }
 
     /// Same-resident House placement may retain the exact ENTRY door.
@@ -3118,7 +3793,59 @@ impl BundleFacts {
                     || states.hidden.contains(&key)
                     || states.passable.get(&key) == Some(&true)
             })
-            && !self.base_collision_blocked(base, pos, false, &states, &rotations, Some(door))
+            && !self.base_collision_blocked(base, pos, false, &states, &rotations, &[door])
+    }
+
+    /// The current House owner supplies sorted placements that became a
+    /// walkable kit. Clear only the original unbound verdant head on this tile.
+    pub fn house_replacements_walkable(
+        &self,
+        base: &super::super::WorldBase,
+        pos: TilePos,
+        released: &[u64],
+    ) -> bool {
+        let Some(first) = placement_key(pos, 0) else {
+            return false;
+        };
+        let start = released.partition_point(|key| *key < first);
+        let end = released.partition_point(|key| *key <= first + u64::from(MAX_BASE_ORDINAL));
+        let Some(placements) = released.get(start..end) else {
+            return false;
+        };
+        if placements.is_empty() {
+            return false;
+        }
+        let Some(tile) = base.tile(pos.x, pos.y, pos.floor) else {
+            return false;
+        };
+        let facts = self.base_only();
+        let exact: Vec<_> = tile
+            .ids()
+            .iter()
+            .zip(tile.depths())
+            .filter(|(_, depth)| **depth == 0)
+            .enumerate()
+            .filter_map(|(ordinal, (id, _))| {
+                let ordinal = u8::try_from(ordinal).ok()?;
+                let key = placement_key(pos, ordinal)?;
+                if placements.binary_search(&key).is_err() {
+                    return None;
+                }
+                let entry = facts.base_entry(pos, ordinal, *id)?;
+                (entry.terrain_kind.is_none() && !entry.bound && entry.appearance_id == 26096)
+                    .then_some(key)
+            })
+            .collect();
+        if exact.is_empty() {
+            return false;
+        }
+        let (Ok(rotations), Ok(states)) = (self.rotations.lock(), self.callbacks.lock()) else {
+            return false;
+        };
+        !states.phase_has_dynamic_blocker(pos)
+            && !states.arena_pillar_closed_at(pos)
+            && states.phase_entry(pos, 0).is_none()
+            && !self.base_collision_blocked(base, pos, false, &states, &rotations, &exact)
     }
 
     fn base_collision_blocked(
@@ -3128,7 +3855,7 @@ impl BundleFacts {
         baseline: bool,
         states: &CallbackStates,
         rotations: &RotationStates,
-        retained_door: Option<u64>,
+        ignored: &[u64],
     ) -> bool {
         let Some(tile) = base.tile(pos.x, pos.y, pos.floor) else {
             return true;
@@ -3142,7 +3869,7 @@ impl BundleFacts {
                 .get(&key)
                 .is_some_and(|(_, entry)| entry.appearance_id == 19212)
         };
-        if retained_door.is_none()
+        if ignored.is_empty()
             && states.hidden.range(first..=first + 63).next().is_none()
             && states.passable.range(first..=first + 63).next().is_none()
             && rotations.range(first..=first + 63).next().is_none()
@@ -3154,7 +3881,7 @@ impl BundleFacts {
             return !tile.walkable() || baseline;
         }
         let mut ordinal = 0_u8;
-        let mut changed = retained_door.is_some();
+        let mut changed = !ignored.is_empty();
         let mut blocked = false;
         for (&id, &depth) in tile.ids().iter().zip(tile.depths()) {
             if depth != 0 {
@@ -3164,7 +3891,7 @@ impl BundleFacts {
                 return true;
             };
             ordinal = ordinal.saturating_add(1);
-            if retained_door == Some(key) {
+            if ignored.binary_search(&key).is_ok() {
                 continue;
             }
             if let Some(passable) = states.passable.get(&key) {
@@ -3225,7 +3952,7 @@ impl BundleFacts {
         let mut flags = baseline.flags();
         flags.block_solid = states.phase_has_dynamic_blocker(pos)
             || states.arena_pillar_closed_at(pos)
-            || self.base_collision_blocked(base, pos, flags.block_solid, states, &rotations, None);
+            || self.base_collision_blocked(base, pos, flags.block_solid, states, &rotations, &[]);
         flags.block_projectile = false;
         let mut immovable = [false; 3];
         let mut tops = Vec::new();
@@ -3311,6 +4038,7 @@ pub enum QuestSceneMutation {
         facts: EntryFacts,
         passable: bool,
         payment: Option<CommandRef>,
+        destination: Option<TilePos>,
         /// Accept an existing entry only if this scene owns it and its facts match.
         reuse_existing: bool,
     },
@@ -3400,6 +4128,13 @@ fn project_scene(
                 if entries.is_empty() {
                     states.movement_items.remove(position);
                 }
+                if states
+                    .portals
+                    .get(position)
+                    .is_some_and(|portal| portal.entry == Some(id))
+                {
+                    states.portals.remove(position);
+                }
                 states.changed.remove(&id.get());
                 states
                     .paid_scene_items
@@ -3410,8 +4145,14 @@ fn project_scene(
                 facts,
                 passable,
                 payment,
+                destination,
                 reuse_existing,
             } => {
+                if destination.is_some()
+                    && (!passable || payment.is_some() || states.portals.contains_key(position))
+                {
+                    return false;
+                }
                 let identity = (*position, owner, facts.appearance_id);
                 if payment.is_some_and(|receipt| {
                     !passable || states.paid_scene_items.contains_key(&receipt)
@@ -3456,6 +4197,20 @@ fn project_scene(
                         facts: *facts,
                     });
                 states.scene_items.insert(identity, (entry, *passable));
+                if let Some(destination) = destination {
+                    states.portals.insert(
+                        *position,
+                        DynamicPortal {
+                            owner: entry.get(),
+                            destination: *destination,
+                            entry: Some(entry),
+                            owner_revision: None,
+                            expires: None,
+                            action: None,
+                            arrival_effect: None,
+                        },
+                    );
+                }
                 if let Some(receipt) = payment {
                     states.paid_scene_items.insert(*receipt, identity);
                 }
@@ -3472,6 +4227,74 @@ fn project_scene(
 mod primal_pod_removal_tests {
     use super::*;
     use std::num::NonZeroU32;
+
+    #[test]
+    fn quest_scene_portal_publishes_and_retires_with_its_scene() {
+        let map = BundleFacts::default();
+        let position = TilePos {
+            x: 8,
+            y: 8,
+            floor: -7,
+        };
+        let destination = TilePos {
+            floor: -6,
+            ..position
+        };
+        let facts = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: 1949,
+            blocks_projectile: false,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        };
+        let create = QuestSceneMutation::Create {
+            position,
+            facts,
+            passable: true,
+            payment: None,
+            destination: Some(destination),
+            reuse_existing: false,
+        };
+        let remove = QuestSceneMutation::RemoveCreated {
+            position,
+            appearance: facts.appearance_id,
+            allow_missing: false,
+        };
+        let scene = |mutations| QuestCallbackProjection::Scene {
+            mutations,
+            remove_self: false,
+            source_reset: None,
+        };
+        assert!(!map.apply_quest_callback(
+            1,
+            0,
+            facts,
+            &[],
+            &[],
+            false,
+            Some(&scene(vec![create.clone(), create.clone()])),
+        ));
+        assert_eq!(map.quest_portal_destination(position, 0), None);
+        assert!(map.movement_items(position).is_empty());
+        assert_eq!(map.object_revision(1), 0);
+
+        assert!(map.apply_quest_callback(1, 0, facts, &[], &[], false, Some(&scene(vec![create]))));
+        assert_eq!(
+            map.quest_portal_destination(position, u64::MAX),
+            Some(destination)
+        );
+        assert_eq!(map.movement_items(position).len(), 1);
+
+        let close = scene(vec![remove]);
+        assert!(!map.apply_quest_callback(2, 0, facts, &[], &[], true, Some(&close)));
+        assert_eq!(map.quest_portal_destination(position, 0), Some(destination));
+        assert!(map.apply_quest_callback(1, 1, facts, &[], &[], true, Some(&close)));
+        assert_eq!(map.quest_portal_destination(position, 0), None);
+        assert!(map.movement_items(position).is_empty());
+    }
 
     #[test]
     fn q115_timed_obstruction_clears_only_its_own_occurrence() -> Result<(), String> {
@@ -3584,17 +4407,18 @@ mod primal_pod_removal_tests {
                 facts: entry,
                 passable: false,
                 payment: None,
+                destination: None,
                 reuse_existing: false,
             }],
             remove_self: false,
             source_reset: None,
         };
         let abandoned = map
-            .stage_scene_close(1, 0, entry, &[], &[], Some(&projection))
+            .stage_scene(1, 0, entry, &[], &[], Some(&projection), true)
             .ok_or("prepare abandoned scene")?;
         drop(abandoned);
         let scene = map
-            .stage_scene_close(1, 0, entry, &[], &[], Some(&projection))
+            .stage_scene(1, 0, entry, &[], &[], Some(&projection), true)
             .ok_or("stage scene")?;
         assert!(!map.apply_quest_callback(1, 0, entry, &[], &[], false, None));
         assert!(map.apply_quest_callback(2, 0, entry, &[], &[], false, None));
@@ -3608,6 +4432,95 @@ mod primal_pod_removal_tests {
         assert_eq!(states.movement_items.get(&tile).map(Vec::len), Some(1));
         assert!(states.solid_items.contains(&tile));
         assert_eq!(states.scene_reserved_capacity, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn temporary_quest_portal_is_shared_and_expires_with_its_object() -> Result<(), String> {
+        let map = BundleFacts::default();
+        let min = TilePos {
+            x: 10,
+            y: 20,
+            floor: -7,
+        };
+        let max = TilePos { x: 11, ..min };
+        let rule = TemporaryQuestPortal {
+            min,
+            max,
+            appearance: 7804,
+            action: 35001,
+            destination: TilePos { floor: -8, ..min },
+            duration_us: 10,
+            arrival_effect: 11,
+        };
+        let facts = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: rule.appearance,
+            blocks_projectile: false,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        };
+        assert!(!map.create_temporary_quest_portal(&rule, rule.destination, facts, 1));
+        assert!(map.create_temporary_quest_portal(&rule, min, facts, 1));
+        assert!(!map.create_temporary_quest_portal(&rule, max, facts, 2));
+        let step = map.quest_portal_step(min, 10).ok_or("live portal")?;
+        assert_eq!(step.action, Some(rule.action));
+        assert_eq!(step.destination, rule.destination);
+        assert_eq!(step.arrival_effect, Some(rule.arrival_effect));
+        let items = map.movement_items(min);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].facts.bound && !items[0].facts.pickupable);
+        assert_eq!(map.next_movement_decay_time(), Some(11));
+        assert_eq!(map.expire_movement_items(10), 0);
+        assert_eq!(map.quest_portal_step(min, 11), None);
+        assert_eq!(map.expire_movement_items(11), 1);
+        assert!(map.movement_items(min).is_empty());
+        assert!(map.create_temporary_quest_portal(&rule, max, facts, 12));
+        assert_ne!(map.quest_portal_step(max, 12), Some(step));
+        Ok(())
+    }
+
+    #[test]
+    fn light_period_projection_owns_one_nonportable_occurrence_and_fences_stale_targets()
+    -> Result<(), String> {
+        use view::MapFacts;
+        let item =
+            &oteryn_gameplay_quests::quest::world_callbacks::light_period::shared_items()?[0];
+        let pos = TilePos {
+            x: item.position.x,
+            y: item.position.y,
+            floor: item.position.floor,
+        };
+        let mut facts = BundleFacts::default();
+        facts.movement_definitions.insert(
+            item.appearance,
+            EntryFacts {
+                definition: MapDefinition::Item(NonZeroU32::MIN),
+                terrain_kind: None,
+                appearance_id: item.appearance,
+                blocks_projectile: false,
+                pickupable: true,
+                bound: false,
+                count: 1,
+                sub_type: 0,
+            },
+        );
+        let id = EntryId::world_change(pos, item.appearance).ok_or("light-period item identity")?;
+        assert!(facts.project_light_period_item(pos, item.appearance, true, 0));
+        let first_revision = facts.object_revision(id.get());
+        assert!(facts.project_light_period_item(pos, item.appearance, true, 0));
+        let entries = facts.movement_items(pos);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].source, view::EntrySource::Added(id));
+        assert!(!entries[0].facts.pickupable && entries[0].facts.bound);
+        assert_eq!(facts.object_revision(id.get()), first_revision);
+        assert!(facts.project_light_period_item(pos, item.appearance, false, 0));
+        assert!(facts.movement_item(id.get()).is_none());
+        assert!(facts.project_light_period_item(pos, item.appearance, true, 0));
+        assert!(facts.object_revision(id.get()) > first_revision);
         Ok(())
     }
 
@@ -3723,6 +4636,54 @@ mod lifecycle_tests {
     use super::*;
 
     #[test]
+    fn timed_item_placement_expires_only_its_exact_entry() -> Result<(), &'static str> {
+        let position = TilePos {
+            x: 100,
+            y: 100,
+            floor: -7,
+        };
+        let key = placement_key(position, 1).ok_or("source key")?;
+        let entry = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: 7872,
+            blocks_projectile: false,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        };
+        let mut facts = BundleFacts::default();
+        facts
+            .movement_definitions
+            .insert(entry.appearance_id, entry);
+        let stage =
+            |revision| facts.stage_timed_item_placement(key, revision, entry, entry.appearance_id);
+
+        let refused = stage(0).ok_or("reserve placement")?;
+        assert!(stage(0).is_none());
+        assert!(facts.movement_items(position).is_empty());
+        drop(refused);
+        assert_eq!(facts.object_revision(key), 0);
+
+        stage(0).ok_or("first placement")?.publish(20);
+        let first = facts.movement_items(position)[0].source;
+        assert!(stage(0).is_none());
+        stage(1).ok_or("second placement")?.publish(30);
+        let second = facts.movement_items(position)[1].source;
+        assert_ne!(first, second);
+        assert_eq!(facts.next_movement_decay_time(), Some(20));
+        assert_eq!(facts.expire_movement_items(19), 0);
+        assert_eq!(facts.expire_movement_items(20), 1);
+        assert_eq!(facts.movement_items(position)[0].source, second);
+        assert_eq!(facts.next_movement_decay_time(), Some(30));
+        assert_eq!(facts.expire_movement_items(30), 1);
+        assert!(facts.movement_items(position).is_empty());
+        assert_eq!(facts.object_revision(key), 2);
+        Ok(())
+    }
+
+    #[test]
     fn remote_source_reset_is_atomic_and_fences_the_target_revision() -> Result<(), String> {
         let facts = BundleFacts::default();
         let original = EntryFacts {
@@ -3745,6 +4706,7 @@ mod lifecycle_tests {
             after: active,
             restore: original,
             due,
+            floor_change_walkable: false,
         };
         assert!(facts.apply_quest_callback(
             1,
@@ -3786,6 +4748,49 @@ mod lifecycle_tests {
             state.changed.get(&2).map(|(_, value)| value.appearance_id),
             Some(2074)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn timed_target_floor_change_restores_collision_at_the_same_revision() -> Result<(), String> {
+        let facts = BundleFacts::default();
+        let closed = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: 1085,
+            blocks_projectile: true,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        };
+        let open = EntryFacts {
+            appearance_id: 7181,
+            ..closed
+        };
+        let projection = QuestCallbackProjection::TimedTargetTransform {
+            key: 2,
+            expected: 0,
+            after: open,
+            restore: closed,
+            due: 10,
+            floor_change_walkable: true,
+        };
+        assert!(facts.apply_quest_callback(1, 0, closed, &[], &[], false, Some(&projection)));
+        assert_eq!(
+            facts
+                .callbacks
+                .lock()
+                .map_err(|_| "callback lock")?
+                .passable
+                .get(&2),
+            Some(&true)
+        );
+        assert_eq!(facts.expire_movement_items(9), 0);
+        assert_eq!(facts.expire_movement_items(10), 1);
+        let states = facts.callbacks.lock().map_err(|_| "callback lock")?;
+        assert!(!states.passable.contains_key(&2));
+        assert_eq!(states.changed.get(&2), Some(&(2, closed)));
         Ok(())
     }
 
@@ -3860,6 +4865,7 @@ mod lifecycle_tests {
                 facts: item,
                 passable: true,
                 payment: None,
+                destination: None,
                 reuse_existing: false,
             }],
             remove_self: false,
@@ -3910,6 +4916,7 @@ mod lifecycle_tests {
                 facts: item,
                 passable,
                 payment: None,
+                destination: None,
                 reuse_existing: true,
             }],
             remove_self: false,

@@ -104,7 +104,7 @@ impl ScreenMessages {
                     Cow::Owned(oteryn_client_ui::boss_defeated::defeat_text(creature)),
                     [255; 3],
                 ),
-                ServerMessage::LeaderMonsterKilled { .. } => continue,
+                ServerMessage::PartyLoot(_) | ServerMessage::LeaderMonsterKilled { .. } => continue,
             };
             self.show(area, &text, colour, now);
         }

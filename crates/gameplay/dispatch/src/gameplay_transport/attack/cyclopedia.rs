@@ -15,6 +15,37 @@ use oteryn_gameplay_content::content::spell_data::formula::level_base_damage_hea
 use oteryn_gameplay_progression::wheel_effects::{BattleInstinctBonuses, WheelRuntimeEffects};
 use oteryn_protocol_oteryn::cyclopedia_character::combat::{CombatStat as Stat, CombatStats};
 use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, TabWireError};
+use tokio::sync::{Mutex, MutexGuard};
+
+async fn lock_combat_observation<'a, R, S>(
+    runtime: &'a Mutex<R>,
+    states: &'a Mutex<S>,
+    requested: bool,
+) -> Result<(MutexGuard<'a, R>, MutexGuard<'a, S>), ()> {
+    let observe = async {
+        loop {
+            {
+                let runtime = runtime.lock().await;
+                if let Ok(states) = states.try_lock() {
+                    return Ok((runtime, states));
+                }
+            }
+            if !requested {
+                return Err(());
+            }
+            // Wait without the runtime guard, then take a coherent observation in the
+            // ordinary runtime -> spell state lock order.
+            drop(states.lock().await);
+        }
+    };
+    if requested {
+        tokio::time::timeout(super::super::COMMAND_HOLDER_WINDOW, observe)
+            .await
+            .map_err(|_| ())?
+    } else {
+        observe.await
+    }
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn refresh_cyclopedia_combat(
@@ -100,8 +131,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let augments;
         {
-            // Stats are best-effort. Never await another lock while holding the runtime lock.
-            let runtime = self.runtime.lock().await;
+            // Periodic refresh is best-effort. A requested page can await a busy lock
+            // within the command read budget.
+            let (runtime, states) = lock_combat_observation(
+                &self.runtime,
+                &self.states.spell_states,
+                expected_fence.is_some(),
+            )
+            .await?;
             let lease = runtime
                 .bound_attacker_lease(actor, session)
                 .map_err(|_| ())?;
@@ -112,7 +149,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Err(());
             }
-            let states = self.states.spell_states.try_lock().map_err(|_| ())?;
             let state = states.get(&runtime, actor, session).ok_or(())?;
             // A read racing an equipment installation cannot report a set the actor did not
             // consume. Its next combat refresh or query retries after the normal installation.

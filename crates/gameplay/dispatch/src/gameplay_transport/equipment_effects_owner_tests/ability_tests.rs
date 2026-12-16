@@ -47,7 +47,7 @@ fn dread_lord_lever_loads_its_ground_output_policy() -> TestResult {
 
 #[test]
 fn equipment_effects_owner_regeneration_reads_worn_item_in_own_slot_only() -> TestResult {
-    use oteryn_gameplay_progression::regeneration::EquipmentRegeneration;
+    use oteryn_gameplay_progression::regeneration::{EquipmentRegeneration, WornRegeneration};
 
     let modifier = |kind: &str, parameter: &str, value: u64| {
         serde_json::json!({"kind":kind,
@@ -71,13 +71,16 @@ fn equipment_effects_owner_regeneration_reads_worn_item_in_own_slot_only() -> Te
         mana_ticks_ms: 6_000,
     };
     for slot in 1..=10 {
+        let equipment = snapshot(&content, "oteryn:item.tibia.i2854", slot);
         assert_eq!(
-            equipped_regeneration(
-                &snapshot(&content, "oteryn:item.tibia.i2854", slot),
-                &content,
-            ),
+            equipped_regeneration(&equipment, &content),
             Some(if slot == 9 {
-                vec![(9, regeneration)]
+                vec![WornRegeneration {
+                    slot: 9,
+                    item: equipment.items[0].item_instance_id,
+                    timed: false,
+                    regeneration,
+                }]
             } else {
                 vec![]
             }),
@@ -441,7 +444,7 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     // both pinned appearance banks; no original key is removed or relabeled.
     ("SEASON-W18-HOUSE", 1959),
     // Merged main1ae39c7fb adds53 distinct QENGINE reward identities from
-    // QENGINE2 captures 382 source-qualified Items (qengine_reward_item_profiles.IDS).
+    // QENGINE2 captures 392 source-qualified Items (qengine_reward_item_profiles.IDS).
     // Exact nonzero and unknown source speeds are checked below.
     ("QENGINE-REWARDS", 53),
     // W05d:48 canonical seasonal profiles;35 further keys are new after the
@@ -463,9 +466,10 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
 
 // q115 quest Items that ITEMCAP admitted with unknown speed and the q115 item-profile
 // providers now qualify. Crystal 201189f8 items.xml declares no speed for any of them.
-const Q115_ZERO_SPEED_IDS: [u32; 17] = [
-    4049, 4050, 6018, 9114, 9115, 9696, 9697, 9698, 9699, 12252, 12557, 20053, 20054, 20169, 20170,
-    21192, 21208,
+// 397, 9201, 9234, 9308, 9390 and 12057 are the Isle of Evil quest Items.
+const Q115_ZERO_SPEED_IDS: [u32; 23] = [
+    397, 4049, 4050, 6018, 9114, 9115, 9201, 9234, 9308, 9390, 9696, 9697, 9698, 9699, 12057,
+    12252, 12557, 20053, 20054, 20169, 20170, 21192, 21208,
 ];
 
 fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
@@ -493,7 +497,16 @@ fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
         | "oteryn:item.tibia.i20047"
         | "oteryn:item.tibia.i20094"
         | "oteryn:item.tibia.i20189"
-        | "oteryn:item.tibia.i20190" => None,
+        | "oteryn:item.tibia.i20190"
+        // Crystal 201189f8 items.xml key fragments 27263-27269 are not equipment and
+        // carry no speed.
+        | "oteryn:item.tibia.i27263"
+        | "oteryn:item.tibia.i27264"
+        | "oteryn:item.tibia.i27265"
+        | "oteryn:item.tibia.i27266"
+        | "oteryn:item.tibia.i27267"
+        | "oteryn:item.tibia.i27268"
+        | "oteryn:item.tibia.i27269" => None,
         "oteryn:item.tibia.i16110" | "oteryn:item.tibia.i16112" => Some(15),
         "oteryn:item.tibia.i19357" => Some(10),
         _ => Some(0),
@@ -540,7 +553,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         assert!(added_keys.contains(format!("oteryn:item.tibia.i{id}").as_str()));
     }
     // QENGINE2 identities: generated begin
-    assert_eq!(added_keys.len(), 382);
+    assert_eq!(added_keys.len(), 392);
     assert_eq!(
         added_keys,
         std::collections::BTreeSet::from([
@@ -694,6 +707,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i20190",
             "oteryn:item.tibia.i20275",
             "oteryn:item.tibia.i20276",
+            "oteryn:item.tibia.i21124",
             "oteryn:item.tibia.i21291",
             "oteryn:item.tibia.i21389",
             "oteryn:item.tibia.i21466",
@@ -736,6 +750,13 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i25980",
             "oteryn:item.tibia.i25981",
             "oteryn:item.tibia.i25982",
+            "oteryn:item.tibia.i27263",
+            "oteryn:item.tibia.i27264",
+            "oteryn:item.tibia.i27265",
+            "oteryn:item.tibia.i27266",
+            "oteryn:item.tibia.i27267",
+            "oteryn:item.tibia.i27268",
+            "oteryn:item.tibia.i27269",
             "oteryn:item.tibia.i27307",
             "oteryn:item.tibia.i27308",
             "oteryn:item.tibia.i27565",
@@ -815,6 +836,8 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i36544",
             "oteryn:item.tibia.i36545",
             "oteryn:item.tibia.i3661",
+            "oteryn:item.tibia.i36810",
+            "oteryn:item.tibia.i36813",
             "oteryn:item.tibia.i37002",
             "oteryn:item.tibia.i37003",
             "oteryn:item.tibia.i37058",
@@ -1102,7 +1125,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         .sum::<usize>();
     assert_eq!(later_main_profiles, 2603);
     const QENGINE2_BASE_PROFILES: usize = 53;
-    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 329);
+    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 339);
     let baseline = ORIGINAL_PROFILES
         + PROFILE_ADDITIONS.iter().map(|(_, n)| n).sum::<usize>()
         + QENGINE2_BASE_PROFILES
@@ -1168,7 +1191,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         // W18 rotation adds 27 source rows with a qualified zero speed bonus.
         ("house-decoration-profiles.json", 2153),
         ("seasonal-item-profiles.json", 55),
-        ("qengine-reward-item-profiles.json", 382),
+        ("qengine-reward-item-profiles.json", 392),
     ] {
         let source: serde_json::Value = serde_json::from_slice(&std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1755,12 +1778,14 @@ fn equipment_effects_owner_invisibility_reads_worn_item_in_own_slot_only() -> Te
         Some(0),
     )?)?;
     for slot in 1..=10 {
+        let equipment = snapshot(&content, "oteryn:item.tibia.i2854", slot);
         assert_eq!(
-            equipped_invisibility(
-                &snapshot(&content, "oteryn:item.tibia.i2854", slot),
-                &content
-            ),
-            Some(slot == 9),
+            equipped_invisibility(&equipment, &content),
+            Some(if slot == 9 {
+                vec![equipment.items[0].item_instance_id]
+            } else {
+                vec![]
+            }),
             "slot {slot}"
         );
     }
@@ -1771,13 +1796,13 @@ fn equipment_effects_owner_invisibility_reads_worn_item_in_own_slot_only() -> Te
     )?)?;
     assert_eq!(
         equipped_invisibility(&snapshot(&content, "oteryn:item.tibia.i2854", 9), &content),
-        Some(false)
+        Some(vec![])
     );
 
     let content = native(&input()?)?;
     assert_eq!(
         equipped_invisibility(&snapshot(&content, "oteryn:item.tibia.i2854", 9), &content),
-        Some(false)
+        Some(vec![])
     );
     Ok(())
 }

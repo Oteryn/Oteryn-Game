@@ -98,6 +98,29 @@ class SourceRelocationTests(unittest.TestCase):
             target.write_bytes(snapshot("oteryn:item.tibia.i8748", [2]))
             self.assertIsNone(ledger.read_pinned(Path(directory), path, previous))
 
+    def test_wiki_rekeys_replay_every_predecessor_stage(self):
+        def snapshot(keys):
+            records = {key: {"item_id": int(key.rsplit("i", 1)[-1]), "observations": [1]} for key in keys}
+            compact = json.dumps(records, sort_keys=True, separators=(",", ":"))
+            document = {"records": records, "snapshot_sha256": ledger.digest(compact.encode())}
+            return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
+
+        path = "imports/tibiawiki/facts/items-stats.json"
+        canonical = "oteryn:item.tibia.i"
+        current = snapshot([canonical + "8748", canonical + "44525"])
+        before_train2 = ledger.digest(snapshot([canonical + "8748", "44525"]))
+        before_8748 = ledger.digest(snapshot(["8748", "44525"]))
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / path
+            target.parent.mkdir(parents=True)
+            target.write_bytes(current)
+            for pin in (before_train2, before_8748):
+                self.assertEqual(ledger.read_pinned(Path(directory), path, pin), current)
+            # An order the ledger never produced (44525 before 8748) does not replay.
+            self.assertIsNone(
+                ledger.read_pinned(Path(directory), path, ledger.digest(snapshot(["8748", canonical + "44525"])))
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

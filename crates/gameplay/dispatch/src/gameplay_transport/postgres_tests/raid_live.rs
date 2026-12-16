@@ -3,6 +3,12 @@
 //! delays, creatures and end policy are the unmodified source selection.
 #[path = "raid_live/cake.rs"]
 mod cake;
+#[path = "raid_live/operator_trigger.rs"]
+mod operator_trigger;
+#[path = "raid_live/defence.rs"]
+mod defence;
+#[path = "raid_live/salgadora.rs"]
+mod salgadora;
 
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -44,6 +50,16 @@ fn raids_global_postgres_badger_map_runtime_e2e() -> TestResult {
 }
 
 #[test]
+fn salgadora_spawns_a_juggernaut_during_the_second_native_defence_wave() -> TestResult {
+    run_case("salgadora_scheduled_defence", salgadora::KEY, 5, false)
+}
+
+#[test]
+fn pocaro_accepts_a_nonlethal_hit_only_against_the_scheduled_juggernaut() -> TestResult {
+    run_case("salgadora_native_hit", salgadora::KEY, 5, false)
+}
+
+#[test]
 fn worldchg_postgres_stampede_map_runtime_e2e() -> TestResult {
     run_case("worldchg_stampede_map", "raid:porthope.stampede", 16, false)
 }
@@ -78,8 +94,9 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
         eprintln!("RAIDS_GLOBAL POSTGRES_CASE_COMPLETED {name} route_less=true");
         return Ok(());
     };
+    let stack = if key == salgadora::KEY { 256 } else { 64 } << 20;
     let result = std::thread::Builder::new()
-        .stack_size(64 << 20)
+        .stack_size(stack)
         .spawn(move || {
             let run = || -> TestResult {
                 crate::bestiary_postgres_harness::runtime()?.block_on(async {
@@ -94,6 +111,8 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
                         expected,
                         boss,
                         name == "nbhold_raid_publication",
+                        name == operator_trigger::CASE,
+                        name == "salgadora_native_hit",
                     )
                     .await;
                     harness.root.close_test_pools().await;
@@ -120,19 +139,7 @@ async fn seed(
     digest: [u8; 32],
     contention: bool,
 ) -> TestResult<i64> {
-    let content = owner.runtime.lock().await.content_pin().clone();
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
-        .bind(owner.world_id.as_bytes().as_slice())
-        .bind(digest.as_slice())
-        .bind(content.server_artifact_digest().as_slice())
-        .bind(content.client_artifact_digest().as_slice())
-        .bind(content.frame_binding_digest().as_slice())
-        .execute(&harness.pool)
-        .await?;
-    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
-        .bind(owner.world_id.as_bytes().as_slice())
-        .execute(&harness.pool)
-        .await?;
+    seed_reset(harness, owner, digest).await?;
     if key.as_str() == "raid:roshamuul.gaz_haragoth_opening" {
         use crate::durability::raid_schedule::{RaidScheduleCandidate, RaidSchedulerCheck};
         let catalogue = RaidCatalogue::embedded().map_err(debug)?;
@@ -220,14 +227,37 @@ async fn seed(
     Ok(0)
 }
 
+async fn seed_reset(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    digest: [u8; 32],
+) -> TestResult {
+    let content = owner.runtime.lock().await.content_pin().clone();
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
+        .bind(owner.world_id.as_bytes().as_slice())
+        .bind(digest.as_slice())
+        .bind(content.server_artifact_digest().as_slice())
+        .bind(content.client_artifact_digest().as_slice())
+        .bind(content.frame_binding_digest().as_slice())
+        .execute(&harness.pool)
+        .await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+        .bind(owner.world_id.as_bytes().as_slice())
+        .execute(&harness.pool)
+        .await?;
+    Ok(())
+}
+
 async fn scenario(
     harness: &Harness,
     key: &str,
     expected: usize,
     boss: bool,
     contention: bool,
+    operator_trigger: bool,
+    defence: bool,
 ) -> TestResult {
-    prepare_current_session(harness).await?;
+    let fresh = prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -245,6 +275,7 @@ async fn scenario(
     let digest = active.identity().server_artifact_digest();
     let firing = id(91);
     let key = ProductionKey::new(key).map_err(debug)?;
+    let salgadora = key.as_str() == salgadora::KEY;
     let phased_boss = key.as_str() == "raid:venore.dracola";
     let gaz_opening = key.as_str() == "raid:roshamuul.gaz_haragoth_opening";
     let token_raid = key.as_str() == "raid:svargrond.zushuka";
@@ -267,6 +298,8 @@ async fn scenario(
         selected.areas.len(),
         if flower {
             4
+        } else if salgadora {
+            3
         } else if phased_boss {
             2
         } else {
@@ -283,6 +316,9 @@ async fn scenario(
     }
     assert_eq!(area.from.floor, area.to.floor);
     if flower { assert_eq!(selected.definition.announcements.len(), 4); }
+    else if salgadora {
+        assert_eq!(selected.definition.announcements.len(), 1);
+    }
     else if key.as_str() == "raid:porthope.stampede" {
         assert_eq!(selected.definition.announcements.len(), 1);
         assert_eq!(selected.definition.announcements[0].delay_ms, 1_000);
@@ -292,10 +328,28 @@ async fn scenario(
         assert!(selected.definition.announcements.is_empty());
     }
     let margin = i32::from(token_raid || gaz_opening);
-    let from = (u16::try_from(area.from.x - margin)?, u16::try_from(area.from.y - margin)?);
+    let from = if salgadora {
+        (34094, 32521)
+    } else {
+        (u16::try_from(area.from.x - margin)?, u16::try_from(area.from.y - margin)?)
+    };
     let to = (u16::try_from(area.to.x + margin)?, u16::try_from(area.to.y + margin)?);
     let native_floor = i8::try_from(area.from.floor.checked_neg().ok_or("native floor")?)?;
-    let world = crate::map::spell_tiles::tests::movement_arena::rectangle(from, to, native_floor);
+    let world = if salgadora {
+        use oteryn_gameplay_quests::quest::world_callbacks::Position;
+        let mut sites = vec![Position { x: to.0, y: to.1, floor: native_floor }];
+        if defence {
+            let crate::map::overlay::TilePos { x, y, floor } = defence::MAYOR_APPROACH;
+            sites.push(Position { x, y, floor });
+        }
+        super::qc_pinned_world::crop(
+            native,
+            Position { x: from.0, y: from.1, floor: native_floor },
+            &sites,
+        )?
+    } else {
+        crate::map::spell_tiles::tests::movement_arena::rectangle(from, to, native_floor)
+    };
     deps.room = activated.qualified_room().clone();
     let cells = world
         .movement_cells(deps.room.movement_cells())
@@ -345,7 +399,7 @@ async fn scenario(
         1,
         1,
         "runtime-scope-assignment:1",
-        expected + 1 + usize::from(token_raid),
+        expected + 1 + usize::from(token_raid) + 2 * usize::from(defence),
         pin,
     )
     .map_err(debug)?;
@@ -361,6 +415,18 @@ async fn scenario(
         .map_err(debug)?;
     deps.runtime = tokio::sync::Mutex::new(runtime);
     deps.combat_room = Some(room);
+    let premium = defence.then(|| {
+        use crate::gameplay_transport::spell_premium_coordinator::{
+            SpellPremiumCoordinator, purchase_fixture,
+        };
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        SpellPremiumCoordinator::new(
+            consumer,
+            Some(clock),
+            Some(activation),
+            Some(harness.root.clone()),
+        )
+    });
     let mut owner = deps.owner(harness, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
@@ -368,6 +434,35 @@ async fn scenario(
         super::questpc7_tokens_fixtures::prepare_earned_journey(&owner, harness).await?;
     }
     owner.reset_epoch = 1;
+    if operator_trigger {
+        return operator_trigger::commit_and_observe(
+            harness, &owner, &key, &catalogue, &selected, firing, bundle_digest,
+        ).await;
+    }
+    if salgadora {
+        let mut admitted = deps.admitted;
+        let mayor = if defence {
+            owner.premium_coordinator = premium.as_ref();
+            owner.admit_premium(id(40), admitted.game_session_id);
+            assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
+            owner.quest_catalogue = Some(std::sync::Arc::new(
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?
+                    .catalogue()
+                    .clone(),
+            ));
+            admitted.runtime_actor = Some(deps.actor);
+            admitted.first_entry = super::FirstEntryOutcome::Positioned;
+            defence::initialize_combat(&mut owner, &mut admitted, harness, &deps, fresh.operation())
+                .await?;
+            Some(defence::enlist(&mut owner, &admitted, harness).await?)
+        } else {
+            None
+        };
+        return salgadora::exercise(
+            harness, &mut owner, &catalogue, bundle_digest, mayor.map(|mayor| (&mut admitted, mayor)),
+        ).await;
+    }
     let fired_at = seed(
         harness, &owner, &key, &selected, firing, bundle_digest, contention,
     )

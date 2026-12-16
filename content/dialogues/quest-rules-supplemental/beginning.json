@@ -975,7 +975,7 @@
         }
       ],
       "reply": [
-        "Check your health in the status bar. Shall I explain how to recover it?"
+        "Check your health in the status bar. Shall I show you what happens when you take a hit?"
       ],
       "keyword_mode": "exact",
       "topics": [
@@ -1021,13 +1021,18 @@
         }
       ],
       "reply": [
-        "Keep an eye on your health after combat. I can show you how to recover it."
+        "Look at your status bar again. You've lost some health. Shall I show you how to recover it?"
       ],
       "keyword_mode": "exact",
       "topics": [
         6
       ],
       "effects": [
+        {
+          "kind": "damage_player",
+          "amount": 20,
+          "tutorial_hint": 19
+        },
         {
           "kind": "set",
           "track": "oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_npc_greet_storage",

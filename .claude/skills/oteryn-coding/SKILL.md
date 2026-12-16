@@ -31,7 +31,7 @@ bounties), a migration, or a symbol with several consumers. Owner decision 2026-
 - Write a half-page plan before code and have it reviewed: the invariant, the
   consumer map (`oteryn-waves` `references/delegation.md`, item 0), the states
   and error paths, and the tests. Code starts after the plan is accepted.
-- Codex code writing runs on `gpt-6.3-astra` at effort low (owner decision
+- Codex code writing runs on `gpt-6.2-sol` at effort medium (owner decision
   2026-12-15, `oteryn-waves` `references/delegation.md`); Claude subagents use
   the model and effort of their `.claude/agents/*.md` definition.
 - A change that touches another subsystem's crate needs that owner's review
@@ -153,7 +153,7 @@ or `main` (retro 2026-11-25).
    the packet), never from a stale branch.
 5. Review your own diff against `docs/agents/review/CODEX-CHECKLIST.md`
    (`oteryn-review` §0): a Claude author at effort high, a Codex worker at
-   its packet effort (`gpt-6.3-astra` low).
+   its packet effort (`gpt-6.2-sol` medium).
 
 ## Sources
 

@@ -24,6 +24,14 @@ pub(crate) struct StepReceipt {
     pub(in crate::play) moved: bool,
 }
 
+#[cfg(all(bevy_shell, feature = "e2e-automation"))]
+impl StepReceipt {
+    /// The reply count and whether the latest reply was an accepted command that moved.
+    pub(crate) const fn accepted_move(&self) -> (u64, bool) {
+        (self.reply_count, self.accepted && self.moved)
+    }
+}
+
 pub(in crate::play) const fn step_direction(direction: StepDir) -> StepDirection {
     match direction {
         StepDir::North => StepDirection::North,

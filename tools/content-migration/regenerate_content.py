@@ -245,7 +245,9 @@ CHECKS = (
     ["python3", "tools/world-bundle-compiler/convert_spawns.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/inquisition_wards.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/targuna_arrival.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/too_hot_finale.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/cartography_101.py", "--check"],
@@ -907,6 +909,15 @@ def repin_rust_inventory() -> None:
     )
     if count != 1:
         raise SystemExit(f"{npc_test.name}: source_tree_digest pin not found")
+    declarations = json.loads((WORLD / "definitions/declarations.json").read_bytes())
+    services = sum(row["kind"] == "Service" for row in declarations["records"])
+    npc_text, count = re.subn(
+        r"assert_eq!\(catalogue\.service_count\(\), [\d_]+\);",
+        f"assert_eq!(catalogue.service_count(), {services:_});",
+        npc_text,
+    )
+    if count != 1:
+        raise SystemExit(f"{npc_test.name}: service count pin not found")
     npc_test.write_text(npc_text, encoding="utf-8", newline="\n")
     # The inert raw intake must retain every normal non-raw batch, including
     # separately qualified source successors. Its historical cohort assertions
@@ -1278,8 +1289,10 @@ def main() -> int:
             "--apply",
         ]
     )
+    run(["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py"])
     run(["python3", "tools/content-schema/quest-authoring/inquisition_wards.py"])
     run(["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py"])
+    run(["python3", "tools/content-schema/quest-authoring/targuna_arrival.py"])
     run(["python3", "tools/content-schema/quest-authoring/q115_tibia_tales.py"])
     run(
         [
@@ -1399,6 +1412,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
     run(["python3", "tools/content-schema/quest-authoring/quest_state_lowering.py"])
+    run(["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py"])
     run(
         [
             "python3",

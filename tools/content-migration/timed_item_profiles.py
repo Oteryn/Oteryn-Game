@@ -51,8 +51,18 @@ PLASMA = {
 }
 PRISMATIC = 16114
 ARBOREAL = 39186
+# The Rookie Guard: Hyacinth grants the carried Star Ring (Crystal 201189f8 hyacinth.lua:133).
+# Pinned Canary 04b83b51 items.xml:30620-30646 (the donor read below; the TIMED packet
+# already carries both rows): 12669 stopduration, transformequipto 12670; 12670
+# duration 600, transformdeequipto 12669, decayTo 0, and no regeneration attribute.
+STAR_RING = 12669
 PLASMA_EXPIRY_UPDATES = {base: worn for base, worn in PLASMA.items() if base not in PLASMA_PAIRS}
-EQUIP_EXPIRY_PAIRS = {PRISMATIC: 16264, **PLASMA_EXPIRY_UPDATES, ARBOREAL: 39187}
+EQUIP_EXPIRY_PAIRS = {
+    PRISMATIC: 16264,
+    **PLASMA_EXPIRY_UPDATES,
+    ARBOREAL: 39187,
+    STAR_RING: 12670,
+}
 
 
 def known(value):

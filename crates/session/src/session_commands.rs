@@ -293,6 +293,7 @@ impl<S: SessionStream> Session<S> {
             disposition == AttackIntentDisposition::Rejected,
         )?;
         Ok(AttackOutcome {
+            retryable: result.is_busy(),
             command_id: result.command_id,
             status: result.status,
             disposition,

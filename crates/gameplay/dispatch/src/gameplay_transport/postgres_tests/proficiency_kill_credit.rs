@@ -24,6 +24,9 @@ enum Scenario {
     CheckpointReplay,
     FenceReadFailure,
     GonePrincipal,
+    GoneBossPrincipal,
+    ParkedBossPrincipal { late: bool },
+    LiveBossPrincipal { exhaust_loot: bool },
 }
 
 #[test]
@@ -39,6 +42,43 @@ fn proficiency_kill_credit_fence_read_failure_is_retryable() -> TestResult {
 #[test]
 fn proficiency_kill_credit_surviving_contributor_when_xp_principal_is_gone() -> TestResult {
     run(Scenario::GonePrincipal, "proficiency_gone_principal")
+}
+
+#[test]
+fn creatures_open_world_boss_respawns_after_top_damager_logs_out() -> TestResult {
+    run(Scenario::GoneBossPrincipal, "creatures_gone_boss_principal")
+}
+
+#[test]
+fn boss_clock_survives_terminal_release_of_parked_kill() -> TestResult {
+    run(
+        Scenario::ParkedBossPrincipal { late: false },
+        "boss_release_park",
+    )
+}
+
+#[test]
+fn boss_clock_survives_forgetting_a_late_release_park() -> TestResult {
+    run(
+        Scenario::ParkedBossPrincipal { late: true },
+        "boss_release_late_park",
+    )
+}
+
+#[test]
+fn live_boss_clock_waits_for_its_corpse_transaction() -> TestResult {
+    run(
+        Scenario::LiveBossPrincipal { exhaust_loot: false },
+        "boss_waits_for_corpse",
+    )
+}
+
+#[test]
+fn live_boss_clock_survives_exhausted_corpse_loot() -> TestResult {
+    run(
+        Scenario::LiveBossPrincipal { exhaust_loot: true },
+        "live_boss_exhausted_loot",
+    )
 }
 
 fn run(case: Scenario, name: &'static str) -> TestResult {
@@ -131,17 +171,54 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
     native
         .install_companion_policies(&mut runtime)
         .map_err(debug)?;
-    runtime
-        .realize_native_qualification_spawn(
-            pin.clone(),
-            "oteryn:creature.rat",
-            MovementLocalPosition {
-                x: 1,
-                y: 11,
-                floor: -7,
-            },
-        )
-        .map_err(debug)?;
+    let boss = matches!(
+        case,
+        Scenario::GoneBossPrincipal
+            | Scenario::ParkedBossPrincipal { .. }
+            | Scenario::LiveBossPrincipal { .. }
+    );
+    if boss {
+        use crate::durability::boss_encounter::{BossClockClaim, BossClockKey};
+        let policy = crate::content::BossPolicy::Respawn { min_s: 60, max_s: 60 };
+        let key = "creatures:gone-boss";
+        runtime
+            .configure_boss_spawns(vec![crate::foundation::BossSpawn {
+                key: key.into(),
+                creature: "oteryn:creature.rat".into(),
+                position: MovementLocalPosition { x: 1, y: 11, floor: -7 },
+                policy,
+                actor: None,
+                cycle: 0,
+                pending_claim: false,
+            }])
+            .map_err(debug)?;
+        sqlx::query("INSERT INTO game_boss_spawn_clocks VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,0,1,0,0,NULL)")
+            .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(key)
+            .execute(&h.pool).await?;
+        let BossClockClaim::Claimed(clock) = h.root.activate_boss_clock(
+            &recovery,
+            &h.node,
+            BossClockKey { world, channel, spawn: key.into() },
+            "oteryn:creature.rat".into(),
+            first.current_scope_generation(),
+            policy,
+        ).await? else {
+            return Err("initial boss clock claim".into());
+        };
+        assert!(runtime.realize_boss_spawn(key, clock.cycle).map_err(debug)?.is_some());
+    } else {
+        runtime
+            .realize_native_qualification_spawn(
+                pin.clone(),
+                "oteryn:creature.rat",
+                MovementLocalPosition {
+                    x: 1,
+                    y: 11,
+                    floor: -7,
+                },
+            )
+            .map_err(debug)?;
+    }
     let mut players = Vec::new();
     for (index, current) in [&first, &second, &third].into_iter().enumerate() {
         let session = current.current_game_session_id();
@@ -315,7 +392,7 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
             .await
             .ok_or("install changed weapon")?;
     }
-    if matches!(case, Scenario::GonePrincipal) {
+    if matches!(case, Scenario::GonePrincipal | Scenario::GoneBossPrincipal) {
         let queue = owner.states.attack.lock().await.kills().clone();
         {
             let mut runtime = owner.runtime.lock().await;
@@ -366,6 +443,167 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
                 .await,
             crate::gameplay_transport::actor_spell::TrainingSave::Saved
         );
+        if boss {
+            let clock: (String, i16, bool) = sqlx::query_as(
+                "SELECT cycle::text,state,due_at IS NOT NULL FROM game_boss_spawn_clocks",
+            ).fetch_one(&h.pool).await?;
+            eprintln!("CREATURES_GONE_BOSS_POSTGRES_CASE_EXECUTED");
+            assert_eq!(clock, ("1".into(), 1, true));
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_mint_receipts")
+                    .fetch_one(&h.pool).await?,
+                0,
+            );
+            sqlx::query("UPDATE game_boss_spawn_clocks SET due_at=0")
+                .execute(&h.pool).await?;
+            assert!(owner.boss_spawn_pass(&mut Default::default()).await.map_err(debug)?);
+            let runtime = owner.runtime.lock().await;
+            let replacement = &runtime.boss_spawns()[0];
+            assert_eq!(replacement.cycle, 1);
+            let actor = replacement.actor.ok_or("replacement boss")?;
+            assert_ne!(actor, creature.actor);
+            runtime.companion_snapshot(actor).map_err(debug)?;
+        }
+        return Ok(());
+    }
+    if matches!(
+        case,
+        Scenario::LiveBossPrincipal { .. } | Scenario::ParkedBossPrincipal { .. }
+    ) {
+        use crate::gameplay_transport::kill_reward::{ReleaseEnd, ReleasePhase, Seal};
+        let queue = owner.states.attack.lock().await.kills().clone();
+        let first_lease = first.current_character_lease();
+        let parked = match case {
+            Scenario::ParkedBossPrincipal { late } => {
+                let principal = (players[0].1, first_lease.generation());
+                let Seal::Sealed(hold) = queue.seal(principal) else {
+                    return Err("seal the highest damager's release".into());
+                };
+                assert!(queue.commit_point(hold));
+                if late {
+                    owner
+                        .settle_kill_release(Some(hold), ReleaseEnd::Committed)
+                        .await;
+                }
+                Some((principal, hold, late))
+            }
+            _ => None,
+        };
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let amount = runtime
+                .companion_snapshot(creature.actor)
+                .map_err(debug)?
+                .health;
+            damage(
+                &mut runtime,
+                creature.actor,
+                players[0],
+                amount - 1,
+                399_999,
+            )?;
+            damage(&mut runtime, creature.actor, players[1], 1, 400_000)?;
+            record(
+                &mut runtime,
+                &queue,
+                native.reward_table(),
+                creature.actor,
+                crate::combat::CapturedRewardPrincipal {
+                    character: second.current_character_lease().character_id(),
+                    lease_generation: second.current_character_lease().generation(),
+                    session: players[1].1,
+                    actor: players[1].0,
+                },
+            );
+        }
+        if let Some((principal, hold, late)) = parked {
+            assert_eq!(
+                queue.parked(principal),
+                Some((ReleasePhase::Committing, vec![ReleasePhase::Committing]))
+            );
+            if !late {
+                owner
+                    .settle_kill_release(Some(hold), ReleaseEnd::Committed)
+                    .await;
+            }
+            owner.forget_kill_release(Some(hold)).await;
+            owner
+                .boss_spawn_pass(&mut Default::default())
+                .await
+                .map_err(debug)?;
+            eprintln!("PARKED_BOSS_CLOCK_PG_EXECUTED late={late}");
+            assert_eq!(boss_clock(h).await?, ("1".into(), 1));
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_mint_receipts")
+                    .fetch_one(&h.pool)
+                    .await?,
+                0,
+            );
+        } else {
+            sqlx::raw_sql(
+                "CREATE FUNCTION fail_boss_corpse() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'boss corpse transaction fault'; END $$;
+                CREATE TRIGGER fail_boss_corpse BEFORE INSERT ON game_item_mint_receipts
+                FOR EACH ROW EXECUTE FUNCTION fail_boss_corpse();",
+            )
+            .execute(&h.pool)
+            .await?;
+            let exhaust_loot = matches!(case, Scenario::LiveBossPrincipal { exhaust_loot: true });
+            let attempts = if exhaust_loot { 3 } else { 1 };
+            for _ in 0..attempts {
+                owner.root.maintain_ready_once().await.map_err(debug)?;
+                assert_eq!(
+                    owner.drain_kill_rewards(players[1].1).await,
+                    DrainOutcome::Deferred
+                );
+            }
+            if exhaust_loot {
+                let work: i16 = sqlx::query_scalar(
+                    "SELECT work_units_used FROM game_item_mint_reservations
+                     WHERE loot_purpose_key='CORPSE_MATERIALIZATION'",
+                )
+                .fetch_one(&h.pool)
+                .await?;
+                assert_eq!(work, 3);
+                eprintln!("LIVE_BOSS_LOOT_EXHAUSTION_PG_EXECUTED");
+            } else {
+                eprintln!("LIVE_BOSS_FAULT_PG_EXECUTED");
+            }
+            assert_eq!(boss_clock(h).await?, ("0".into(), 2));
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_xp_receipts")
+                    .fetch_one(&h.pool)
+                    .await?,
+                1,
+                "the live winner's XP is durable before the clock may advance"
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_mint_receipts")
+                    .fetch_one(&h.pool)
+                    .await?,
+                0,
+            );
+            sqlx::query("DROP TRIGGER fail_boss_corpse ON game_item_mint_receipts")
+                .execute(&h.pool)
+                .await?;
+            owner.root.maintain_ready_once().await.map_err(debug)?;
+            assert_eq!(
+                owner.drain_kill_rewards(players[1].1).await,
+                DrainOutcome::Drained
+            );
+            assert_eq!(boss_clock(h).await?, ("1".into(), 1));
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_mint_receipts WHERE loot_purpose_key='CORPSE_MATERIALIZATION'")
+                    .fetch_one(&h.pool).await?,
+                i64::from(!exhaust_loot),
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_xp_receipts")
+                    .fetch_one(&h.pool)
+                    .await?,
+                1,
+            );
+        }
         return Ok(());
     }
     // The oldest contributor is one ms outside the window; the other is exactly on it.
@@ -722,6 +960,14 @@ async fn initialize_build(
         return Err("official classed Character facts".into());
     };
     Ok((facts, after))
+}
+
+async fn boss_clock(h: &Harness) -> TestResult<(String, i16)> {
+    Ok(
+        sqlx::query_as("SELECT cycle::text,state FROM game_boss_spawn_clocks")
+            .fetch_one(&h.pool)
+            .await?,
+    )
 }
 
 fn damage(

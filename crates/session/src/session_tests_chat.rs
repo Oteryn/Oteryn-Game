@@ -161,6 +161,7 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
     // NPC purchase attribution (629, requires 3 and 4) links committed commands to inventory replacements.
     // Loyalty V2 adds 667 (account ranking, requires 9).
     // cgbatch3 adds 673 (authoritative revision on timed-item refusals).
+    // Party loot (798) uses an independent delta on the same server-message domain.
     // Multi-character offline training adds 722 (world statue open).
     // G05 adds 675 (Forge world open, command 6391, requires 152).
     // The death screen adds 692 (DeathOutcome: committed item and skill losses on command 6331).
@@ -209,6 +210,7 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             757,
             // Perfect-shot damage markers add 758.
             758,
+            798,
         ]
     );
 }

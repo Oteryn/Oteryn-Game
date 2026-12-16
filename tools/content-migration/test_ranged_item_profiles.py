@@ -24,8 +24,12 @@ class RangedItemProfilesTest(unittest.TestCase):
     def test_pinned_categories_and_samples(self):
         profiles, held, counts = ranged.source_profiles(ranged.ROOT)
         self.assertEqual(counts, json.loads((ranged.ROOT / ranged.REPORT).read_bytes())['counts'])
-        self.assertEqual(len(profiles), 163)
-        self.assertEqual([(row['item_id'], row['profile']['range_cells']) for row in held], [(49522, 8)])
+        # Recount: 177 source profiles. The Arbaziloth crystal source lowers the
+        # Crystal Crossbow (49522) to a held-free range-6 bolt launcher, so
+        # nothing stays held (ranged_item_profiles.py:205-207).
+        self.assertEqual(len(profiles), 177)
+        self.assertEqual(held, [])
+        self.assertEqual((profiles[49522]['kind'], profiles[49522]['ammunition'], profiles[49522]['range_cells']), ('DISTANCE', 'BOLT', 6))
         for item_id, kind, attack, distance in [(3350, 'DISTANCE', 0, 6), (3349, 'DISTANCE', 0, 5), (3277, 'THROWING', 25, 3)]:
             with self.subTest(item=item_id):
                 self.assertEqual((profiles[item_id]['kind'], profiles[item_id]['attack'], profiles[item_id]['range_cells']), (kind, attack, distance))
@@ -85,7 +89,9 @@ class RangedItemProfilesTest(unittest.TestCase):
     def test_separate_profiles_preserve_sealed_owners_and_resolve_existing_values(self):
         rows = {row['definition']['identity']['key']: row for row in ranged.item_rows(ranged.ROOT)}
         records = json.loads((ranged.ROOT / ranged.RANGED_PROFILES).read_bytes())['records']
-        self.assertEqual(len(records), 162)
+        # Recount: 176 committed records, the 177 source profiles less the
+        # undefined item 15792 (asserted in the regeneration test above).
+        self.assertEqual(len(records), 176)
         for row in rows.values():
             self.assertNotIn('ranged', row.get('authoring', {}))
         seen = set()
@@ -122,7 +128,9 @@ class RangedItemProfilesTest(unittest.TestCase):
         retained = {f'oteryn:item.tibia.i{item}' for item in (49529, 49885, 49886, 49887)}
         for record in clean['records']:
             key = record['production_binding']['target']['key']
-            if key in owned - retained:
+            # apply_authoring never re-applies the Arbaziloth crystal launchers
+            # (ranged_item_profiles.py:285), so the fixture keeps their profile.
+            if key in owned - retained - ranged.ARBAZILOTH_CRYSTAL_LAUNCHERS:
                 del record['authoring']['ranged']
         generated = {ranged.PROFILES: json.dumps(clean).encode(), ranged.MANIFEST: (ranged.ROOT / ranged.MANIFEST).read_bytes()}
         ranged.apply_native(ranged.ROOT, generated, retained_keys=retained)

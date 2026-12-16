@@ -56,7 +56,7 @@ pub(super) struct Participant {
     pub(super) session: GameSessionId,
     pub(super) character: [u8; 16],
     pub(super) lease_generation: u64,
-    pub(super) admission_revision: u64,
+    pub(super) admission_revision: Option<u64>,
 }
 #[derive(Debug)]
 pub(super) struct EncounterRun {
@@ -82,6 +82,7 @@ impl GrizzlyCaptureCache {
         definition_hash: [u8; 32],
         selected: &[(ExactActorRef, GameSessionId)],
         native_claim: Option<Arc<KosheiVisitClaim>>,
+        first_in_shared_room: Option<(ExactActorRef, GameSessionId)>,
     ) -> Result<PreparedEncounter, ()> {
         if native_claim.as_ref().is_some_and(|claim| {
             selected != [(claim.actor, claim.session)].as_slice() || !claim.holds(runtime)
@@ -126,27 +127,33 @@ impl GrizzlyCaptureCache {
             let lease = runtime
                 .bound_attacker_lease(actor, session)
                 .map_err(|_| ())?;
-            let snapshot = self
-                .sessions
-                .iter()
-                .find(|snapshot| {
-                    snapshot.actor == actor
-                        && snapshot.session == session
-                        && snapshot.character == *lease.character_id().as_bytes()
-                        && snapshot.lease_generation == lease.generation()
-                        && snapshot.observed_revision > 0
-                        && snapshot.native_counters.iter().any(|counter| {
-                            counter.encounter_source.as_deref() == Some(source)
-                                && counter.definition_hash == Some(definition_hash)
+            let admission_revision =
+                if first_in_shared_room.is_some_and(|first| first != (actor, session)) {
+                    None
+                } else {
+                    let snapshot = self
+                        .sessions
+                        .iter()
+                        .find(|snapshot| {
+                            snapshot.actor == actor
+                                && snapshot.session == session
+                                && snapshot.character == *lease.character_id().as_bytes()
+                                && snapshot.lease_generation == lease.generation()
+                                && snapshot.observed_revision > 0
+                                && snapshot.native_counters.iter().any(|counter| {
+                                    counter.encounter_source.as_deref() == Some(source)
+                                        && counter.definition_hash == Some(definition_hash)
+                                })
                         })
-                })
-                .ok_or(())?;
+                        .ok_or(())?;
+                    Some(snapshot.observed_revision)
+                };
             participants.push(Participant {
                 actor,
                 session,
-                character: snapshot.character,
-                lease_generation: snapshot.lease_generation,
-                admission_revision: snapshot.observed_revision,
+                character: *lease.character_id().as_bytes(),
+                lease_generation: lease.generation(),
+                admission_revision,
             });
         }
         Ok(PreparedEncounter {
@@ -169,6 +176,51 @@ impl GrizzlyCaptureCache {
             roster,
             native_claim: prepared.native_claim,
         });
+    }
+
+    /// Another enrolled player can cross the shared passage after its boss has spawned.
+    pub(in crate::gameplay_transport) fn note_shared_room_arrival(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        source: &str,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) {
+        let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
+            return;
+        };
+        let Some(snapshot) = self.sessions.iter().find(|snapshot| {
+            snapshot.actor == actor
+                && snapshot.session == session
+                && snapshot.character == *lease.character_id().as_bytes()
+                && snapshot.lease_generation == lease.generation()
+                && snapshot.observed_revision > 0
+        }) else {
+            return;
+        };
+        let Some(run) = self.encounters.iter_mut().find(|run| {
+            run.source == source
+                && run
+                    .roster
+                    .defenders()
+                    .iter()
+                    .any(|defender| runtime.contains_live_creature(*defender))
+                && snapshot.native_counters.iter().any(|counter| {
+                    counter.encounter_source.as_deref() == Some(source)
+                        && counter.definition_hash == Some(run.definition_hash)
+                })
+        }) else {
+            return;
+        };
+        if let Some(participant) = run.participants.iter_mut().find(|participant| {
+            participant.actor == actor
+                && participant.session == session
+                && participant.character == snapshot.character
+                && participant.lease_generation == snapshot.lease_generation
+                && participant.admission_revision.is_none()
+        }) {
+            participant.admission_revision = Some(snapshot.observed_revision);
+        }
     }
 }
 
@@ -199,7 +251,7 @@ impl GrizzlyCaptureCache {
                     return true;
                 };
                 run.definition_hash == hash
-                    && participant.admission_revision > 0
+                    && participant.admission_revision.is_some()
                     && participant.lease_generation == lease_generation
                     && run.roster.complete_for(actor)
             })
@@ -231,7 +283,8 @@ pub(super) fn capture(
                 .as_ref()
                 .is_some_and(|claim| !claim.holds(runtime))
             || !run.participants.iter().any(|participant| {
-                participant.actor == principal.actor
+                participant.admission_revision.is_some()
+                    && participant.actor == principal.actor
                     && participant.session == principal.session
                     && participant.character == *principal.character.as_bytes()
                     && participant.lease_generation == principal.lease_generation
@@ -240,12 +293,15 @@ pub(super) fn capture(
             continue;
         }
         for participant in &run.participants {
+            let Some(admission_revision) = participant.admission_revision else {
+                continue;
+            };
             let Some(snapshot) = snapshots.iter().find(|snapshot| {
                 snapshot.actor == participant.actor
                     && snapshot.session == participant.session
                     && snapshot.character == participant.character
                     && snapshot.lease_generation == participant.lease_generation
-                    && snapshot.observed_revision >= participant.admission_revision
+                    && snapshot.observed_revision >= admission_revision
             }) else {
                 continue;
             };
@@ -265,7 +321,7 @@ pub(super) fn capture(
                     death: NativeQuestDeath {
                         transition: counter.transition.clone(),
                         creature: entry.creature.clone(),
-                        observed_revision: participant.admission_revision,
+                        observed_revision: admission_revision,
                         definition_hash: Some(run.definition_hash),
                         source: NativeDeathSource::Encounter(EncounterDeathContext {
                             source: run.source.clone(),
@@ -320,7 +376,7 @@ mod tests {
                 session,
                 character: id(5),
                 lease_generation: 2,
-                admission_revision: 10,
+                admission_revision: Some(10),
             }],
             roster: EncounterDefenders::new(&[participant], &[target]).map_err(checked)?,
             native_claim: None,
@@ -345,7 +401,7 @@ mod tests {
                 session,
                 character: id(5),
                 lease_generation: 2,
-                admission_revision: 11,
+                admission_revision: Some(11),
             }],
             roster: EncounterDefenders::new(&[participant], &[target]).map_err(checked)?,
             native_claim: None,

@@ -215,3 +215,48 @@ fn a_committed_sell_all_reports_the_units_its_item_burns_sold() {
         );
     }
 }
+
+#[test]
+fn the_amulet_of_loss_offer_mints_no_charge_counter_while_charged_offers_keep_theirs()
+-> Result<(), Box<dyn std::error::Error>> {
+    const AMULET_OF_LOSS: &str = "oteryn:item.tibia.i3057";
+    let catalogue = crate::content::NpcDataCatalogue::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content"),
+        std::ffi::OsStr::new("world"),
+        crate::content::npc_catalogue_preproduction_limits(),
+    )?;
+    let model = catalogue.service_model_for_project()?;
+    let (mut amulets, mut charged) = (0_usize, 0_usize);
+    for (service, definition) in model.services() {
+        for offer in &definition.offers {
+            let fluid =
+                crate::content::npc_catalogue::subtype_trades::fluid_container(&offer.item.key);
+            let trade = super::super::npc_command::NpcTradeOffer {
+                currency: offer.currency.clone(),
+                sub_type: offer.sub_type,
+                npc_key: service.key.clone(),
+                catalogue_revision: 1,
+                offer_index: 0,
+                side: NpcTradeSide::Buy,
+                quantity: 1,
+                count: offer.count.unwrap_or(1).max(1),
+                unit_price: 1,
+                item_key: offer.item.key.clone(),
+                item_revision: offer.item.revision.clone(),
+            };
+            let charges = offer_full_charges(&trade, fluid);
+            if offer.item.key == AMULET_OF_LOSS {
+                // The catalogue counts the single use as a charge; the native
+                // Item has none, so the shop must not initialize or match one.
+                amulets += 1;
+                assert_eq!(charges, None, "{} offers {offer:?}", service.key);
+            } else if !fluid && offer.sub_type.is_some() {
+                charged += 1;
+                assert_eq!(charges, offer.sub_type, "{} offers {offer:?}", service.key);
+            }
+        }
+    }
+    assert!(amulets > 0, "the catalogue offers the Amulet of Loss");
+    assert!(charged > 0, "the catalogue offers charged Items");
+    Ok(())
+}

@@ -19,7 +19,7 @@
   "canonical_inputs": [
     {
       "path": "content/items/definitions/items-00000-00499.json",
-      "sha256": "b25abc6264eb52159f46e9f6ac8570a534c6ccbebc9df57909cbf0770663241f"
+      "sha256": "0c37b9e698f7b9617a38646d86b82b1538505e1577616651e9794c52a926f68d"
     },
     {
       "path": "content/items/definitions/items-00500-00999.json",
@@ -59,11 +59,11 @@
     },
     {
       "path": "content/items/definitions/items-29500-29999.json",
-      "sha256": "ff5fe08af4f99c86b8389bfd0085c623ca16f7fd23a2b51138cddf35fbcd0f0c"
+      "sha256": "0e88a2248285360783627085ce7cc1277768b7b22b7c32cd9bb345cda140a184"
     },
     {
       "path": "content/items/definitions/items-31000-31499.json",
-      "sha256": "bdfd5dca347ecab1e25c1a8fc6917d40bd06d06a8e5ba9cdb522aeb7e8f37e58"
+      "sha256": "c6538314016008b1722f63e3ffb130a011189909646a7c3d76355374a9c07b67"
     },
     {
       "path": "content/items/definitions/items-33500-33999.json",

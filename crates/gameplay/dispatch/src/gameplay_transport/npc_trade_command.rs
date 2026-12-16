@@ -311,16 +311,26 @@ pub(super) async fn trade(
             super::use_receipt_recovery::HouseCommandReceipt::NpcTrade(intent, mode),
         );
     }
-    match admission
-        .root
-        .read_npc_trade(
-            admission.character,
-            fence.character_id,
-            command_ref,
-            occurrence,
-        )
+    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    let receipt = retry
+        .retry_command_guard(async || {
+            match admission
+                .root
+                .read_npc_trade(
+                    admission.character,
+                    fence.character_id,
+                    command_ref,
+                    occurrence,
+                )
+                .await
+            {
+                Err(NpcTradeError::Unavailable(error)) => Err(error),
+                reply => Ok(reply),
+            }
+        })
         .await
-    {
+        .unwrap_or_else(|error| Err(NpcTradeError::Unavailable(error)));
+    match receipt {
         Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
             ingress.record_write(command_ref, WriteState::Committed);
             if include_equipped {
@@ -354,6 +364,38 @@ pub(super) async fn trade(
     {
         Ok(selection) => selection,
         Err(NpcTradeError::Unavailable(error)) => {
+            super::flag_checkout(error);
+            return Err(Box::new(NpcTradeStep::unavailable(mode)));
+        }
+        Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
+    };
+    let Some(native) = admission
+        .active_generation
+        .and_then(ActiveGeneration::native_gameplay)
+    else {
+        return Err(Box::new(NpcTradeStep::rejected()));
+    };
+    // Resolve the offer, reach and schedule after the last backpack read.
+    let backpack = retry
+        .retry_command_guard(async || {
+            match admission
+                .root
+                .read_character_backpack(admission.character, fence.character_id)
+                .await
+            {
+                Err(ItemTransferError::Unavailable(error)) => Err(error),
+                reply => Ok(reply),
+            }
+        })
+        .await
+        .unwrap_or_else(|error| Err(ItemTransferError::Unavailable(error)));
+    let backpack = match backpack {
+        Ok(Some(current)) => match generation_item_facts(native, &current.backpack.definition) {
+            Ok(facts) => facts,
+            Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
+        },
+        Ok(None) => return Err(Box::new(NpcTradeStep::rejected())),
+        Err(ItemTransferError::Unavailable(error)) => {
             super::flag_checkout(error);
             return Err(Box::new(NpcTradeStep::unavailable(mode)));
         }
@@ -460,12 +502,6 @@ pub(super) async fn trade(
     {
         return Err(Box::new(NpcTradeStep::rejected()));
     }
-    let Some(native) = admission
-        .active_generation
-        .and_then(ActiveGeneration::native_gameplay)
-    else {
-        return Err(Box::new(NpcTradeStep::rejected()));
-    };
     let currency = match &offer.currency {
         Some(currency) => {
             let definition = TypedDefinitionRef {
@@ -529,11 +565,7 @@ pub(super) async fn trade(
     if fluid_container && offer.sub_type.is_some_and(|subtype| subtype > 20) {
         return Err(Box::new(NpcTradeStep::rejected()));
     }
-    let full_charges = if !fluid_container {
-        offer.sub_type
-    } else {
-        None
-    };
+    let full_charges = offer_full_charges(&offer, fluid_container);
     if let Some(charges) = full_charges {
         use crate::content::ReferenceItemField::Known;
         let native_charges = native
@@ -552,22 +584,6 @@ pub(super) async fn trade(
             return Err(Box::new(NpcTradeStep::rejected()));
         }
     }
-    let backpack = match admission
-        .root
-        .read_character_backpack(admission.character, fence.character_id)
-        .await
-    {
-        Ok(Some(current)) => match generation_item_facts(native, &current.backpack.definition) {
-            Ok(facts) => facts,
-            Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
-        },
-        Ok(None) => return Err(Box::new(NpcTradeStep::rejected())),
-        Err(ItemTransferError::Unavailable(error)) => {
-            super::flag_checkout(error);
-            return Err(Box::new(NpcTradeStep::unavailable(mode)));
-        }
-        Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
-    };
     let id = |tag: &[u8]| derived(tag, session, command.command_id);
     let shopping_bag = if matches!(mode, Mode::Packed) {
         let key = npc_trade::SHOPPING_BAG_KEY;
@@ -865,6 +881,25 @@ fn step_of(
             Err(Box::new(NpcTradeStep::Unknown))
         }
         Err(_) => Err(Box::new(NpcTradeStep::rejected())),
+    }
+}
+
+/// The charge count a bought Item is minted with, or `None` when the offer's
+/// subtype is not a charge counter of the native Item.
+fn offer_full_charges(
+    offer: &super::npc_command::NpcTradeOffer,
+    fluid_container: bool,
+) -> Option<u16> {
+    // The reference catalogue counts the Amulet of Loss's single use as a
+    // charge. The death owner consumes the whole item, so the native instance
+    // has no mutable charge counter for the shop to initialize or match.
+    let death_consumes_item = offer.item_key == "oteryn:item.tibia.i3057"
+        && offer.sub_type == Some(1)
+        && offer.count == 1;
+    if fluid_container || death_consumes_item {
+        None
+    } else {
+        offer.sub_type
     }
 }
 

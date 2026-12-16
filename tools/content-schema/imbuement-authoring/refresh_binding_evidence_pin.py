@@ -19,7 +19,7 @@ import eligibility_evidence
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/content-migration"))
-from source_relocations import historical_wiki_snapshot
+from source_relocations import WIKI_REKEYS, historical_wiki_snapshot
 
 AUTHOR = "tools/content-schema/imbuement-authoring/imbuement_authoring.py"
 BINDINGS = "tools/content-schema/imbuement-authoring/samples/imbuement-bindings.json"
@@ -103,13 +103,19 @@ def main():
         if path == BINDINGS:
             item_facts = previous["inputs"]["item_facts"]
             current_facts = (ROOT / item_facts["path"]).read_bytes()
-            historical = historical_wiki_snapshot(current_facts)
-            if (
-                historical is not None
-                and hashlib.sha256(historical).hexdigest() == item_facts["sha256"]
-            ):
-                item_facts["sha256"] = hashlib.sha256(current_facts).hexdigest()
-        verify_reference_only(previous, existing_document)
+            # The pin may predate any suffix of the reviewed wiki re-keys.
+            for stages in range(1, len(WIKI_REKEYS) + 1):
+                historical = historical_wiki_snapshot(current_facts, stages)
+                if (
+                    historical is not None
+                    and hashlib.sha256(historical).hexdigest() == item_facts["sha256"]
+                ):
+                    item_facts["sha256"] = hashlib.sha256(current_facts).hexdigest()
+                    break
+        # Evidence still byte-equal to the Git base names the pre-re-key facts digest.
+        verify_reference_only(
+            json.loads(old) if existing == old else previous, existing_document
+        )
         verify_reference_only(previous, fresh)
         raw = (
             json.dumps(fresh, ensure_ascii=False, sort_keys=path == BINDINGS, indent=2)

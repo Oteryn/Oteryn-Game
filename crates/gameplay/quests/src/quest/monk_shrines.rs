@@ -293,3 +293,30 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[test]
+fn monk_shrine_remove_item_uses_the_current_appearance_only_after_relocation() -> Result<(), String>
+{
+    use super::world_callbacks::{self, Position};
+
+    let from = Position {
+        x: 1,
+        y: 2,
+        floor: -7,
+    };
+    let to = Position { x: 2, ..from };
+    assert_eq!(
+        world_callbacks::remove_item_transform(from, to, 50244)?,
+        Some(50242)
+    );
+    assert_eq!(
+        world_callbacks::remove_item_transform(from, from, 50244)?,
+        None
+    );
+    assert_eq!(
+        world_callbacks::remove_item_transform(from, to, 50242)?,
+        None
+    );
+    Ok(())
+}

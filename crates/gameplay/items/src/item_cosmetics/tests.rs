@@ -82,8 +82,10 @@ fn source_catalogue_keeps_every_item_family_and_numeric_mount_identity() -> Resu
         captured["grants"].as_array().ok_or("source grants")?.len(),
         205
     );
-    assert_eq!(c.rules.len(), 57);
-    assert_eq!(c.grants.len(), 212);
+    // q115 train 2 adds the mount items 50062 and 54651 (Crystal 201189f8
+    // mounts.xml:267, 280): 57 rules and 212 grants before.
+    assert_eq!(c.rules.len(), 59);
+    assert_eq!(c.grants.len(), 214);
     let doll = rule("oteryn:item.tibia.i6579").ok_or("doll")?;
     assert_eq!(doll.choices.len(), 88);
     let mount = rule("oteryn:item.tibia.i37746").ok_or("mount")?;

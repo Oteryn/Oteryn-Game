@@ -167,6 +167,23 @@ def build(root=ROOT):
         86400,
         "oteryn:authored:bewitched/s4",
     )
+    # q115 train 2 (pt-w15d cauldron defence): each daily contribution resets the
+    # defence rounds and the Bane Bringer flag.
+    resets = {
+        "oteryn:quest-progress/authored/bewitched/defense": 3,
+        "oteryn:quest-progress/authored/bewitched/bane-bringer": 1,
+    }
+    ordered = {}
+    for name, value in cauldron.items():
+        if name == "storage":
+            ordered[name] = [
+                {"track": track, "minimum": 0, "maximum": maximum, "set": 0}
+                for track, maximum in resets.items()
+            ]
+            ordered["track_initials"] = {track: 0 for track in sorted(resets)}
+        else:
+            ordered[name] = value
+    cauldron = ordered
     cauldron["selector"]["native"] = {
         "position": cauldron["selector"]["position"],
         "ordinal": 1,
@@ -204,7 +221,9 @@ def build(root=ROOT):
         86_400,
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/container_books_3.lua:2937-2951",
     )
-    captain["sources"].append("tibiawiki:Captain Iglues Treasure Quest/Spoiler:1013321:daily-respawn")
+    captain["sources"].append(
+        "tibiawiki:Captain Iglues Treasure Quest/Spoiler:1013321:daily-respawn"
+    )
     captain["selector"]["native"] = {
         "position": captain["selector"]["position"],
         "ordinal": 1,
@@ -232,6 +251,13 @@ def build(root=ROOT):
         "area": "oteryn:content.area.subregion.green_claw_swamp",
         "note": "Chosen walkable room one floor beneath Green Claw Swamp; source map and Item are retained, placement is Oteryn-authored.",
     }
+    light_period_items = [
+        {
+            "callback": HERB,
+            "period": "night",
+            "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/event_raven_herb_bush.lua:1-28",
+        }
+    ]
     rounds = {
         "key": "oteryn:world-event.bewitched",
         "start_month": 6,
@@ -247,7 +273,11 @@ def build(root=ROOT):
     offers = [contribution(item, points, cauldron["selector"])
               for item, _, points in [*INGREDIENTS, (FIREWOOD, "firewood", 1)]]
     return {
-        OUTPUT: {"schema": 1, "callbacks": [captain, cauldron, herb, *offers]},
+        OUTPUT: {
+            "schema": 1,
+            "callbacks": [captain, cauldron, herb, *offers],
+            "light_period_items": light_period_items,
+        },
         LANDMARK: landmark,
         REWARDS: rewards(),
         ROUNDS: rounds,

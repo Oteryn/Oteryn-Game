@@ -235,6 +235,11 @@ def current_inputs(root, context_root=ROOT):
         43590,
         43625,
         43860,
+        # q115 train 2 authored admissions (source_relocations.WIKI_REKEYS).
+        44525,
+        44527,
+        44528,
+        54610,
     ):
         key = f"oteryn:item.tibia.i{iid}"
         if key in frozen_records:

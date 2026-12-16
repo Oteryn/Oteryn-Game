@@ -18,7 +18,8 @@ async fn peer(mut server: DuplexStream, recording: serde_json::Value) -> Result<
     }
     for exchange in recording["exchanges"].as_array().ok_or("exchanges")? {
         // Full command envelopes, including generation, IDs, type 22 and payload, match
-        // frozen protocol-oteryn encoder output; no parallel test encoder is used.
+        // frozen protocol-oteryn encoder output; no parallel test encoder is used. Each
+        // command ends with field 16, the GameSession id of the recorded ServerAccepted.
         assert_eq!(read_frame(&mut server).await?, bytes(&exchange["command"])?);
         for value in exchange["frames"].as_array().ok_or("frames")? {
             write_frame(&mut server, &bytes(value)?).await?;

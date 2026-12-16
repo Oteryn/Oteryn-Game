@@ -17,6 +17,13 @@ impl SequencedOutcome for CharacterDeathOutcome {
     }
 }
 
+impl SequencedOutcome for crate::durability::character_death::RuntimeDeathOutcome {
+    fn committed_revision(&self) -> Option<CharacterRevision> {
+        let (Self::Committed { receipt, .. } | Self::AlreadyCommitted(receipt)) = self;
+        Some(receipt.committed_character_revision)
+    }
+}
+
 impl SequencedOutcome for BestiaryKillOutcome {
     fn committed_revision(&self) -> Option<CharacterRevision> {
         match self {

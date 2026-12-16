@@ -1,9 +1,11 @@
+mod adm_g12;
 mod analytics;
 mod backup_list;
 mod bazaar_custody;
 mod channel;
 mod console_slice;
 mod gpo_7;
+mod gpo_8;
 mod metrics_exporter;
 mod node_identity;
 mod ops;

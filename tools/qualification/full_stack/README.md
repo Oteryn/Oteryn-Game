@@ -93,7 +93,12 @@ For native login and relogin, set `FULL_STACK_CLIENT_BINARY` to an existing
 Linux client built with `bevy-shell,e2e-automation` and set
 `OTERYN_ASSET_DIR` to its pinned assets. The runner uses Xvfb and Mesa with
 the desktop automation scenario for account B. It requires an admitted
-session, a committed snapshot and a clean logout on both attempts. The
+session, a committed snapshot, one one-tile move that the server accepts and a
+clean logout on both attempts. The move passes only on the server's step reply
+(accepted and moved, recorded as `move_accepted` with its command id and server
+sequence); it tries north, east, south and west in turn, one step per server
+reply, and fails the run if none moves. The logout passes only on the server's
+accepted logout, which ends the session. The
 separate account leaves the Portal scenario on its never-admitted fixture.
 
 In Actions, choose **Full-stack end-to-end (informational)**, then **Run workflow**

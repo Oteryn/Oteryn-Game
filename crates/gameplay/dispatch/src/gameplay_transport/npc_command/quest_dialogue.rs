@@ -6,7 +6,9 @@ use crate::domain::CharacterId;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::QuestRefusal;
+use oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub(super) type Context = (u64, u64, String);
 
@@ -187,7 +189,7 @@ impl NpcConversations {
         command: u64,
     ) -> Result<(), String> {
         let mut sessions = self.sessions.lock().map_err(|_| "sessions")?;
-        let state = &mut sessions.get_mut(&session).ok_or("session")?.quest_dialogue;
+        let state = &mut sessions.entry(session).or_default().quest_dialogue;
         if command == 0 || state.interrupt_after_commit.is_some() {
             return Err("fault already armed or invalid command".into());
         }
@@ -311,6 +313,7 @@ struct Pending {
     failure_topic: Option<u16>,
     clear_topic_on_refusal: bool,
     reply: Vec<String>,
+    greeting: Option<Arc<RewardCallback>>,
     weighted: bool,
 }
 
@@ -803,16 +806,32 @@ pub(super) async fn apply(
             .and_then(|g| g.native_gameplay())
             .and_then(|native| {
                 let state = states.get(&runtime, actor, command.game_session_id)?;
-                crate::durability::reward_claim_mint::QuestActorConditionProof::read_current(
-                    &runtime,
-                    actor,
-                    fence,
-                    CommandRef::new(command.game_session_id, id),
-                    &transition,
-                    native,
-                    state.owned_conditions(),
-                    admission.owner_now().get(),
-                )
+                let proof =
+                    crate::durability::reward_claim_mint::QuestActorConditionProof::read_current(
+                        &runtime,
+                        actor,
+                        fence,
+                        CommandRef::new(command.game_session_id, id),
+                        &transition,
+                        native,
+                        state.owned_conditions(),
+                        admission.owner_now().get(),
+                    )?;
+                use crate::durability::world_event::changes::escort;
+                use oteryn_gameplay_world_change::escort::{KING, NOODLES_NPC};
+                match transition.as_str() {
+                    escort::COLLAR => {
+                        proof.with_npc_source(&runtime, actor, intent.npc_actor, KING, None)
+                    }
+                    escort::RETURN => proof.with_npc_source(
+                        &runtime,
+                        actor,
+                        intent.npc_actor,
+                        KING,
+                        Some(NOODLES_NPC),
+                    ),
+                    _ => Some(proof),
+                }
             })
     };
     if trade_permit.is_some()
@@ -882,6 +901,10 @@ pub(super) async fn apply(
             failure_topic: step.failure_topic,
             clear_topic_on_refusal: step.clear_topic_on_refusal,
             reply: step.reply.clone(),
+            greeting: reward_callback
+                .as_ref()
+                .filter(|callback| !callback.greeting_encounter.is_empty())
+                .map(|callback| Arc::new(callback.clone())),
             weighted: weighted.is_some(),
         });
     }
@@ -989,7 +1012,7 @@ pub(super) async fn apply(
             admission
                 .refresh_level_up_vitals(actor, command.game_session_id)
                 .await;
-            let runtime = admission.runtime.lock().await;
+            let mut runtime = admission.runtime.lock().await;
             if admission
                 .states
                 .command_ingress
@@ -1003,6 +1026,22 @@ pub(super) async fn apply(
                 return unknown();
             }
             finish(admission, command.game_session_id, Completion::Committed);
+            if newly_committed
+                && let Some(callback) = reward_callback
+                    .as_ref()
+                    .filter(|c| !c.greeting_encounter.is_empty())
+                && super::greeting_encounter::publish(
+                    admission,
+                    &mut runtime,
+                    actor,
+                    command,
+                    &intent,
+                    &mut rendered,
+                    callback,
+                )
+            {
+                return rendered;
+            }
             if newly_committed && let Some(callback) = &reward_callback {
                 super::magic_effects::publish(
                     admission,
@@ -1208,7 +1247,7 @@ pub(in crate::gameplay_transport) async fn resume(
                     lines,
                 );
                 rendered.inventory_changed = value_callback;
-                let runtime = admission.runtime.lock().await;
+                let mut runtime = admission.runtime.lock().await;
                 if admission
                     .states
                     .command_ingress
@@ -1225,6 +1264,31 @@ pub(in crate::gameplay_transport) async fn resume(
                     });
                 }
                 finish(admission, command.game_session_id, completion);
+                if let Some(callback) = pending.greeting.as_deref()
+                    && admission
+                        .states
+                        .npc_conversations
+                        .current_npc(
+                            &admission.states.chat,
+                            &runtime,
+                            pending.actor,
+                            command.game_session_id,
+                            &pending.intent,
+                        )
+                        .as_ref()
+                        == Some(&pending.context)
+                    && super::greeting_encounter::publish(
+                        admission,
+                        &mut runtime,
+                        pending.actor,
+                        command,
+                        &pending.intent,
+                        &mut rendered,
+                        callback,
+                    )
+                {
+                    return Some(rendered);
+                }
                 let mut reply = publish_committed_reply(
                     admission.states.npc_conversations.current_npc(
                         &admission.states.chat,

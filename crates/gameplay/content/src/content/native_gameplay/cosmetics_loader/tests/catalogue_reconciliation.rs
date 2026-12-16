@@ -249,6 +249,9 @@ fn reconcile_mounts(
         }
     }
     assert!(owner_followup.contains("oteryn:content.mount.blue_rolling_barrel"));
-    assert!(unresolved.contains("oteryn:content.mount.hellish_demonosaur"));
+    // q115 train 2 grants the Hellish Demonosaur through the red box item 50062
+    // (Crystal 201189f8 mounts.xml:267), so it left the unresolved set.
+    assert!(active.contains("oteryn:content.mount.hellish_demonosaur"));
+    assert!(unresolved.contains("oteryn:content.mount.white_gloom_maw"));
     Ok(())
 }

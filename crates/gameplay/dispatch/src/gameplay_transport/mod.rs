@@ -19,6 +19,7 @@ pub mod actor_spell;
 mod admission_queue;
 mod adventurers_stone;
 mod analyser;
+pub mod analytics_spool;
 pub mod atelier;
 mod attack;
 mod automatic_spell_progression;
@@ -66,6 +67,7 @@ mod cosmetic_item_use;
 mod creature_field;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod crystal_map_traversal_tests;
+mod daily_world_variants;
 mod dawnport_departure;
 mod dawnport_trial;
 /// DEATH-ML-LOSS-1 (CP D1433, #2193 Codex P1 4304911165) on PostgreSQL 18.6: a trained actor
@@ -99,6 +101,7 @@ mod guild_bank;
 mod guild_chat;
 mod guild_emblem;
 mod guild_war;
+mod herald_fire_fields;
 mod highscores;
 mod hive_shared_kills;
 #[cfg(test)]
@@ -171,6 +174,7 @@ mod party_spell_feedback;
 mod party_spell_owner;
 mod party_xp;
 mod party_xp_command;
+mod platform_jail;
 mod player_death_items;
 mod premium_overview;
 mod primal_callbacks;
@@ -442,6 +446,8 @@ async fn first<T>(primary: impl Future<Output = T>, stop: impl Future<Output = (
 /// #414 Character authority, and this GameNode's #415 incarnation holding the
 /// served Channel.
 pub struct GameplaySeamOwners<'a, 'f, 's> {
+    /// The environment's ADM-G8 spool adapter, when configured.
+    pub analytics_spool: Option<std::sync::Arc<analytics_spool::AnalyticsSpool>>,
     /// Validated once by the composition root before serving.
     pub platform_enforcement_enabled: bool,
     pub chat_relay_keys_file: Option<&'a std::path::Path>,
@@ -474,6 +480,9 @@ pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// First-slice runtime authority remains crate-owned and cannot be supplied
     /// by a transport or client caller.
     pub runtime: &'a Mutex<ChannelRuntimeV1>,
+    /// The same Character revision queue serves gameplay and authorised node effects.
+    pub revision_sequencer:
+        std::sync::Arc<crate::durability::character_revision_sequencer::CharacterRevisionSequencer>,
     /// The active generation's qualified cells the Channel's Movement reads (#935).
     pub movement_cells: &'a NativeEntryMovementCells,
     /// The one entry-room door's bound runtime (#162 5868482467, M2b): the Channel-owner state
@@ -641,6 +650,7 @@ impl ConnectionIdentifiers for SecureIdentifiers {
 /// revalidates all of them.
 #[derive(Clone)]
 pub struct ComposedFreshAdmission<'a, 'f, 's> {
+    analytics_spool: Option<std::sync::Arc<analytics_spool::AnalyticsSpool>>,
     pub server_motd: &'a str,
     /// The diagnostic writer supplied with the composed gameplay owners.
     pub emit: fn(&str, &oteryn_error_codes::Line<'_>),
