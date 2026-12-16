@@ -1,6 +1,8 @@
 //! Publish only the pinned source Primal recipe under current native authority.
 use super::*;
 impl ActivityHandoffOwner {
+    // The World origin pair joins the existing private-lobby proof inputs.
+    #[allow(clippy::too_many_arguments)]
     pub async fn activate_primal_boss_catalogue(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -9,6 +11,10 @@ impl ActivityHandoffOwner {
         active: &crate::content::ActiveGeneration,
         template: &crate::content::bosses::activity_template::QualifiedActivityRoomTemplate,
         origin: &crate::content::QualifiedNativeEntryRoom,
+        world_origin: Option<(
+            &crate::content::QualifiedNativeEntryRoom,
+            &crate::foundation::ChannelContentPin,
+        )>,
     ) -> Result<bool> {
         if template.boss_key() != "oteryn:boss.the_primal_menace"
             || template.creature_key() != "oteryn:creature.the_primal_menace"
@@ -17,7 +23,9 @@ impl ActivityHandoffOwner {
             || template.source_sha256()
                 != "59768c964e9e6319810e3c0619a1e322b8a8a2c3f03232b021667ae595927703"
             || template.issue_runtime_pin(active).is_err()
-            || !active.qualifies_primal_source_lobby(origin, template)
+            // The published World has its own pinned bundle. Only private
+            // lobbies use the captured source cells as their origin proof.
+            || (world_origin.is_none() && !active.qualifies_primal_source_lobby(origin, template))
         {
             return Ok(false);
         }
@@ -34,8 +42,19 @@ impl ActivityHandoffOwner {
         // Publication is append-only and checks exact policy equality on replay.
         // The following pass independently re-proves the Character, Node,
         // runtime and current activation before accepting this interpretation.
-        self.publish_qualified_boss_rooms(node, std::slice::from_ref(template))
+        if let Some((origin, pin)) = world_origin {
+            self.publish_qualified_boss_rooms_from_world(
+                node,
+                std::slice::from_ref(template),
+                active,
+                origin,
+                pin,
+            )
             .await?;
+        } else {
+            self.publish_qualified_boss_rooms(node, std::slice::from_ref(template))
+                .await?;
+        }
         let root = self.root.clone();
         let node = node.clone();
         let fact = node.fact();

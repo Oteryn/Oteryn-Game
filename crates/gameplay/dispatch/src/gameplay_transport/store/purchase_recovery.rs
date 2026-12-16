@@ -487,6 +487,10 @@ pub(super) fn restore_conflict() {
 
 /// Called only after the delivery owner has returned a proven noncommit.
 pub(super) fn delivery_failure(error: &StoreDurabilityError) {
+    if matches!(error, StoreDurabilityError::ConflictingOperation) {
+        restore_conflict();
+        return;
+    }
     flag(error);
     let refused = matches!(
         error,

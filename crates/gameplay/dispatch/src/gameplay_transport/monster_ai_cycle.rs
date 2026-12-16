@@ -857,7 +857,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             super::paced_movement::monster_trap::apply_monster_trap_steps(
                 &mut runtime,
-                &states,
+                &mut states,
                 &mut attack,
                 map,
                 now.get(),

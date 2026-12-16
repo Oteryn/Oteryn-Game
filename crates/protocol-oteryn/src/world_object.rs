@@ -186,6 +186,8 @@ pub enum UseDisposition {
     BedWoken = 22,
     OfflineTraining = 23,
     MultiOfflineTraining = 24,
+    /// Sent only under capability 15 (ITEM_USE_V1).
+    PremiumRequired = 25,
 }
 
 impl UseDisposition {
@@ -716,6 +718,7 @@ pub fn decode_use_result_with_gate(
         22 => UseDisposition::BedWoken,
         23 => UseDisposition::OfflineTraining,
         24 => UseDisposition::MultiOfflineTraining,
+        25 => UseDisposition::PremiumRequired,
         _ => return Err(WorldObjectError::Malformed),
     };
     let gate_message_id = match (disposition, gate) {
@@ -1178,7 +1181,15 @@ mod tests {
             Ok((UseDisposition::Sealed, Some(5)))
         );
         assert_eq!(
-            decode_use_result(&[0x08, 0x19]),
+            encode_use_result(UseDisposition::PremiumRequired).as_deref(),
+            Ok([0x08, 25].as_slice())
+        );
+        assert_eq!(
+            decode_use_result(&[0x08, 25]),
+            Ok(UseDisposition::PremiumRequired)
+        );
+        assert_eq!(
+            decode_use_result(&[0x08, 26]),
             Err(WorldObjectError::Malformed)
         );
         assert_eq!(
@@ -1742,11 +1753,6 @@ mod tests {
         assert!(!UseDisposition::NotPossible.needs_rune_use());
         assert!(UseDisposition::NotPossible.needs_world_interaction());
         assert!(!UseDisposition::RequirementNotMet.needs_rune_use());
-        // 25 is the first unassigned disposition.
-        assert_eq!(
-            decode_use_result(&[0x08, 25]),
-            Err(WorldObjectError::Malformed)
-        );
     }
 
     #[test]

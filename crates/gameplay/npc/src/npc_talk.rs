@@ -562,6 +562,7 @@ const LITERAL_SHOP_FOCUS: &[&str] = &[
     "oteryn:npc.fral_the_butcher_day",
     "oteryn:npc.fral_the_butcher_night",
     "oteryn:npc.frodo",
+    "oteryn:npc.galuna",
     "oteryn:npc.hamish",
     "oteryn:npc.harog",
     "oteryn:npc.hyacinth",

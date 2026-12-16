@@ -109,16 +109,23 @@ jobs:
         with:
           python-version: '3.12'
 
+      # The checks below run even when an earlier one failed (!cancelled()), so one run lists
+      # every failure; any failed step still fails the job. They are skipped when setup failed.
       - name: Install pinned requirements
+        id: ready
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Regenerate schemas, catalogs and templates byte-identically
+        id: regen
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           set -euo pipefail
           python build_formal_schema.py
           git diff --exit-code -- .
 
       - name: Focused schema and validator checks
+        # Its whole-directory diff would repeat a drift left by the regeneration step.
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && steps.regen.outcome == 'success' }}
         run: |
           set -euo pipefail
           python check_tibiawiki165_historical_context.py --cohort formal
@@ -127,60 +134,74 @@ jobs:
             --manifest synthetic-valid-import-readiness.json
 
       - name: Converter fixture tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python check_tibiawiki165_historical_context.py --cohort engine
 
       - name: Closed raw FX/audio source evidence replay
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_raw_fx_audio_reimport.py
           python ../../../imports/ots-source-evidence/item-fx-audio295/producer/raw_fx_audio_reimport.py --capture ../../../imports/ots-source-evidence/item-fx-audio295/raw-source-staging.json --sources ../../../imports/ots-source-evidence/item-fx-audio295/retained-source-files.json --batch ../../../imports/ots-source-evidence/item-fx-audio295/import-batch.json --check
 
       - name: Closed external family source guards
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         working-directory: tools/content-migration
         run: python test_item_external_family_refinement.py
 
       - name: Semantic promotion lowering fixture tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python test_lower_promotion_packet.py
 
       - name: Donor census fixture tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python test_donor_census.py
 
       - name: TibiaWiki Item stat snapshot self-test
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         working-directory: tools/content-census
         run: python item_wiki_stats_capture_self_test.py
 
       - name: TibiaWiki Item stat promotion packet tests and drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_wiki_stats_packet.py
           python -m unittest test_wiki_modifiers_packet.py
           python -m unittest test_key_ring5801_source_selection.py
 
       - name: Bounded physical source facts and magic rune limit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_client_physical_packet.py
           python lower_client_physical_packet.py --check
 
       - name: Timed Item facts (charges, duration, forms) tests and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_timed_item_packet.py
           python lower_timed_item_packet.py --check
 
       - name: Equipment ability facts (wiki first, reference-engine fallback) tests and drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_equip_abilities_packet.py
           python lower_equip_abilities_packet.py --check
 
       - name: Ranged weapon facts (wiki first, Canary fallback) tests and drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_ranged_packet.py
           python lower_ranged_packet.py --check
 
       - name: Bounded source-qualified container capacity tests and drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python test_lower_wiki_capacity_packet.py
 
       - name: Explicit wiki non-stackability tests and drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python test_lower_wiki_stack_false_packet.py
 
       - name: Documented wiki non-stackability default tests and drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           set -euo pipefail
           python test_lower_wiki_stack_default_packet.py
@@ -188,17 +209,20 @@ jobs:
           python test_stack_default_historical_context.py
 
       - name: Closed historical source frames for seven stack defaults
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         working-directory: tools/content-schema/item-authoring
         run: |
           python test_lower_wiki_stack_historical_packet.py
           python check_stack_default_historical_context.py --cohort historical
 
       - name: Source-only Item use observations tests and drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_item_use_observation_packet.py
           python lower_item_use_observation_packet.py --check
 
       - name: Singleton explicit Forge pair qualification guards and drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_item_forge3332_packet.py
           python check_tibiawiki165_historical_context.py --cohort forge
@@ -206,11 +230,13 @@ jobs:
           python lower_item_forge289_packet.py --check
 
       - name: Closed intrinsic weapon source metadata tests and drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python check_tibiawiki165_historical_context.py --cohort weapon-tests
           python check_tibiawiki165_historical_context.py --cohort weapon
 
       - name: Closed successor eight documented stack defaults and source replay
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         working-directory: tools/content-schema/item-authoring
         run: |
           set -euo pipefail
@@ -218,42 +244,50 @@ jobs:
           python lower_wiki_stack_default_successor8_packet.py --check
 
       - name: Weapon proficiency tests and artifact drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           set -euo pipefail
           python test_item_weapon_proficiency.py
           python item_weapon_proficiency.py --check
 
       - name: Positive official market qualification guards and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_client_market_packet.py
           python lower_client_market_packet.py --check
 
       - name: Explicit own-Wiki movable qualification guards and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_wiki_movable_packet.py
           python lower_wiki_movable_packet.py --check
 
       - name: D289 Market v2 holds and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_client_market_d289_packet.py
           python lower_client_market_d289_packet.py --check
 
       - name: Market parity with Crystal (E06) guards
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         # The packet's --check needs a Crystal checkout (--donor); the parity test reads the
         # committed packet and content only.
         run: python test_lower_client_market_crystal_parity_packet.py
 
       - name: D289 movable v2 holds and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_wiki_movable_d289_packet.py
           python lower_wiki_movable_d289_packet.py --check
 
       - name: Explicit document qualification guards and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_item_document_packet.py
           python lower_item_document_packet.py --check
 
       - name: Closed own-source descriptions guards and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_item_description_packet.py
           python lower_item_description_packet.py --check
@@ -261,6 +295,7 @@ jobs:
           python lower_item_description_wiki_packet.py --check
 
       - name: Closed imported display name correction guards and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_item_name_packet.py
           python lower_item_name_packet.py --check
@@ -269,32 +304,38 @@ jobs:
         working-directory: tools/content-schema/item-authoring
 
       - name: Explicit relative hit and Rune magic level guards and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_item_hit_magic_packet.py
           python lower_item_hit_magic_packet.py --check
         working-directory: tools/content-schema/item-authoring
 
       - name: Closed numeric13 plus observed Magic4 source successor guards
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_numeric_modifier17_packet.py
           python lower_numeric_modifier17_packet.py --check
         working-directory: tools/content-schema/item-authoring
 
       - name: Whole Mantra and elemental Bond source qualification and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_mantra_bond_modifier_packet.py
           python lower_mantra_bond_modifier_packet.py --check
         working-directory: tools/content-schema/item-authoring
 
       - name: Complete elemental magic modifier qualification guards and packet drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           python test_lower_elemental_magic_modifier_packet.py
           python lower_elemental_magic_modifier_packet.py --check
 
       - name: Client appearance census fixture tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: python test_client_appearance_census.py
 
       - name: Client appearance census drift against the in-repo 15.30 appearances
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           set -euo pipefail
           SRC="$RUNNER_TEMP/engine-items-xml"
@@ -317,6 +358,7 @@ jobs:
             --crystal-source "$SRC/crystal" --donor-source "$SRC/donor" --canary-source "$SRC/canary"
 
       - name: Appearance membership manifests (A12 §4.1) from the pinned appearance files
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           set -euo pipefail
           python test_appearance_membership.py
@@ -343,6 +385,7 @@ jobs:
           python appearance_membership.py --check "${SOURCES[@]}"
 
       - name: WorldObject and Terrain authoring tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         working-directory: tools/content-schema/world-object-authoring
         run: |
           python test_world_objects.py
@@ -350,6 +393,7 @@ jobs:
           python test_qualified_world.py
 
       - name: WorldObject and Terrain catalogue drift against pinned Crystal
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         working-directory: tools/content-schema/world-object-authoring
         run: |
           set -euo pipefail
@@ -379,6 +423,7 @@ jobs:
           python ../../content-migration/item_bounded7_navigation.py --source "$SRC"
 
       - name: Item Master census
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         working-directory: .
         run: |
           set -euo pipefail
@@ -386,6 +431,7 @@ jobs:
           python tools/content-schema/test_validate_item_master_schema.py
 
       - name: Ruff check and format
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         working-directory: .
         run: |
           set -euo pipefail

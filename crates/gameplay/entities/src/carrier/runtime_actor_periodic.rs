@@ -59,6 +59,8 @@ pub struct CreaturePeriodicImpact {
     pub element: Option<oteryn_gameplay_domain::domain::condition::DotElement>,
     pub damage: u64,
     pub healing: u64,
+    /// Typed damage after the creature's defenses and before health callbacks or
+    /// overkill clipping, available only for a currently qualified player source.
     pub player_post_block_damage: i64,
 }
 impl ChannelRuntimeV1 {
@@ -207,29 +209,8 @@ impl ChannelRuntimeV1 {
         self.commit_creature_periodic_turn(prepared)
     }
 
-    /// Same periodic owner with current all-role source-name observations. The
-    /// opaque observations carry no damage or HP authority and are revalidated
-    /// against the actual target and physical cohort before publication.
-    pub fn apply_creature_periodic_turn_with_sources_and_health_observations(
-        &mut self,
-        actor: ExactActorRef,
-        now_us: u64,
-        facts: TickFacts,
-        player_source: &mut CurrentPlayerPeriodicSource<'_>,
-        observations: &[super::native_health_change::NativeHealthChangeObservation],
-    ) -> Result<CreaturePeriodicReceipt, CarrierError> {
-        let prepared = self.stage_creature_periodic_turn_inner(
-            actor,
-            now_us,
-            facts,
-            Some(player_source),
-            observations,
-            false,
-        )?;
-        self.commit_creature_periodic_turn(prepared)
-    }
-
-    /// Commit one condition tick so its recoil can settle before the next source lookup.
+    /// Commit one due tick before the caller qualifies the next source. The
+    /// same condition-store ordering and per-time tick budget still apply.
     pub fn apply_next_creature_periodic_tick(
         &mut self,
         actor: ExactActorRef,
@@ -386,8 +367,8 @@ impl ChannelRuntimeV1 {
                 } => {
                     let mut healing = 0;
                     let mut dealt_percent = 100;
-                    let mut attributed = tick.clone();
                     let mut player_attacker = false;
+                    let mut attributed = tick.clone();
                     if let Some(source) = tick.provenance.source {
                         if let Some(lineage) = &tick.provenance.lineage
                             && (lineage.source_content_digest
@@ -519,6 +500,7 @@ impl ChannelRuntimeV1 {
                         now_us,
                         Some(received),
                     )?;
+                    let player_post_block_damage = if player_attacker { post_block } else { 0 };
                     // Source combatBlockHit heals before residual damage; each
                     // real tick caps independently, and lethal never resurrects.
                     let healing = if let Some(tag) = soulpit {
@@ -598,7 +580,7 @@ impl ChannelRuntimeV1 {
                             element: Some(element),
                             damage: u64::try_from(applied).unwrap_or(0),
                             healing: u64::try_from(healed).unwrap_or(0),
-                            player_post_block_damage: if player_attacker { post_block } else { 0 },
+                            player_post_block_damage,
                         });
                     }
                     health_after = health_after

@@ -107,7 +107,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // Item deadlines use the same monotonic clock as the owner sleep.
                     .chain(
                         (states.next_item_deadline_pass_us != 0).then(|| {
-                            states.next_item_deadline_pass_us.saturating_sub(self.item_deadline_clock_us())
+                            states.next_item_deadline_pass_us.saturating_sub(deadline_clock_us(self.clock_origin))
                         }),
                     )
                     .min()
@@ -466,12 +466,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    fn item_deadline_clock_us(&self) -> u64 {
-        let elapsed = tokio::time::Instant::now()
-            .saturating_duration_since(tokio::time::Instant::from_std(self.clock_origin));
-        u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)
-    }
-
     pub(super) async fn drain_source_item_deadlines(&self) {
         let Some(source) = self
             .active_generation
@@ -483,10 +477,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
-        let (scope, generation) = {
+        let (scope, generation, now) = {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
-            let now = self.item_deadline_clock_us();
+            let now = deadline_clock_us(self.clock_origin);
             if now < states.next_item_deadline_pass_us
                 || runtime.owner_fence().is_err()
                 || source.source_digest() != runtime.content_pin().server_artifact_digest()
@@ -499,6 +493,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (
                 runtime.binding().runtime_scope(),
                 runtime.binding().scope_generation().get(),
+                now,
             )
         };
         let mut change = DeadlineChange {
@@ -507,13 +502,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let result = self
             .root
-            .drain_spell_item_deadlines(&permit, self.character, self.holder, scope, generation)
+            .drain_spell_item_deadlines_with_next(
+                &permit,
+                self.character,
+                self.holder,
+                scope,
+                generation,
+            )
             .await;
+        if let Ok((_, Some(next_ms))) = &result {
+            let mut states = self.states.spell_states.lock().await;
+            states.next_item_deadline_pass_us = states.next_item_deadline_pass_us.min(
+                now.saturating_add(next_ms.saturating_mul(1000))
+                    .max(deadline_clock_us(self.clock_origin).saturating_add(1_000)),
+            );
+        }
         let holder_unavailable = matches!(
             &result,
             Err(SpellItemError::Durability(error)) if error.is_holder_unavailable()
         );
-        if matches!(result, Ok(0)) || holder_unavailable {
+        if matches!(result, Ok((0, _))) || holder_unavailable {
             change.ground.0 = None;
             change.inventory = None;
         }
@@ -523,9 +531,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // fresh scope and lane checks, so a due corpse stage does not wait a
             // whole sweep for a holder that another pass held. Other outcomes,
             // including unknown commits, keep the ordinary sweep cadence.
-            let retry_at = self
-                .item_deadline_clock_us()
-                .saturating_add(SOURCE_ITEM_HOLDER_RETRY_US);
+            let retry_at =
+                deadline_clock_us(self.clock_origin).saturating_add(SOURCE_ITEM_HOLDER_RETRY_US);
             let mut states = self.states.spell_states.lock().await;
             states.next_item_deadline_pass_us = states.next_item_deadline_pass_us.min(retry_at);
         }
@@ -545,4 +552,21 @@ impl Drop for DeadlineChange<'_> {
             epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
         }
     }
+}
+
+/// Use the sweep timer's monotonic clock even when gameplay time is paused.
+fn deadline_clock_us(origin: std::time::Instant) -> u64 {
+    let elapsed = tokio::time::Instant::now().saturating_duration_since(origin.into());
+    u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)
+}
+
+#[tokio::test(start_paused = true)]
+async fn source_deadline_retry_follows_the_sweep_timer() {
+    let origin = tokio::time::Instant::now().into_std();
+    assert_eq!(deadline_clock_us(origin), 0);
+    tokio::time::advance(std::time::Duration::from_micros(
+        SOURCE_ITEM_HOLDER_RETRY_US,
+    ))
+    .await;
+    assert_eq!(deadline_clock_us(origin), SOURCE_ITEM_HOLDER_RETRY_US);
 }

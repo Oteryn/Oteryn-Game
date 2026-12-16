@@ -116,6 +116,32 @@ impl DurabilityRoot {
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<usize> {
+        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 0)
+            .await
+            .map(|(changed, _)| changed)
+    }
+
+    pub async fn drain_spell_item_deadlines_with_next(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Result<(usize, Option<u64>)> {
+        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 1_000)
+            .await
+    }
+
+    async fn drain_spell_item_deadlines_inner(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+        lookahead_ms: i64,
+    ) -> Result<(usize, Option<u64>)> {
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("due pass recovery authority"))?;
@@ -145,15 +171,18 @@ impl DurabilityRoot {
                         // Crystal 201189f data/items/items.xml:73328-73347:
                         // the Primal corpse uses the same absolute chain inside
                         // its exact Instance.
-                        let chained =
-                            super::spell_item_temporal::drain_due_field_chains_in_transaction(
-                                &mut tx, &authority, LIMIT - field_changes,
+                        let (chained, next_ms) =
+                            super::spell_item_temporal::drain_field_chains_in_transaction(
+                                &mut tx,
+                                &authority,
+                                LIMIT - field_changes,
+                                lookahead_ms,
                             )
                             .await?;
-                        Ok((authority, field_changes + chained))
+                        Ok((authority, field_changes + chained, next_ms))
                     }
                     .await;
-                    let (mut authority, mut changed) = match field_outcome {
+                    let (mut authority, mut changed, next_ms) = match field_outcome {
                         Ok(outcome) => outcome,
                         Err(error) => return Ok(Err(error)),
                     };
@@ -178,7 +207,7 @@ impl DurabilityRoot {
                         };
                     }
                     super::db::commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok(changed))
+                    Ok(Ok((changed, next_ms)))
                 })
             })
             .await?

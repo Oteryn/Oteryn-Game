@@ -257,9 +257,10 @@ pub enum EnforcementMuteProfile {
     Mute,
 }
 
-wire_enum!(BanProfile {
+wire_enum!(RevokeProfile {
     BanCharacter,
-    BanAccount
+    BanAccount,
+    Namelock
 });
 
 macro_rules! sanction_decision {
@@ -298,8 +299,11 @@ macro_rules! mute_decision {
 mute_decision!(MuteParams, ApplyIntent, (), EnforcementMillis);
 mute_decision!(UnmuteParams, RevokeIntent, DecisionRevision, ());
 sanction_decision!(BanParams { effective_at_ms: EnforcementMillis, expires_at_ms: Option<EnforcementMillis> });
+sanction_decision!(NamelockParams {
+    effective_at_ms: EnforcementMillis
+});
 sanction_decision!(RevokeParams {
-    profile: BanProfile,
+    profile: RevokeProfile,
     prior_decision_revision: DecisionRevision
 });
 wire_enum!(ActiveState { Active });
@@ -307,6 +311,7 @@ wire_enum!(RevokedState { Revoked });
 wire_enum!(MuteProfile { Mute });
 wire_enum!(BanCharacterProfile { BanCharacter });
 wire_enum!(BanAccountProfile { BanAccount });
+wire_enum!(NamelockProfile { Namelock });
 wire_enum!(RestrictionEffect {
     OnlineApplied,
     OnNextAdmission,
@@ -328,7 +333,8 @@ pub type MuteResult = SanctionDecisionResult<MuteProfile, ActiveState>;
 pub type UnmuteResult = SanctionDecisionResult<MuteProfile, RevokedState>;
 pub type BanCharacterResult = SanctionDecisionResult<BanCharacterProfile, ActiveState>;
 pub type BanAccountResult = SanctionDecisionResult<BanAccountProfile, ActiveState>;
-pub type RevokeResult = SanctionDecisionResult<BanProfile, RevokedState>;
+pub type NamelockResult = SanctionDecisionResult<NamelockProfile, ActiveState>;
+pub type RevokeResult = SanctionDecisionResult<RevokeProfile, RevokedState>;
 closed!(NotationParams { note: StaffNote, preview_digest: Option<String> });
 closed!(NotationResult {
     notation_id: String

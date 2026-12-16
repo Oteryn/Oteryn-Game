@@ -380,6 +380,7 @@ async fn check_guild_acl_resume(
                     CommandId::new(reference.command_id().get() + 1).map_err(debug)?,
                 ),
                 action: HouseManagementAction::ReplaceGuildAcl {
+                ordered: false,
                     list: HouseManagementList::Guest,
                     expected_revision: before + 1,
                     rules: vec![],
