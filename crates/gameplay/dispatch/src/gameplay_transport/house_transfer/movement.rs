@@ -164,7 +164,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     == Ok(CollisionClass::Walkable)
                                     || blocker.permits_house_door(tile)
                                     || blocker.releases_static_blocker(tile))
-                                    || blocker.releases_static_blocker(tile))
                                 && !runtime
                                     .house_cell_occupied_except(
                                         actor,
@@ -978,7 +977,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     interior: read.interior,
                                     hirelings: read.hirelings,
                                     door_access: read.door_access,
-                                    released_solids: read.released_solids,
                                     released_solids: read.released_solids,
                                 },
                             ),

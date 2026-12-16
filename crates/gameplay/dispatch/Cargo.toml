@@ -62,9 +62,6 @@ sqlx.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
 
-[build-dependencies]
-serde_json.workspace = true
-
 [dev-dependencies]
 oteryn-client-runtime = { version = "=0.1.0", path = "../../client-runtime" }
 oteryn-session = { version = "=0.1.0", path = "../../session" }
