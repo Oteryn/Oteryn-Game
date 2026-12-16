@@ -490,9 +490,14 @@ impl<'a, 'o, 'f, 's> ActivityHandoffOwnerRuntime for Owner<'a, 'o, 'f, 's> {
                 })
         })
     }
-    async fn return_participants(&mut self, phase: EncounterPhase) -> Result<(), SoulpitRuntimeError> {
+    async fn return_participants(
+        &mut self,
+        phase: EncounterPhase,
+    ) -> Result<(), SoulpitRuntimeError> {
         if phase == EncounterPhase::Completed {
-            self.admission.queue_committed_soulpit_completion(self.binding).await?;
+            self.admission
+                .queue_committed_soulpit_completion(self.binding)
+                .await?;
         }
         return_members(self.admission.clone(), self.members.to_vec()).await
     }
@@ -666,7 +671,9 @@ pub(super) async fn leave_registered<'a, 'f, 's>(
     };
     let stored = owner.read_encounter().await?;
     if stored.encounter.snapshot().phase == EncounterPhase::Completed {
-        let member = members.iter().find(|member| member.slot == slot)
+        let member = members
+            .iter()
+            .find(|member| member.slot == slot)
             .ok_or(SoulpitRuntimeError::InvalidState)?;
         return view.queue_soulpit_completion_for(&stored, Some(member.session));
     }

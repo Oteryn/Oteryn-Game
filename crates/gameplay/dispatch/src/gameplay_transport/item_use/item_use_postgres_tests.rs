@@ -21,9 +21,11 @@ pub(crate) fn run_potion_bag_read_budget_regression(admin: String) -> TestResult
         .spawn(move || {
             postgres_fixture::runtime()
                 .map_err(|error| error.to_string())?
-                .block_on(POTION_CONTAINER_READS.scope(std::cell::Cell::new(0), async {
-                    scenario(admin, None, false, None, false, None, None).await
-                }))
+                .block_on(
+                    POTION_CONTAINER_READS.scope(std::cell::Cell::new(0), async {
+                        scenario(admin, None, false, None, false, None, None).await
+                    }),
+                )
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -617,7 +619,10 @@ async fn scenario(
     let output = wire_dispatch::exchange(&owner, admitted, &payloads).await?;
     let potion_read_budget = POTION_CONTAINER_READS.try_with(std::cell::Cell::get).ok();
     if let Some(reads) = potion_read_budget {
-        assert_eq!(reads, 0, "the first potion USE must bypass container observation");
+        assert_eq!(
+            reads, 0,
+            "the first potion USE must bypass container observation"
+        );
     }
     let results = wire_results(&output)?;
     assert_eq!(

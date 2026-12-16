@@ -26,11 +26,7 @@ fn primal_lever_admits_from_authored_chair_after_busy_lookup_postgres() -> TestR
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    primal_lever_scenario(
-        admin,
-        "w10_primal_busy",
-        Some(Duration::from_millis(250)),
-    )
+    primal_lever_scenario(admin, "w10_primal_busy", Some(Duration::from_millis(250)))
 }
 
 fn primal_lever_scenario(
@@ -128,13 +124,15 @@ fn primal_lever_scenario(
         super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
         let instance = super::activity_runtime_fixtures::allocate_ready_instance(&h, 209).await?;
 
+        super::journal_inventory::runtime_role(&h.root).await?;
         let before = admitted;
         let (_, reply, barrier) = if let Some(hold_for) = hold_for {
             let reached = std::sync::Arc::new(Notify::new());
             let held = std::sync::Arc::new(Notify::new());
             let hold = async {
                 reached.notified().await;
-                let pass = h.root.try_issue_semantic_pass()?;
+                let pass =
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                 let held = held.clone();
                 pass.run(move |_, _| {
                     Box::pin(async move {
@@ -147,8 +145,12 @@ fn primal_lever_scenario(
             };
             let exchange = PRIMAL_ROOM_LOOKUP.scope((reached.clone(), held.clone()), async {
                 super::boss_activity_fixtures::exchange(
-                    &owner, &mut admitted, template.creature_key(), true,
-                ).await
+                    &owner,
+                    &mut admitted,
+                    template.creature_key(),
+                    true,
+                )
+                .await
             });
             let (result, holder_result) = tokio::join!(
                 exchange,
@@ -157,7 +159,6 @@ fn primal_lever_scenario(
             holder_result??;
             result?
         } else {
-            super::journal_inventory::runtime_role(&h.root).await?;
             super::boss_activity_fixtures::exchange(
                 &owner,
                 &mut admitted,

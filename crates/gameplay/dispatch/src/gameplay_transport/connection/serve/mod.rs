@@ -1166,4 +1166,3 @@ pub(in crate::gameplay_transport) async fn regression_world_use_with_busy_holder
     .map_err(|end| format!("world USE: {:?}", end.finish(admitted)))?;
     Ok(())
 }
-

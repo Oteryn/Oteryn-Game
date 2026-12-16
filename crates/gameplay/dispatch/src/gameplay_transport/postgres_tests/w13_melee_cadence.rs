@@ -118,7 +118,7 @@ fn scenario(extra_actors: usize) -> TestResult {
 
             owner.refresh_attack_weapon(actor, session).await;
             h.root.await_ready().await?;
-            let holder = h.root.try_issue_semantic_pass()?;
+            let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             let interval = AttackConstants::checked_in()
                 .ok_or("attack constants")?
                 .attack_interval_micros();
