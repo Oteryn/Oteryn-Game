@@ -97,6 +97,7 @@ enum UseDispositionV1 {
   USE_DISPOSITION_BED_WOKEN = 22;
   USE_DISPOSITION_OFFLINE_TRAINING = 23;
   USE_DISPOSITION_MULTI_OFFLINE_TRAINING = 24; // Requires capability 722.
+  USE_DISPOSITION_PREMIUM_REQUIRED = 25; // Requires capability 15 (ITEM_USE_V1).
 }
 
 // CommandResult.payload of command type 2. At most 4 bytes without capability 594, otherwise 20.

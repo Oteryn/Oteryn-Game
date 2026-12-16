@@ -868,6 +868,51 @@ async fn verify_guild_acl(
         guild_house_role(h, actor).await?.as_deref(),
         Some("SUBOWNER")
     );
+    for (offset, lines, role) in [
+        (0, ["!House M?mber", "House *"], None),
+        (1, ["house *", "!House Member"], Some("SUBOWNER")),
+    ] {
+        let mut replacement = Vec::new();
+        scalar(&mut replacement, 1, 2);
+        scalar(&mut replacement, 2, snapshot.revision + offset);
+        for line in lines { bytes(&mut replacement, 3, line.as_bytes()); }
+        scalar(&mut replacement, 4, 1);
+        assert_eq!(send(owner, admitted, 6252, &intent(4, &replacement)).await?,
+            (CommandStatus::Accepted,wire::encode_house_result(wire::HouseDisposition::Ok, snapshot.revision + offset + 1)));
+        assert_eq!(guild_house_role(h, actor).await?.as_deref(), role);
+        let query=wire::encode_house_acl_rules_query(id(42),"oteryn:content.area.city.liberty_bay",
+            &wire::HouseAclRead{house:HOUSE.into(), selector:wire::HouseAclSelector::Subowner}).map_err(debug)?;
+        let (status,payload)=send(owner,admitted,57,&query).await?;
+        assert_eq!(status,CommandStatus::Accepted);
+        let (read,rules)=wire::decode_house_acl_rules_snapshot(&payload).map_err(debug)?;
+        assert_eq!(read.revision,snapshot.revision+offset+1);
+        assert!(rules.ordered);
+        assert_eq!(rules.lines,lines);
+    }
+    let legacy = guild_snapshot(owner, admitted, wire::HouseAclSelector::Subowner).await?;
+    assert_eq!(legacy.guild_selectors, Some(vec![]));
+    let query = wire::encode_house_acl_rules_query(
+        id(42),
+        "oteryn:content.area.city.liberty_bay",
+        &wire::HouseAclRead {
+            house: HOUSE.into(),
+            selector: wire::HouseAclSelector::Subowner,
+        },
+    )
+    .map_err(debug)?;
+    let before = send(owner, admitted, 57, &query).await?;
+    let legacy_save =
+        wire::encode_house_guild_acl(id(42), HOUSE, true, legacy.revision, &["@House Guild"])
+            .map_err(debug)?;
+    assert_eq!(
+        send(owner, admitted, 6252, &legacy_save).await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Conflict, 0)
+        )
+    );
+    assert_eq!(send(owner, admitted, 57, &query).await?, before);
+    assert_eq!(guild_house_role(h, actor).await?.as_deref(), Some("SUBOWNER"));
     eprintln!("HOUSE_GUILD_ACL_SNAPSHOT_POSTGRES_EXECUTED");
     Ok(())
 }

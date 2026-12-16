@@ -210,6 +210,7 @@ def coalesce_dispenser_top_order(document, source_records, house_overlay):
 def generate(
     root, generated, profile_path, manifest_path, order, canonical, *, draft=False
 ):
+    import crystal_item_decay
     import dispenser_item_profiles
     import equipment_eligibility
     import foolish_item_profiles
@@ -277,6 +278,12 @@ def generate(
     add_radiant_loot_profiles(root, updates, order)
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
+    updates = with_condition_ring_updates(
+        root, original_document, updates, order, house_overlay, draft=draft
+    )
+    # Project xdecay after the specialized owners so their existing records
+    # keep their non-temporal facts, including those in the SRX-1 supplement.
+    crystal_item_decay.apply_to_providers(root, original_document, updates, order)
     # Ground-only decoration records can omit unknown field conditions.
     # Keep the separate source records used by exact policy witnesses intact.
     decoration_keys = {
@@ -310,9 +317,6 @@ def generate(
         base = compact_item_provider(original_document, canonical, exact_keys)
     if len(base) > MAX_ITEM_PROFILES:
         raise ValueError("SRX1_ITEM_PROVIDER_SIZE")
-    updates = with_condition_ring_updates(
-        root, original_document, updates, order, house_overlay, draft=draft
-    )
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     document = {

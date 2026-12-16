@@ -68,7 +68,22 @@ def check_callback_inventory(root=ROOT):
     }
     if len(blood_brothers) != 19 or not blood_brothers <= main:
         raise ValueError('QUESTPC7_CALLBACK_BLOOD_BROTHERS')
-    present = present - blood_brothers
+    # q115 train 3 (4c62c3bf) adds an exact main-owner cohort: Hidden Threats
+    # (18), Forgotten Knowledge (4), Grave Danger Zelos (21), and Grimvale (12).
+    train3 = {key for key in main if key.startswith((
+        'oteryn:quest-callback/hidden-threats/',
+        'oteryn:quest-callback/questpc7-forgotten-lloyd-',
+        'oteryn:quest-callback/questpc7-forgotten-replica-',
+        'oteryn:quest-callback/questpc7-grave-zelos-corner-',
+        'oteryn:quest-callback/questpc7-grave-zelos-lever',
+        'oteryn:quest-callback/questpc7-grave-zelos-tunnel-',
+        'oteryn:quest-callback/questpc7-grimvale-ancient-feud-',
+    ))}
+    train3_bytes = ('\n'.join(sorted(train3)) + '\n').encode('utf-8')
+    if (len(train3) != 55 or hashlib.sha256(train3_bytes).hexdigest()
+            != '65beadc774c320935c9d438de01e82d5e8ce1a66c8cba33569e8989e038a013f'):
+        raise ValueError('QUESTPC7_CALLBACK_TRAIN3_KEYSET')
+    present = present - blood_brothers - train3
     sign_keys = {f'oteryn:quest-callback/questpc7-goblin-sign-{i}' for i in range(1, 4)}
     pond_keys = {'oteryn:quest-callback/questpc7-goblin-pond'} & present
     trunk_keys = {f'oteryn:quest-callback/questpc7-goblin-trunk-{i}{suffix}'
@@ -83,7 +98,7 @@ def check_callback_inventory(root=ROOT):
     # Hero of Rathleton shared machines add 45 main-owner callbacks.
     expected = 151 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
     if (not sign_keys <= present or not smith_keys <= present
-            or (len(main) - len(blood_brothers), len(phase), len(present)) != (163, 2, expected)
+            or (len(main - blood_brothers - train3), len(phase), len(present)) != (163, 2, expected)
             or expected != 165):
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_UNION')
     residual = present - sign_keys - pond_keys - trunk_keys - smith_keys
@@ -119,13 +134,14 @@ def check_callback_inventory(root=ROOT):
         'let callbacks = parse(source)?;',
         'let phase_callbacks = parse(include_str!(',
         '"../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"',
-        'assert_eq!((callbacks.len(), phase_callbacks.len()), (182, 2));',
+        # The Rust counts include the 55 q115 train 3 callbacks.
+        'assert_eq!((callbacks.len(), phase_callbacks.len()), (237, 2));',
         'assert!(keys.is_disjoint(&phase_keys));',
-        'assert_eq!(keys.len() + phase_keys.len(), 184);',
+        'assert_eq!(keys.len() + phase_keys.len(), 239);',
     )
     if any(lines.count(guard) != 1 for guard in guards):
         raise ValueError('QUESTPC7_CALLBACK_FIXTURE_GUARD')
-    return len(main), len(phase), len(present) + len(blood_brothers), len(residual)
+    return len(main), len(phase), len(main | phase), len(residual)
 
 
 def main():

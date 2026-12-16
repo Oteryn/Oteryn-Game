@@ -808,6 +808,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        self.recover_reply_receipt(retry, &lost, attempt.last_applied_server_sequence)
+            .await?;
         self.states
             .command_ingress
             .recover_trade_continuity(&mut lost)

@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import sys
 
 PHASES = Path(__file__).resolve().parents[3] / "apps/game-server/src/qualification/client_phases"
 
@@ -44,4 +45,5 @@ def selected_rows():
 
 
 if __name__ == "__main__":
-    print(int(any(selected_rows().values())))
+    rows = selected_rows()
+    print(int(sys.argv[1] in rows if len(sys.argv) > 1 else any(rows.values())))
