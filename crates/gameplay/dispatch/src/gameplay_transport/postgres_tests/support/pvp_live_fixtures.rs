@@ -650,6 +650,43 @@ async fn protective_charges(h: &Harness) -> TestResult<Vec<(i16, i32, bool)>> {
 pub(super) const RETRO_OPEN_CASE: i16 = 24;
 pub(super) const RETRO_HARDCORE_CASE: i16 = 25;
 
+async fn selection_with_unrelated_guild_write(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: GameSessionId,
+    target: EntityRef,
+) -> TestResult {
+    let guild = id(81);
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,revision,created_at)
+        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Fixture Guard',2,0,1,1)")
+        .bind(guild.as_slice()).bind(id(42).as_slice()).execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_guild_ranks(guild_id,level,name) VALUES(encode($1,'hex')::uuid,1,'Leader')")
+        .bind(guild.as_slice()).execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_guild_members(character_id,guild_id,rank_level,joined_at)
+        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,1)")
+        .bind(id(SPLASH_SECOND_SHOOTER).as_slice()).bind(guild.as_slice()).execute(&mut *seed).await?;
+    seed.commit().await?;
+    assert_eq!(owner.expert_fight_modes(actor, session, 1, ExpertFightModes {
+        modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
+        expert: ExpertMode::RedFist,
+    }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
+    let mut writer = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *writer).await?;
+    let written = sqlx::query("DELETE FROM game_guild_members WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(SPLASH_SECOND_SHOOTER).as_slice()).execute(&mut *writer).await?;
+    assert_eq!(written.rows_affected(), 1);
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        owner.select_attack_target(actor, session, 2, Some(target)),
+    ).await;
+    writer.rollback().await?;
+    assert_eq!(result?, attack::AttackIntentDisposition::Ok);
+    assert_eq!(owner.observe_actor_combat_state(actor, session).await.ok_or("attacker state")?.target, Some(target));
+    Ok(())
+}
+
 pub(super) fn scenario(mode: i16) -> TestResult {
     // One mechanic uses one database bootstrap at a time on the owner's shared cluster.
     static CASES: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -669,7 +706,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             21 => Some(SplashCase::FullAggression),
             _ => None,
         };
-        if splash.is_some() || matches!(mode, 127 | 128) {
+        if splash.is_some() || matches!(mode, 60 | 127 | 128) {
             admit_splash_shooter(&h).await?;
         }
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -725,7 +762,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             room.map_revision_digest(),
             (2, if mode == 4 { 0 } else { 11 }, floor),
         );
-        let mut deps = if splash.is_some() || matches!(mode, 127 | 128) {
+        let mut deps = if splash.is_some() || matches!(mode, 60 | 127 | 128) {
             // Two shooters, an unarmoured victim, a rat and spawn admission headroom.
             Dependencies::with_content_and_capacity(
                 cp.clone(),
@@ -963,8 +1000,16 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 .bind(id(101).as_slice()).execute(&mut *seed).await?;
             seed.commit().await?;
         }
-        if retro || matches!(mode, 14 | 15 | 19 | 26 | 122..=133) || splash.is_some() {
+        if retro || matches!(mode, 14 | 15 | 19 | 26 | 60 | 122..=133) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
+        }
+        if mode == 60 {
+            let result = selection_with_unrelated_guild_write(&h, &owner, actor, session, entity).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
         }
         if let Some(case) = splash {
             let second_shooter =

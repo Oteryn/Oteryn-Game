@@ -89,3 +89,8 @@ fn pvp_reconciliation_runtime_wait_leaves_the_durability_holder_ready() -> TestR
     }
     super::item_look_fixtures::large_stack(|| scenario(26))
 }
+
+#[test]
+fn pvp_live_selection_allows_unrelated_guild_write() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(60))
+}
