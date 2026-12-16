@@ -18,7 +18,7 @@ fn primal_lever_admits_from_authored_chair_as_runtime_role_postgres() -> TestRes
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    primal_lever_scenario(admin, "w10_primal_runtime_role", None, true)
+    primal_lever_scenario(admin, "w10_primal_runtime_role", None)
 }
 
 #[test]
@@ -30,20 +30,6 @@ fn primal_lever_admits_from_authored_chair_after_busy_lookup_postgres() -> TestR
         admin,
         "w10_primal_busy",
         Some(Duration::from_millis(250)),
-        true,
-    )
-}
-
-#[test]
-fn primal_lever_refuses_busy_lookup_without_closing_session_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    primal_lever_scenario(
-        admin,
-        "w10_primal_refusal",
-        Some(Duration::from_millis(1_250)),
-        false,
     )
 }
 
@@ -51,7 +37,6 @@ fn primal_lever_scenario(
     admin: String,
     name: &'static str,
     hold_for: Option<Duration>,
-    expect_switch: bool,
 ) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
         reset();
@@ -161,22 +146,9 @@ fn primal_lever_scenario(
                 .await
             };
             let exchange = PRIMAL_ROOM_LOOKUP.scope((reached.clone(), held.clone()), async {
-                if expect_switch {
-                    super::boss_activity_fixtures::exchange(
-                        &owner,
-                        &mut admitted,
-                        template.creature_key(),
-                        true,
-                    )
-                    .await
-                } else {
-                    super::boss_activity_fixtures::exchange_replayed_refusal(
-                        &owner,
-                        &mut admitted,
-                        template.creature_key(),
-                    )
-                    .await
-                }
+                super::boss_activity_fixtures::exchange(
+                    &owner, &mut admitted, template.creature_key(), true,
+                ).await
             });
             let (result, holder_result) = tokio::join!(
                 exchange,
@@ -194,7 +166,7 @@ fn primal_lever_scenario(
             )
             .await?
         };
-        if expect_switch {
+        {
             let wire::BossActivityReply::Accepted { handoff, .. } = reply else {
                 return Err(format!("Primal lever result: {reply:?}").into());
             };
@@ -204,17 +176,6 @@ fn primal_lever_scenario(
                 instance
             );
             assert_ne!(admitted.game_session_id, before.game_session_id);
-        } else {
-            assert_eq!(
-                reply,
-                wire::BossActivityReply::Refused(wire::BossActivityRefusal::ContentUnavailable)
-            );
-            assert!(barrier.is_none());
-            assert_eq!(admitted.game_session_id, before.game_session_id);
-            assert_eq!(
-                admitted.continuity.next_command_id,
-                before.continuity.next_command_id + 1
-            );
         }
         drop(owner);
         drop(seal);

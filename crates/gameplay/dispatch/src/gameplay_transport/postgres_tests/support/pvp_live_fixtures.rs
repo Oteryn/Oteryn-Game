@@ -657,6 +657,7 @@ async fn selection_with_unrelated_guild_write(
     session: GameSessionId,
     target: EntityRef,
 ) -> TestResult {
+    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
     let guild = id(81);
     let mut seed = h.pool.begin().await?;
     sqlx::query("INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,revision,created_at)
