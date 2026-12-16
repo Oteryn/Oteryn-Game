@@ -1,0 +1,1601 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+      "recipe_sha256": "b7540930d071c15d0764f931c37058f84425ecb65b8d3bb3ef2682030a01c70b",
+      "admission": {
+        "minimum_level": 60,
+        "premium": false,
+        "prerequisites": [
+          {
+            "quest": "oteryn:quest.the_queen_of_the_banshees_quest",
+            "requirement": "The Queen of the Banshees Quest"
+          }
+        ]
+      },
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/authored/kissing-a-pig/story",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 24
+        }
+      ],
+      "stages": [
+        {
+          "key": "pig-start",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/pig-kiss",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.pig",
+              "keywords": [
+                "kiss"
+              ],
+              "topic": 0,
+              "next_topic": 3401,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Do you want to try to release me with a kiss?"
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Pig.txt"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/pig-kiss-yes",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.pig",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3401,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Uh. Uhm. That was ... unskilled. Sorry, you have to learn MUCH about kissing."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                  "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Pig.txt"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/pig-kiss-no",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.pig",
+                "keywords": [
+                  "no"
+                ],
+                "topic": 3401,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 0,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, please rethink your decision! Just keep in mind the good you'd do and the reward of course."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                  "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Pig.txt"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "hoggle-garden",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/hoggle-garden",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.hoggle",
+              "keywords": [
+                "garden"
+              ],
+              "topic": 0,
+              "next_topic": 3411,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "My garden is full of wild-growing plants and my back is aching like hell. Perhaps you are interested in cutting these pest plants ...",
+                "I'll give you 5 shiny pieces of gold for this job. Is this a deal?"
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Hoggle.txt"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/hoggle-garden-yes",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.hoggle",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3411,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Excellent. You will have to rattle at the garden gate a bit to get it open, it's quite old, you know. Tell me about the garden when you are finished."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                  "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Hoggle.txt"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "hoggle-grass",
+          "completes": false,
+          "trigger": {
+            "kind": "terrain_use",
+            "usage": {
+              "key": "oteryn:quest-terrain-use/kissing-a-pig-hoggle-grass",
+              "tools": [
+                {
+                  "key": "oteryn:item.tibia.i3308",
+                  "revision": "definition-r1"
+                },
+                {
+                  "key": "oteryn:item.tibia.i3330",
+                  "revision": "definition-r1"
+                }
+              ],
+              "placement_key": 139798996977410,
+              "result": 3695,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "preserve": false,
+                  "set": 3
+                }
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+                "content/world/placements/region-z07-x127-y125.b3:32549,32142,7/ordinal2",
+                "crates/gameplay/world/src/terrain_tools.rs:machete 3696 to 3695"
+              ]
+            }
+          }
+        },
+        {
+          "key": "hoggle-report",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/hoggle-garden-report",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.hoggle",
+              "keywords": [
+                "garden"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "I hope you were diligent and accurate. Don't spend it on alcohol or tobacco!"
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Hoggle.txt"
+              ]
+            },
+            "alternatives": []
+          }
+        },
+        {
+          "key": "caramellia",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/caramellia-winfred",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.caramellia",
+              "keywords": [
+                "winfred"
+              ],
+              "topic": 0,
+              "next_topic": 3421,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "All is lost. With Winfred dead, my love has died and I am only an empty shell without hope or purpose."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Kazordoon/Femor_Hills/Caramellia.txt"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/caramellia-message",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.caramellia",
+                "keywords": [
+                  "true love never dies"
+                ],
+                "topic": 3421,
+                "next_topic": 3422,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 4,
+                    "maximum": 4,
+                    "set": 4,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Those were his words, weren't they?"
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/caramellia-yes",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.caramellia",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3422,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 4,
+                    "maximum": 4,
+                    "set": 5
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Yes, it's true, he is so right. Keep this in mind and your life will improve and so will your kisses."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "elvith-kiss",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/elvith-kiss",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.elvith",
+              "keywords": [
+                "kiss"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 6
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "I will not share the secrets of kissing with someone not worthy. Impress me! Write a good love poem and then show it to me ...",
+                "You can buy poetry parchment at the Thaian embassy. Use an inkwell on it to write a poem."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+              ]
+            },
+            "alternatives": []
+          }
+        },
+        {
+          "key": "poem-1",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/poem-1",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.elvith",
+              "keywords": [
+                "poem line 1"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 7
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i3509",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i172",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i173",
+                "count": 1,
+                "contents": [],
+                "additional": [
+                  {
+                    "item": "oteryn:item.tibia.i3509",
+                    "count": 1
+                  }
+                ]
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You write another line on the parchment."
+              ],
+              "failure_reply": [
+                "You need an inkwell and the parchment."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "oteryn:item.tibia.i172 parchment chain i172-i179"
+              ],
+              "carried_item": "oteryn:item.tibia.i3509",
+              "carried_exchange": true
+            }
+          }
+        },
+        {
+          "key": "poem-2",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/poem-2",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.elvith",
+              "keywords": [
+                "poem line 2"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 8
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i3509",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i173",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i175",
+                "count": 1,
+                "contents": [],
+                "additional": [
+                  {
+                    "item": "oteryn:item.tibia.i3509",
+                    "count": 1
+                  }
+                ]
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You write another line on the parchment."
+              ],
+              "failure_reply": [
+                "You need an inkwell and the parchment."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "oteryn:item.tibia.i173 parchment chain i172-i179"
+              ],
+              "carried_item": "oteryn:item.tibia.i3509",
+              "carried_exchange": true
+            }
+          }
+        },
+        {
+          "key": "poem-3",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/poem-3",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.elvith",
+              "keywords": [
+                "poem line 3"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 9
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i3509",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i175",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i177",
+                "count": 1,
+                "contents": [],
+                "additional": [
+                  {
+                    "item": "oteryn:item.tibia.i3509",
+                    "count": 1
+                  }
+                ]
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You write another line on the parchment."
+              ],
+              "failure_reply": [
+                "You need an inkwell and the parchment."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "oteryn:item.tibia.i175 parchment chain i172-i179"
+              ],
+              "carried_item": "oteryn:item.tibia.i3509",
+              "carried_exchange": true
+            }
+          }
+        },
+        {
+          "key": "poem-4",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/poem-4",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.elvith",
+              "keywords": [
+                "poem line 4"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 9,
+                  "maximum": 9,
+                  "set": 10
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i3509",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i177",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i179",
+                "count": 1,
+                "contents": [],
+                "additional": [
+                  {
+                    "item": "oteryn:item.tibia.i3509",
+                    "count": 1
+                  }
+                ]
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You write another line on the parchment."
+              ],
+              "failure_reply": [
+                "You need an inkwell and the parchment."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "oteryn:item.tibia.i177 parchment chain i172-i179"
+              ],
+              "carried_item": "oteryn:item.tibia.i3509",
+              "carried_exchange": true
+            }
+          }
+        },
+        {
+          "key": "elvith-poem",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/elvith-poem",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.elvith",
+              "keywords": [
+                "poem"
+              ],
+              "topic": 0,
+              "next_topic": 3431,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 10,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Do you have a love poem that might impress me?"
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/elvith-poem-yes",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.elvith",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3431,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 10,
+                    "maximum": 10,
+                    "set": 11
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i179",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "You are a pure genius! It's a pleasure to share my little secrets with you."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ],
+                "failure_reply": [
+                  "Do you have a love poem that might impress me?"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "lynda-ice-cream",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/lynda-ice",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.lynda",
+              "keywords": [
+                "venorean ice cream"
+              ],
+              "topic": 0,
+              "next_topic": 3441,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 11,
+                  "maximum": 11,
+                  "set": 11,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Are you saying you have ... some Venorean ice cream for me?!"
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Lynda.txt"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/lynda-ice-yes",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.lynda",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3441,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 11,
+                    "maximum": 11,
+                    "set": 12
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i229",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Oh, that is marvellous. Thank you very much. You know, I just LOVE ice cream! Of course it can't be compared to the love to the gods ...",
+                  "To truly love is pure happiness of heart and soul. <She tells you much about pure love and devotion. You learn a lot for life.>"
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                  "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Lynda.txt"
+                ],
+                "failure_reply": [
+                  "Ice cream?? What ... ice cream you are talking about?"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/lynda-ice-no",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.lynda",
+                "keywords": [
+                  "no"
+                ],
+                "topic": 3441,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 11,
+                    "maximum": 11,
+                    "set": 11,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "To get a girl's hopes up like that and then to smash them is just cruel."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                  "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Lynda.txt"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "zebron-dice",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/zebron-kiss",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.zebron",
+              "keywords": [
+                "kiss"
+              ],
+              "topic": 0,
+              "next_topic": 3450,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 12,
+                  "maximum": 12,
+                  "set": 12,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Ah, love is the most exciting game of all. I've learnt a few tricks of this game, too and I might share them with someone worthy."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/zebron-worthy",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.zebron",
+                "keywords": [
+                  "worthy"
+                ],
+                "topic": 3450,
+                "next_topic": 3451,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 12,
+                    "maximum": 12,
+                    "set": 12,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "If you want to learn my kissing secrets, you will have to beat me in a game of dice first! Your bet is 25 gold a game, beat me 3 times in a row and I will tell you all my little secrets. Are you interested?"
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/zebron-game-1",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.zebron",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3451,
+                "next_topic": 3452,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 12,
+                    "maximum": 12,
+                    "set": 13
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "You win. You'll keep your 25 gold this time. Are you ready for another game?"
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/zebron-game-2",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.zebron",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3452,
+                "next_topic": 3453,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 13,
+                    "maximum": 13,
+                    "set": 14
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "You win. You'll keep your 25 gold this time. Are you ready for another game?"
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/zebron-game-3",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.zebron",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3453,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 14,
+                    "maximum": 14,
+                    "set": 15
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "You win. I'm mildly impressed. You've beaten me 3 times in a row, so what? Oh well, now listen to my secrets: <whisper> <whisper> <whisper>."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "budrik-picks",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/budrik-pick",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.budrik",
+              "keywords": [
+                "pick"
+              ],
+              "topic": 0,
+              "next_topic": 3461,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 15,
+                  "maximum": 15,
+                  "set": 15,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You brought the picks?"
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/budrik-pick-yes",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.budrik",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3461,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 15,
+                    "maximum": 15,
+                    "set": 16
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i3456",
+                    "count": 5
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Not the best craftsmanship but they'll do. As promised I grant you permission to enter the Grothmok tunnels. Good luck."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ],
+                "failure_reply": [
+                  "You brought the picks?"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "ghost-favour",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/ghost-kiss",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.a_dwarven_ghost",
+              "keywords": [
+                "kiss"
+              ],
+              "topic": 0,
+              "next_topic": 3471,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "My secrets about kissing have died with me. I alone know them, so they are well kept ... But ... thinking about it ...",
+                "Not all of my secrets are really well kept. There is one thing you could do for me, mortal. One favour by you to gain a favour of me."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/ghost-favour",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.a_dwarven_ghost",
+                "keywords": [
+                  "favour"
+                ],
+                "topic": 3471,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 16,
+                    "maximum": 16,
+                    "set": 17
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "I don't want the legend about myself to be ruined. Therefore, I need you to do something for me. Go to my quarters in Kazordoon ...",
+                  "In my drawer you will find ... a false beard ... don't ask any questions mortal! Light the coal basin in my chambers and burn the damned beard in it ...",
+                  "If you are done, forget that you have ever entered my quarters. Come here and I will tell you what you want to know!"
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "ghost-beard-chest",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/kissing-a-pig/ghost-beard-chest",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32590,
+                  "y": 31930,
+                  "floor": -5
+                },
+                "appearance": 2469,
+                "unique": null,
+                "action": null,
+                "ordinal": 1
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 17,
+                  "maximum": 17,
+                  "set": 18
+                }
+              ],
+              "requires_world_admission": true,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+                "content/world/placements/region-z05-x127-y124.b3:32590,31930,5/ordinal1"
+              ],
+              "item_reward": {
+                "item": "oteryn:item.tibia.i170",
+                "count": 1,
+                "contents": []
+              }
+            }
+          }
+        },
+        {
+          "key": "ghost-beard-burn",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/kissing-a-pig/ghost-beard-burn",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32594,
+                  "y": 31930,
+                  "floor": -5
+                },
+                "appearance": 2114,
+                "unique": null,
+                "action": null,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 18,
+                  "maximum": 18,
+                  "set": 19
+                }
+              ],
+              "requires_world_admission": true,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": "Sorry, not possible.",
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+                "content/world/placements/region-z05-x127-y124.b3:32594,31930,5/ordinal2"
+              ],
+              "present": [
+                {
+                  "item": "oteryn:item.tibia.i5467",
+                  "count": 1
+                }
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i170",
+                "count": 1,
+                "replacement": null,
+                "target_replacement": null,
+                "selected_instance": true,
+                "reusable": false
+              }
+            }
+          }
+        },
+        {
+          "key": "ghost-beard",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/ghost-beard",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.a_dwarven_ghost",
+              "keywords": [
+                "beard"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 19,
+                  "maximum": 19,
+                  "set": 20
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Indeed, you have served me well. Now my legend is preserved once and for all. I will grant you the knowledge that you are seeking.",
+                "Ahhh, it's done. Now you know as much about kissing as I did during my lifetime."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+              ]
+            },
+            "alternatives": []
+          }
+        },
+        {
+          "key": "tim-kiss",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/tim-kiss",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.toothless_tim",
+              "keywords": [
+                "kiss"
+              ],
+              "topic": 0,
+              "next_topic": 3481,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 20,
+                  "maximum": 20,
+                  "set": 20,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Ah, the joyous art of kissing is a sophisticated thing indeed. In my youth I enjoyed the delights of kissing with a few fine ladies. Would you like to learn more about kissing?"
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Carlin/Toothless_Tim.txt"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/tim-kiss-learn",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.toothless_tim",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3481,
+                "next_topic": 3482,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 20,
+                    "maximum": 20,
+                    "set": 20,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "I could tell you much about kissing but I rather show you how to kiss properly. Are you prepared?"
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/tim-kiss-male",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.toothless_tim",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3482,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 20,
+                    "maximum": 20,
+                    "set": 21
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Mhmmmm. You don't kiss bad for a guy."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ],
+                "requires_actor_conditions": [
+                  "drunk"
+                ],
+                "creation_sex": "male"
+              },
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/tim-kiss-female",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.toothless_tim",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3482,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 20,
+                    "maximum": 20,
+                    "set": 21
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Mhmmmm. It's been a while since I kissed a lady."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ],
+                "requires_actor_conditions": [
+                  "drunk"
+                ],
+                "creation_sex": "female"
+              }
+            ]
+          }
+        },
+        {
+          "key": "queen-kiss",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/queen-kiss",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.the_queen_of_the_banshees",
+              "keywords": [
+                "kiss"
+              ],
+              "topic": 0,
+              "next_topic": 3491,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 21,
+                  "maximum": 21,
+                  "set": 21,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Are you prepared to receive my kiss, even though this means that your death as well as a part of your soul will forever belong to me, my dear?"
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Carlin/Ghostlands/The_Queen_Of_The_Banshees.txt"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/queen-kiss-yes",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.the_queen_of_the_banshees",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3491,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 21,
+                    "maximum": 21,
+                    "set": 22
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "So be it! Hmmmmmm..."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870"
+                ],
+                "requires_completed_quests": [
+                  "oteryn:quest.the_queen_of_the_banshees_quest"
+                ],
+                "minimum_level": 60,
+                "failure_reply": [
+                  "You are not experienced enough, and you have not opened the last seal."
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "pig-finale",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/kissing-a-pig/pig-final-kiss",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "npc": "oteryn:npc.pig",
+              "keywords": [
+                "kiss"
+              ],
+              "topic": 0,
+              "next_topic": 3501,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 22,
+                  "maximum": 22,
+                  "set": 22,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Do you want to try to release me with a kiss?"
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Pig.txt"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/kissing-a-pig/pig-final-yes",
+                "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+                "npc": "oteryn:npc.pig",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3501,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                    "minimum": 22,
+                    "maximum": 22,
+                    "set": 23
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Uhh. Ahh. Mhm. By the gods, you are really and truly the best kisser in the whole land. But ... I'm afraid I have to confess something ...",
+                  "There is no curse. I'm nothing than an ordinary pig that is able to speak by coincidence and loves to kiss. But your efforts shall not go unrewarded ...",
+                  "Look in the basement of this farm. You should find a chest there containing the mighty Firlefanz."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                  "transcript:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc:data/npcs/text/Thais/Pig.txt"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "cellar-chest",
+          "completes": true,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/kissing-a-pig/cellar-chest",
+              "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32385,
+                  "y": 32245,
+                  "floor": -8
+                },
+                "appearance": 2472,
+                "unique": null,
+                "action": null,
+                "ordinal": 1
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/kissing-a-pig/story",
+                  "minimum": 23,
+                  "maximum": 23,
+                  "set": 24
+                }
+              ],
+              "requires_world_admission": true,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+                "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+                "content/world/placements/region-z08-x126-y125.b3:32385,32245,8/ordinal1"
+              ],
+              "item_reward": {
+                "item": "oteryn:item.tibia.i896",
+                "count": 1,
+                "contents": [],
+                "additional": [
+                  {
+                    "item": "oteryn:item.tibia.i3031",
+                    "count": 5
+                  }
+                ]
+              },
+              "achievements": [
+                "oteryn:achievement/passionate_kisser"
+              ]
+            }
+          }
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=20403&oldid=1002870",
+        "content/quests/definitions/quests-00300-00351.json:oteryn:quest.authored.kissing_a_pig_quest",
+        "transcripts:s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc"
+      ]
+    }
+  ]
+}
