@@ -1470,6 +1470,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .live
                 .retain_mut(|visit| visit.retain_after_departure(runtime, states));
         }
+        if preflight && cradle {
+            states.encounter_phases.retire_empty_cradle(runtime, states);
+        }
         if solo_timer.is_some()
             && self
                 .active_generation
