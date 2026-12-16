@@ -1,0 +1,7 @@
+{
+  "mechanic": "0800-quick-loot",
+  "kind": "panels",
+  "id": "0800-quick-loot-panel",
+  "status": "supported",
+  "entry": "protocol.rs::target_version"
+}

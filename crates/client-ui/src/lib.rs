@@ -104,6 +104,10 @@ pub mod inspection;
 pub mod purchase_history;
 #[path = "features/0098-quick-loot/mod.rs"]
 pub mod quick_loot;
+#[path = "features/0799-quick-loot-target-handles/protocol.rs"]
+mod quick_loot_target_handles;
+#[path = "features/0800-quick-loot/protocol.rs"]
+mod quick_loot_v2;
 #[path = "features/0232-team-finder-members/mod.rs"]
 pub mod team_finder;
 #[path = "features/0200-team-finder-leader/mod.rs"]
