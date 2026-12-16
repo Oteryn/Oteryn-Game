@@ -658,17 +658,31 @@ async fn selection_with_unrelated_guild_write(
     target: EntityRef,
 ) -> TestResult {
     use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
-    let guild = id(81);
-    let mut seed = h.pool.begin().await?;
-    sqlx::query("INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,revision,created_at)
-        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Fixture Guard',2,0,1,1)")
-        .bind(guild.as_slice()).bind(id(42).as_slice()).execute(&mut *seed).await?;
-    sqlx::query("INSERT INTO game_guild_ranks(guild_id,level,name) VALUES(encode($1,'hex')::uuid,1,'Leader')")
-        .bind(guild.as_slice()).execute(&mut *seed).await?;
-    sqlx::query("INSERT INTO game_guild_members(character_id,guild_id,rank_level,joined_at)
-        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,1)")
-        .bind(id(SPLASH_SECOND_SHOOTER).as_slice()).bind(guild.as_slice()).execute(&mut *seed).await?;
-    seed.commit().await?;
+    use crate::domain::guild::{GuildId, GuildName};
+    use crate::durability::guild::{GuildCommand, GuildFoundRequest, GuildOutcome, GuildResult};
+    use crate::durability::guild_chat_fixture as guild_fixture;
+    use crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
+
+    let shooter = GameSessionId::decode(&id(SPLASH_SECOND_SESSION)).map_err(debug)?;
+    let fence = current_fence(owner, shooter).await?.item_fence();
+    let guild = GuildId::from_bytes(id(81)).map_err(debug)?;
+    let common = guild_fixture::request(81, guild, fence, GuildCommand::Found)?;
+    let premium = SpellPremiumCoordinator::new(
+        std::sync::Arc::default(), None, None, Some(h.root.clone()),
+    );
+    let found = h.root.commit_guild_found(
+        owner.character,
+        &h.node,
+        fence,
+        GuildFoundRequest {
+            identity: common.identity,
+            command: common.command,
+            guild_id: guild,
+            name: GuildName::parse("Fixture Guard").map_err(debug)?,
+        },
+        &premium,
+    ).await.map_err(debug)?;
+    assert!(matches!(found, GuildOutcome::Committed(receipt) if receipt.result == GuildResult::Ok));
     assert_eq!(owner.expert_fight_modes(actor, session, 1, ExpertFightModes {
         modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
         expert: ExpertMode::RedFist,

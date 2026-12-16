@@ -71,6 +71,13 @@ pub trait PremiumGateOwner: Sync {
         accounts: &[[u8; 16]],
         operation: F,
     ) -> impl Future<Output = Result<T, DurabilityError>> + Send;
+
+    /// Resolve eligibility for the World auction worker, including offline accounts.
+    fn with_house_auction_premium_gate<T: Send, F: PremiumBatchGateOperation<T>>(
+        &self,
+        accounts: &[[u8; 16]],
+        operation: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send;
 }
 
 /// The one advisory lock key of the latch: `hashtextextended('oteryn:premium-activation', 0)`

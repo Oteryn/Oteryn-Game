@@ -71,11 +71,11 @@ impl StoreTransport for HoldOnIntent {
             self.remaining_holds -= 1;
             let pass =
                 crate::gameplay_transport::fixture_checkout(self.root.checkout_semantic_pass())
-                    .map_err(|_| TransportFailure::Unavailable);
-            match (pass, self.pass.lock()) {
-                (Ok(pass), Ok(mut slot)) => *slot = Some(pass),
-                _ => return Box::pin(async { Err(TransportFailure::Unavailable) }),
-            }
+                    .expect("hold the fixture checkout before delivery");
+            let Ok(mut slot) = self.pass.lock() else {
+                return Box::pin(async { Err(TransportFailure::Unavailable) });
+            };
+            *slot = Some(pass);
         }
         self.platform.exchange(operation, body)
     }

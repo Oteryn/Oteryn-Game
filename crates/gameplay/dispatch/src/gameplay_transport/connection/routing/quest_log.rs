@@ -8,7 +8,7 @@ use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::quest_log::{
     COMMAND_TYPE_QUEST_MISSION_TRACK, MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
-    QuestLogQuery, QuestMissionTrackRefusal, decode_quest_mission_track,
+    QuestLogQuery, decode_quest_mission_track,
 };
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -49,7 +49,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         if pairs.len() > limit {
             return Some(Dispatch::Reply(
                 crate::foundation::CommandStatus::Rejected,
-                QuestMissionTrackRefusal::TrackingCapReached { cap: limit as u32 }.encode(),
+                Vec::new(),
             ));
         }
         let Some(selection) = pairs

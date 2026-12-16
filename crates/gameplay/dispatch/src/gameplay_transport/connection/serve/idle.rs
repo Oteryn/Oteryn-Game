@@ -73,6 +73,8 @@ where
     if session.admitted.continuity.gameplay_idle.elapsed(now)
         >= Duration::from_millis(policy.removal_after_ms)
     {
+        // The warning above may have advanced the session continuity.
+        let admitted = session.admitted;
         let logout = tokio::time::timeout_at(deadline, async {
             let Some(_input) = authority.enter_input(admitted.game_session_id).await else {
                 return LogoutReply::Result(LogoutResult::Busy);

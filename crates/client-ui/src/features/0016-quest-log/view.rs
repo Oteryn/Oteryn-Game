@@ -140,6 +140,6 @@ pub fn mission_tracking_summary(panel: &QuestPanel) -> String {
         "Tracked missions ({}) · Limit: {} free, {} Premium",
         panel.state.log.tracked.len(),
         MAX_FREE_TRACKED_MISSIONS,
-        MAX_TRACKED_MISSIONS
+        MAX_PREMIUM_TRACKED_MISSIONS
     )
 }

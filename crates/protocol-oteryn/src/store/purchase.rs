@@ -170,15 +170,8 @@ pub fn encode_purchase_result_selected(
     if value.code == StorePurchaseCode::PaidAwaitingDelivery && !selected {
         return Err(StoreWireError::Malformed);
     }
-    let has_ids = value.order_id.is_some() && value.operation_id.is_some();
-    let allows_ids = matches!(
-        value.code,
-        StorePurchaseCode::Accepted | StorePurchaseCode::PaidAwaitingDelivery
-    );
-    if value.order_id.is_some() != value.operation_id.is_some()
-        || (value.code == StorePurchaseCode::Accepted && !has_ids)
-        || (has_ids && !allows_ids)
-    {
+    let accepted = value.code == StorePurchaseCode::Accepted;
+    if value.order_id.is_some() != accepted || value.operation_id.is_some() != accepted {
         return Err(StoreWireError::Malformed);
     }
     let mut out = Vec::new();
@@ -273,7 +266,8 @@ mod name_input_tests {
 mod paid_pending_tests {
     use super::*;
     #[test]
-    fn paid_pending_is_selected_and_legacy_purchase_bytes_are_unchanged() {
+    fn paid_pending_is_selected_and_legacy_purchase_bytes_are_unchanged()
+    -> Result<(), StoreWireError> {
         for code in [
             StorePurchaseCode::StaleQuote,
             StorePurchaseCode::OfferUnavailable,
@@ -307,27 +301,21 @@ mod paid_pending_tests {
             Ok(vec![8, 7])
         );
         assert_eq!(decode_purchase_result_selected(true, &[8, 7]), Ok(pending));
-        let id = [0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1];
-        let identified = StorePurchaseResult {
-            code: StorePurchaseCode::PaidAwaitingDelivery,
-            order_id: Some(id),
-            operation_id: Some(id),
+        let accepted = StorePurchaseResult {
+            code: StorePurchaseCode::Accepted,
+            order_id: Some([0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]),
+            operation_id: Some([0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2]),
         };
-        assert!(encode_purchase_result(&identified).is_err());
-        assert_eq!(
-            encode_purchase_result_selected(true, &identified)
-                .and_then(|bytes| decode_purchase_result_selected(true, &bytes)),
-            Ok(identified.clone())
-        );
-        assert!(
-            encode_purchase_result_selected(
-                true,
-                &StorePurchaseResult {
-                    operation_id: None,
-                    ..identified
-                }
-            )
-            .is_err()
-        );
+        let identified_pending = StorePurchaseResult {
+            code: StorePurchaseCode::PaidAwaitingDelivery,
+            ..accepted.clone()
+        };
+        assert!(encode_purchase_result_selected(true, &identified_pending).is_err());
+        // Code 7 must fail decoding when identifiers appear on the wire.
+        let mut bytes = encode_purchase_result_selected(true, &accepted)?;
+        assert_eq!(&bytes[..2], &[8, 1]);
+        bytes[1] = 7;
+        assert!(decode_purchase_result_selected(true, &bytes).is_err());
+        Ok(())
     }
 }

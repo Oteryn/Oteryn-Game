@@ -130,10 +130,15 @@ impl DurabilityRoot {
                 })
             })
             .await?;
+        if request.step > 0 {
+            return run(
+                self, None, &recovery, node, Work::Settle(request), &accounts, &BTreeSet::new(),
+            ).await;
+        }
         let captured = accounts.clone();
         let root = self.clone();
         let node = node.clone();
-        gate.with_premium_batch_gate(&accounts, move |statuses, tx| {
+        gate.with_house_auction_premium_gate(&accounts, move |statuses, tx| {
             Box::pin(async move {
                 if statuses.len() != captured.len() {
                     return Err(HouseOwnershipError::AuthorityRejected);

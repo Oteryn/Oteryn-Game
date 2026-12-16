@@ -6,14 +6,14 @@
 //! [`MIN_REFRESH_INTERVAL`] after the last successful pull. Benefit ends at `refresh_after`
 //! without newer evidence (Platform PREM-P §8.2, §8.5), so the lead leaves room for retries
 //! before it. A failed pull is retried with capped exponential backoff and jitter; a 429 or 503
-//! `Retry-After` is honoured within the cap. The one task per account is the only puller, so
-//! at most one request is in flight per account. Registration is nonblocking. Until a pull
+//! `Retry-After` is honoured within the cap. Each online account has one scheduled puller.
+//! Registration is nonblocking. Until a pull
 //! succeeds the account reads as not current. [`PremiumRefresher::release`] cancels the
 //! schedule and drops the in-memory view.
 
 use super::client::{PULL_TIMEOUT, PremiumSnapshotClient, PullFailure, fresh_nonce};
 use super::{IngestOutcome, PremiumConsumer, PullTicket, diagnostics::SnapshotTrace};
-use crate::durability::DurabilityRoot;
+use crate::durability::{DurabilityError, DurabilityRoot};
 use oteryn_error_codes::{FieldValue, Level, Line, emit};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -298,7 +298,7 @@ async fn run(
             status.in_flight = true;
         });
         let ticket = inner.consumer.ticket();
-        let next = pull(&inner, client, account_id, ticket).await;
+        let next = pull(&inner.consumer, &inner.root, client, account_id, ticket).await;
         let delay = match next {
             Next::Refresh => {
                 attempt = 0;
@@ -351,13 +351,27 @@ async fn run(
     }
 }
 
+/// Refresh durable authority for an offline worker without changing session schedules.
+pub async fn refresh_offline_snapshot(
+    root: &DurabilityRoot,
+    client: &PremiumSnapshotClient,
+    account: [u8; 16],
+) -> Result<(), DurabilityError> {
+    let consumer = PremiumConsumer::default();
+    let ticket = consumer.ticket();
+    match pull(&consumer, root, client, account, ticket).await {
+        Next::Refresh => Ok(()),
+        Next::Retry(..) => Err(DurabilityError::Unavailable),
+    }
+}
+
 async fn pull(
-    inner: &Inner,
+    consumer: &PremiumConsumer,
+    root: &DurabilityRoot,
     client: &PremiumSnapshotClient,
     account_id: [u8; 16],
     ticket: PullTicket,
 ) -> Next {
-    let consumer = &inner.consumer;
     let Some(nonce) = fresh_nonce() else {
         consumer.pull_failed(account_id, ticket);
         return Next::Retry("nonce", 0, None);
@@ -388,7 +402,7 @@ async fn pull(
         }
     };
     match consumer
-        .ingest_pull(&inner.root, account_id, ticket, &nonce, &body)
+        .ingest_pull(root, account_id, ticket, &nonce, &body)
         .await
     {
         IngestOutcome::Accepted

@@ -1188,7 +1188,8 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         if !matches!(self.case, Case::OrdinaryUse) {
             return None;
         }
-        let mut holder = crate::gameplay_transport::fixture_checkout(self.owner.root.checkout_ready()).ok()?;
+        let mut holder = crate::gameplay_transport::fixture_checkout(self.owner.root.checkout_ready())
+            .expect("hold the fixture checkout before observing the item");
         let mut observe = std::pin::pin!(self.owner.observe_item_target(actor, target));
         let (first, refused) = crate::durability::observe_checkout_refusal(async {
             tokio::select! {

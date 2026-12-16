@@ -53,7 +53,7 @@ async fn exercise(h: &Harness, boss_present: bool) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.evidence = &evidence.evidence;
     owner.active_generation = scene.controller.active();
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&scene.room), Some(&scene.room));
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&scene.room));
     let mut admitted = deps.admitted;
     super::srx3_activity_source_fixture::prepare_player(h, &owner, &mut admitted, 1999).await?;
     let actor = admitted.runtime_actor.ok_or("current player")?;

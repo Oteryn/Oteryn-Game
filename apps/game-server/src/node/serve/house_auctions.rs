@@ -1,4 +1,4 @@
-use super::*;
+use super::{public_house_catalogue::AuctionProperty, *};
 use crate::durability::house_ownership::{HouseAuctionCatalogue, HouseAuctionProperty};
 
 pub(super) struct HouseAuctions<'a, 'f, 's> {
@@ -10,7 +10,9 @@ pub(super) struct HouseAuctions<'a, 'f, 's> {
     pub(super) catalogue: HouseAuctionCatalogue<'a>,
 }
 
-type AuctionProperty = (String, &'static str, u64, Vec<[i32; 3]>);
+fn listing_qualification_due(round: u32) -> bool {
+    round.is_multiple_of(12)
+}
 
 impl HouseAuctions<'_, '_, '_> {
     pub(super) async fn run(
@@ -30,11 +32,15 @@ impl HouseAuctions<'_, '_, '_> {
             }
         };
         let mut cursor = None;
+        let mut round = 0_u32;
         loop {
-            let Some(retry) = self.qualify_listings(pending, stop).await else {
-                return;
-            };
-            pending = retry;
+            if listing_qualification_due(round) {
+                let Some(retry) = self.qualify_listings(pending, stop).await else {
+                    return;
+                };
+                pending = retry;
+            }
+            round = round.wrapping_add(1);
 
             let Some(result) = super::super::cancellation::first(
                 self.root
@@ -105,5 +111,16 @@ impl HouseAuctions<'_, '_, '_> {
             }
         }
         Some(retry)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn house_listings_are_qualified_on_startup_and_every_twelfth_pass() {
+        let rounds: Vec<_> = (0..37)
+            .filter(|&round| super::listing_qualification_due(round))
+            .collect();
+        assert_eq!(rounds, [0, 12, 24, 36]);
     }
 }

@@ -311,10 +311,7 @@ async fn classify_attempt(
             state.original.as_ref().map(|original| original.0),
         )
     };
-    let identified_pending = reply.0 == CommandStatus::Accepted
-        && wire::decode_purchase_result_selected(true, &reply.1)
-            .is_ok_and(|result| result.code == wire::StorePurchaseCode::PaidAwaitingDelivery);
-    if restore_conflict || (delivery_refused && !identified_pending) {
+    if restore_conflict || delivery_refused {
         let Some(admitted) = admitted else {
             return unresolved();
         };

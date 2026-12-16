@@ -5253,7 +5253,8 @@ async fn boot_and_serve(
     // PREM-WIRE-1: the one Premium fence every Premium gate reads, the system trusted clock
     // (PREMIUM-ACTIVATION-0 §1.1), durable latch and optional activation record (§1.2).
     // The serving path pulls into this coordinator's consumer using the existing client gate.
-    let premium_reads = production_premium_reads(root, config.premium_activation.as_ref());
+    let premium_reads = production_premium_reads(root, config.premium_activation.as_ref())
+        .with_auction_premium_client(premium_client.clone());
     let _profile_b_tasks =
         oteryn_gameplay_social::platform_streams::profile_b::runtime::Tasks::spawn(
             root.clone(),

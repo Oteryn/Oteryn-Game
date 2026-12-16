@@ -2487,6 +2487,11 @@ def _outputs(
             "runtime_activation": False,
         }
     )
+    return register_outputs(root, generated, descriptors)
+
+
+def register_outputs(root, generated, descriptors):
+    """Seal generated provider files and the family indexes that register them."""
     for family, path in FAMILY_INDEXES.items():
         index = json.loads((root / path).read_bytes())
         index["spell_imports"] = descriptors.get(family, [])
@@ -2532,17 +2537,49 @@ def _outputs(
     return generated
 
 
+def w4_rootthing_outputs(root):
+    """Refresh just the two W4 bodies while keeping the active World package."""
+    import w4_content
+
+    manifest = json.loads((root / NATIVE_MANIFEST).read_bytes())
+    registry = json.loads((root / "content/manifest.json").read_bytes())
+    descriptors = registry["spell_import"]["collections"]
+    generated = {}
+    for key, family in (("item_profiles", "Item"), ("creature_profiles", "Creature")):
+        path = spell_import.PROVIDER_DESTINATIONS[key]
+        document = json.loads((root / path).read_bytes())
+        if family == "Item":
+            w4_content.admit_rootthings(root, document, provider_order)
+        else:
+            w4_content.bind_native(root, document, rootthings_only=True)
+        generated[path] = spell_import.canonical_bytes(document)
+        digest = hashlib.sha256(generated[path]).hexdigest()
+        manifest[key]["sha256"] = digest
+        (entry,) = [record for record in descriptors[family] if record["path"] == path]
+        entry.update(sha256=digest, record_count=len(document["records"]))
+    generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
+    return register_outputs(root, generated, descriptors)
+
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--finalise-items", action="store_true")
+    parser.add_argument(
+        "--w4-rootthings",
+        action="store_true",
+        help="refresh the W4 Rootthing native corpses and their registry pins",
+    )
     args = parser.parse_args()
     if args.finalise_items:
+        if args.w4_rootthings:
+            parser.error("--w4-rootthings cannot be used with --finalise-items")
         from world_project_v2_to_tree import main as finalise
 
         return finalise(register_only=True)
-    generated = outputs()
+    generated = w4_rootthing_outputs(ROOT) if args.w4_rootthings else outputs()
     if args.check:
         drift = [
             path
@@ -2551,6 +2588,8 @@ def main() -> int:
         ]
         if drift:
             raise SystemExit("Spell import drift: " + ", ".join(drift))
+        if args.w4_rootthings:
+            return 0
         # Native Forge Content and its immutable SQL admission must agree.
         import forge_sql_admission
 

@@ -4,6 +4,7 @@ import hashlib
 import json
 
 SOURCE = "imports/canary/w4-content.json"
+ROOTTHINGS = ("rootthing_amber_shaper", "rootthing_nutshell")
 # Crystal 201189f8 data/scripts/lib/shops.lua:1-156, the SupplyShopConfigTable that
 # Battlemart opens, lists no exercise wraps; the Canary capture does.
 CRYSTAL_ABSENT_OFFERS = {"battlemart": frozenset({50293, 50294, 50295})}
@@ -90,16 +91,18 @@ def bind_corpses(root, profiles):
         profile["profile"]["details"]["corpse_item"] = item(number)
 
 
-def bind_native(root, creatures):
+def bind_native(root, creatures, *, rootthings_only=False):
     data = read(root)
     profiles = {
         r["profile"]["target"]["key"]: r["profile"]["data"]["profile"]
         for r in creatures["records"]
     }
-    for name, xp in data["experience"].items():
-        profiles["oteryn:creature." + name]["experience"] = xp
-    for name, number in data["corpses"].items():
-        profiles["oteryn:creature." + name]["details"]["corpse_item"] = item(number)
+    if not rootthings_only:
+        for name, xp in data["experience"].items():
+            profiles["oteryn:creature." + name]["experience"] = xp
+    names = ROOTTHINGS if rootthings_only else data["corpses"]
+    for name in names:
+        profiles["oteryn:creature." + name]["details"]["corpse_item"] = item(data["corpses"][name])
 
 
 def admit_rootthings(root, items, order):
@@ -107,10 +110,7 @@ def admit_rootthings(root, items, order):
     # Michael's unconfirmed 44832 has ground flags only. Never admit it as a container.
     data = read(root)
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
-    expected = {
-        data["corpses"][name]
-        for name in ("rootthing_amber_shaper", "rootthing_nutshell")
-    }
+    expected = {data["corpses"][name] for name in ROOTTHINGS}
     xml_digest = hashlib.sha256(xml).hexdigest()
     existing = {
         row["production_definition"]["production_key"]: row for row in items["records"]

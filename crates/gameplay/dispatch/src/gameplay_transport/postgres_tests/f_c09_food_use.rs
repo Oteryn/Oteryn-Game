@@ -577,7 +577,7 @@ mod regeneration_vectors {
         // REGEN-PCT-4 and FOOD-REGEN-1. These goldens use 1,000 max HP and 500 max MP.
         use Vocation::*;
         for (vocation, active, lapsed) in [
-            (None, (1000, 2000), (1000, 2000)),
+            (None, (1000_u32, 2000_u32), (1000_u32, 2000_u32)),
             (Druid, (800, 2000), (800, 2000)),
             (ElderDruid, (1000, 3000), (800, 2000)),
             (Sorcerer, (800, 2000), (800, 2000)),
@@ -623,9 +623,13 @@ mod regeneration_vectors {
                     let second = second as u64 + 1;
                     tick(&mut state, second * 1000, TickFacts::default()).map_err(super::debug)?;
                     let vitals = state.vitals();
+                    // The two fed pulses each have a one-point floor. Hungry
+                    // pulses keep the vocation floor and the fractional carry.
+                    let fed_pulses = hp_pulses.min(2);
+                    let health = fed_pulses * hp.max(1000) + (hp_pulses - fed_pulses) * hp;
                     assert_eq!(
                         (vitals.health, vitals.mana),
-                        (100 + hp_pulses * hp / 1000, 100 + mp_pulses * mp / 1000),
+                        (100 + health / 1000, 100 + mp_pulses * mp / 1000),
                         "{vocation:?} premium={premium}, second {second}",
                     );
                     assert_eq!(

@@ -192,7 +192,7 @@ pub(super) async fn settle_in_transaction(
         let maximum = gold(row, "maximum")?;
         let rent = gold(row, "first_rent")?;
         let escrow = gold(row, "escrow_gold")?;
-        let cap = super::super::bank_audit::BANK_BALANCE_MAX;
+        let cap = oteryn_gameplay_economy::guild_bank::ACCOUNT_HARD_MAX;
         let plan = if let Some(q) = won {
             plan_winner_value(balance.balance, escrow, maximum, q.price, rent, cap)?
         } else {

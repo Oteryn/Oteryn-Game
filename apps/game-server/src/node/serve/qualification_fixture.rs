@@ -1660,7 +1660,7 @@ async fn grant_premium(
 }
 
 #[cfg(test)]
-#[path = "qualification_fixture/p04_spawn_bounty.rs"]
+#[path = "qualification_fixture/p04_spawn_bounty_tests.rs"]
 mod p04_spawn_bounty;
 #[cfg(test)]
 pub(crate) use tests::exercise_busy_spawn;

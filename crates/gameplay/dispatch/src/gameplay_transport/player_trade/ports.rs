@@ -280,19 +280,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> Option<(u64, State, bool)> {
         let record = self.states.player_trades.0.lock().ok()?.record(session);
-        if let Some(mut record) = record {
-            if record.request.is_none() {
-                record.lifecycle.observe(self.owner_now().get() / 1000).ok()?;
-                let lives = self.trade_lives(&record)?;
-                if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
-                    let _runtime = self.runtime.lock().await;
-                    let mut book = self.states.player_trades.0.lock().ok()?;
-                    if book.matches_accept_snapshot(&record, &lives) {
-                        book.close(&record, ResultCode::Cancelled)?;
-                    }
+        if let Some(mut record) = record
+            && record.request.is_none()
+        {
+            record.lifecycle.observe(self.owner_now().get() / 1000).ok()?;
+            let Some(lives) = self.trade_lives(&record) else {
+                // A vanished partner closes the trade, as an expired one does.
+                let reason = if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
+                    ResultCode::Cancelled
                 } else {
-                    self.refresh_trade_observation(session, &record, &lives).await?;
+                    ResultCode::Stale
+                };
+                let _runtime = self.runtime.lock().await;
+                self.states.player_trades.0.lock().ok()?.close(&record, reason)?;
+                let book = self.states.player_trades.0.lock().ok()?;
+                let live = book.live.get(&session)?;
+                return Some((live.revision, live.state.clone(), live.inventory_changed));
+            };
+            if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
+                let _runtime = self.runtime.lock().await;
+                let mut book = self.states.player_trades.0.lock().ok()?;
+                if book.matches_accept_snapshot(&record, &lives) {
+                    book.close(&record, ResultCode::Cancelled)?;
                 }
+            } else {
+                self.refresh_trade_observation(session, &record, &lives).await?;
             }
         }
         let book = self.states.player_trades.0.lock().ok()?;

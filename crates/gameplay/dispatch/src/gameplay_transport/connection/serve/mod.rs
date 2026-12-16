@@ -200,6 +200,7 @@ impl ServeState {
 // Fields drop in the reverse order of the original connection locals. In particular,
 // release the pacing claim before dropping the session command stream (which locks ingress).
 struct ServeState {
+    command_failure: Option<CommandFailure>,
     team_finder_lapse_retired: bool,
     cooldowns: Option<cooldowns::CooldownFeed>,
     cast_chat_revision: u64,
@@ -379,15 +380,24 @@ pub(crate) struct CommandFailure {
 }
 
 impl ServeEnd {
-    fn log_command_close(&self, admitted: AdmittedSession, command: Option<u32>) {
-        let (stage, kind) = match self {
-            Self::CommandFailure(failure) => (failure.stage, failure.kind.clone()),
-            Self::CommandRecovery(stage) => (*stage, "OutcomeUnavailable".into()),
-            Self::ControlLost(stage) => (*stage, "ControlLost".into()),
-            Self::Disconnected => ("command", "OutcomeUnavailable".into()),
-            Self::Closed(error) => ("command", format!("{error:?}")),
-            Self::FrameReadFailed(error) => ("command", format!("{error:?}")),
-            Self::LoggedOut | Self::Transferred(_) => return,
+    fn log_command_close(
+        &self,
+        admitted: AdmittedSession,
+        command: Option<u32>,
+        failure: Option<CommandFailure>,
+    ) {
+        let (stage, kind) = if let Some(failure) = failure {
+            (failure.stage, failure.kind)
+        } else {
+            match self {
+                Self::CommandFailure(failure) => (failure.stage, failure.kind.clone()),
+                Self::CommandRecovery(stage) => (*stage, "OutcomeUnavailable".into()),
+                Self::ControlLost(stage) => (*stage, "ControlLost".into()),
+                Self::Disconnected => ("command", "OutcomeUnavailable".into()),
+                Self::Closed(error) => ("command", format!("{error:?}")),
+                Self::FrameReadFailed(error) => ("command", format!("{error:?}")),
+                Self::LoggedOut | Self::Transferred(_) => return,
+            }
         };
         let command = command.map_or_else(|| "unknown".into(), |kind| kind.to_string());
         operator_event(&format!(
@@ -1056,7 +1066,7 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
-                end.log_command_close(session.admitted, command);
+                end.log_command_close(session.admitted, command, session.command_failure.take());
                 operator_event(&format!(
                     "event=serve_command_end next_command_id={}",
                     session.admitted.continuity.next_command_id,

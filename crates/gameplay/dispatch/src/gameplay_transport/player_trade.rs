@@ -604,6 +604,12 @@ impl TradeBook {
             let _ = book.close(&record, ResultCode::Cancelled);
         }
     }
+    #[cfg(test)]
+    pub(super) fn remove_live_for_test(&self, session: GameSessionId) -> Option<()> {
+        self.0.lock().ok()?.live.remove(&session)?;
+        Some(())
+    }
+
     pub(super) fn forget(&self, session: GameSessionId) {
         self.cancel(session);
         if let Ok(mut book) = self.0.lock()

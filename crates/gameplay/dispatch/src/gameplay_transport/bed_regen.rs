@@ -111,6 +111,9 @@ mod tests {
         let (runtime, actor, session) = runtime_with_player(91);
         let mut states = ChannelSpellStates::default();
         let now = SemanticTimeMicros::from_micros(0);
+        let invalid_food = crate::domain::condition::FOOD_REGENERATION_MAX_DURATION_MS + 1;
+        // The first meal can exceed the 20-minute refill threshold (Crystal player:feed).
+        let rest = [5, 1_200_001, 1234, 567];
         assert!(
             states
                 .initialize_admitted(
@@ -121,7 +124,7 @@ mod tests {
                     (0, 0),
                     now,
                     None,
-                    Some([5, 1_200_001, 0, 0]),
+                    Some([5, invalid_food, 0, 0]),
                     None,
                 )
                 .is_none()
@@ -137,7 +140,7 @@ mod tests {
                     (0, 0),
                     now,
                     None,
-                    Some([5, 30_000, 1234, 567]),
+                    Some(rest),
                     None,
                 )
                 .is_some()
@@ -161,7 +164,7 @@ mod tests {
             states
                 .get(&runtime, actor, session)
                 .map(|s| s.bed_rest_snapshot(0)),
-            Some([5, 30_000, 1234, 567])
+            Some(rest)
         );
     }
 }

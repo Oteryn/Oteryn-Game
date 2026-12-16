@@ -74,7 +74,11 @@ pub(super) enum CapacityCase {
 }
 
 #[derive(Clone, Copy)]
-enum ReadCase { Priority, AcceptDuringMovement, RecoverAfterMovement }
+enum ReadCase { Priority, AcceptDuringMovement, RecoverAfterMovement, MissingPartner }
+
+pub(super) fn run_missing_partner() -> TestResult {
+    run_trade_case(false, false, Some(ReadCase::MissingPartner), false, false, None)
+}
 
 pub(super) fn run_accept_during_movement() -> TestResult {
     run_trade_case(false, false, Some(ReadCase::AcceptDuringMovement), false, false, None)
@@ -1830,6 +1834,16 @@ async fn read_priority_case(
         .ok_or("ready trade")?;
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
+    if matches!(case, ReadCase::MissingPartner) {
+        owner.states.player_trades.remove_live_for_test(admitted[1].game_session_id)
+            .ok_or("partner live state")?;
+        let session = admitted[0].game_session_id;
+        let (_, state, inventory_changed) =
+            owner.trade_observation(session).await.ok_or("closed trade state")?;
+        assert_eq!((state.phase, state.reason, inventory_changed), (4, 4, false));
+        assert!(!owner.states.player_trades.open(session));
+        return Ok(());
+    }
     if matches!(case, ReadCase::AcceptDuringMovement) {
         let mut locker = h.pool.begin().await?;
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *locker).await?;

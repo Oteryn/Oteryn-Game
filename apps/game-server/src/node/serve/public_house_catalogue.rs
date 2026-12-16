@@ -150,9 +150,11 @@ fn metadata_over(
     Ok(records)
 }
 
+pub(super) type AuctionProperty = (String, &'static str, u64, Vec<[i32; 3]>);
+
 pub(super) fn auction_properties(
     map: &crate::map::boot::BundleWorld,
-) -> Result<impl Iterator<Item = (String, &'static str, u64, Vec<[i32; 3]>)> + '_, ()> {
+) -> Result<impl Iterator<Item = AuctionProperty> + '_, ()> {
     Ok(checked_metadata(map)?
         .into_iter()
         .filter_map(|(source, row)| {

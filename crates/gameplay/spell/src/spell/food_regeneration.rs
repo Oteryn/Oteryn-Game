@@ -21,11 +21,12 @@ impl PlayerSpellState {
             return false;
         }
         let mut next = self.clone();
-        if next.expire_owner_premium(now).is_err() {
+        let Ok(premium_expired) = next.expire_owner_premium(now) else {
             return false;
-        }
+        };
         step_due(&mut next, sampled, in_protection_zone);
-        let changed = next.vitals() != self.vitals();
+        // A Premium expiry is a state change of its own.
+        let changed = premium_expired || next.vitals() != self.vitals();
         if changed {
             let Some(revision) = self.revision.checked_add(1) else {
                 return false;
@@ -469,6 +470,21 @@ mod tests {
         assert!(state.conditions.instances().is_empty());
         run(&mut state, 15, 18, TickFacts::default());
         assert_eq!((state.health, state.mana), (105, 103));
+    }
+
+    #[test]
+    fn native_regeneration_reports_premium_expiry_without_vital_changes()
+    -> Result<(), SpellCastDisposition> {
+        let mut state = actor(Vocation::Sorcerer);
+        state.apply_owner_premium_transition(true, Some(1_000_000))?;
+        let revision = state.revision;
+        let vitals = state.vitals();
+
+        assert!(state.advance_native_regeneration(1_000_000, true));
+        assert!(!state.premium_current);
+        assert_eq!(state.revision, revision + 1);
+        assert_eq!(state.vitals(), vitals);
+        Ok(())
     }
 
     #[test]

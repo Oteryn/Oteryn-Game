@@ -724,20 +724,6 @@ impl RetainedAnswer {
         }
     }
 
-    fn paid_pending(&self, admitted: AdmittedSession) -> Option<wire::StorePurchaseResult> {
-        if self.code()? != wire::StorePurchaseCode::Accepted
-            || !admitted.continuity.selected_capabilities
-                .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1)
-        {
-            return None;
-        }
-        Some(wire::StorePurchaseResult {
-            code: wire::StorePurchaseCode::PaidAwaitingDelivery,
-            order_id: Some(uuid_bytes(self.order_id.as_deref()?)?),
-            operation_id: Some(uuid_bytes(self.operation_ids.first()?)?),
-        })
-    }
-
     fn code(&self) -> Option<wire::StorePurchaseCode> {
         Some(match self.result.as_str() {
             "ACCEPTED" => wire::StorePurchaseCode::Accepted,
@@ -1215,10 +1201,7 @@ state
             } else {
                 PurchaseResult::OfferUnavailable
             };
-            match retain_platform_answer(owner, &binding, &journal, &answer, service_fence).await {
-                Ok(saved) => saved,
-                Err(_) => return RetainedAnswer::of(&answer).paid_pending(admitted),
-            }
+            retain_platform_answer(owner, &binding, &journal, &answer, service_fence).await.ok()?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
@@ -1264,9 +1247,7 @@ services::deliver(owner,&platform,admitted,&binding,journal,effect,(prey_retry::
                 deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world,
                 ).await
             };
-            if delivered.is_none() {
-                return answer.paid_pending(admitted);
-            }
+            delivered?;
         }
     }
     Some(wire::StorePurchaseResult {

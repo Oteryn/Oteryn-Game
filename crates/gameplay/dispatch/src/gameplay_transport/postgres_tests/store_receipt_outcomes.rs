@@ -433,11 +433,14 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             }),
             "oteryn-game/store-consumer".into(),
         ))));
-        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            owner.offered_capabilities(),
-            &[wire::CAPABILITY_STORE_V1],
-        )
-        .ok_or("Store selection")?;
+        // The negotiated extension must also keep an unresolved paid attempt open.
+        let mut capabilities = vec![wire::CAPABILITY_STORE_V1];
+        if matches!(fault, PurchaseFault::ForegroundAnswer) {
+            capabilities.push(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1);
+        }
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
+                .ok_or("Store selection")?;
 
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4) ON CONFLICT DO NOTHING")
             .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice()).execute(&h.pool).await?;

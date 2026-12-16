@@ -2197,6 +2197,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"7b897e36d812c3d514522b6ab27fcbb2675797b7b90310147676d4802dc0ba76"),
         SPIKE_MERGED_PIN,
     ),
+    (
+        "oteryn:quest.cradle_of_monsters",
+        hash(b"d98235dfd100caf0c3e2b6ed5f32ba0181d5e1e4240e1a05f83d245c420c2935"),
+        hash(b"daa219690eefb9b6166e9ddb0b83369d93d5869e208e16fc8ec0fc3dcbc8c1f8"),
+    ),
 ];
 
 fn is_content_train_successor(

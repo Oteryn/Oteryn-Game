@@ -1,6 +1,7 @@
 use crate::bestiary_postgres_harness::{Harness, TestResult, debug, fence};
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::quest_state::QuestCause;
 use crate::durability::task_board::{TaskBoardCatalogue, TaskBoardCommand};
 use crate::foundation::{
@@ -16,6 +17,7 @@ const RAT: &str = "canary:creature/rat";
 pub(super) struct SpawnBounty<'a> {
     harness: &'a Harness,
     catalogue: Arc<TaskBoardCatalogue>,
+    revisions: CharacterRevisionSequencer,
 }
 
 impl<'a> SpawnBounty<'a> {
@@ -81,6 +83,7 @@ impl<'a> SpawnBounty<'a> {
         tx.commit().await?;
         Ok(Self {
             harness,
+            revisions: CharacterRevisionSequencer::new(),
             catalogue: Arc::new(TaskBoardCatalogue {
                 content_generation,
                 creatures: Vec::new(),
@@ -132,12 +135,12 @@ impl<'a> SpawnBounty<'a> {
         sequence: u16,
     ) -> TestResult {
         let id = fence(1)?.character_id;
+        let mut slot = self.revisions.acquire(id).await;
         let revision: i64 = sqlx::query_scalar("SELECT character_revision::bigint FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(id.as_bytes().as_slice()).fetch_one(&self.harness.pool).await?;
-        let commit = self
-            .harness
-            .root
+        let commit = slot
             .commit_task_board(
+                &self.harness.root,
                 authority,
                 &self.harness.node,
                 fence(u64::try_from(revision)?)?,
@@ -145,7 +148,6 @@ impl<'a> SpawnBounty<'a> {
                     cause: QuestCause::CreatureDeath(occurrence),
                     action: TaskBoardAction::CreditKill { race: RAT.into() },
                     payload_binding: Vec::new(),
-                    fee_change: None,
                 },
                 Arc::clone(&self.catalogue),
                 None,
@@ -170,7 +172,6 @@ impl<'a> SpawnBounty<'a> {
         let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_task_board_receipts WHERE cause_kind='creature_death' AND refusal = 'null'::jsonb")
             .fetch_one(&self.harness.pool).await?;
         assert_eq!(receipts, i64::from(repetitions));
-        println!("POSTGRES_CASE_COMPLETED p04_sequential_spawn_and_bounty kills={receipts}");
         Ok(())
     }
 }

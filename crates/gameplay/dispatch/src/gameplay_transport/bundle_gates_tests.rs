@@ -89,7 +89,8 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/composed_admission/combat.rs", 2),
             // b46-cmb-069: trade acceptance revalidates the attack-target room.
             ("gameplay_transport/player_trade/command.rs", 1),
-            ("gameplay_transport/player_trade/observation.rs", 1),
+            // Preparation and the durable sight read use the same attack-target room.
+            ("gameplay_transport/player_trade/observation.rs", 2),
             ("gameplay_transport/player_trade/ports.rs", 1),
             (
                 "gameplay_transport/postgres_tests/f_m01_cases/f_m01_parity.rs",
@@ -1069,6 +1070,14 @@ impl<'ast> Visit<'ast> for Constructions<'ast> {
 /// owners in `mod.rs`, its one production construction in `serve.rs`, the shared test
 /// constructor and explicit fixture room overrides.
 const CONSTRUCTIONS: &[(&str, usize)] = &[
+    // These Bundle fixtures supply only the combat view, as production does.
+    ("gameplay_transport/postgres_tests/cradle_encounter.rs", 1),
+    ("gameplay_transport/postgres_tests/endgame_entry.rs", 1),
+    ("gameplay_transport/postgres_tests/raid_cave_rope.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/raid_pale_count_access.rs",
+        1,
+    ),
     ("gameplay_transport/postgres_tests/cwarlock.rs", 1),
     (
         "gameplay_transport/postgres_tests/support/m25_ahau_exit_fixtures.rs",

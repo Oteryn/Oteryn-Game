@@ -951,18 +951,7 @@ mod connection {
                             &[track(1, limit + 1)?, track(2, limit)?],
                         )
                         .await?;
-                        use oteryn_protocol_oteryn::quest_log::QuestMissionTrackRefusal;
-                        let payload = QuestMissionTrackRefusal::TrackingCapReached {
-                            cap: u32::from(limit),
-                        }
-                        .encode();
-                        assert!(frames.contains(&encode_command_result(
-                            1,
-                            1,
-                            1,
-                            CommandStatus::Rejected,
-                            &payload,
-                        )?));
+                        assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
                         assert!(frames.contains(&result(2, 2, CommandStatus::Accepted)));
                         let continuity = ended(end)?;
                         assert_eq!(continuity.quest_log.missions.len, usize::from(limit));
@@ -974,15 +963,7 @@ mod connection {
                             resumed.continuity.quest_log.missions = continuity.quest_log.missions;
                             let (end, frames) =
                                 serve(&authority, resumed, &[track(1, limit)?]).await?;
-                            let refusal =
-                                QuestMissionTrackRefusal::TrackingCapReached { cap: 5 }.encode();
-                            assert!(frames.contains(&encode_command_result(
-                                1,
-                                1,
-                                1,
-                                CommandStatus::Rejected,
-                                &refusal,
-                            )?));
+                            assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
                             assert_eq!(ended(end)?.quest_log.missions.len, usize::from(limit));
                             assert_eq!(serde_json::to_value(&*authority.saved.borrow())?, saved);
                         }

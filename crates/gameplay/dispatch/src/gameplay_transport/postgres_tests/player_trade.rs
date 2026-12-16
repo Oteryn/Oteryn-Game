@@ -8,6 +8,14 @@ mod player_trade_78;
 use super::TestResult;
 
 #[test]
+fn player_trade_postgres_observation_closes_trade_with_missing_partner() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::player_trade_fixtures::run_missing_partner()
+}
+
+#[test]
 fn player_trade_postgres_two_real_sessions_atomic_replay_and_cancellation() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
