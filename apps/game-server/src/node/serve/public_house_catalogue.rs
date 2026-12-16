@@ -73,7 +73,7 @@ fn metadata_over(
     map_revision: &str,
     house_ids: impl Iterator<Item = u32>,
     house_id: impl Fn(crate::map::overlay::TilePos) -> Option<u32>,
-) -> Result<Vec<PublicHouseMetadata>, ()> {
+) -> Result<Vec<(u32, PublicHouseMetadata)>, ()> {
     // House catalogue owner contract §3: names/town/size/beds/rent are committed
     // client facts; engine house ids are a source join only, never public identity.
     let mut expected = house_ids.collect::<BTreeSet<_>>();
