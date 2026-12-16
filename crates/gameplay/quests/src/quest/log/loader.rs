@@ -392,6 +392,19 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
     super::civic::append(&mut entries)?;
+    append_chest_journals(lowered.catalogue(), &mut entries)?;
+
+    // The native chest claim is the sole Battle Axe journal milestone.
+    let battle_axe_claim = "oteryn:quest-progress/kv/battleaxe/claimed";
+    if lowered.catalogue().track(battle_axe_claim).is_some()
+        && let Some(entry) = entries
+            .iter_mut()
+            .find(|entry| entry.key == "oteryn:quest.battle_axe_quest")
+    {
+        entry.kind = QuestLogKind::Storyline;
+        entry.shown_in_quest_log = true;
+        entry.start = Some((battle_axe_claim.into(), 1));
+    }
     if let Some(journal) = royal_bounacean_journal(lowered) {
         entries.push(journal);
     }
@@ -2006,4 +2019,74 @@ fn cook_quest_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             },
         ],
     })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChestJourney {
+    quest: String,
+    title: String,
+    missions: Vec<ChestMission>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChestMission {
+    name: String,
+    track: String,
+    goal: i64,
+    text: String,
+}
+
+fn append_chest_journals(
+    state: &super::super::QuestStateCatalogue,
+    entries: &mut Vec<QuestLogQuest>,
+) -> Result<(), String> {
+    let journeys: Vec<ChestJourney> = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/chest-journey-journals.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let mut registered = std::collections::BTreeSet::new();
+    for journey in journeys {
+        if !registered.insert(journey.quest.clone())
+            || journey.missions.iter().any(|mission| mission.goal < 1)
+        {
+            return Err("duplicate chest journey or invalid mission goal".into());
+        }
+        let start = journey
+            .missions
+            .first()
+            .ok_or("chest journey has no entry mission")?
+            .track
+            .clone();
+        if journey.missions.iter().any(|mission| {
+            state.track(&mission.track).is_none()
+                && state
+                    .completion_tracks(&journey.quest)
+                    .any(|track| track == mission.track)
+        }) {
+            continue;
+        }
+        entries.retain(|entry| entry.key != journey.quest);
+        entries.push(QuestLogQuest {
+            key: journey.quest,
+            title: journey.title,
+            kind: QuestLogKind::Storyline,
+            start: Some((start, 1)),
+            shown_in_quest_log: true,
+            hide_when_completed: false,
+            missions: journey
+                .missions
+                .into_iter()
+                .map(|mission| QuestLogMission {
+                    name: mission.name,
+                    track: mission.track,
+                    start_value: 1,
+                    end_value: mission.goal,
+                    journal: QuestJournal::Fixed(super::JournalText::Text(mission.text)),
+                })
+                .collect(),
+        });
+    }
+    Ok(())
 }

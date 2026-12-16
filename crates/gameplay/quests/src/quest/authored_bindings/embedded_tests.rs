@@ -666,7 +666,8 @@ mod main_native_contract {
         // The claims include three Devil Helmet markers and one Dragon Corpse marker;
         // the q115 train 2 Panpipe claim set adds its `kv/panpipe` marker and the
         // vintage its production track.
-        assert_eq!(additions.len(), 77);
+        // The four cave journeys add five native chest claim tracks.
+        assert_eq!(additions.len(), 77 + 5);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -718,7 +719,8 @@ mod main_native_contract {
         // Threatened Dreams.
         // q115 train 3 merged with origin/staging 1ba2acf1cc (2_715) measures 2_766; every
         // origin/staging track remains.
-        assert_eq!(before.tracks.len(), 2_766);
+        // The Tyrsung and Hero Cave entry callbacks add six tracks in base lowering.
+        assert_eq!(before.tracks.len(), 2_766 + 6);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

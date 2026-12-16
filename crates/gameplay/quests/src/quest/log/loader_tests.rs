@@ -457,3 +457,28 @@ fn measuring_tibia_journal_uses_the_admitted_charos_report_track() -> Result<(),
         if stages.keys().copied().eq(1..=4)));
     Ok(())
 }
+
+#[test]
+fn battle_axe_lists_only_after_its_claim() -> Result<(), Box<dyn std::error::Error>> {
+    let lowered = super::super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let log = load_embedded_quest_log(&lowered)?;
+    let battle_axe = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|entry| entry.key == "oteryn:quest.battle_axe_quest")
+        .ok_or("Battle Axe journal entry")?;
+    assert_eq!(
+        battle_axe
+            .start
+            .as_ref()
+            .map(|(track, value)| (track.as_str(), *value)),
+        Some(("oteryn:quest-progress/kv/battleaxe/claimed", 1)),
+    );
+    assert_eq!(battle_axe.kind, QuestLogKind::Storyline);
+    assert!(battle_axe.shown_in_quest_log);
+    assert!(!battle_axe.hide_when_completed);
+    Ok(())
+}
