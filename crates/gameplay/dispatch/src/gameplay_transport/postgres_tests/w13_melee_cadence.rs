@@ -26,9 +26,12 @@ fn ordinary_combat_tick_does_no_durable_work_with_many_held_targets() -> TestRes
 fn scenario(extra_actors: usize) -> TestResult {
     world_scenario!(
         "w13_melee_cadence",
-        extra_actors + 4,
-        crate::spell::Vocation::Knight,
-        200,
+        actor_capacity: extra_actors + 4,
+        cast_facts: crate::spell::cast::CharacterCastFacts {
+            vocation: crate::spell::Vocation::Knight,
+            level: 200,
+            ..crate::gameplay_transport::actor_spell::tests::FACTS
+        },
         |h,
          request,
          seal,

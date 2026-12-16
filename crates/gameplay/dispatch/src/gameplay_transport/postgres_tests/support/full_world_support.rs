@@ -441,13 +441,24 @@ pub(super) async fn refresh_login_security(
 
 // Shared lexical fixture: the controller, authority and owner borrow each other. Keeping
 // their setup in one macro preserves those lifetimes without copying setup into each case.
+pub(super) fn default_world_cast_facts() -> crate::spell::cast::CharacterCastFacts {
+    crate::spell::cast::CharacterCastFacts {
+        vocation: crate::spell::Vocation::Monk,
+        // Minimum fist damage stays above the rat's defence and armor.
+        level: 50,
+        ..crate::gameplay_transport::actor_spell::tests::FACTS
+    }
+}
+
 macro_rules! world_scenario {
-    ($tag:literal, $(forge_at: $forge_at:expr,)? |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block $(, $book_text:expr)?) => {{
+    ($tag:literal, $(forge_at: $forge_at:expr,)? $(actor_capacity: $capacity:expr, cast_facts: $facts:expr,)? |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block $(, $book_text:expr)?) => {{
         use $crate::gameplay_transport::monk_save::postgres_tests::full_world_support::*;
         run(async |admin| {
         use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
         // These scenarios assert ordinary combat awards independently of the live calendar.
         let _event_clock = test_clock::set(Schedule::default(), 0);
+        let (actor_capacity, cast_facts) = (4, default_world_cast_facts());
+        $(let (actor_capacity, cast_facts) = { let _ = (actor_capacity, cast_facts); ($capacity, $facts) };)?
         reset();
         let $h = Harness::create_with_admission_seed(admin, $tag, false, false).await?;
         let version: String = sqlx::query_scalar("SHOW server_version").fetch_one(&$h.pool).await?;
@@ -615,7 +626,7 @@ macro_rules! world_scenario {
             1,
             1,
             "runtime-scope-assignment:1",
-            4,
+            actor_capacity,
             $pin.clone(),
         )
         .map_err(debug)?;
@@ -680,12 +691,7 @@ macro_rules! world_scenario {
                         &runtime,
                         $actor,
                         $session,
-                        crate::spell::cast::CharacterCastFacts {
-                            vocation: crate::spell::Vocation::Monk,
-                            // Minimum fist damage stays above the rat's defence and armor.
-                            level: 50,
-                            ..crate::gameplay_transport::actor_spell::tests::FACTS
-                        },
+                        cast_facts,
                         (3, 7_000_000),
                         $owner.owner_now(),
                     )

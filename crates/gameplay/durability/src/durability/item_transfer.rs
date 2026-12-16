@@ -743,7 +743,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
-        let contents = self.try_issue_semantic_pass()?
+        self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -804,7 +804,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
-        self.issue_ready_semantic_pass()
+        let contents = self.issue_ready_semantic_pass()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -878,7 +878,7 @@ impl DurabilityRoot {
                 Ok(true)
             )
         {
-            return Err(DurabilityError::RootUnavailable.into());
+            return Err(DurabilityError::Unavailable.into());
         }
         contents
     }
