@@ -1425,6 +1425,7 @@ impl KillSettlementQueue {
                 creature: "oteryn:creature.herald_of_fire".into(),
                 died_at_unix_ms: deadline,
                 observed_at: None,
+                protected_survivors: None,
             },
         ));
     }

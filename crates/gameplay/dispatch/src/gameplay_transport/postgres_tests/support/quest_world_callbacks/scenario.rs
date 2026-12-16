@@ -4679,8 +4679,14 @@ fn scenario_case(
             ))
             .await?;
         } else if last_creep {
+            use super::super::m23_last_creep_fixtures::TrialScenario;
+            let scenario = match name {
+                "qengine-rewards-m23-last-creep-competition" => TrialScenario::Winner,
+                "qengine-rewards-m23-last-creep-expired" => TrialScenario::Expired,
+                _ => TrialScenario::Personal,
+            };
             Box::pin(super::super::m23_last_creep_fixtures::exercise(
-                &mut owner, &mut admitted, &h, !offseason,
+                &mut owner, &mut admitted, &h, !offseason, scenario,
             )).await?;
         } else if calassa {
             Box::pin(calassa_comb_door::exercise(&mut owner, &mut admitted, &h, &callback, start, name)).await?;
