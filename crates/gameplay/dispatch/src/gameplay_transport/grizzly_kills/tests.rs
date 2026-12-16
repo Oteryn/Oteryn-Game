@@ -94,7 +94,9 @@ fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
                 Some(crate::foundation::MovementLocalPosition { x, y, floor }),
                 // A Wrath hunt credits live hunters at the lethal instant.
                 Some(1_700_000_000_000_000),
+                None,
                 &hunters,
+                None,
             );
             let expected = if shared {
                 vec![id(1), id(2)]
@@ -155,7 +157,9 @@ fn spike_native_deaths_credit_each_eligible_shared_party_member() -> Result<(), 
                 rule.creature,
                 Some(at),
                 None,
+                None,
                 &party_members,
+                None,
             );
             let recipients: Vec<_> = frozen
                 .native
@@ -280,24 +284,21 @@ fn grizzly_unknown_or_malformed_party_observation_never_invents_a_solo_award() {
 #[test]
 fn grizzly_party_join_or_task_start_after_death_never_changes_delayed_or_replayed_credit() {
     let mut cache = GrizzlyCaptureCache {
-        guardians: Vec::new(),
         sessions: vec![
             snapshot(1, &[], 10),
             snapshot(2, &[1], 11),
             snapshot(3, &[1], 12),
         ],
-        deaths: Vec::new(),
-        hits: Default::default(),
-        encounters: Vec::new(),
+        ..GrizzlyCaptureCache::default()
     };
     let original_party = party(1, &[1, 2], true);
-    let original = cache.remember(actor(70), id(71), |snapshots, _| {
+    let original = cache.remember(actor(70), id(71), |capture| {
         freeze(
             Some(original_party.clone()),
             id(1),
             true,
             "crocodile",
-            snapshots,
+            &capture.sessions,
         )
     });
     assert_eq!(credited(&original), vec![id(2)]);
@@ -305,13 +306,13 @@ fn grizzly_party_join_or_task_start_after_death_never_changes_delayed_or_replaye
     cache.sessions[0] = snapshot(1, &[1], 20);
     let mut later_party = party(1, &[1, 2, 3], true);
     later_party.revision = Some(2);
-    let replay = cache.remember(actor(70), id(71), |snapshots, _| {
+    let replay = cache.remember(actor(70), id(71), |capture| {
         freeze(
             Some(later_party.clone()),
             id(1),
             true,
             "crocodile",
-            snapshots,
+            &capture.sessions,
         )
     });
     assert!(Arc::ptr_eq(&original, &replay));
@@ -319,8 +320,14 @@ fn grizzly_party_join_or_task_start_after_death_never_changes_delayed_or_replaye
     assert_eq!(replay.source, Some(original_party));
     assert_eq!(cache.deaths.len(), 1);
     // A genuinely later death sees both changes, under a different occurrence.
-    let next = cache.remember(actor(72), id(73), |snapshots, _| {
-        freeze(Some(later_party), id(1), true, "crocodile", snapshots)
+    let next = cache.remember(actor(72), id(73), |capture| {
+        freeze(
+            Some(later_party),
+            id(1),
+            true,
+            "crocodile",
+            &capture.sessions,
+        )
     });
     assert_eq!(credited(&next), vec![id(1), id(2), id(3)]);
 }
@@ -328,29 +335,26 @@ fn grizzly_party_join_or_task_start_after_death_never_changes_delayed_or_replaye
 #[test]
 fn grizzly_death_preserves_original_run_revision_across_cancel_and_restart() {
     let mut cache = GrizzlyCaptureCache {
-        guardians: Vec::new(),
         sessions: vec![snapshot(1, &[1], 10)],
-        deaths: Vec::new(),
-        hits: Default::default(),
-        encounters: Vec::new(),
+        ..GrizzlyCaptureCache::default()
     };
-    let original = cache.remember(actor(70), id(71), |snapshots, _| {
+    let original = cache.remember(actor(70), id(71), |capture| {
         freeze(
             Some(party(1, &[], false)),
             id(1),
             true,
             "crocodile",
-            snapshots,
+            &capture.sessions,
         )
     });
     cache.sessions[0] = snapshot(1, &[1], 30);
-    let replay = cache.remember(actor(70), id(71), |snapshots, _| {
+    let replay = cache.remember(actor(70), id(71), |capture| {
         freeze(
             Some(party(1, &[], false)),
             id(1),
             true,
             "crocodile",
-            snapshots,
+            &capture.sessions,
         )
     });
     assert_eq!(
@@ -424,6 +428,8 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
         [
             "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon",
             "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon_lord",
+            "oteryn:quest-transition/native-kills/m01c-ancient-aucar-addon1",
+            "oteryn:quest-transition/native-kills/m01c-ancient-aucar-addon2",
             "oteryn:quest-transition/native-kills/m01c-ancient-aucar-ahau",
             "oteryn:quest-transition/native-kills/m01c-decaying-defender-bakragore",
             "oteryn:quest-transition/native-kills/qn5-grimvale-werewolves",
@@ -442,7 +448,9 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
                 floor: i16::try_from(floor).expect("fixture floor"),
             }),
             None,
+            None,
             &snapshots,
+            None,
         )
     };
     for position in [
@@ -479,8 +487,8 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
         ));
     }
     let mut cache = GrizzlyCaptureCache::default();
-    let first = cache.remember(actor(1), id(22), |_, _| capture(Some([33420, 31539, 10])));
-    let replay = cache.remember(actor(1), id(22), |_, _| capture(Some([0, 0, 0])));
+    let first = cache.remember(actor(1), id(22), |_| capture(Some([33420, 31539, 10])));
+    let replay = cache.remember(actor(1), id(22), |_| capture(Some([0, 0, 0])));
     assert_eq!(
         first, replay,
         "later movement cannot rewrite eligibility of a queued death"
@@ -720,5 +728,50 @@ fn jaul_credits_seventeenth_damager_beyond_reward_cap() -> Result<(), &'static s
             recipient.death.transition == TRANSITION && recipient.actor == attacker.actor
         }));
     }
+    Ok(())
+}
+
+#[test]
+fn iceberg_raid_counter_captures_only_a_raid_actor_identity() -> Result<(), String> {
+    use crate::durability::quest_state::native_kills::NativeDeathSource;
+    let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("iceberg-raid")
+        .map_err(|error| format!("{error:?}"))?;
+    let mut observed = snapshot(1, &[], 10);
+    observed.native_counters = capture_native(
+        state.catalogue(),
+        &std::collections::BTreeMap::from([(
+            "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/raid-admitted".into(),
+            1,
+        )]),
+    );
+    let observed = [observed];
+    let capture = |raid| {
+        freeze_at(
+            Some(party(1, &[], false)),
+            id(1),
+            true,
+            "oteryn:creature.chakoya_windcaller",
+            None,
+            None,
+            raid,
+            &observed,
+            None,
+        )
+    };
+    assert!(capture(None).native.is_empty());
+    let firing = id(92);
+    let death = capture(Some(oteryn_gameplay_entities::RaidSpawnIdentity {
+        firing_id: firing,
+        wave: 2,
+        entry: 1,
+        index: 3,
+    }));
+    let [recipient] = death.native.as_slice() else {
+        return Err("expected one raid death recipient".into());
+    };
+    assert!(
+        matches!(&recipient.death.source, NativeDeathSource::RaidParty { firing: actual, creature, .. }
+        if *actual == firing && (creature.wave, creature.entry, creature.index) == (2, 1, 3))
+    );
     Ok(())
 }

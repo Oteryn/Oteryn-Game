@@ -9,19 +9,24 @@ pub(crate) const TOP_OF_THE_CITY_DIG: &str = "oteryn:quest-callback/authored-top
 
 pub(crate) fn accepts(callback: &Callback) -> bool {
     callback.item_on_target.is_some()
-        && (callback.effects.actor_relative_spawn.is_some()
+        && (callback.effects.shared_ritual.is_some()
+            || callback.effects.pour_fluid.is_some()
+            || callback.effects.target_decay.is_some()
+            || callback.effects.actor_relative_spawn.is_some()
             || callback.effects.reward_draw.is_some()
             || callback.effects.random_outcome.is_some()
             || callback.key == targuna_ram::KEY
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()
             || callback.key == TOP_OF_THE_CITY_DIG
+            || callback.shared_encounter_offering().is_some()
             || oteryn_gameplay_quests::quest::bewitched::contribution(&callback.key)
             || (callback
                 .item_on_target
                 .as_ref()
                 .is_some_and(|tool| tool.selected_instance)
-                && (callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
+                && (callback.effects.startup_transform.is_some()
+                    || callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
                     || (callback.requires_world_admission
                         && callback.quest == "oteryn:quest.the_explorer_society_quest")
                     || callback.effects.timed_item_placement.is_some()
@@ -33,6 +38,8 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                         .item_presence
                         .as_ref()
                         .is_some_and(|presence| shards_laboratory::is_seal_rune(callback, presence))
+                    || callback.effects.wave.is_some()
+                    || callback.effects.timed_item_placement.is_some()
                     || matches!(
                         callback.key.as_str(),
                         "oteryn:quest-callback/druid-ceiron-waterskin"
@@ -137,6 +144,13 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/rafzan-swamp-gas-33026-32183"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33067-32121"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33092-32061"
+                            | "oteryn:quest-callback/hidden-threats/heat-first"
+                            | "oteryn:quest-callback/hidden-threats/heat-second"
+                            | "oteryn:quest-callback/hidden-threats/hammer"
+                            | "oteryn:quest-callback/hidden-threats/quench"
+                            | "oteryn:quest-callback/hidden-threats/works-door-1"
+                            | "oteryn:quest-callback/hidden-threats/works-door-2"
+                            | "oteryn:quest-callback/hidden-threats/works-door-3"
                             | "oteryn:quest-callback/roshamuul-gather-chalk"
                             | "oteryn:quest-callback/roshamuul-gather-gravel-1"
                             | "oteryn:quest-callback/roshamuul-gather-gravel-2"

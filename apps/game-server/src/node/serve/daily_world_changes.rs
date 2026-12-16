@@ -33,7 +33,7 @@ pub(super) fn bind_layers(
     if changes.reset_epoch == 0 {
         return Ok(checked);
     }
-    let mut layers = changes.layers();
+    let mut layers = changes.map_layers();
     use oteryn_gameplay_world_change::seasonal::{KINGSDAY, SPRING};
     for key in [KINGSDAY, SPRING] {
         if seasonal.iter().any(|event| event == key) {
@@ -168,6 +168,10 @@ fn shared_npcs(
 
 /// Remove bundle placements replaced by the day's NPCs.
 pub(super) fn retain_bundle_npc(changes: &DailyWorldChanges, npc: &mut NpcPlacements) -> bool {
+    use oteryn_gameplay_world_change::escort::{DOG_LADY, NOODLES_NPC};
+    if npc.key == DOG_LADY || (npc.key == NOODLES_NPC && changes.noodles_anchor.is_some()) {
+        return false;
+    }
     if npc.key == MAERYN {
         if changes.reset_epoch != 0 && changes.grimvale_full_moon {
             return false;

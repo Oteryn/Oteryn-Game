@@ -1033,6 +1033,7 @@ pub(super) async fn npc_bank_talk(
         Ok(proof) => proof,
         Err(()) => return unknown(),
     };
+    let source_discovery = catalogue::discovery(admission, actor, command, &intent).await;
     let source_appearance = catalogue::appearance(admission, actor, command, &intent).await;
     let source_inventory = catalogue::inventory(admission, actor, command, &intent).await;
     let blank_scroll_available =
@@ -1344,8 +1345,12 @@ pub(super) async fn npc_bank_talk(
     let needs_clock = context.as_ref().is_some_and(|context| {
         reward_callbacks::needs_quest_clock(admission, command, &context.2, &intent.text)
     });
-    let needs_read = needs_inventory || alternate_opening.is_some() || needs_clock;
-    let (inventory, skip_opening, quest_now) = if needs_read {
+    let needs_quest_quote = context.as_ref().is_some_and(|context| {
+        premium_purchase::quest_callback(admission, &context.2, &intent.text).is_some()
+    });
+    let needs_read =
+        needs_inventory || alternate_opening.is_some() || needs_clock || needs_quest_quote;
+    let (inventory, skip_opening, quest_now, quest_level) = if needs_read {
         drop(runtime);
         let quest_now = if needs_clock {
             let Ok(now) = super::AdmissionRetryBudget::for_command(admission.root)
@@ -1363,6 +1368,20 @@ pub(super) async fn npc_bank_talk(
                 return rejected();
             };
             Some(facts)
+        } else {
+            None
+        };
+        let quest_level = if needs_quest_quote {
+            let Some(fence) = command.item_fence else {
+                return rejected();
+            };
+            admission
+                .root
+                .read_character_progression(admission.character, fence.character_id)
+                .await
+                .ok()
+                .flatten()
+                .map(|state| state.level)
         } else {
             None
         };
@@ -1397,9 +1416,9 @@ pub(super) async fn npc_bank_talk(
         {
             return rejected();
         }
-        (inventory, skip_opening, quest_now)
+        (inventory, skip_opening, quest_now, quest_level)
     } else {
-        (None, None, None)
+        (None, None, None, None)
     };
     if let Some(step) = reward_callbacks::prepare(
         admission,
@@ -1565,6 +1584,7 @@ pub(super) async fn npc_bank_talk(
         stag_beaks.as_ref(),
         source_appearance.as_ref(),
         source_inventory.as_ref(),
+        source_discovery,
     ) {
         drop(runtime);
         drop(_trade_permit);
@@ -1619,7 +1639,9 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return planegazer_finale::apply(admission, actor, command, intent, step).await;
     }
-    if let Some(step) = premium_purchase::prepare(admission, actor, command, &intent, &runtime) {
+    if let Some(step) =
+        premium_purchase::prepare(admission, actor, command, &intent, &runtime, quest_level)
+    {
         drop(runtime);
         return premium_purchase::apply(admission, actor, command, intent, step).await;
     }

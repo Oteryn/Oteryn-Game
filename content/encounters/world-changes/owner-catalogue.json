@@ -380,7 +380,7 @@
       "key": "down_the_drain",
       "title": "Down the Drain Mini World Change",
       "quest": "oteryn:quest.authored.down_the_drain_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -397,6 +397,10 @@
         {
           "path": "tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz",
           "locator": "corpus-manifest.json;retained Crystal9f5/Canary04b8/Crystal-summer00ce components audited;no native title inferred from metadata"
+        },
+        {
+          "path": "content/encounters/world-changes/down-the-drain-source.json",
+          "locator": "Crystal spawn witnesses and bounded route"
         }
       ],
       "source_refs": [
@@ -417,14 +421,16 @@
           "url": "https://tibia.fandom.com/index.php?curid=76219&oldid=887142"
         }
       ],
-      "reason": "W 15 fixes 307 permille. Native flooded/dry river topology, active spawn membership and world-state projection are absent.",
-      "missing_facts": [
-        "W 15 fixes 307 permille. Native flooded/dry river topology, active spawn membership and world-state projection are absent."
-      ],
+      "reason": "The committed 307 permille reset selects the river crossing and the cave spawn membership.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 307,
         "duration": "until_next_reset"
+      },
+      "binding": {
+        "kind": "reset_variant",
+        "active": "down_the_drain/drained",
+        "inactive": "down_the_drain/flooded"
       }
     },
     {
@@ -984,6 +990,22 @@
       "hold_kind": "NATIVE_IMPLEMENTATION_GAP; no missing donor fact identified for basic gates"
     },
     {
+      "key": "nimmersatts_lair",
+      "title": "Nimmersatt's Lair",
+      "quest": "oteryn:quest.authored.nimmersatt_s_lair",
+      "status": "QUALIFIED",
+      "evidence": [
+        {
+          "path": "tools/content-schema/quest-authoring/wiki_quest_facts.json",
+          "locator": "EN 1082105/1058810"
+        }
+      ],
+      "reason": "World-owned invasion, shared wall hits and per-occurrence reward settlement.",
+      "binding": {
+        "callbacks": "content/quests/world-callbacks/nimmersatt-lair.json"
+      }
+    },
+    {
       "key": "nomads",
       "title": "Nomads Mini World Change",
       "quest": "oteryn:quest.authored.nomads_mini_world_change",
@@ -1041,7 +1063,7 @@
       "key": "noodles_is_gone",
       "title": "Noodles is Gone Mini World Change",
       "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
-      "status": "HELD",
+      "status": "READY",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1078,10 +1100,7 @@
           "url": "https://tibia.fandom.com/index.php?curid=76254&oldid=1122443"
         }
       ],
-      "reason": "W 15 fixes 92 permille. Retained Noodles mutations are PostmanMission 06; Dog Collar escort, disappearance/return and next-save Dog Lady transition are absent.",
-      "missing_facts": [
-        "W 15 fixes 92 permille. Retained Noodles mutations are PostmanMission 06; Dog Collar escort, disappearance/return and next-save Dog Lady transition are absent."
-      ],
+      "reason": "W15 fixes 92 permille. A saved disappearance relocates Noodles, carried Dog Collar use starts the escort, and the return schedules Dog Lady for the next save.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 92,
@@ -1338,8 +1357,12 @@
       "key": "river_runs_deep",
       "title": "River Runs Deep Mini World Change",
       "quest": "oteryn:quest.authored.river_runs_deep_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
+        {
+          "path": "content/encounters/world-changes/layers.json",
+          "locator": "river_runs_deep/dry;river_runs_deep/flowing"
+        },
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.river_runs_deep_mini_world_change"
@@ -1375,10 +1398,15 @@
           "url": "https://tibia.fandom.com/index.php?curid=76260&oldid=887153"
         }
       ],
-      "reason": "W 15 fixes 269 permille and fishing callback exists. Flooded/dry river layer and fishing-object/spawn membership are not bound.",
-      "missing_facts": [
-        "W 15 fixes 269 permille and fishing callback exists. Flooded/dry river layer and fishing-object/spawn membership are not bound."
-      ],
+      "reason": "Committed resets select the Crystal North Zao fishing footprint or its dry sand replacement. A native Sandfish catch earns Desert Fisher and journal completion.",
+      "missing_facts": [],
+      "binding": {
+        "kind": "variant_fishing",
+        "flowing_layer": "river_runs_deep/flowing",
+        "dry_layer": "river_runs_deep/dry",
+        "catch_item": "oteryn:item.tibia.i13992",
+        "achievement": "oteryn:achievement/desert_fisher"
+      },
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 269,
@@ -1411,7 +1439,7 @@
       "key": "spider_nest",
       "title": "Spider Nest Mini World Change",
       "quest": "oteryn:quest.authored.spider_nest_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1444,10 +1472,11 @@
           "url": "https://tibia.fandom.com/index.php?curid=76262&oldid=887154"
         }
       ],
-      "reason": "Mamma Longlegs spell/base creature exists; active nest spawn membership, entry barrier, daily activation rule and kill progression are not bound.",
-      "missing_facts": [
-        "Mamma Longlegs spell/base creature exists; active nest spawn membership, entry barrier, daily activation rule and kill progression are not bound."
-      ]
+      "reason": "The saved nest selection owns entry, repeatable Mamma spawns and credited kills.",
+      "binding": {
+        "kind": "daily_encounter",
+        "recipe": "content/encounters/world-changes/layers.json"
+      }
     },
     {
       "key": "spirit_grounds",

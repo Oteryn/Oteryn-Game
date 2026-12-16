@@ -188,6 +188,32 @@ async fn lethal_creature_in_channel(
     creature: &str,
     settlement: DeathSettlement,
 ) -> TestResult {
+    assert_eq!(
+        publish_creature_death_with_settlement(owner, admitted, target, command, creature, settlement).await?,
+        settlement != DeathSettlement::NoCorpse,
+        "native death settlement for {creature}",
+    );
+    Ok(())
+}
+
+pub(super) async fn publish_creature_death(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: ExactActorRef,
+    command: u64,
+    creature: &str,
+) -> TestResult<bool> {
+    publish_creature_death_with_settlement(owner, admitted, target, command, creature, DeathSettlement::Rewarded).await
+}
+
+async fn publish_creature_death_with_settlement(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: ExactActorRef,
+    command: u64,
+    creature: &str,
+    settlement: DeathSettlement,
+) -> TestResult<bool> {
     let actor = admitted.runtime_actor.ok_or("hunter")?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
@@ -232,7 +258,7 @@ async fn lethal_creature_in_channel(
                 },
             )
             .map_err(debug)?;
-        let states = if settlement == DeathSettlement::RewardedWithQuestReactions {
+        let states = if settlement == DeathSettlement::RewardedWithQuestReactions || creature == "oteryn:creature.king_zelos" {
             Some(owner.states.spell_states.lock().await)
         } else {
             None
@@ -266,20 +292,12 @@ async fn lethal_creature_in_channel(
             );
         }
     }
-    assert_eq!(
-        queue.has_session(admitted.game_session_id),
-        settlement != DeathSettlement::NoCorpse,
-        "native death settlement for {creature}"
-    );
+    let queued = queue.has_session(admitted.game_session_id);
     assert_eq!(
         owner.drain_kill_rewards(admitted.game_session_id).await,
         DrainOutcome::Drained
     );
-    assert_eq!(
-        owner.drain_kill_rewards(admitted.game_session_id).await,
-        DrainOutcome::Drained
-    );
-    Ok(())
+    Ok(queued)
 }
 
 pub(super) async fn reward(owner:&mut ComposedFreshAdmission<'_, '_, '_>,a:&mut AdmittedSession,h:&Harness)->TestResult {

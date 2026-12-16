@@ -51,7 +51,8 @@ impl NativeBindings {
     /// Compile only identities already implemented by map, spawn, NPC and raid owners.
     /// The durable owner binds the resulting bytes to the World and immutable reset day.
     pub fn compile(day: &DailyWorldChanges) -> Result<Self, InvalidNativeBinding> {
-        if !FURY_LAYERS.contains(&day.fury_exit)
+        if !crate::owner::encounters::valid(day.encounters)
+            || !FURY_LAYERS.contains(&day.fury_exit)
             || !NIGHTMARE_LAYERS.contains(&day.nightmare_isles)
             || (day.spirit_grounds.is_some() && day.spirit_grounds_binding().is_none())
             || day.fury_gates.is_some_and(|layer| layer != day.fury_exit)
@@ -138,7 +139,10 @@ impl NativeBindings {
             });
         }
         for kind in crate::counter::CounterKind::ALL {
-            if crate::owner::counter_admitted(kind)
+            // The breach is already owned by the reset-scoped counter row.
+            // Preserve the immutable v1 document of previously committed saves.
+            if kind != crate::counter::CounterKind::Nimmersatt
+                && crate::owner::counter_admitted(kind)
                 && (kind != crate::counter::CounterKind::Thornfire || day.thornfire_stage != 0)
                 && (kind != crate::counter::CounterKind::PoacherCaves || day.poacher_caves)
             {
@@ -278,6 +282,87 @@ mod tests {
         for key in ["grimvale", "fury_gates", "hive_born", "hive_born@1"] {
             assert!(!crate::owner::is_active(&day, key));
         }
+        Ok(())
+    }
+}
+
+pub(crate) const DRAINED_LAYER: &str = "down_the_drain/drained";
+pub(crate) const FLOODED_LAYER: &str = "down_the_drain/flooded";
+
+/// Authored ordinary spawn points that belong to one selected terrain layer.
+/// Positions use the spawn family's positive source floor.
+#[derive(serde::Deserialize)]
+pub struct LayerSpawnGate {
+    pub layer: String,
+    pub creature: String,
+    pub homes: Vec<(i32, i32, i16)>,
+    #[serde(default)]
+    pub additional_homes: Vec<(i32, i32, i16)>,
+}
+
+impl LayerSpawnGate {
+    pub fn owns(&self, creature: &str, home: &(i32, i32, i16)) -> bool {
+        self.creature == creature
+            && (self.homes.contains(home) || self.additional_homes.contains(home))
+    }
+}
+
+pub fn layer_spawn_gates() -> Result<&'static [LayerSpawnGate], InvalidNativeBinding> {
+    #[derive(serde::Deserialize)]
+    struct Layers {
+        #[serde(default)]
+        spawn_gates: Vec<LayerSpawnGate>,
+    }
+
+    static GATES: std::sync::OnceLock<Result<Vec<LayerSpawnGate>, InvalidNativeBinding>> =
+        std::sync::OnceLock::new();
+    GATES
+        .get_or_init(|| {
+            serde_json::from_str::<Layers>(include_str!(
+                "../../../../content/encounters/world-changes/layers.json"
+            ))
+            .map(|layers| layers.spawn_gates)
+            .map_err(|_| InvalidNativeBinding)
+        })
+        .as_deref()
+        .map_err(|error| *error)
+}
+
+#[cfg(test)]
+mod reset_variant_tests {
+    use super::*;
+
+    #[test]
+    fn down_the_drain_projection_follows_the_committed_draw() -> Result<(), String> {
+        let boundary = (307_u128 << 64).div_ceil(1000) as u64;
+        for (draw, active) in [(boundary - 1, true), (boundary, false)] {
+            let day = DailyWorldChanges::roll(1, 6, 13, |purpose| {
+                if purpose == "down-the-drain" {
+                    draw
+                } else {
+                    u64::MAX
+                }
+            });
+            let saved = serde_json::to_value(day).map_err(|error| error.to_string())?;
+            let restored: DailyWorldChanges =
+                serde_json::from_value(saved).map_err(|error| error.to_string())?;
+            let bindings =
+                NativeBindings::compile(&restored).map_err(|error| format!("{error:?}"))?;
+            assert_eq!(crate::owner::is_active(&restored, "down_the_drain"), active);
+            assert_eq!(bindings.admits_entry_layer(DRAINED_LAYER), active);
+            assert_eq!(bindings.admits_entry_layer(FLOODED_LAYER), !active);
+        }
+
+        let mut legacy = DailyWorldChanges::roll(1, 6, 13, |_| 0);
+        legacy.down_the_drain = None;
+        let bindings = NativeBindings::compile(&legacy).map_err(|error| format!("{error:?}"))?;
+        let encoded = bindings.encoded().map_err(|error| format!("{error:?}"))?;
+        let document: serde_json::Value =
+            serde_json::from_slice(&encoded).map_err(|error| error.to_string())?;
+        assert!(document["selection"].get("down_the_drain").is_none());
+        assert!(!bindings.admits_entry_layer(DRAINED_LAYER));
+        assert!(!bindings.admits_entry_layer(FLOODED_LAYER));
+        assert!(!crate::owner::is_active(&legacy, "down_the_drain"));
         Ok(())
     }
 }

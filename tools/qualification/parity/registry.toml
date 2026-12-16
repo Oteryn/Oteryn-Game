@@ -154,3 +154,9 @@ migration = "apps/game-server/migrations/3916_forge_exaltation_chest.sql"
 sql = "game_forge_operation_admit"
 rust = "crates/gameplay/durability/src/durability/item_forge_live/inventory.rs::carried_capacity_check"
 parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/forge_exaltation_chest.rs::forge_full_inventory_refuses_chest_and_preserves_value"
+
+[[formula]]
+migration = "apps/game-server/migrations/3980_quest_blessing_purchases.sql"
+sql = "game_npc_quest_blessing_guard"
+rust = "crates/gameplay/durability/src/durability/npc_purchase/quest_stage.rs::quest_blessing_price"
+parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qbind_terminal.rs::qbind_terminal_pilgrimage_final_report_completes"

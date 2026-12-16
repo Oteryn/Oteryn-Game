@@ -55,6 +55,43 @@ pub(super) async fn restore_spike_visits(
 }
 
 impl DurabilityRoot {
+    /// A memorial reads durable quest completions in its own world.
+    pub async fn quest_memorial_names(
+        &self,
+        node: &NodeIncarnationProof,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        quest: String,
+    ) -> std::result::Result<Vec<String>, DurabilityError> {
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    crate::durability::db::lock_admission_relations(&mut tx).await?;
+                    if super::super::character_progression::assert_item_only_fence(
+                        &mut tx, &fence, &node,
+                    ).await?.is_err() {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let world = fence.runtime_scope.world_id();
+                    let names = sqlx::query_scalar(
+                        "SELECT c.name FROM game_character_quest_states q
+                         JOIN game_character_roots c USING (character_id)
+                         WHERE c.world_id=encode($1,'hex')::uuid AND c.lifecycle=1
+                           AND q.quest_key=$2 AND q.completed_character_revision IS NOT NULL
+                         ORDER BY q.character_id LIMIT 21",
+                    )
+                    .bind(world.as_bytes().as_slice())
+                    .bind(quest)
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(names)
+                })
+            })
+            .await
+    }
+
     /// Time used by quest SET_NOW and elapsed predicates, including the fixture override.
     pub async fn quest_clock_seconds(&self) -> std::result::Result<i64, DurabilityError> {
         #[cfg(any(test, feature = "test-support"))]
@@ -123,37 +160,49 @@ impl DurabilityRoot {
             if let Some(request) = &request {
                 lock_receipt_key(&mut tx, character, request).await?;
             }
-            let rows=sqlx::query(
+            let rows = sqlx::query(
                 "SELECT proof,item_instance_id,ingress FROM (
-                   SELECT c.proof,c.item_instance_id,NULL::bytea AS ingress
-                     FROM game_quest_callback_consumptions c
-                     LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key)
+                    SELECT c.proof,c.item_instance_id,NULL::bytea AS ingress
+                    FROM game_quest_callback_consumptions c
+                    LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key)
+                    CROSS JOIN LATERAL (SELECT convert_from(c.proof,'UTF8')::jsonb AS body) p
                     WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid
-                      AND c.cause_ordinal=$3::text::numeric AND (
+                      AND c.cause_ordinal=$3::text::numeric
+                      AND (
                         ((s.plan ? 'carried_item' OR s.plan ? 'recipe_source')
                           AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source'))
-                        OR (c.location_kind<>'ground'
-                          AND convert_from(c.proof,'UTF8')::jsonb #>> '{callback,item_on_target,selected_instance}'='true')
+                        OR (p.body #>> '{callback,item_on_target,selected_instance}'='true' AND c.location_kind<>'ground'
+                          AND (p.body #> '{context,selected_tool,recipe_target}' IS NULL
+                            OR p.body #> '{context,selected_tool,source}'=to_jsonb(ARRAY(
+                              SELECT get_byte(uuid_send(c.item_instance_id),n)
+                              FROM generate_series(0,15) bytes(n) ORDER BY n
+                            ))))
                         OR (c.location_kind='ground'
-                          AND convert_from(c.proof,'UTF8')::jsonb #>> '{callback,effects,survey,role}'='probe'))
-                   UNION ALL
+                          AND p.body #>> '{callback,effects,survey,role}'='probe')
+                      )
+                    UNION ALL
                    SELECT NULL::bytea,p.item_instance_id,p.ingress FROM game_quest_carried_presence p
                     WHERE p.character_id=encode($1,'hex')::uuid AND p.cause_id=encode($2,'hex')::uuid
                       AND p.cause_ordinal=$3::text::numeric
                    UNION ALL
-                   SELECT r.proof,r.item_instance_id,NULL::bytea FROM game_quest_world_tool_reads r
+                    SELECT r.proof,r.item_instance_id,NULL::bytea FROM game_quest_world_tool_reads r
                     WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid
                       AND r.cause_ordinal=$3::text::numeric
-                   UNION ALL
-                   SELECT t.proof,t.item_instance_id,NULL::bytea FROM game_quest_corpse_transforms t
+                    UNION ALL
+                    SELECT e.proof,e.item_instance_id,NULL::bytea FROM game_world_change_escort_actions e
+                    WHERE e.character_id=encode($1,'hex')::uuid AND e.cause_id=encode($2,'hex')::uuid
+                      AND e.cause_ordinal=$3::text::numeric AND NOT e.returned
+                    UNION ALL
+                    SELECT t.proof,t.item_instance_id,NULL::bytea FROM game_quest_corpse_transforms t
                     WHERE t.character_id=encode($1,'hex')::uuid AND t.cause_id=encode($2,'hex')::uuid
                       AND t.cause_ordinal=$3::text::numeric
-                   UNION ALL
-                   SELECT NULL::bytea,c.source_item,c.ingress FROM game_quest_corpse_samples c
-                     JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key)
+                    UNION ALL
+                    SELECT NULL::bytea,c.source_item,c.ingress FROM game_quest_corpse_samples c
+                    JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key)
                     WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid
                       AND c.cause_ordinal=$3::text::numeric
-                      AND s.plan #>> '{corpse_target,advance_decay}'='true') bound_tool_proofs LIMIT 2",
+                      AND s.plan #>> '{corpse_target,advance_decay}'='true'
+                ) bound_tool_proofs LIMIT 2",
             )
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
             let answer=match rows.as_slice() {
@@ -730,7 +779,7 @@ pub(super) async fn insert_xp_obligation(
 /// Version byte plus SHA-256 over the request only (§5.1): the Character, the cause (kind, id,
 /// ordinal) and the transition key. The fence, the revision and the definition are not inputs,
 /// so a retry after a reconnect, a revision move or a content change replays.
-pub(super) fn request_binding(
+pub(in super::super) fn request_binding(
     character: CharacterId,
     request: &QuestTransitionRequest,
 ) -> [u8; 33] {

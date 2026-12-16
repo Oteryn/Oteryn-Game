@@ -158,6 +158,11 @@ pub(super) async fn execute(
                 return Ok(reply);
             }
             let weights = NativeItemWeights(native).for_admission(admission);
+            // A hireling conversion may complete a quest step and advance the root revision.
+            let mut slot = admission
+                .revision_sequencer
+                .acquire(fence.character_id)
+                .await;
             let conversion = async {
                 if let Some(id) = hireling {
                     admission
@@ -193,6 +198,8 @@ pub(super) async fn execute(
             let conversion = commit_fault::observe(command.command_id, conversion).await;
             #[cfg(not(test))]
             let conversion = conversion.await;
+            slot.observe_committed_action();
+            drop(slot);
             // An uncertain conversion may already have changed custody. Forget
             // the weapon cache before either the inline receipt or resume wins.
             if matches!(&conversion, Ok(receipt) if receipt.outcome == StashOutcome::Committed)
@@ -208,7 +215,13 @@ pub(super) async fn execute(
                     .await
                     .forget_weapon(actor, command.game_session_id);
             }
+            let committed =
+                matches!(&conversion, Ok(receipt) if receipt.outcome == StashOutcome::Committed);
             reply = receipt_reply(intent.page, conversion?);
+            if committed {
+                drop(permit);
+                Box::pin(admission.refresh_quest_session(command.game_session_id, false)).await;
+            }
         }
     }
     if reachable {

@@ -50,12 +50,14 @@ PG regression first committed without that guard, then refused with no track
 write after the guard. No production door binding is enabled by this slice;
 the captured-opening consumer remains to be wired.
 
-Ancient Aucar parent gate: the chosen first step names "Galthen and the City of
-Gold"; the canonical parent identity is `oteryn:quest.adventures_of_galthen_quest`
-(`content/quests/definitions/quests-00100-00199.json`). Its recipe combines the
-City of Gold journeys with additional Galthen missions. The current binding
-conservatively requires full parent completion, retaining the original requirement
-label; it does not infer chapter completion from an outfit, item or creature kill.
-This is a stricter prerequisite until a separately qualified chapter checkpoint
-is available. A native Ahau death advances only the first route phase; acquiring
-and using the Living Idol, later armor steps and rewards remain separate.
+Ancient Aucar retains the Premium and Adventures of Galthen admission declaration.
+While the parent report is inactive, each qualified lethal occurrence in the pinned City
+of Gold arena supplies its chapter checkpoint. The Crystal lever bounds are
+`[33999,31692,10]..[34018,31705,10]` for Ahau and
+`[34054,31400,11]..[34081,31419,11]` for Mitmah Vanguard.
+Ahau advances the original route and drops the Living Idol through the published loot
+table. The idol uses the existing base-outfit action. Ahau also grants addon 1 when the
+recipient wears the Broken Iks headpiece, cuirass, faulds and sandals at death. Settlement
+consumes those equipped instances. Mitmah Vanguard independently grants addon 2.
+The first addon uses the lethal event for settlement. The Wiki sources describe an arena
+timer whose expiry can follow death.

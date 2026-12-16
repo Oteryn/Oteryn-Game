@@ -8,6 +8,8 @@ pub mod timed_hatch;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+pub mod encounters;
+
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
     include_str!("../../../../content/encounters/world-changes/owner-catalogue.json");
@@ -288,6 +290,12 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     }) {
         return true;
     }
+    if let Some(encounter) = encounters::definitions()
+        .iter()
+        .find(|entry| entry.key == key)
+    {
+        return encounter.is_open(day.encounters);
+    }
     match key {
         "spirit_grounds" => day.spirit_grounds_binding().is_some(),
         "nomads" => day.nomads.is_some(),
@@ -300,6 +308,9 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         "the_mummy_s_curse" => day.world_counters,
         "twisted_waters" => day.lake_state != crate::contribution::LakeState::Clean,
         "swamp_fever" => day.swamp_fever == Some(ContributionPhase::BelowThreshold),
+        crate::escort::NOODLES_CHANGE => day.noodles_anchor.is_some(),
+        "river_runs_deep" => day.river_flowing == Some(true),
+        "down_the_drain" => day.down_the_drain == Some(true),
         // Preserve main's independently admitted, epoch-bound static layers.
         "fury_gates" => day.fury_gates.is_some(),
         key if crate::daily::FURY_LAYERS.contains(&key) => {
@@ -395,3 +406,18 @@ mod creature_cycle_tests {
 #[cfg(test)]
 #[path = "owner/seasonal_tests.rs"]
 mod seasonal_tests;
+
+#[cfg(test)]
+#[test]
+fn spider_nest_reset_opens_and_closes_with_its_own_draw() {
+    let open = DailyWorldChanges::roll(1, 1, 1, |_| 0);
+    let sealed = DailyWorldChanges::roll(2, 1, 1, |purpose| {
+        if purpose == "spider_nest" {
+            u64::MAX
+        } else {
+            0
+        }
+    });
+    assert!(is_active(&open, "spider_nest"));
+    assert!(!is_active(&sealed, "spider_nest"));
+}

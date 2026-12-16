@@ -1246,6 +1246,15 @@ impl ChannelRuntimeV1 {
         }
         Ok(())
     }
+    /// Install the World's competitive quest respawn bonus until its deadline.
+    pub fn install_competitive_respawn(
+        &mut self,
+        modifier: Option<(u32, std::time::Instant)>,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        self.competitive_respawn = modifier;
+        Ok(())
+    }
     pub(super) fn spawn_timing(
         &self,
         point: spawn::SpawnPoint,
@@ -1255,9 +1264,14 @@ impl ChannelRuntimeV1 {
         let mut timing = definition.timing(ordinal)?;
         use oteryn_gameplay_foundation::scheduled_events;
         let mut rate = scheduled_events::current_rates().spawn;
+        let trial_rate = self
+            .competitive_respawn
+            .filter(|(_, until)| std::time::Instant::now() < *until)
+            .map_or(scheduled_events::NEUTRAL_RATE, |(rate, _)| rate);
         let definition_point = definition.point(ordinal)?;
         // A World change can project a reward boss onto an existing home point.
-        if rate > scheduled_events::NEUTRAL_RATE
+        if (self.seasonal_spawn_rate(rate) > scheduled_events::NEUTRAL_RATE
+            || trial_rate > scheduled_events::NEUTRAL_RATE)
             && definition_point.world_change.is_some()
             && self
                 .companion_policy(&definition_point.creature_target_identity)
@@ -1278,9 +1292,17 @@ impl ChannelRuntimeV1 {
         {
             rate = rate.saturating_add(100);
         }
-        timing.respawn_delay_micros =
-            scheduled_events::scale_respawn_delay_micros(timing.respawn_delay_micros, rate);
+        timing.respawn_delay_micros = scheduled_events::scale_respawn_delay_micros(
+            scheduled_events::scale_respawn_delay_micros(
+                timing.respawn_delay_micros,
+                self.seasonal_spawn_rate(rate),
+            ),
+            trial_rate,
+        );
         Ok(timing)
+    }
+    pub(in crate::carrier) fn seasonal_spawn_rate(&self, rate: u32) -> u32 {
+        rate.saturating_mul(u32::from(self.seasonal_respawn_multiplier))
     }
     pub(super) fn spawn_cell(
         &self,

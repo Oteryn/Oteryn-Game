@@ -1,0 +1,371 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/troll-sabotage/dive-deeper",
+      "quest": "oteryn:quest.troll_sabotage_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33241,
+            "y": 31772,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 630
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33228,
+        "y": 31771,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/troll_sabotage/movements_teleport.lua:1-80",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2031-2042"
+      ],
+      "step_requirements": {
+        "equipped": {
+          "slot": "head",
+          "items": [
+            "oteryn:item.tibia.i5460",
+            "oteryn:item.tibia.i11585",
+            "oteryn:item.tibia.i13995"
+          ]
+        }
+      },
+      "effects": [
+        {
+          "position": {
+            "x": 33228,
+            "y": 31771,
+            "floor": -9
+          },
+          "effect": 53
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/troll-sabotage/dive-north",
+      "quest": "oteryn:quest.troll_sabotage_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33234,
+            "y": 31748,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 633
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33247,
+        "y": 31771,
+        "floor": -8
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/troll_sabotage/movements_teleport.lua:1-80",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2031-2042"
+      ],
+      "step_requirements": {
+        "equipped": {
+          "slot": "head",
+          "items": [
+            "oteryn:item.tibia.i5460",
+            "oteryn:item.tibia.i11585",
+            "oteryn:item.tibia.i13995"
+          ]
+        }
+      },
+      "effects": [
+        {
+          "position": {
+            "x": 33247,
+            "y": 31771,
+            "floor": -8
+          },
+          "effect": 53
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/troll-sabotage/dive-south",
+      "quest": "oteryn:quest.troll_sabotage_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33234,
+            "y": 31749,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 633
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33247,
+        "y": 31771,
+        "floor": -8
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/troll_sabotage/movements_teleport.lua:1-80",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2031-2042"
+      ],
+      "step_requirements": {
+        "equipped": {
+          "slot": "head",
+          "items": [
+            "oteryn:item.tibia.i5460",
+            "oteryn:item.tibia.i11585",
+            "oteryn:item.tibia.i13995"
+          ]
+        }
+      },
+      "effects": [
+        {
+          "position": {
+            "x": 33247,
+            "y": 31771,
+            "floor": -8
+          },
+          "effect": 53
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/troll-sabotage/jump-north",
+      "quest": "oteryn:quest.troll_sabotage_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33231,
+            "y": 31762,
+            "floor": -2
+          },
+          "ordinal": 0,
+          "appearance": 470
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33231,
+        "y": 31759,
+        "floor": -2
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't dare jump over the gap.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/troll_sabotage/movements_teleport.lua:1-80",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2031-2042"
+      ],
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 33230,
+            "y": 31763,
+            "floor": -2
+          },
+          {
+            "x": 33231,
+            "y": 31763,
+            "floor": -2
+          }
+        ],
+        "equipped": {
+          "slot": "feet",
+          "items": [
+            "oteryn:item.tibia.i3079"
+          ]
+        }
+      },
+      "effects": [
+        {
+          "position": {
+            "x": 33231,
+            "y": 31762,
+            "floor": -2
+          },
+          "effect": 2
+        },
+        {
+          "position": {
+            "x": 33231,
+            "y": 31761,
+            "floor": -2
+          },
+          "effect": 2
+        },
+        {
+          "position": {
+            "x": 33231,
+            "y": 31760,
+            "floor": -2
+          },
+          "effect": 2
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/troll_sabotage_quest/jump_timer",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 2
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/troll-sabotage/jump-run-up",
+      "quest": "oteryn:quest.troll_sabotage_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33231,
+            "y": 31765,
+            "floor": -2
+          },
+          "ordinal": 0,
+          "appearance": 7356
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/troll_sabotage/movements_teleport.lua:1-80",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2031-2042"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/troll_sabotage_quest/jump_timer",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/troll-sabotage/jump-south",
+      "quest": "oteryn:quest.troll_sabotage_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33231,
+            "y": 31760,
+            "floor": -2
+          },
+          "ordinal": 0,
+          "appearance": 470
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33231,
+        "y": 31763,
+        "floor": -2
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't dare jump over the gap.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/troll_sabotage/movements_teleport.lua:1-80",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2031-2042"
+      ],
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 33231,
+            "y": 31759,
+            "floor": -2
+          },
+          {
+            "x": 33232,
+            "y": 31759,
+            "floor": -2
+          }
+        ],
+        "equipped": {
+          "slot": "feet",
+          "items": [
+            "oteryn:item.tibia.i3079"
+          ]
+        }
+      },
+      "effects": [
+        {
+          "position": {
+            "x": 33231,
+            "y": 31762,
+            "floor": -2
+          },
+          "effect": 2
+        },
+        {
+          "position": {
+            "x": 33231,
+            "y": 31761,
+            "floor": -2
+          },
+          "effect": 2
+        },
+        {
+          "position": {
+            "x": 33231,
+            "y": 31760,
+            "floor": -2
+          },
+          "effect": 2
+        }
+      ]
+    }
+  ]
+}

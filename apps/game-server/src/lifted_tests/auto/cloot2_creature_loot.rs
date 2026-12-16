@@ -37,6 +37,15 @@ fn middle_creature_loot_slice_loads_all_yields()
         .map_err(|_| "creature loot loader thread panicked")?
 }
 
+const ISLE_REWARD_BOSSES: [&str; 6] = [
+    "oteryn:creature.boogey",
+    "oteryn:creature.dirtbeard",
+    "oteryn:creature.doctor_perhaps",
+    "oteryn:creature.evil_mastermind",
+    "oteryn:creature.mephiles",
+    "oteryn:creature.monstor",
+];
+
 fn check_middle_creature_loot() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let profiles: CreatureProfilesDocument = serde_json::from_slice(&std::fs::read(
@@ -68,6 +77,11 @@ fn check_middle_creature_loot() -> Result<(), Box<dyn std::error::Error + Send +
 
     let mut unavailable = Vec::new();
     for &creature in &creatures {
+        // Isle of Evil reward bosses keep a plain body and no corpse loot binding
+        // (build_full_spell_artifact.py isle_no_loot).
+        if bindings[creature].is_none() && ISLE_REWARD_BOSSES.contains(&creature) {
+            continue;
+        }
         let table = bindings[creature].ok_or_else(|| format!("{creature} has no loot binding"))?;
         check_entries(creature, tables[table], &admitted, &mut unavailable);
     }
@@ -122,7 +136,14 @@ fn check_middle_creature_loot() -> Result<(), Box<dyn std::error::Error + Send +
     for creature in creatures {
         match rewards.row(creature) {
             Ok(row) => {
-                let table = bindings[creature].ok_or("missing loot binding")?;
+                let Some(table) = bindings[creature] else {
+                    // Isle of Evil reward bosses settle with an empty corpse loot table.
+                    if !ISLE_REWARD_BOSSES.contains(&creature) {
+                        return Err(format!("{creature} has no loot binding").into());
+                    }
+                    assert!(row.loot_table.entries.is_empty(), "{creature}");
+                    continue;
+                };
                 let mammoth = matches!(
                     creature,
                     "oteryn:creature.mammoth" | "oteryn:creature.memory_of_a_mammoth"

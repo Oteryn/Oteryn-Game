@@ -19,6 +19,7 @@ use crate::durability::reward_claim_mint::{
 };
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::interaction_chest_use::{ChestUseError, chest_use_disposition, entry_chest};
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 pub(super) fn outcome(disposition: UseDisposition) -> UseOutcome {
@@ -343,6 +344,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return outcome(UseDisposition::Rejected);
                 };
                 let request = RewardClaimMintRequest {
+                    cooldown_hours: claim.cooldown_hours,
                     backpack_outputs: false,
                     additional_items,
                     command: command_ref,
@@ -390,7 +392,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 self.holder,
                                 fence,
                                 request,
-                                &NativeItemWeights(native).with_suspended_imbuements(self, None),
+                                &NativeItemWeights(native)
+                                    .with_suspended_imbuements(self, self.premium_coordinator),
                             )
                             .await?;
                         // A freeze refusal leaves the claim untouched. Arm recovery only
@@ -405,7 +408,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 fence,
                                 &mut candidate,
                                 Some(self.achievements.len()),
-                                &NativeItemWeights(native).with_suspended_imbuements(self, None),
+                                &NativeItemWeights(native)
+                                    .with_suspended_imbuements(self, self.premium_coordinator),
                             )
                             .await
                     },
@@ -462,9 +466,7 @@ fn mint_refusal(error: RewardClaimMintError) -> UseOutcome {
             RewardClaimRefusal::NoMainBackpack | RewardClaimRefusal::MainBackpackFull,
         ) => outcome(UseDisposition::NoRoom),
         RewardClaimMintError::Refused(RewardClaimRefusal::CarryingCapacity) => UseOutcome {
-            refusal_detail: Some(
-                oteryn_protocol_oteryn::refusal_detail::RefusalDetail::NotEnoughCapacity,
-            ),
+            refusal_detail: Some(RefusalDetail::NotEnoughCapacity),
             ..outcome(UseDisposition::Rejected)
         },
         _ => outcome(chest_use_disposition(&ChestUseError::Mint(error))),

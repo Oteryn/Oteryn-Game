@@ -123,7 +123,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 from: local(*at),
                 players_to: landing,
                 creatures_to: landing,
-                all: true,
+                occupants: crate::map::floor::SceneOccupants::All,
             })
             .collect();
         let Ok(proof) =

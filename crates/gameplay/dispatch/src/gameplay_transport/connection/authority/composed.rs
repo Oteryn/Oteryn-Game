@@ -1836,7 +1836,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.offer_multi_training(admitted, target).await
     }
 
-    async fn use_quest_corpse(
+    async fn use_cult_quest_corpse(
         &self,
         actor: ExactActorRef,
         command: connection::UseCommand,
@@ -1853,14 +1853,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         command: connection::UseCommand,
         item: item_view::ItemKey,
-    ) -> Option<UseOutcome> {
+        intent: oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> Result<Option<UseOutcome>, ()> {
         if let Some(outcome) = self.read_training_book(admitted, item).await {
-            return Some(outcome);
+            return Ok(Some(outcome));
         }
         if let Some(outcome) = self.use_koshei_corpse(actor, command, item).await {
-            return Some(outcome);
+            return Ok(Some(outcome));
         }
-        self.use_ladder_handle(actor, command, item).await
+        if matches!(
+            item,
+            item_view::ItemKey::Entity(_) | item_view::ItemKey::Instance(_)
+        ) {
+            return self.use_quest_corpse(actor, command, item, &intent).await;
+        }
+        Ok(self.use_ladder_handle(actor, command, item).await)
     }
 
     /// ITEM-USE-1c: one `USE` of a main backpack entry under capability 15.
@@ -2089,7 +2096,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         };
         if corpse.is_some() || matches!(source, Some(item_view::ItemKey::Instance(_))) {
             return self
-                .use_carried_quest_item(actor, command, &intent, source, corpse, views)
+                .use_carried_quest_item(actor, command, &intent, source, corpse, views, false)
                 .await;
         }
         self.use_carried_quest_item_selected(
@@ -2102,6 +2109,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             views,
         )
         .await
+    }
+
+    async fn use_quest_corpse(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        target: item_view::ItemKey,
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.use_quest_corpse_reward(actor, command, target).await
     }
 
     async fn use_event_item(
@@ -2202,7 +2218,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, None, None)
+            .use_carried_quest_item(actor, command, &intent, source, None, None, visible_target)
             .await
             .map_err(legacy_error)?
         {

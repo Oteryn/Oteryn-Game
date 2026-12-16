@@ -105,6 +105,7 @@ impl RoomFixture {
             return_after_ms: None,
             group_lease: None,
             return_position: None,
+            visit_timeout: None,
             timing: None,
             phase: None,
             skirmish: None,

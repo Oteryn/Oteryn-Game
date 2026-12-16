@@ -106,6 +106,7 @@ impl<'a> Staged<'a> {
         &mut self,
         guard: &NpcRuleGuard,
         input: &NpcRuleInput<'_>,
+        completed_areas: Option<&std::collections::BTreeSet<u32>>,
     ) -> Result<bool, NpcRuleError> {
         Ok(match guard {
             NpcRuleGuard::Storage {
@@ -151,6 +152,18 @@ impl<'a> Staged<'a> {
                 self.inventory.equipped.get(slot) == Some(item)
             }
             NpcRuleGuard::Level { op, value } => op.holds(i64::from(input.level), *value, None),
+            NpcRuleGuard::HourlyWindow {
+                start_minute,
+                end_minute,
+            } => {
+                let minute = input.now_epoch_seconds.div_euclid(60).rem_euclid(60);
+                let (start, end) = (i64::from(*start_minute), i64::from(*end_minute));
+                if start < end {
+                    (start..end).contains(&minute)
+                } else {
+                    minute >= start || minute < end
+                }
+            }
             NpcRuleGuard::CalendarMonth { value } => input.calendar_month == *value,
             NpcRuleGuard::CalendarWindow {
                 start_month,
@@ -168,6 +181,16 @@ impl<'a> Staged<'a> {
             NpcRuleGuard::Vocation { value } => input.vocation == value,
             NpcRuleGuard::Premium { value } => input.premium_current == *value,
             NpcRuleGuard::Sex { value } => input.sex == *value,
+            NpcRuleGuard::CyclopediaAreas { areas, minimum } => {
+                completed_areas.is_some_and(|completed| {
+                    areas
+                        .iter()
+                        .filter(|id| completed.contains(id))
+                        .take(*minimum)
+                        .count()
+                        == *minimum
+                })
+            }
             NpcRuleGuard::Outfit { look_type, addon } => self
                 .outfits
                 .get(look_type)
@@ -260,7 +283,8 @@ impl<'a> Staged<'a> {
             | NpcRuleEffect::OutfitAddon { look_type, addon } => {
                 *self.outfits.entry(*look_type).or_default() |= *addon;
             }
-            NpcRuleEffect::Experience { .. }
+            NpcRuleEffect::DamagePlayer { .. }
+            | NpcRuleEffect::Experience { .. }
             | NpcRuleEffect::Achievement { .. }
             | NpcRuleEffect::Teleport { .. }
             | NpcRuleEffect::MagicEffect { .. }
@@ -345,22 +369,39 @@ pub(super) fn plan(
     resolutions: &BTreeMap<String, Vec<NpcRuleEffect>>,
     storage_only: bool,
 ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
-    plan_with_teleport(catalogue, input, resolutions, storage_only, false)
+    plan_inner(catalogue, input, resolutions, storage_only, false, None)
+}
+
+pub(super) fn plan_with_areas(
+    catalogue: &NpcRuleCatalog,
+    input: &NpcRuleInput<'_>,
+    storage_only: bool,
+    completed_areas: Option<&std::collections::BTreeSet<u32>>,
+) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+    plan_inner(
+        catalogue,
+        input,
+        &BTreeMap::new(),
+        storage_only,
+        false,
+        completed_areas,
+    )
 }
 
 pub(super) fn plan_teleport(
     catalogue: &NpcRuleCatalog,
     input: &NpcRuleInput<'_>,
 ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
-    plan_with_teleport(catalogue, input, &BTreeMap::new(), true, true)
+    plan_inner(catalogue, input, &BTreeMap::new(), true, true, None)
 }
 
-fn plan_with_teleport(
+fn plan_inner(
     catalogue: &NpcRuleCatalog,
     input: &NpcRuleInput<'_>,
     resolutions: &BTreeMap<String, Vec<NpcRuleEffect>>,
     storage_only: bool,
     allow_teleport: bool,
+    completed_areas: Option<&std::collections::BTreeSet<u32>>,
 ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
     if input.topic < 0 || input.message.len() > 4096 || input.inventory.items.len() > 4096 {
         return Err(NpcRuleError::Invalid("invalid NPC input".into()));
@@ -411,11 +452,12 @@ fn plan_with_teleport(
                             | NpcRuleGuard::Vocation { .. }
                             | NpcRuleGuard::Premium { .. }
                             | NpcRuleGuard::CalendarWindow { .. }
+                            | NpcRuleGuard::CyclopediaAreas { .. }
                     )
                 {
                     return Err(NpcRuleError::MissingNativeResolution(rule.key.clone()));
                 }
-                if !state.guard(guard, input)? {
+                if !state.guard(guard, input, completed_areas)? {
                     eligible = false;
                     break;
                 }
@@ -444,6 +486,13 @@ fn plan_with_teleport(
                     (rule.effects.as_slice(), rule.reply.as_slice())
                 };
             for effect in rule_effects {
+                // A receipt binds the first selected rule. The hit must come from
+                // that rule so a locked reevaluation binds the same damage.
+                if matches!(effect, NpcRuleEffect::DamagePlayer { .. })
+                    && (allow_teleport || !selected_rule_keys.is_empty())
+                {
+                    return Err(NpcRuleError::MissingNativeResolution(rule.key.clone()));
+                }
                 if storage_only
                     && !(allow_teleport
                         && matches!(
@@ -459,6 +508,7 @@ fn plan_with_teleport(
                             | NpcRuleEffect::SetTopic { .. }
                             | NpcRuleEffect::EndConversation { .. }
                             | NpcRuleEffect::Experience { .. }
+                            | NpcRuleEffect::DamagePlayer { .. }
                             | NpcRuleEffect::Achievement { .. }
                             | NpcRuleEffect::BigfootSoulMelody
                     )
@@ -547,6 +597,18 @@ fn plan_with_teleport(
                 before,
                 after,
             });
+        }
+        if effects
+            .iter()
+            .any(|effect| matches!(effect, NpcRuleEffect::DamagePlayer { .. }))
+            && !completes
+            && track_changes
+                .iter()
+                .all(|change| change.before == change.after)
+        {
+            return Err(NpcRuleError::MissingNativeResolution(
+                selected_rule_keys[0].clone(),
+            ));
         }
         return Ok(Some(NpcRulePlan {
             quest: program.document.quest.clone(),

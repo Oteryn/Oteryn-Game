@@ -195,7 +195,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             }
             let binding = track(lowered, &mission.progress);
             let journal = mission.journal.lower(lowered, &texts)?;
-            let (Some(track), Some(mut journal)) = (binding, journal) else {
+            let (Some(track), Some(journal)) = (binding, journal) else {
                 exclusions.push(QuestLogExclusion {
                     quest: key.clone(),
                     mission: Some(mission.key),
@@ -203,19 +203,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 });
                 continue;
             };
-            let mut start_value = mission.start_value;
-            if track == "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task" {
-                // The sealed cave blocks the peace negotiation. Keep the later
-                // journal stages for characters who already reached them.
-                start_value = 2;
-                if let QuestJournal::PerStage(stages) = &mut journal {
-                    stages.remove(&1);
-                }
-            }
             missions.push(QuestLogMission {
                 name: mission.name,
                 track,
-                start_value,
+                start_value: mission.start_value,
                 end_value: mission.end_value,
                 journal,
             });
@@ -394,8 +385,24 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    if let Some(journal) =
+        super::super::world_callbacks::event_minigames::orcsoberfest_journal(lowered.catalogue())
+    {
+        entries.push(journal);
+    }
     super::super::world_change_journals::append_journals(&mut entries)?;
     super::civic::append(&mut entries)?;
+    if let Some(journal) = royal_bounacean_journal(lowered) {
+        entries.push(journal);
+    }
+    let journal = measuring_tibia_journal()?;
+    if lowered
+        .catalogue()
+        .track(&journal.missions[0].track)
+        .is_some()
+    {
+        entries.push(journal);
+    }
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
@@ -1382,6 +1389,73 @@ fn native_mission(
                 .map(|(value, text)| (*value, super::JournalText::Text((*text).into())))
                 .collect(),
         ),
+    })
+}
+
+fn royal_bounacean_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+    let track = "oteryn:quest-progress/royal-bounacean-advisor/stage";
+    let quest = &lowered.catalogue().track(track)?.quest;
+    let stages = [
+        "Report your victory over Megasylvan Yselda to Kesar the Younger.",
+        "Defeat Megasylvan Yselda again and keep all four Megasylvan Saplings alive.",
+        "Tell John the Carpenter about Yselda at night to claim the first addon.",
+        "Finish the Order of the Stag and ask Kesar about your role as advisor.",
+        "You earned both addons for the Royal Bounacean Advisor outfit.",
+    ];
+    Some(QuestLogQuest {
+        key: quest.clone(),
+        title: "Royal Bounacean Advisor Outfits Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Royal Bounacean Advisor".into(),
+            track: track.into(),
+            start_value: 1,
+            end_value: 5,
+            journal: QuestJournal::PerStage(
+                (1..)
+                    .zip(stages)
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+            ),
+        }],
+    })
+}
+
+fn measuring_tibia_journal() -> Result<QuestLogQuest, String> {
+    use super::JournalText;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SurveyJournal {
+        quest: String,
+        title: String,
+        track: String,
+        stages: [String; 4],
+    }
+    let source: SurveyJournal = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/missions/measuring-tibia-journal.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    Ok(QuestLogQuest {
+        key: source.quest,
+        title: source.title,
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((source.track.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Charos's Surveys".into(),
+            track: source.track,
+            start_value: 1,
+            end_value: 4,
+            journal: QuestJournal::PerStage(
+                (1..=4).zip(source.stages.map(JournalText::Text)).collect(),
+            ),
+        }],
     })
 }
 

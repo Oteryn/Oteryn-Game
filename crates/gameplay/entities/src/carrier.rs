@@ -141,6 +141,7 @@ mod monster_summon_admission;
 
 mod native_callback_placement;
 mod native_encounter;
+mod native_encounter_waves;
 
 mod native_summon;
 
@@ -270,6 +271,7 @@ pub use native_callback_placement::{
 };
 pub use native_encounter::EncounterSpawnError;
 pub use native_encounter::NativeEncounterSpawnSpec;
+pub use native_encounter_waves::LinkedWavePlan;
 pub use native_summon::NativeSummonAdmissionSpec;
 pub use native_summon::NativeSummonDeath;
 use native_summon::NativeSummonLink;
@@ -1235,11 +1237,15 @@ pub struct ScopeRuntimeV1 {
     spawn_schedule: spawn::RespawnSchedule,
     boss_spawns: Vec<BossSpawn>,
     activity_form_actor: Option<ExactActorRef>,
+    protected_boss: Option<activity_boss_spawn::ProtectedBoss>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
     world_event_leech_until_ms: i64,
     world_loot_exclusion: Option<(&'static str, &'static str)>,
+    seasonal_respawn_multiplier: u8,
+    seasonal_regeneration_multiplier: u8,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
     creature_cycles: std::collections::BTreeMap<&'static str, raid_spawn::CreatureCycleCursor>,
+    competitive_respawn: Option<(u32, std::time::Instant)>,
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
     echo_wardens: echo_warden::EchoRuntime,
     forge_next_tick_micros: u64,
@@ -1268,6 +1274,20 @@ pub struct ScopeRuntimeV1 {
 pub type ChannelRuntimeV1 = ScopeRuntimeV1;
 
 impl ChannelRuntimeV1 {
+    /// Install the reset occurrence's projection before actors or spawns are realized.
+    pub fn install_seasonal_rewards(
+        &mut self,
+        respawn_multiplier: u8,
+        regeneration_multiplier: u8,
+    ) {
+        self.seasonal_respawn_multiplier = respawn_multiplier.clamp(1, 4);
+        self.seasonal_regeneration_multiplier = regeneration_multiplier.clamp(1, 4);
+    }
+
+    pub const fn seasonal_regeneration_multiplier(&self) -> u8 {
+        self.seasonal_regeneration_multiplier
+    }
+
     /// Issue from the one non-clonable owner cycle installed by the independently committed
     /// assignment. A retired namespace can neither schedule nor commit further actor work.
     pub fn issue_owner_work(
@@ -1389,11 +1409,15 @@ impl ChannelRuntimeV1 {
             spawn_schedule: spawn::RespawnSchedule::default(),
             boss_spawns: Vec::new(),
             activity_form_actor: None,
+            protected_boss: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
             world_loot_exclusion: None,
+            seasonal_respawn_multiplier: 1,
+            seasonal_regeneration_multiplier: 1,
             world_change_cycles: None,
             world_event_leech_until_ms: 0,
             creature_cycles: Default::default(),
+            competitive_respawn: None,
             daily_boost: None,
             echo_wardens: echo_warden::EchoRuntime::default(),
             forge_next_tick_micros: 0,

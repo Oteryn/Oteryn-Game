@@ -180,29 +180,160 @@ async fn loot_crystal(
     Ok(())
 }
 
-async fn fill_cannon(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    key: &str,
-    from: Position,
-) -> TestResult {
-    travel(owner, admitted, from).await?;
-    let (actor, target) = creature(owner, key).await?;
+fn crystal_intent(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    target: EntityRef,
+) -> TestResult<UseIntent> {
     let crystal = owner
         .active_generation
         .and_then(|active| active.native_gameplay())
         .and_then(|native| native.item_index())
         .and_then(|index| index.definition_ref("Item", CRYSTAL, "definition-r1"))
         .ok_or("native Moonsilver Crystal")?;
-    let payload = encode_item_use_intent(&UseIntent {
+    Ok(UseIntent {
         target: UseTarget::ItemByDefinition(crystal),
         use_with: Some(target),
         use_with_map_item: None,
         use_with_position: None,
     })
-    .map_err(debug)?;
+}
+
+/// Drop a Crystal use while its durable commit waits, as the dispatcher timeout does.
+async fn lose_timed_out_crystal(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    key: &str,
+    from: Position,
+) -> TestResult {
+    travel(owner, admitted, from).await?;
+    let (_, target) = creature(owner, key).await?;
+    let intent = crystal_intent(owner, target)?;
+    let loader = admitted.runtime_actor.ok_or("Mimar loader")?;
+    let command = 96_000_u64;
+    let session = admitted.game_session_id.as_bytes().to_vec();
+    let mut held = h.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
+        .bind(&session)
+        .bind(command.to_string())
+        .execute(&mut *held)
+        .await?;
+    let waiting = async {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "WITH k AS (SELECT hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0) AS key)
+                 SELECT EXISTS (SELECT 1 FROM pg_locks, k
+                   WHERE locktype='advisory' AND NOT granted AND objsubid=1
+                     AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                     AND classid::bigint=((key >> 32) & 4294967295)
+                     AND objid::bigint=(key & 4294967295))",
+            )
+            .bind(&session)
+            .bind(command.to_string())
+            .fetch_one(&h.pool)
+            .await?;
+            if waiting || std::time::Instant::now() > deadline {
+                return Ok::<_, sqlx::Error>(waiting);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    let use_command = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: command,
+        item_fence: admitted.item_fence,
+    };
+    let reached = tokio::select! {
+        _ = owner.use_mimar_crystal(loader, use_command, &intent, None) => {
+            return Err("the held receipt lock did not stop the Crystal commit".into());
+        }
+        reached = waiting => reached?,
+    };
+    assert!(reached, "the Crystal commit waits behind the held receipt lock");
+    held.rollback().await?;
+    Ok(())
+}
+
+/// Commit a Crystal durably without the cannon transition: its outcome is lost.
+async fn commit_without_transition(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    target: EntityRef,
+    command: u64,
+    payload: &[u8],
+) -> TestResult {
+    use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
+    let unspent: Vec<sqlx::types::Uuid> = sqlx::query_scalar(
+        "SELECT item_instance_id FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1",
+    )
+    .bind(CRYSTAL)
+    .fetch_all(&h.pool)
+    .await?;
+    let [source] = unspent.as_slice() else {
+        return Err("exactly one unspent Moonsilver Crystal".into());
+    };
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native Mimar source")?;
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("Mimar spell lane")?;
+    let result = owner
+        .root
+        .charge_mimar_cannon(
+            ConsumeTransformFences {
+                permit: &permit,
+                recovery: owner.character,
+                node: owner.holder,
+                item: admitted.item_fence.ok_or("Mimar item fence")?,
+            },
+            ConsumeTransformRequest {
+                command: CommandRef::new(
+                    admitted.game_session_id,
+                    CommandId::new(command).map_err(debug)?,
+                ),
+                source: *source.as_bytes(),
+                target: None,
+                intent: payload.to_vec(),
+            },
+            target,
+            native,
+            &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
+                .for_admission(owner),
+        )
+        .await
+        .map_err(debug)?
+        .ok_or("durable Mimar charge")?;
+    assert_eq!(result.disposition, UseDisposition::Committed);
+    Ok(())
+}
+
+async fn fill_cannon(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    key: &str,
+    from: Position,
+    lose_last: bool,
+) -> TestResult {
+    travel(owner, admitted, from).await?;
+    let (actor, target) = creature(owner, key).await?;
+    let payload = encode_item_use_intent(&crystal_intent(owner, target)?).map_err(debug)?;
     for expected in (10..=100).step_by(10) {
         let command = admitted.continuity.next_command_id;
+        if lose_last && expected == 100 {
+            // The last Crystal is spent but its outcome was lost; the retry
+            // must settle the charge from the durable receipt.
+            commit_without_transition(owner, admitted, h, target, command, &payload).await?;
+            assert_eq!(
+                owner.runtime.lock().await.live_creature_health(actor),
+                Some(90)
+            );
+        }
         let reply = wire(
             owner,
             admitted,
@@ -360,10 +491,12 @@ pub(super) async fn exercise(
     }
     assert_eq!(floor_timestamp().await?, wall_clock + 30);
     assert_eq!(story_revision().await?, fight_revision);
-    fill_cannon(owner, admitted, LEFT_CANNON, at(33865, 32689, -15)).await?;
+    // A timed-out load leaves no state that blocks the next Crystal.
+    lose_timed_out_crystal(owner, admitted, h, LEFT_CANNON, at(33865, 32689, -15)).await?;
+    fill_cannon(owner, admitted, h, LEFT_CANNON, at(33865, 32689, -15), false).await?;
     let now = owner.owner_now().get() / 1_000;
     protected(&mut *owner.runtime.lock().await, 95_001, now)?;
-    fill_cannon(owner, admitted, RIGHT_CANNON, at(33877, 32689, -15)).await?;
+    fill_cannon(owner, admitted, h, RIGHT_CANNON, at(33877, 32689, -15), true).await?;
     let (mined, unspent): (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE lifecycle=1)
            FROM game_item_instances WHERE definition_production_key=$1",

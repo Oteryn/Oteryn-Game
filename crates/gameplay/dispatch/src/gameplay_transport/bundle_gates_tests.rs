@@ -1180,8 +1180,15 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     // The map-trigger fixture supplies combat only; its qualified room stays None.
     ("gameplay_transport/postgres_tests/map_item_triggers.rs", 1),
     ("gameplay_transport/postgres_tests/newhaven_corruptor.rs", 1),
+    // q115 Nomads entrance fixture: qualified room is the fixture's own test room.
+    ("gameplay_transport/postgres_tests/nomads_entrance.rs", 1),
     (
         "gameplay_transport/postgres_tests/novelty_items/scenario.rs",
+        1,
+    ),
+    // q115 Poltergeist prepare-death fixture supplies no qualified room.
+    (
+        "gameplay_transport/postgres_tests/poltergeist_prepare_death.rs",
         1,
     ),
     (

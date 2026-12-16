@@ -12,12 +12,13 @@ appearance, an optional created/replacement appearance and the resulting
 `passable` fact when creating/replacing. A missing removal refuses the complete
 operation unless `allow_missing` explicitly requests a conditional no-op.
 Every target must exist in the current bundle and be outside housing; required
-source objects must match unambiguously. Created and replacement objects must
-be non-pickupable. Invalid or stale source revisions publish nothing.
+source objects must match unambiguously. Map overlay creations and replacements
+require non-pickupable objects. Invalid or stale source revisions publish nothing.
 
 Scenes are lever operations. They may compose bounded quest storage through the
-existing durable callback receipt and recovery path. They cannot mix carried
-reward MINT, offerings, encounters, portals or item-cycle projections. The
+existing durable callback receipt and recovery path. Paid one-shot scenes can
+consume one Ground offering. Scene edits cannot mix with carried reward MINT,
+encounters, portals or item-cycle projections. The
 previous passage primitive keeps its eight-effect limit and source truth tables.
 
 Optional `evacuate_open` and `evacuate_close` lists declare source cells and
@@ -58,3 +59,17 @@ The committed `relocations` shape remains supported on both lever phases, with i
 shared landing and actor bound unchanged. Phase-specific lists add separate
 creature destinations. Both shapes use the same `commit_source_scene_relocations`
 carrier owner, including native NPC slots; they cannot be mixed in one scene.
+
+A paid one-shot scene may set `portable_output: true` for one passable
+creation on a single-unit offering's tile. It requires an exact native lever,
+a persistent claim, and a timed reset. The pinned item definition must admit
+both Ground and CharacterInventory. The offering transaction records the
+output identity in its consumption proof and writes Ground custody after
+checking capacity. The scene publishes the lever transformation and existing
+timer. Ordinary Ground pickup and carried Use handle the new item.
+
+The Nightmare levers use portable document IDs 768–770 from the donors'
+document Use handlers. The donor lever scripts reference Ground-only scrolls
+and share a claim between two altars. The Nightmare bindings use Lord
+Protector rank and one claim per altar so the three documented rewards are
+independently obtainable.

@@ -20,7 +20,13 @@ ROOT = Path(__file__).resolve().parents[2]
 def ctgap_inventory(root, rows, native):
     """Qualify the promoted cohort against the original Wiki authoring bundles."""
     from copy import deepcopy
-    from ctgap_creature_admission import SPELL_APPEARANCES, illusion_targets, native_authoring, stage
+
+    from ctgap_creature_admission import (
+        SPELL_APPEARANCES,
+        illusion_targets,
+        native_authoring,
+        stage,
+    )
     from tibiadrome_combat_profiles import KITS, bind_drome_creature
 
     cohort, _ = stage(root)
@@ -461,11 +467,12 @@ def generated(root):
     )
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
     if (
+        # q115: the Chakoya Iceberg mini world change adds one active Port Hope raid;
         # q115: the Salgadora Moonspawn Invasion (TibiaWiki BR 440735, Make Believe);
         # Gaz'haragoth's prison raid and its Dreamcatcher Hill opening;
         # Spring Into Life adds two active timed-hatch nest raids.
-        len(raids) != 239 + 1 + 1 + 1 + 1 + 2
-        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 1 + 2 + 2
+        len(raids) != 239 + 1 + 1 + 1 + 1 + 1 + 2
+        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 1 + 1 + 2 + 2
         or len(crystal_admissions) != 19
         or not crystal_admissions <= active_keys
         or hare not in active_keys
