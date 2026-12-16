@@ -443,6 +443,14 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     entries.extend(windward_survey_journal(lowered));
+    if lowered
+        .catalogue()
+        .track(super::super::fire_feathered_native::PERSONAL_COMPLETION)
+        .is_some()
+    {
+        entries.push(super::super::fire_feathered_native::journal());
+    }
+    append_classic_journals(lowered, &mut entries);
     entries.sort_by(|a, b| a.key.cmp(&b.key));
     for (quest, title, start, mission, track, first, stages) in [
         (
@@ -1601,6 +1609,109 @@ fn measuring_tibia_journal() -> Result<QuestLogQuest, String> {
             ),
         }],
     })
+}
+
+fn append_classic_journals(lowered: &LoweredQuestState, entries: &mut Vec<QuestLogQuest>) {
+    for (key, title, start, missions) in [
+        (
+            "oteryn:quest.berserker_treasure_quest",
+            "Berserker Treasure Quest",
+            "oteryn:quest-progress/chosen-source/berserker_treasure_quest/s1",
+            &[(
+                "Orc Berserkers",
+                "oteryn:quest-progress/berserker-treasure/kills",
+                0,
+                6,
+                "Defeat six Orc Berserkers on the treasure floor and search the chest.",
+                "You defeated six Orc Berserkers. Search the treasure chest.",
+            )][..],
+        ),
+        (
+            "oteryn:quest.black_knight_quest",
+            "Black Knight Quest",
+            "oteryn:quest-progress/m01c-black-knight-route",
+            &[
+                (
+                    "Black Knight Villa",
+                    "oteryn:quest-progress/m01c-black-knight-route",
+                    1,
+                    2,
+                    "Use Key 5010 to open the door to the Black Knight Villa.",
+                    "You opened the Villa. Find the Black Knight below it.",
+                ),
+                (
+                    "Black Knight",
+                    "oteryn:quest-progress/black-knight/kills",
+                    0,
+                    1,
+                    "Defeat the Black Knight in his chamber.",
+                    "You defeated the Black Knight. Claim the Crown Armor and Crown Shield.",
+                ),
+            ][..],
+        ),
+        (
+            "oteryn:quest.hidden_threats_quest",
+            "Hidden Threats Quest",
+            "oteryn:quest-progress/questpc7/hidden/programme",
+            &[(
+                "Concealed Corym Chamber",
+                "oteryn:quest-progress/questpc7/hidden/kills",
+                0,
+                5,
+                "Defeat five Coryms in the concealed chamber.",
+                "You defeated five Coryms. Search the cache for valuables.",
+            )][..],
+        ),
+    ] {
+        if lowered.catalogue().track(start).is_none()
+            || missions
+                .iter()
+                .any(|(_, track, _, _, _, _)| lowered.catalogue().track(track).is_none())
+        {
+            continue;
+        }
+        let missions = missions
+            .iter()
+            .map(|&(name, track, start_value, end_value, active, done)| {
+                let mut stages = (start_value..end_value)
+                    .map(|value| (value, JournalText::Text(active.into())))
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                stages.insert(end_value, JournalText::Text(done.into()));
+                QuestLogMission {
+                    name: name.into(),
+                    track: track.into(),
+                    start_value,
+                    end_value,
+                    journal: QuestJournal::PerStage(stages),
+                }
+            })
+            .collect::<Vec<_>>();
+        if let Some(entry) = entries.iter_mut().find(|entry| entry.key == key) {
+            if entry.start.is_none() {
+                entry.start = Some((start.into(), 1));
+                entry.shown_in_quest_log = true;
+            }
+            for mission in missions {
+                if !entry
+                    .missions
+                    .iter()
+                    .any(|existing| existing.track == mission.track)
+                {
+                    entry.missions.push(mission);
+                }
+            }
+            continue;
+        }
+        entries.push(QuestLogQuest {
+            key: key.into(),
+            title: title.into(),
+            kind: QuestLogKind::Storyline,
+            shown_in_quest_log: true,
+            start: Some((start.into(), 1)),
+            hide_when_completed: false,
+            missions,
+        });
+    }
 }
 
 fn blind_the_enemy_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {

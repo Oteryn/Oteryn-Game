@@ -1269,6 +1269,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/insectoid-outfits.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/black-knight-chamber.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/isle-of-evil.json"
     ))?);
     callbacks.extend(parse(include_str!(

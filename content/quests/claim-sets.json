@@ -104,6 +104,17 @@
       }
     }
   },
+  "oteryn:quest.berserker_treasure_quest": {
+    "groups": [
+      [
+        "quest/u6_4/berserker_treasure/rewards/white_pearls"
+      ]
+    ],
+    "mint_only": true,
+    "minimum_tracks": {
+      "oteryn:quest-progress/berserker-treasure/kills": 6
+    }
+  },
   "oteryn:quest.black_knight_quest": {
     "groups": [
       [

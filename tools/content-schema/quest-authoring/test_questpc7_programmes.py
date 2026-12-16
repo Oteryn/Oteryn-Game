@@ -5,6 +5,7 @@ import json
 import unittest
 
 import qengine_rewards as q
+import questpc7_encounters as encounters
 
 
 class QuestPc7QuestRewards(unittest.TestCase):
@@ -24,6 +25,15 @@ class QuestPc7QuestRewards(unittest.TestCase):
                 / "tools/content-schema/quest-authoring/shared-reward-callbacks.schema.json"
             ).read_text()
         )
+
+    def test_classic_encounters_match_authored_runtime_documents(self):
+        deaths = json.loads((q.ROOT / "content/quests/classic-death-objectives.json").read_text())
+        self.assertEqual(deaths["objectives"], encounters.classic_objectives(q.ROOT))
+        entry = json.loads(
+            (q.ROOT / "content/quests/world-callbacks/black-knight-chamber.json").read_text()
+        )
+        self.assertEqual(entry["callbacks"], [encounters.black_knight_entry(q.ROOT)])
+        self.assertEqual(entry["callbacks"][0]["storage"][0]["track"], deaths["objectives"][1]["stage"])
 
     def test_golden_confirmation_topics_do_not_collide_with_other_king_routes(self):
         own = [
