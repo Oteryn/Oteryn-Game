@@ -1,6 +1,6 @@
 //! Dirty-water catch admission joins the existing fenced craft transaction and mint owner.
 use super::*;
-use oteryn_gameplay_world_change::contribution::{LakeState, can_catch_shimmer};
+use oteryn_gameplay_world_change::contribution::{LakeState, PERSONAL_CATCH_INTERVAL_MS, can_catch_shimmer};
 
 pub(super) struct Catch {
     pub yield_item: Option<u16>,
@@ -13,7 +13,10 @@ pub(super) async fn prepare(
     gathering: &GatheringCraft,
 ) -> Result<Option<Catch>, DurabilityError> {
     if !(12561..=12563).contains(&gathering.mutation.before)
-        || gathering.mutation.tool_key != oteryn_gameplay_items::fishing::FISHING_ROD
+        || !matches!(
+            gathering.mutation.tool_key.as_str(),
+            oteryn_gameplay_items::fishing::FISHING_ROD | "oteryn:item.tibia.i9306"
+        )
         || gathering.mutation.after != gathering.mutation.before - 3
         || gathering.attempt.after.map(u32::from) != Some(gathering.mutation.after)
         || !gathering.attempt.consumes_bait
@@ -26,11 +29,16 @@ pub(super) async fn prepare(
         return Ok(None);
     };
     let world = fence.runtime_scope.world_id();
-    let Some(day) = super::super::world_event::changes::load(tx, world, epoch).await? else {
+    let Some(in_lake) = is_lake_placement(gathering) else {
         return Ok(None);
     };
-    if day.lake_state == LakeState::Clean || !matches_water(gathering, day.lake_state) {
-        return Ok(None);
+    if in_lake || gathering.mutation.tool_key == oteryn_gameplay_items::fishing::FISHING_ROD {
+        let Some(day) = super::super::world_event::changes::load(tx, world, epoch).await? else {
+            return Ok(None);
+        };
+        if day.lake_state == LakeState::Clean || !matches_water(gathering, day.lake_state) {
+            return Ok(None);
+        }
     }
     let mut catch = Catch {
         yield_item: gathering.attempt.yield_item,
@@ -50,7 +58,7 @@ pub(super) async fn prepare(
             sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(&mut ***tx)
                 .await?;
-        if can_catch_shimmer(now, last) {
+        if can_catch_shimmer(now, last) && claim_shimmer(tx, fence, now).await? {
             catch.caught_at = Some(now);
         } else {
             // Crystal fishing.lua:119-126: a restricted rare catch becomes fishbones.
@@ -58,6 +66,30 @@ pub(super) async fn prepare(
         }
     }
     Ok(Some(catch))
+}
+
+async fn claim_shimmer(
+    tx: &mut super::super::item_mint_audit::Type2Transaction<'_>,
+    fence: CurrentCharacterItemFence,
+    now: i64,
+) -> Result<bool, DurabilityError> {
+    // The enclosing craft commits the reservation with the terrain receipt and mint.
+    let claimed = sqlx::query_scalar::<_, bool>(
+        "WITH claimed AS (
+            INSERT INTO game_fishing_shimmer_cooldowns(character_id,available_at)
+            VALUES(encode($1,'hex')::uuid,to_timestamp($2::bigint / 1000.0)
+                   + $3::bigint * interval '1 millisecond')
+            ON CONFLICT(character_id) DO UPDATE SET available_at=EXCLUDED.available_at
+            WHERE game_fishing_shimmer_cooldowns.available_at <= to_timestamp($2::bigint / 1000.0)
+            RETURNING 1
+         ) SELECT EXISTS(SELECT 1 FROM claimed)",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(now)
+    .bind(PERSONAL_CATCH_INTERVAL_MS)
+    .fetch_one(&mut ***tx)
+    .await?;
+    Ok(claimed)
 }
 
 pub(super) async fn record(
@@ -83,14 +115,18 @@ pub(super) async fn record(
 
 pub(super) const DEPOSIT_RECIPE: &str = "oteryn:world-contribution.corpses";
 
-fn matches_water(gathering: &GatheringCraft, state: LakeState) -> bool {
-    let Ok(bytes) = <[u8; 8]>::try_from(gathering.mutation.placement.get(32..).unwrap_or_default()) else {
-        return false;
-    };
-    let key = u64::from_be_bytes(bytes);
+fn is_lake_placement(gathering: &GatheringCraft) -> Option<bool> {
+    let key = u64::from_be_bytes(gathering.mutation.placement.get(32..)?.try_into().ok()?);
+    if key >> 48 != 0 {
+        return None;
+    }
     let x = ((key >> 32) & 0xffff) as u16;
     let y = ((key >> 16) & 0xffff) as u16;
-    key >> 48 == 0 && (key >> 8) as u8 == 7 && LakeState::contains(x, y, -7)
+    Some((key >> 8) as u8 == 7 && LakeState::contains(x, y, -7))
+}
+
+fn matches_water(gathering: &GatheringCraft, state: LakeState) -> bool {
+    is_lake_placement(gathering) == Some(true)
         && (u32::from(state.water()) == gathering.mutation.before
             || (state != LakeState::Clean
                 && u32::from(state.water() - 3) == gathering.mutation.before))
