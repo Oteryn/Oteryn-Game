@@ -179,18 +179,22 @@ pub(super) fn run_chests(
         let mut start = None;
         let mut legs = Vec::new();
         let mut gap = None;
+        let mut requires_premium = *premium;
         for chest in chests {
             let placement = bindings
                 .served
                 .iter()
                 .find(|row| row.key.as_str() == chest.claim)
                 .and_then(|row| {
-                    row.placements.iter().find(|placement| {
-                        (placement.cell.x, placement.cell.y, placement.cell.floor)
-                            == chest.position
-                    })
+                    row.placements
+                        .iter()
+                        .find(|placement| {
+                            (placement.cell.x, placement.cell.y, placement.cell.floor)
+                                == chest.position
+                        })
+                        .map(|placement| (row, placement))
                 });
-            let Some(placement) = placement else {
+            let Some((claim, placement)) = placement else {
                 gap = Some("Complete: claim selector does not bind in the pinned map");
                 break;
             };
@@ -198,6 +202,7 @@ pub(super) fn run_chests(
                 gap = Some("Complete: specialized reward callback or achievement");
                 break;
             }
+            requires_premium |= claim.requires_premium;
             // A claim-set member binds its mint-owned transition at USE.
             let transition = match placement.placement.quest_transition.as_deref() {
                 Some(key) => Some(key),
@@ -238,7 +243,7 @@ pub(super) fn run_chests(
                 start: if battle_axe { BATTLE_AXE_START } else { start },
                 battle_axe,
                 legs,
-                requires_premium: *premium,
+                requires_premium,
                 level: *level,
                 reload,
             },

@@ -177,8 +177,12 @@ fn scenario(case: Case) -> TestResult {
             })
         };
         let target = target_at(chest.0)?;
+        let premium = super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?;
         {
             let mut owner = deps.owner(&harness, &authority);
+            owner.premium_coordinator = premium.as_ref();
+            super::source_quest_rewards_fixtures::admit_reward_character(&owner, &admitted, claim)
+                .await?;
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
             owner.admit_progression_session(&mut admitted).await;
@@ -203,6 +207,9 @@ fn scenario(case: Case) -> TestResult {
         let mut original = None;
         for cold in [false, true] {
             let mut owner = deps.owner(&harness, &authority);
+            owner.premium_coordinator = premium.as_ref();
+            super::source_quest_rewards_fixtures::admit_reward_character(&owner, &admitted, claim)
+                .await?;
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
             owner.admit_progression_session(&mut admitted).await;
