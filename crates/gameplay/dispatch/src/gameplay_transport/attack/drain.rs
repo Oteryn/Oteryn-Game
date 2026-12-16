@@ -987,6 +987,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) else {
                     continue;
                 };
+                let Some(retained) = i32::try_from(player.divine_empowerment_percent(now.get()))
+                    .ok().and_then(|bonus| retained.checked_add(bonus))
+                else {
+                    continue;
+                };
                 if !runtime.contains_live_creature(target) {
                     let Ok((target_session, _)) = runtime.present_player_lease(target) else {
                         continue;

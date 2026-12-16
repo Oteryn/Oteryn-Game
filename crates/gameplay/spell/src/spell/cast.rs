@@ -79,6 +79,16 @@ pub struct CharacterCastFacts {
     pub max_soul: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DivineEmpowerment {
+    positions: Vec<crate::spell::chain::TilePosition>,
+    expires_micros: u64,
+    interval_micros: u64,
+    next_poll_micros: u64,
+    bonus_percent: u32,
+    standing_on_field: bool,
+}
+
 /// The runtime actor's vitals and cooldowns (§4). `revision` is the `ACTOR_VITALS` revision: 1
 /// when the actor's state is created, one more for every committed cast and for every periodic
 /// evaluation that changes Serene.
@@ -100,6 +110,7 @@ pub struct PlayerSpellState {
     pub(super) stored_promotion: bool,
     pub(super) premium_valid_until_micros: Option<u64>,
     pub health: u32,
+    divine_empowerment: Option<DivineEmpowerment>,
     pub(super) field_attack_history: super::field_history::FieldAttackHistory,
     pub(super) mana: u32,
     /// FOOD-REGEN-1: milliseconds of fed time accumulated toward the next health and mana credit.
@@ -273,6 +284,7 @@ impl PlayerSpellState {
                 timed_equipment: None,
                 training: None,
                 training_payment: None,
+                divine_empowerment: None,
                 field_attack_history: super::field_history::FieldAttackHistory::default(),
                 training_checkpoint: None,
             })
