@@ -588,6 +588,16 @@ fn destination_with_teleports(
     direction: StepDirection,
     allow_teleport: bool,
 ) -> Option<TilePos> {
+    destination_with_floor_table(world, world.floors(), from, direction, allow_teleport)
+}
+
+fn destination_with_floor_table(
+    world: &BundleWorld,
+    floors: &crate::map::floor::FloorTable,
+    from: TilePos,
+    direction: StepDirection,
+    allow_teleport: bool,
+) -> Option<TilePos> {
     use crate::map::floor::{Ground, resolve_landing};
     use crate::movement::CardinalStep;
     let direction = match direction {
@@ -610,7 +620,7 @@ fn destination_with_teleports(
     let ground =
         |cell| position(cell).map_or(Ground::Absent, |at| world.qualification_step_ground(at));
     let next = resolve_landing(
-        world.floors(),
+        floors,
         ground,
         |_| allow_teleport,
         (i32::from(from.x), i32::from(from.y), -i32::from(from.floor)),
