@@ -1,3 +1,6 @@
+#[cfg(bevy_shell)]
+#[path = "pvp_receipt_test_support.rs"]
+mod pvp_receipt_test_support;
 use super::mailbox::MAX_PUSHED_MARKERS;
 use super::*;
 use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};

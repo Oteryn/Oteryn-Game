@@ -507,8 +507,46 @@ mod admission_failure_tests {
             "{line}"
         );
         assert!(line.contains("server_code=1051"), "{line}");
-        assert!(line.contains(&"ab".repeat(16)), "{line}");
+        assert_eq!(
+            line.split_ascii_whitespace()
+                .find_map(|field| field.strip_prefix("trace=")),
+            Some("abababababababababababababababab"),
+            "{line}"
+        );
         assert!(line.contains("stage=admit"), "{line}");
+    }
+
+    #[test]
+    fn server_join_error_reaches_client_admission_failure_text()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::test_support::{Stack, admitted_frames};
+        use oteryn_protocol_oteryn::{FoundationProtocolError, encode_protocol_error};
+
+        crate::account_services::test_server::test_thread(|| {
+            let mut frames = admitted_frames();
+            frames.truncate(1);
+            frames.push(encode_protocol_error(
+                FoundationProtocolError::SessionJoinUnavailable,
+                1,
+            )?);
+            let stack = Stack::start_with_frames(Vec::new(), frames)?;
+            let mut result = None;
+            let lines = oteryn_error_codes::capture(|| result = Some(stack.entry(stack.config())));
+            let error = result.ok_or("missing entry result")??;
+            assert_eq!(
+                error,
+                super::GameplayEntryError::Rejected(super::PublicClass::TemporarilyUnavailable)
+            );
+            assert!(
+                lines.iter().any(
+                    |line| line.contains("module=admission event=admission_failed")
+                        && line.contains("server closed the connection with E1051")
+                ),
+                "{lines:?}"
+            );
+            stack.finish();
+            Ok(())
+        })
     }
 
     #[test]

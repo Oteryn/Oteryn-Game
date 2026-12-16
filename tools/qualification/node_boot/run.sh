@@ -1922,7 +1922,7 @@ capture_e01() {
   [[ "$selected" == 1 ]] || return 1
   shard="$(python3 "$GAME_SOURCE/tools/repository/check_dispatch_pg_shards.py" 24 --test "$case_name")" || return 1
   if ! proof="$(OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" OTERYN_DISPATCH_PG_SHARD="$shard" \
-    cargo +1.100.0 test --locked -p oteryn-gameplay-dispatch --all-features --lib "$case_name" -- --exact --nocapture 2>&1)" \
+    cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --all-features --lib "$case_name" -- --exact --nocapture 2>&1)" \
     || ! grep -qx 'POSTGRES_COMPLETED E01 shop and bank' <<< "$proof"; then
     printf '%s\n' "${proof//"$ADMIN_URL"/[redacted]}"
     echo "SEAM_EVIDENCE e2e_all scenario=E01.client status=FAIL seconds=$((SECONDS - started)) cause=assertion root=E01.client/dispatch-capture"
