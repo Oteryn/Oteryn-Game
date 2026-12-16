@@ -4552,6 +4552,11 @@ impl KillSettle for DurableKillSettle<'_, '_, '_, '_> {
         Ok(report)
     }
 }
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static SOULPIT_ANIMUS_CHECKOUT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 impl DurableKillSettle<'_, '_, '_, '_> {
     async fn settle_soulpit(
         &self,
@@ -4576,6 +4581,11 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .is_some()
         {
             let mut entry = entry.clone();
+            #[cfg(test)]
+            if let Ok(barrier) = SOULPIT_ANIMUS_CHECKOUT.try_with(std::sync::Arc::clone) {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
             let masteries = admission
                 .root
                 .read_animus_masteries(admission.character, self.fence.character_id)
