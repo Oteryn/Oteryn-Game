@@ -75,6 +75,12 @@ SCALE_ARMOR_WELL = {
     (32354, 32131, 8): (1931, 102),
 }
 MARID_LAMP = {"position": [33048, 32630, 1], "appearance": 3263, "unique": 3024}
+BEREGAR_BOOTS = "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.firewalker_boots"
+# Crystal startup/tables/item.lua:3160-3177,5020-5028.
+BEREGAR_PROPS = {
+    (32598, 31402, 15): (1949, 50127),
+    (32613, 31386, 14): (8776, 50125),
+}
 ITEM_ACCESS = {
     "oteryn:reward-claim.kv.naginata": ((32356, 32074, 10), 1791, 40031),
 }
@@ -894,6 +900,13 @@ def selections(root=ROOT):
             ):
                 raise ValueError("QUEST_MARID_LAMP_SOURCE_DRIFT")
             bindings[position] = lamp
+    if any(row.get("claim") == BEREGAR_BOOTS for row in bindings.values()):
+        if BEREGAR_PROPS.keys() & bindings.keys():
+            raise ValueError("BEREGAR_SELECTOR_CONFLICT")
+        bindings.update(
+            (position, {"appearance": appearance, "unique": uid})
+            for position, (appearance, uid) in BEREGAR_PROPS.items()
+        )
     key_doors = [
         (claim, position, appearance, number)
         for claim, position, appearance, number in (

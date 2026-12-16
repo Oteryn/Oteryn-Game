@@ -337,16 +337,7 @@ fn beregar_railway_preserves_preexisting_quest_saves() -> Result<(), String> {
     let loaded = super::super::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
     let catalogue = loaded.catalogue();
-    let transitions = catalogue
-        .transitions
-        .iter()
-        .filter(|(key, transition)| {
-            transition.quest == quest
-                && !key.starts_with("oteryn:quest-callback/batch3/the_hidden_city_of_beregar/")
-        })
-        .map(|(key, transition)| (key.clone(), transition.clone()))
-        .collect();
-    let prior = super::super::definition_hash(quest, &catalogue.tracks, &transitions);
+    let prior = super::super::published_quest_pins::beregar_before_railway(catalogue);
     let active = catalogue
         .definition_hash(quest)
         .ok_or("Beregar definition")?;

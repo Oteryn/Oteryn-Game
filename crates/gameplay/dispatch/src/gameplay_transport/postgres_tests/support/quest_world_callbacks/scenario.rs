@@ -97,6 +97,8 @@ fn scenario_case(
     let yakchal = name == super::super::ice_islands_ritual_fixtures::NAME;
     use super::super::calassa_comb_door_fixtures as calassa_comb_door;
     let calassa = name.starts_with(calassa_comb_door::PREFIX);
+    use super::super::beregar_railway;
+    let beregar_journey = name == beregar_railway::NAME;
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
     let spirithunters = name == super::super::spirithunters_fixtures::NAME;
@@ -336,7 +338,8 @@ fn scenario_case(
     use super::super::lantern_standard_fixtures as lantern;
     let lantern_standard = name == lantern::NAME;
     let spike_pad = name.starts_with("spike/transform-");
-    let native_crop = lantern_standard
+    let native_crop = beregar_journey
+        || lantern_standard
         || make_believe
         || spike_pad
         || courtyard_sightline
@@ -417,7 +420,9 @@ fn scenario_case(
         || paradox_journey
         || demon_access;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
-    let start = if demon_access {
+    let start = if beregar_journey {
+        beregar_railway::START
+    } else if demon_access {
         demon_helmet::start(name)?
     } else if orcsoberfest || yakchal {
         Position {
@@ -831,7 +836,9 @@ fn scenario_case(
     let sewer = name.starts_with("devil-helmet-sewer");
     let failure_landing = name.starts_with("conditional-failure-");
     let draconia_escape = name.starts_with("draconia-escape-");
-    let mut callback = if orcsoberfest {
+    let mut callback = if beregar_journey {
+        beregar_railway::lift_callback()?
+    } else if orcsoberfest {
         callback("orcsoberfest/ferry")?
     } else if calassa {
         callback("calassa-comb-door")?
@@ -2345,6 +2352,7 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            beregar_railway::NAME => Some(100),
             "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
                 callback.effects.encounter.as_ref().map(|room| room.minimum_level)
             }
@@ -2450,7 +2458,13 @@ fn scenario_case(
             tx.commit().await?;
         }
 
-        let world = if katana_lever {
+        let world = if beregar_journey {
+            beregar_railway::world(
+                generation
+                    .native_gameplay()
+                    .ok_or("Beregar native gameplay")?,
+            )?
+        } else if katana_lever {
             super::super::classic_katana_lever_fixtures::world(
                 generation
                     .native_gameplay()
@@ -2601,6 +2615,8 @@ fn scenario_case(
             "runtime-scope-assignment:1",
             if spirithunters {
                 16
+            } else if beregar_journey {
+                9 // Player, seven contacts and Pythius.
             } else if explorer || demon_oak {
                 8 // Player and the source contacts or arena defenders.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
@@ -2696,7 +2712,16 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if foolish_basket || barbarian || koshei || cook_journey || recifar || shards_research || light || phosphorus_fight || name.starts_with("authored-")
+        let premium = if beregar_journey
+            || foolish_basket
+            || barbarian
+            || koshei
+            || cook_journey
+            || recifar
+            || shards_research
+            || light
+            || phosphorus_fight
+            || name.starts_with("authored-")
             || name.starts_with("qengine-rewards-q115-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
@@ -3098,6 +3123,7 @@ fn scenario_case(
             );
         }
         if barbarian
+            || beregar_journey
             || explorer
             || classic_ice
             || classic_native == Some("nightmare-teddy")
@@ -3130,7 +3156,9 @@ fn scenario_case(
             );
         }
         owner.admit_quest_session(&admitted).await;
-        if orcsoberfest {
+        if beregar_journey {
+            pin_scenario_future!(beregar_railway::exercise(&mut owner, &mut admitted, &h)).await?;
+        } else if orcsoberfest {
             let in_season = !name.ends_with("-closed");
             let date = if in_season { "2026-10-09" } else { "2026-10-16" };
             // Seed the active reset pointer; the normal fenced STEP writes the score and journal.
