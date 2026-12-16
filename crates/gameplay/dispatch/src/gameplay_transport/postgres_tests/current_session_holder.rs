@@ -1,6 +1,6 @@
 //! Canonical session reads wait for the current holder when the caller permits it.
 use super::fixture::{Harness, debug};
-use super::fresh_session_fixtures::prepare_after_runtime_observation;
+use super::fresh_session_fixtures::prepare_current_session;
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::TestResult;
 use crate::durability::DurabilityRoot;
@@ -22,10 +22,7 @@ fn current_session_waits_while_single_attempt_refuses_a_busy_holder() -> TestRes
             false,
         )
         .await?;
-        let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-            .fetch_one(&harness.pool)
-            .await?;
-        let request = prepare_after_runtime_observation(&harness, now).await?;
+        let request = prepare_current_session(&harness).await?;
         let session = request.binding().candidate_session;
         let store = FreshAdmissionStore::from_root(harness.root.clone());
         let held = crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass())
