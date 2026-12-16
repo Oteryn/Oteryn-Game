@@ -705,7 +705,17 @@ mod tests {
         tick(&mut state, 1_000, TickFacts::default())?;
         tick(&mut state, 10_000, TickFacts::default())?;
         assert_eq!((state.health, state.mana), (102, 101));
-        assert!(state.conditions.instances().is_empty());
+        assert!(
+            state
+                .conditions
+                .active_at(
+                    oteryn_gameplay_domain::domain::condition::ConflictKey::FoodRegeneration,
+                    10_000_000,
+                )
+                .is_none()
+        );
+        tick(&mut state, 10_001, TickFacts::default())?;
+        assert_eq!((state.health, state.mana), (102, 101));
         Ok(())
     }
 
