@@ -22,16 +22,21 @@ struct MapTile {
     rope_spot: bool,
     rope_ordinal: Option<u8>,
     shovel_ordinal: Option<u8>,
-    shovel_target: bool,
+    shovel_floor_mask: u8,
     hole: bool,
     teleport: Option<TilePos>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Sample {
+pub(super) struct Sample {
     kind: &'static str,
     position: TilePos,
     content: Option<String>,
+}
+
+enum ShovelExit {
+    Walk(Vec<StepDirection>),
+    Rope(Vec<StepDirection>),
 }
 
 pub(super) struct MapModel<'a> {
@@ -94,7 +99,7 @@ impl<'a> MapModel<'a> {
                 let mut rope_spot = false;
                 let mut rope_ordinal = None;
                 let mut shovel_ordinal = None;
-                let mut shovel_target = false;
+                let mut shovel_floor_mask = 0;
                 let mut hole = false;
                 let mut door = world.facts().doors().at(position);
                 for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate()
@@ -123,13 +128,16 @@ impl<'a> MapModel<'a> {
                                 oteryn_world_bundle::Error::Limit("map tool ordinal".into())
                             })?);
                         }
-                        if shovel_bindings.iter().any(|binding| {
+                        if let Some(binding) = shovel_bindings.iter().find(|binding| {
                             binding.target == id && binding.required_action == item.attrs.action
                         }) {
-                            shovel_target = true;
                             shovel_ordinal = Some(u8::try_from(ordinal).map_err(|_| {
                                 oteryn_world_bundle::Error::Limit("map tool ordinal".into())
                             })?);
+                            shovel_floor_mask = crate::map::floor::palette_mask(
+                                oteryn_world_bundle::bundle::Family::Item,
+                                &format!("oteryn:item.tibia.i{}", binding.transformed),
+                            );
                         }
                         hole |= shovel_bindings
                             .iter()
@@ -152,7 +160,7 @@ impl<'a> MapModel<'a> {
                         rope_spot,
                         rope_ordinal,
                         shovel_ordinal,
-                        shovel_target,
+                        shovel_floor_mask,
                         hole,
                         teleport: world.floors().teleport(position),
                     },
@@ -188,7 +196,7 @@ impl<'a> MapModel<'a> {
             if facts.rope_spot {
                 add("rope_spot", None);
             }
-            if facts.shovel_target {
+            if facts.shovel_ordinal.is_some() {
                 add("shovel_hole", None);
             }
             if let Some(field) = &facts.field {
@@ -278,12 +286,24 @@ impl<'a> MapModel<'a> {
         to: TilePos,
         bounds: Option<TilePos>,
     ) -> Option<Vec<StepDirection>> {
+        self.path_avoiding(from, to, bounds, None)
+    }
+
+    fn path_avoiding(
+        &self,
+        from: TilePos,
+        to: TilePos,
+        bounds: Option<TilePos>,
+        excluded: Option<TilePos>,
+    ) -> Option<Vec<StepDirection>> {
         search(
             from,
             to,
             |at, direction| {
                 let destination = self.destination(at, direction)?;
-                if bounds.is_some_and(|center| !in_town(destination, center)) {
+                if excluded == Some(destination)
+                    || bounds.is_some_and(|center| !in_town(destination, center))
+                {
                     return None;
                 }
                 Some(destination)
@@ -292,19 +312,110 @@ impl<'a> MapModel<'a> {
         )
     }
 
-    fn samples(&self, start: TilePos, seed: u64) -> Vec<Sample> {
-        let mut reachable = BTreeSet::from([start]);
-        let mut queue = VecDeque::from([start]);
-        while let Some(at) = queue.pop_front() {
-            for direction in DIRECTIONS {
-                if let Some(next) = self.destination(at, direction)
-                    && in_town(next, start)
-                    && reachable.insert(next)
-                {
-                    queue.push_back(next);
-                }
+    fn approach_allowed(
+        &self,
+        sample: &Sample,
+        at: TilePos,
+        direction: StepDirection,
+        landing: Option<TilePos>,
+        returnable: Option<(&BTreeSet<TilePos>, TilePos)>,
+    ) -> bool {
+        let Some(origin) = self.tiles.get(&at).filter(|facts| facts.walkable) else {
+            return false;
+        };
+        if let Some((returnable, bounds)) = returnable {
+            if sample.kind == "shovel_hole" {
+                return returnable.contains(&at)
+                    && self.shovel_landing(at, direction, sample.position).is_some_and(|landed| {
+                        self.shovel_exit(landed, sample.position, bounds, returnable).is_some()
+                    });
+            }
+            if sample.kind != "rope_spot" && (!returnable.contains(&at)
+                || (!matches!(sample.kind, "npc" | "monster_spawn")
+                    && landing.is_some_and(|landed| !returnable.contains(&landed))))
+            {
+                return false;
             }
         }
+        match sample.kind {
+            "stairs_up" => landing.is_some_and(|landed| landed.floor > at.floor),
+            "stairs_down" | "hole_down" => landing.is_some_and(|landed| landed.floor < at.floor),
+            "ladder" if self.world.floors().contains(sample.position) => {
+                landing.is_some_and(|landed| landed.floor != at.floor)
+            }
+            "teleport" => landing.is_some_and(|landed| {
+                self.tiles.get(&sample.position).and_then(|facts| facts.teleport) == Some(landed)
+            }),
+            "pz_border" => self
+                .tiles
+                .get(&sample.position)
+                .is_some_and(|target| target.protection_zone != origin.protection_zone),
+            _ => true,
+        }
+    }
+
+    fn shovel_landing(
+        &self,
+        at: TilePos,
+        direction: StepDirection,
+        hole: TilePos,
+    ) -> Option<TilePos> {
+        let mask = self.tiles.get(&hole)?.shovel_floor_mask;
+        let mut floors = self.world.floors().clone();
+        floors.add(hole, mask);
+        destination_with_floor_table(self.world, &floors, at, direction, true)
+            .filter(|landed| landed.floor < hole.floor)
+    }
+
+    fn shovel_exit(
+        &self,
+        landed: TilePos,
+        hole: TilePos,
+        bounds: TilePos,
+        returnable: &BTreeSet<TilePos>,
+    ) -> Option<ShovelExit> {
+        if let Some(path) = self.path_avoiding(landed, bounds, Some(bounds), Some(hole)) {
+            return Some(ShovelExit::Walk(path));
+        }
+        if !self.tiles.get(&landed)?.rope_spot || !self.rope_lands_on_return_route(landed, returnable) {
+            return None;
+        }
+        approach_steps(landed)
+            .filter_map(|(approach, _)| self.path(landed, approach, Some(bounds)))
+            .min_by_key(Vec::len)
+            .map(ShovelExit::Rope)
+    }
+
+    fn rope_lands_on_return_route(&self, spot: TilePos, returnable: &BTreeSet<TilePos>) -> bool {
+        let Some(floor) = spot.floor.checked_add(1) else {
+            return false;
+        };
+        let mut landings = [-1, 0, 1]
+            .into_iter()
+            .flat_map(|dx| [-1, 0, 1].into_iter().map(move |dy| (dx, dy)))
+            .filter(|&(dx, dy)| (dx, dy) != (0, 0))
+            .filter_map(|(dx, dy)| {
+                let at = TilePos {
+                    x: spot.x.checked_add_signed(dx)?,
+                    y: spot.y.checked_add_signed(dy)?,
+                    floor,
+                };
+                self.tiles
+                    .get(&at)
+                    .is_some_and(|facts| facts.walkable)
+                    .then_some(at)
+            });
+        // An occupied preferred landing can cause the rope owner to select a
+        // different adjacent tile. Every walkable landing must let us walk back.
+        landings.next().is_some_and(|first| {
+            returnable.contains(&first) && landings.all(|at| returnable.contains(&at))
+        })
+    }
+
+    pub(super) fn samples(&self, start: TilePos, seed: u64) -> (Vec<Sample>, BTreeSet<TilePos>) {
+        let (reachable, returnable) = town_reachability(start, |at, direction| {
+            self.destination(at, direction)
+        });
         let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for sample in &self.samples {
             if in_town(sample.position, start) {
@@ -324,7 +435,8 @@ impl<'a> MapModel<'a> {
                 })
                 .cloned()
                 .collect();
-            if !approachable.is_empty() {
+            let has_approach = !approachable.is_empty();
+            if has_approach {
                 group = approachable;
             }
             let count = group.len().min(5);
@@ -333,12 +445,72 @@ impl<'a> MapModel<'a> {
                 let chosen = at + (state % (group.len() - at) as u64) as usize;
                 group.swap(at, chosen);
             }
+            if has_approach {
+                let has_eligible_approach = |sample: &Sample, returnable| {
+                    approach_steps(sample.position).any(|(at, direction)| {
+                        reachable.contains(&at)
+                            && self.approach_allowed(
+                                sample,
+                                at,
+                                direction,
+                                self.destination(at, direction),
+                                returnable,
+                            )
+                    })
+                };
+                let (selected, alternatives) = group.split_at_mut(count);
+                for sample in selected {
+                    if has_eligible_approach(sample, None)
+                        && !has_eligible_approach(sample, Some((&returnable, start)))
+                    {
+                        if let Some(replacement) = alternatives
+                            .iter_mut()
+                            .find(|alternative| has_eligible_approach(alternative, Some((&returnable, start))))
+                        {
+                            std::mem::swap(sample, replacement);
+                        }
+                    }
+                }
+            }
             group.truncate(count);
             group.sort_by_key(|sample| sample.position);
             output.extend(group);
         }
-        output
+        (output, returnable)
     }
+}
+
+fn town_reachability(
+    start: TilePos,
+    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
+) -> (BTreeSet<TilePos>, BTreeSet<TilePos>) {
+    let mut reachable = BTreeSet::from([start]);
+    let mut queue = VecDeque::from([start]);
+    let mut predecessors = BTreeMap::<TilePos, Vec<TilePos>>::new();
+    while let Some(at) = queue.pop_front() {
+        for direction in DIRECTIONS {
+            if let Some(next) = landing(at, direction)
+                && in_town(next, start)
+            {
+                predecessors.entry(next).or_default().push(at);
+                if reachable.insert(next) {
+                    queue.push_back(next);
+                }
+            }
+        }
+    }
+
+    // Floor changes and teleports are directed STEP edges.
+    let mut returnable = BTreeSet::from([start]);
+    queue.push_back(start);
+    while let Some(at) = queue.pop_front() {
+        for &previous in predecessors.remove(&at).iter().flatten() {
+            if returnable.insert(previous) {
+                queue.push_back(previous);
+            }
+        }
+    }
+    (reachable, returnable)
 }
 
 pub(super) fn in_town(at: TilePos, start: TilePos) -> bool {
@@ -383,6 +555,17 @@ fn adjacent(at: TilePos, direction: StepDirection) -> Option<TilePos> {
         y: at.y.checked_add_signed(dy)?,
         floor: at.floor,
     })
+}
+
+fn approach_steps(target: TilePos) -> impl Iterator<Item = (TilePos, StepDirection)> {
+    DIRECTIONS
+        .into_iter()
+        .filter_map(move |outward| adjacent(target, outward))
+        .flat_map(move |at| {
+            DIRECTIONS.into_iter().filter_map(move |direction| {
+                (adjacent(at, direction) == Some(target)).then_some((at, direction))
+            })
+        })
 }
 
 /// A* over real STEP edges. Cardinal steps cost 10, as in movement/path_search.rs.

@@ -16,6 +16,9 @@ readonly TOPOLOGY_REVISION=wp5-node-boot-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
 readonly PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000003
+readonly P04_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000025
+readonly P04_399_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000026
+readonly P04_400_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000027
 readonly SECOND_PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000004
 readonly C16C_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000f
 readonly W10_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000e
@@ -30,11 +33,11 @@ readonly FRESH_KEY_ID=node-boot-fresh-key-1
 readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
 readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
 readonly CHANNEL_ID=01934f10-7c03-7001-805b-3b1122334401
-readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7022-805b-3b1122334422)
+readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7025-805b-3b1122334425 01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427 01934f10-7c04-7022-805b-3b1122334422)
 readonly SOULPIT_INSTANCE_ID=01934f10-7c05-7001-805b-3b1122334401
 readonly SOULPIT_REPLACEMENT_INSTANCE_ID=01934f10-7c05-7002-805b-3b1122334401
 # The v4 bootstrap intent explicitly binds name, sex and vocation.
-readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Primal Knight" "Rat Caster" "Returner Reward Player" "House Control Player" "Catalogue Player" "Monk Qualification Player" "Boss Chain Knight")
+readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Primal Knight" "Rat Caster" "Returner Reward Player" "House Control Player" "Catalogue Player" "Monk Qualification Player" "Master Task Player" "Task Threshold Player" "Task Board Player" "Boss Chain Knight")
 # Runtime build writers bind to the shipped training formula's content revision,
 # just as the S3-B seam does; progression is initialized from this interpretation.
 # The served readiness.content_revision is this same revision: the quest and Task Board
@@ -237,6 +240,62 @@ case "${NODE_BOOT_SOULPIT:-0}" in
   1) [[ ";$WORLD_REGIONS;" == *";126,121;"* ]] || WORLD_REGIONS+=';126,121' ;;
   *) blocked invalid_soulpit_mode ;;
 esac
+node_boot_groups="${NODE_BOOT_E2E_ONLY:-}"
+node_boot_groups=${node_boot_groups//[[:space:]]/}
+# The NPC sweep uses authored placement cells in addition to the normal profile.
+# Retain the town entry and existing qualification facts in the same bundle.
+if [[ "$NODE_BOOT_WORLD" == 1 && ",${node_boot_groups}," == *,npc_sweep,* ]]; then
+  WORLD_REGIONS="$(python3 - "$GAME_SOURCE" "$WORLD_REGIONS" "${OTERYN_E2E_NPC_SWEEP_BATCH:-0:3}" <<'PY_NPC_REGIONS'
+import json
+import re
+import sys
+from pathlib import Path
+
+root, baseline, batch = sys.argv[1:]
+if not re.fullmatch(r"[0-9]+:[0-9]+", batch):
+    raise SystemExit("invalid NPC sweep batch")
+start, length = map(int, batch.split(":"))
+if not length:
+    raise SystemExit("NPC sweep batch length must be positive")
+root = Path(root)
+index = json.loads((root / "content/world/npc-placements/index.json").read_text())
+placements = sorted(
+    (row["declaration"] for shard in index["shards"]
+     for row in json.loads((root / shard).read_text())["records"]),
+    key=lambda row: (row["npc"], row["identity"]["key"]),
+)
+regions = {tuple(map(int, region.split(","))) for region in baseline.split(";")}
+npc_keys = set(sorted({row["npc"] for row in placements})[start:start + length])
+selected = [row for row in placements if row["npc"] in npc_keys]
+def add_region(cell):
+    regions.add((cell["x"] // 256, cell["y"] // 256))
+
+for row in selected:
+    add_region(row["cell"])
+
+def declarations(family):
+    index = json.loads((root / "content" / family / "index.json").read_text())
+    for shard in index["shards"]:
+        for row in json.loads((root / shard).read_text())["records"]:
+            yield row["declaration"]
+
+travel_services = {
+    service["key"]
+    for npc in declarations("npcs/definitions") if npc["identity"]["key"] in npc_keys
+    for service in npc["services"] if service["key"].startswith("oteryn:service.travel.")
+}
+for service in declarations("services/travel"):
+    if service["identity"]["key"] in travel_services:
+        for route in service["routes"]:
+            add_region(route["destination"])
+corrections = root / "crates/gameplay/content/src/content/npc_catalogue/travel_routes.json"
+for route in json.loads(corrections.read_text()):
+    if route["key"].split("/", 1)[0] in travel_services and not route["held"]:
+        add_region(route)
+print(";".join(f"{x},{y}" for x, y in sorted(regions)))
+PY_NPC_REGIONS
+)"
+fi
 readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows
 # A kept or reused stack is one topology, so it never runs the separate basic pass.
 # The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
@@ -252,12 +311,16 @@ if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
-  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT" "$C11_ACCOUNT_ID")
+  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT" "$C11_ACCOUNT_ID" "$P04_ACCOUNT_ID" "$P04_399_ACCOUNT_ID" "$P04_400_ACCOUNT_ID")
   [[ -z "$w11_rows" ]] || BOOTSTRAP_ACCOUNTS+=("$W11_ACCOUNT_ID")
 fi
 readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
 NODE_ACTIVATION_WAIT_SECONDS="$(node_activation_wait_seconds "$NODE_BOOT_WORLD" "$NODE_BOOT_SPELLS")"
+if [[ "$NODE_BOOT_WORLD" == 1 && ",${node_boot_groups}," == *,npc_sweep,* ]] &&
+  (( NODE_ACTIVATION_WAIT_SECONDS < 300 )); then
+  NODE_ACTIVATION_WAIT_SECONDS=300
+fi
 NODE_GAMEPLAY_ENV=()
 NODE_NPC_ARGS=()
 if [[ "$NODE_BOOT_SPELLS" == 1 || "$NODE_BOOT_WORLD" == 1 ]]; then
@@ -801,13 +864,19 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
   # Seed these disposable accounts at the Platform snapshot authority before admission.
   platform_db="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")"
   [[ "$platform_db" =~ ^portal_e2e_[0-9a-f]{12}$ ]] || fail "invalid Premium fixture database"
+  sweep_premium="$SECOND_ACCOUNT_ID"
+  if [[ ",${node_boot_groups}," == *,npc_sweep,* ]]; then
+    sweep_premium="${EXTRA_WORLD_ACCOUNTS[4]}"
+  fi
   docker exec -i "$GP_PG_CONTAINER" psql -Xq -v ON_ERROR_STOP=1 \
     -U game_platform_admin -d "$platform_db" \
     -v core_second="$SECOND_ACCOUNT_ID" -v packet_first="$PACKET_ACCOUNT_ID" \
-    -v packet_second="$SECOND_PACKET_ACCOUNT_ID" <<'SQL_PREMIUM_FIXTURE'
+    -v packet_second="$SECOND_PACKET_ACCOUNT_ID" -v sweep_premium="$sweep_premium" <<'SQL_PREMIUM_FIXTURE'
 WITH accounts AS (
     INSERT INTO premium_authority (account_id)
-    VALUES (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid)
+    SELECT DISTINCT account_id FROM (VALUES
+        (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid), (:'sweep_premium'::uuid)
+    ) AS selected(account_id)
     RETURNING account_id
 ), grants AS (
     INSERT INTO premium_ledger (
@@ -1765,7 +1834,8 @@ node_complete_assignment() {
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
   await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
-  python3 "$GAME_SOURCE/tools/qualification/node_boot/boot_stages.py" "$node_log" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  python3 "$GAME_SOURCE/tools/qualification/node_boot/boot_stages.py" \
+    "$node_log" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   if soulpit_instance_enabled; then assert_soulpit_instance_ready "$SOULPIT_INSTANCE_ID" "$node" "$revision"; fi
   if [[ -n "$w19a" ]]; then
@@ -1856,8 +1926,8 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     index=$((index + 1))
     requested_vocation="$vocation"
     [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" && "$account" != "$G23_ACCOUNT" ]] || requested_vocation=Sorcerer
-    [[ "$account" != "$C11_ACCOUNT_ID" ]] || requested_vocation=Monk
     [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" ]] || requested_vocation=Knight
+    [[ "$account" != "$C11_ACCOUNT_ID" ]] || requested_vocation=Monk
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
       echo "platform intent issue failed for operation $operation"
@@ -1981,7 +2051,10 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
-    test_env+=("NODE_BOOT_C11_ACCOUNT_ID=$C11_ACCOUNT_ID" "NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID" "NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
+    test_env+=("NODE_BOOT_C11_ACCOUNT_ID=$C11_ACCOUNT_ID"
+      "NODE_BOOT_Q_P04_ACCOUNT=$P04_ACCOUNT_ID" "NODE_BOOT_Q_P04_399_ACCOUNT=$P04_399_ACCOUNT_ID"
+      "NODE_BOOT_Q_P04_400_ACCOUNT=$P04_400_ACCOUNT_ID")
+    test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID" "NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 && ${STATUS[pvp_character_bootstrap]:-} == PASS ]]; then
     # MP01's PvP rows run against the Open PvP World's own node and database.
@@ -1992,7 +2065,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
-  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
+  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S OTERYN_E2E_INTERACTION_SWEEP_BATCH OTERYN_E2E_NPC_SWEEP_BATCH; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"

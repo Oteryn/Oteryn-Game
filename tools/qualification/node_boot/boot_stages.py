@@ -9,9 +9,11 @@ EXPECTED_STAGES = (
     "configuration",
     "bundle",
     "database",
+    "reset_recovery",
     "content_activation",
     "maps",
-    "spawns",
+    "items",
+    "monsters",
     "bind",
 )
 
@@ -27,10 +29,12 @@ def boot_publishes_readiness_after_all_stages_with_durations(log: Path, wait_sec
         if name == "content_activated":
             content_activated = int(timestamp)
         elif name == "boot_stage":
-            duration = re.search(r" stage=(\w+) ms=(\d+)$", line)
+            duration = re.search(r' stage=(?:"([^"]+)"|(\w+)) ms=(\d+)$', line)
             if duration is None:
                 raise AssertionError(f"malformed boot_stage: {line}")
-            stages.append(duration[1])
+            stage = duration[1] or duration[2]
+            if stage in EXPECTED_STAGES:
+                stages.append(stage)
         elif name == "readiness" and 'detail="ready=true ownership_generation=' in line:
             if tuple(stages) != EXPECTED_STAGES:
                 raise AssertionError(f"readiness after {stages}, expected {list(EXPECTED_STAGES)}")

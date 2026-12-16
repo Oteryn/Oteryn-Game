@@ -204,7 +204,7 @@ fn route_to_messenger(
 fn messenger_approach(
     mut route_within: impl FnMut(u32) -> Option<Vec<StepDirection>>,
 ) -> Option<Vec<StepDirection>> {
-    (npc::TALK_RANGE_TILES - MESSENGER_WANDER_RADIUS..=npc::TALK_RANGE_TILES)
+    (npc::TALK_RANGE_TILES.saturating_sub(MESSENGER_WANDER_RADIUS)..=npc::TALK_RANGE_TILES)
         .find_map(&mut route_within)
 }
 

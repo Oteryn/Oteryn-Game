@@ -17,11 +17,15 @@ use super::{
 
 mod audit_collector;
 mod channel_boot;
+mod house_auctions;
 mod journal_worker;
 mod public_house_catalogue;
 mod qualification_fixture;
 #[cfg(test)]
-pub(crate) use qualification_fixture::{W11_BOSS_LEVEL, W11_BOSS_PROFILE, fixture_build_spec};
+pub(crate) use qualification_fixture::{
+    W11_BOSS_LEVEL, W11_BOSS_PROFILE, exercise_busy_spawn, fixture_build_spec, fixture_gear_claim,
+    p04_delivery_weight_revision, reserve_p04_delivery_bag,
+};
 #[cfg(test)]
 #[path = "serve/postgres_tests/readiness.rs"]
 mod readiness_postgres_tests;
@@ -80,7 +84,6 @@ use crate::native_admission_source::account_characters::{
 use crate::native_admission_source::bazaar::transport as bazaar_transport;
 use crate::native_admission_source::character_commands::{
     CommandDescriptor, Consumer, CreateSendability, Decider, Decision, Input, MtlsSource,
-    PendingDeletionCancel,
 };
 use crate::native_admission_source::descriptor::ProducerDescriptor;
 use crate::native_admission_source::public_projections::{
@@ -1799,6 +1802,7 @@ struct CommandDecider<'a, 'r, 'c> {
     authority: &'a ReconciledCharacterAuthority<'r, 'c>,
     proof: &'a NodeIncarnationProof,
     evidence: &'a FreshEvidenceSource,
+    deletion_cursor: Option<crate::durability::character_services::DeletionCursor>,
     source_authority: String,
 }
 
@@ -1812,6 +1816,10 @@ pub async fn decide_character_service_for_node(
     entry: (&str, &str, u64),
     input: Input<'_>,
 ) -> Decision {
+    if !crate::native_admission_source::character_commands::source_authority_valid(source_authority)
+    {
+        return Decision::Transient;
+    }
     let (command, operation_id, source_revision) = entry;
     let prior = match root
         .replay_character_service(
@@ -1953,33 +1961,23 @@ impl Decider for CommandDecider<'_, '_, '_> {
         )
         .await
     }
-    async fn deletion_scan_time(&mut self) -> Option<i64> {
-        match self.root.character_service_scan_time().await {
-            Ok(cutoff) => cutoff,
-            Err(_) => {
-                event("event=character_services state=pending reason=finalization_scan_clock");
-                None
-            }
-        }
-    }
-
-    async fn maintain_services(
-        &mut self,
-        scanned_at: i64,
-        pending_cancels: &[PendingDeletionCancel],
-    ) {
-        if self
+    async fn maintain_services(&mut self) {
+        match self
             .root
-            .finalize_character_service_deletion(
+            .finalize_character_service_deletion_page(
                 self.authority,
                 self.proof,
-                scanned_at,
-                pending_cancels,
+                self.deletion_cursor.as_ref(),
             )
             .await
-            .is_err()
         {
-            event("event=character_services state=pending reason=finalization_dependency");
+            Ok(page) => {
+                self.deletion_cursor = page.next;
+                if page.failed != 0 {
+                    event("event=character_services state=pending reason=finalization_dependency");
+                }
+            }
+            Err(_) => event("event=character_services state=pending reason=finalization_scan"),
         }
     }
 
@@ -2170,6 +2168,7 @@ pub async fn character_commands_loop(
         authority,
         proof,
         evidence,
+        deletion_cursor: None,
         source_authority: source_authority.clone(),
     };
     let publisher =
@@ -5406,6 +5405,26 @@ async fn boot_and_serve(
         // enforcement-owner exit authoritative while this auxiliary worker is idle.
         std::future::pending::<()>().await;
     };
+    let auctions = async {
+        if let Some(bundle) = bundle.as_ref() {
+            house_auctions::HouseAuctions {
+                root,
+                authority,
+                node: proof,
+                premium: &premium_reads,
+                catalogue: crate::durability::house_ownership::HouseAuctionCatalogue {
+                    scope: RuntimeScopeRefV1::channel(material.world, material.channel),
+                    generation,
+                    reset_epoch,
+                    map_revision: bundle.map_revision(),
+                    content_digest: qualified_room.compiled().server_digest(),
+                },
+            }
+            .run(bundle, &shutdown)
+            .await;
+        }
+        std::future::pending::<()>().await;
+    };
     let receipts = async {
         if let Some(store) = &material.store {
             crate::gameplay_transport::run_store_receipt_outbox(
@@ -5431,7 +5450,12 @@ async fn boot_and_serve(
     };
     let result = first(
         first(
-            first(first(serving, enforcement_owner), catalogue),
+            first(
+                first(serving, enforcement_owner),
+                Box::pin(async {
+                    first(catalogue, auctions).await;
+                }),
+            ),
             Box::pin(receipts),
         ),
         Box::pin(delivery_status),

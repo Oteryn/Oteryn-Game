@@ -41,10 +41,17 @@ def _request(socket_path, line, limit):
         return answer
 
 
+def profile_value(profile):
+    if profile not in PROFILES and not re.fullmatch(r"p04-max-item-[1-9][0-9]{0,9}", profile):
+        raise argparse.ArgumentTypeError("invalid qualification profile")
+    return profile
+
+
 def provision(socket_path, session, profile):
     identifier = uuid.UUID(session)
-    if identifier.version != 7 or str(identifier) != session or profile not in PROFILES:
+    if identifier.version != 7 or str(identifier) != session:
         raise ValueError("invalid qualification request")
+    profile_value(profile)
     answer = _request(socket_path, f"qualify {session} {profile}\n", 64)
     if answer == b"not_committed\n":
         raise RuntimeError("node verified that the qualification Item mint did not commit")
@@ -140,7 +147,7 @@ if __name__ == "__main__":
     parser.add_argument("--socket", required=True)
     parser.add_argument("--session", required=True)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--profile", choices=PROFILES)
+    group.add_argument("--profile", type=profile_value)
     group.add_argument("--spawn", metavar="CREATURE_KEY")
     group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish}"')
     group.add_argument("--taming-draw", type=int, metavar="COMMAND_ID")
