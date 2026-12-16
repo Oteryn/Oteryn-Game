@@ -346,9 +346,17 @@ fn spell_recoil_case(
                 "{creature} {element:?} with {reduction}% Defense Prey"
             );
         }
-        let element = if split { DamageElement::Fire } else { magnitude.analyser_element() };
+        let element = if split {
+            DamageElement::Fire
+        } else {
+            magnitude.analyser_element()
+        };
         let applied = before.health - after.health;
-        let expected = if applied > 0 { vec![(element, applied)] } else { Vec::new() };
+        let expected = if applied > 0 {
+            vec![(element, applied)]
+        } else {
+            Vec::new()
+        };
         assert_eq!(recoil_input(&states, f.caster, f.session)?, expected);
         let replay = f
             .runtime
@@ -383,7 +391,11 @@ fn recoil_input(
         .map_err(|_| "decode analyser update")?
         .into_iter()
         .filter_map(|fact| match fact {
-            AnalyserFact::DamageInput { value, element, source } => {
+            AnalyserFact::DamageInput {
+                value,
+                element,
+                source,
+            } => {
                 assert!(matches!(source, AnalyserDamageSource::Creature(_)));
                 Some((element, value.get()))
             }
@@ -619,13 +631,18 @@ fn periodic_recoil(
             .read_owned_player_state_test_snapshot(&f.runtime, f.caster, f.session)
             .ok_or("player predecessor")?
             .clone();
-        state.apply_owner_promotion_transition(true, true, Some(u64::MAX)).map_err(|_| "current Premium")?;
-        let mut effects = oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects::default();
+        state
+            .apply_owner_promotion_transition(true, true, Some(u64::MAX))
+            .map_err(|_| "current Premium")?;
+        let mut effects =
+            oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects::default();
         effects.revelation_stages.insert("gift_of_life".into(), 1);
         state.install_wheel_effects(effects);
         assert!(state.restore_wheel_gift(0, 0));
         state.restore_saved_vitals(10, facts.max_mana);
-        assert!(states.replace_owned_player_state_test_fixture(&f.runtime, f.caster, f.session, state));
+        assert!(
+            states.replace_owned_player_state_test_fixture(&f.runtime, f.caster, f.session, state)
+        );
         states.open_analyser_for_test(f.caster, f.session);
     }
     let time = SemanticTimeMicros::from_micros(if two_ticks { 2_000_000 } else { 1_000_000 });
@@ -654,12 +671,21 @@ fn periodic_recoil(
         .ok_or("player successor")?;
     assert_eq!(
         state.vitals().health,
-        if gift { 770 } else if two_ticks { 0 } else { 3_960 },
+        if gift {
+            770
+        } else if two_ticks {
+            0
+        } else {
+            3_960
+        },
         "{creature} capped periodic recoil"
     );
     if gift {
         assert!(state.wheel_gift_activation().is_some());
-        assert_eq!(recoil_input(&states, f.caster, f.session)?, [(DamageElement::Physical, 40)]);
+        assert_eq!(
+            recoil_input(&states, f.caster, f.session)?,
+            [(DamageElement::Physical, 40)]
+        );
     }
     Ok(())
 }
