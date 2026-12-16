@@ -536,6 +536,7 @@ async fn clear_defenders(
             target.actor,
             target.generation,
             super::annihilator_combat::KNIGHT_POTION,
+            1200,
             ChaseMode::Chase,
         )
         .await?;
