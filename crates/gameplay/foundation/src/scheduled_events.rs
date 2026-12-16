@@ -648,7 +648,7 @@ mod tests {
     fn w05d_content_schedule_parses_and_is_neutral_outside_events() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
-        assert_eq!(schedule.events.len(), 7);
+        assert_eq!(schedule.events.len(), 9);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());
         let _clock = test_clock::set(schedule, outside_events);
@@ -673,17 +673,18 @@ mod tests {
     }
 
     #[test]
-    fn committed_bonus_weekends_apply_only_between_server_saves() -> Result<(), ScheduleError> {
+    fn committed_bonus_weekends_apply_only_between_server_saves() -> Result<(), Box<dyn std::error::Error>> {
         let schedule = Schedule::parse(SCHEDULE)?;
         for (start, end, hour, experience, spawn, skill) in [
-            ("06/05/2026", "06/08/2026", "04:00", 100, 500, 200),
-            ("08/07/2026", "08/10/2026", "04:00", 100, 500, 100),
-            ("09/04/2026", "09/07/2026", "04:00", 200, 100, 200),
-            ("11/20/2026", "11/23/2026", "05:00", 200, 100, 200),
+            ("02/06/2026", "02/09/2026", "09:00", 100, 500, 100),
+            ("06/05/2026", "06/08/2026", "08:00", 100, 500, 200),
+            ("08/07/2026", "08/10/2026", "08:00", 100, 500, 100),
+            ("09/04/2026", "09/07/2026", "08:00", 200, 100, 200),
+            ("11/20/2026", "11/23/2026", "09:00", 200, 100, 200),
         ] {
-            // The World reset calendar uses 06:00 Europe/Berlin.
-            let start = utc_instant(start, hour).expect("start");
-            let end = utc_instant(end, hour).expect("end");
+            // These content windows start and end at 10:00 Europe/Berlin.
+            let start = utc_instant(start, hour).ok_or("invalid start")?;
+            let end = utc_instant(end, hour).ok_or("invalid end")?;
             let expected = EventRates {
                 experience,
                 spawn,
@@ -695,6 +696,13 @@ mod tests {
             assert_eq!(schedule.rates_at(end - 1), expected);
             assert_eq!(schedule.rates_at(end), EventRates::default());
         }
+        let start = utc_instant("10/04/2024", "08:00").ok_or("invalid start")?;
+        let end = utc_instant("10/07/2024", "08:00").ok_or("invalid end")?;
+        let expected = EventRates { loot: 200, ..EventRates::default() };
+        assert_eq!(schedule.rates_at(start - 1), EventRates::default());
+        assert_eq!(schedule.rates_at(start), expected);
+        assert_eq!(schedule.rates_at(end - 1), expected);
+        assert_eq!(schedule.rates_at(end), EventRates::default());
         Ok(())
     }
 
