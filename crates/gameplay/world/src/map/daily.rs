@@ -806,6 +806,21 @@ pub(super) fn variant_spawns(
     Some(())
 }
 
+fn visit_variant_sector(
+    projection: &Projection,
+    mut sector: Sector,
+    visitor: &mut impl FnMut(&Manifest, Sector) -> Result<(), Error>,
+) -> Result<(), Error> {
+    sector.tiles.retain(|tile| !tile.items.is_empty());
+    projection
+        .recipes
+        .apply_portals(&projection.manifest, &mut sector)?;
+    if !sector.tiles.is_empty() {
+        visitor(&projection.manifest, sector)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -928,18 +943,4 @@ mod tests {
         assert_eq!(dirty, clean);
         Ok(())
     }
-}
-fn visit_variant_sector(
-    projection: &Projection,
-    mut sector: Sector,
-    visitor: &mut impl FnMut(&Manifest, Sector) -> Result<(), Error>,
-) -> Result<(), Error> {
-    sector.tiles.retain(|tile| !tile.items.is_empty());
-    projection
-        .recipes
-        .apply_portals(&projection.manifest, &mut sector)?;
-    if !sector.tiles.is_empty() {
-        visitor(&projection.manifest, sector)?;
-    }
-    Ok(())
 }

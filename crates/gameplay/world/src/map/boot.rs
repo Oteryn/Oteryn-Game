@@ -3695,6 +3695,22 @@ pub mod tests {
     }
 }
 
+impl BundleWorld {
+    pub fn daily_variant_spawns(
+        &self,
+    ) -> impl Iterator<Item = (&str, &[oteryn_gameplay_world_change::recipes::Spawn])> {
+        self.recipes.spawns()
+    }
+
+    pub fn owns_daily_variant_npc(&self, key: &str) -> bool {
+        self.recipes.owns_npc(key)
+    }
+
+    pub fn daily_variant_npcs(&self) -> impl Iterator<Item = (&'static str, (u16, u16, i8))> + '_ {
+        self.recipes.npcs()
+    }
+}
+
 #[cfg(test)]
 mod boss_spawn_tests {
     #[test]
@@ -3727,21 +3743,5 @@ mod boss_spawn_tests {
             super::table_activation_spawns(&table, |_| None),
             Some(Vec::new())
         );
-    }
-}
-
-impl BundleWorld {
-    pub fn daily_variant_spawns(
-        &self,
-    ) -> impl Iterator<Item = (&str, &[oteryn_gameplay_world_change::recipes::Spawn])> {
-        self.recipes.spawns()
-    }
-
-    pub fn owns_daily_variant_npc(&self, key: &str) -> bool {
-        self.recipes.owns_npc(key)
-    }
-
-    pub fn daily_variant_npcs(&self) -> impl Iterator<Item = (&'static str, (u16, u16, i8))> + '_ {
-        self.recipes.npcs()
     }
 }
