@@ -502,8 +502,8 @@ fn scenario_in_world(
     optional: bool,
     appearance_case: Option<SwimmingAppearanceCase>,
     busy_jaw: bool,
-    step_callback: Option<&str>,
     saved_underwater: bool,
+    step_callback: Option<&str>,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let result = run(async |admin| {
