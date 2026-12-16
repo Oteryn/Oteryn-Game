@@ -1813,6 +1813,28 @@ const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    // q115 train 4 merged with origin/staging 80f20ad88d: the Rookie Guard, First Dragon,
+    // Inquisition and Cradle of Monsters unit pins resolve to the train 4 successor.
+    (
+        "oteryn:quest.the_rookie_guard_quest",
+        hash(b"0373128ef770a231d36ab3adc6486b683a62cc32c0ec840414b0f8456d3d6a3b"),
+        hash(b"e5ffcd743bed8ccf830c06f6fffdadd490bd3de6b0e79c0ed6ca1498c0af8028"),
+    ),
+    (
+        "oteryn:quest.the_first_dragon_quest",
+        hash(b"3a2bed41e189d53d5eb195530401b20a51e0635e0ae35c7ce4825d3ec0403755"),
+        hash(b"560e2cb95ccf06be5cbc689445bf6f406f75da1b8ced23eb14692b496d0307fa"),
+    ),
+    (
+        "oteryn:quest.the_inquisition_quest",
+        hash(b"072963573a04f538f1746de44e9e5f812079490e7dfbaab32ada96ab9a5717d8"),
+        hash(b"32c6df2fcc6c787e5ad5ed3d81457645cb9abf0a5a2c1906eec8efe278428820"),
+    ),
+    (
+        "oteryn:quest.cradle_of_monsters",
+        hash(b"d98235dfd100caf0c3e2b6ed5f32ba0181d5e1e4240e1a05f83d245c420c2935"),
+        hash(b"4b1d176c7f4cc036a32acddc24739f3391a34823d06e14e62d223db0e6d5b7eb"),
+    ),
     // q115 train 3 merged with origin/staging 1ba2acf1cc: the origin/staging pin and the
     // train 3 pin measured on origin/staging 9a08f65d7a resolve to the merged successor.
     (

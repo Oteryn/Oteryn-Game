@@ -226,8 +226,17 @@ def replacement_timer(track):
 
 def dialogue():
     return [
-        npc("start", "mission", [state(2, -1, 1), state("questline", -1, 1)],
-            "Fetch heavy stones from the barn and load two different rooftop catapults."),
+        # Vascalir asks for confirmation before the catapult mission (topic 2), only fo
+        # new questlines up to level 5; a started questline resumes at the same prompt
+        # (Crystal 201189f8 npc/vascalir.lua:64-66, 212-235).
+        npc("start", "yes", [state(2, -1, 1), state("questline", -1, 1)],
+            "Fetch heavy stones from the barn and load two different rooftop catapults.",
+            topic=2, minimum_level=1, maximum_level=5),
+        npc("resume", "yes", [state(2, -1, 1), state("questline", 0, 1, maximum=1)],
+            "Take heavy stones from the barn cellar and load two different catapults on the rooftops.",
+            topic=2, sources=[
+                "https://www.tibiawiki.com.br/index.php?title=The_Rookie_Guard_Quest&oldid=433575",
+                source("npc/vascalir.lua:64-66"), source("npc/vascalir.lua:212-235")]),
         npc("defence", "yes", [state(2, 4, 5)], "The defences are ready. Ask me about rats.",
             give=reward(3426)),
         npc("rats", "rats", [state(2, 5), state(3, -1, 1), state("rat_kills", 0)],
