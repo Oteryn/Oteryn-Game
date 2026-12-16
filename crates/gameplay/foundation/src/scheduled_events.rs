@@ -675,7 +675,7 @@ mod tests {
     #[test]
     fn committed_bonus_weekends_apply_only_between_server_saves()
     -> Result<(), Box<dyn std::error::Error>> {
-        let schedule = Schedule::parse(SCHEDULE)?;
+        let schedule = Schedule::parse(SCHEDULE).map_err(|error| format!("{error:?}"))?;
         for (start, end, hour, experience, spawn, skill) in [
             ("02/06/2026", "02/09/2026", "09:00", 100, 500, 100),
             ("06/05/2026", "06/08/2026", "08:00", 100, 500, 200),
