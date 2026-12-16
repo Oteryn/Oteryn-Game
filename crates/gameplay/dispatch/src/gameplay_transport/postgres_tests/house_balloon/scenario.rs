@@ -469,6 +469,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ContainerAccess(..)
             | Case::ContainerMove(..)
             | Case::ContainerCapacity
+            | Case::Decoration(34278, _)
     ) {
         vec![(before_key, 1), (INNER, 1), ("oteryn:item.tibia.i3031", 10)]
     } else if case == Case::Nested {
