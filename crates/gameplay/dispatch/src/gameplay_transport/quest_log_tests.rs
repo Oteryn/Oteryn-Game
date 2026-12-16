@@ -931,7 +931,7 @@ mod connection {
                             },
                         )
                     };
-                    for (premium, limit) in [(false, 10), (true, 25)] {
+                    for (premium, limit) in [(false, 5), (true, 20)] {
                         authority.premium = premium;
                         let (end, frames) = serve(
                             &authority,
@@ -939,9 +939,27 @@ mod connection {
                             &[track(1, limit + 1)?, track(2, limit)?],
                         )
                         .await?;
-                        assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
+                        use oteryn_protocol_oteryn::quest_log::QuestMissionTrackRefusal;
+                        let payload = QuestMissionTrackRefusal::TrackingCapReached {
+                            cap: u32::from(limit),
+                        }.encode();
+                        assert!(frames.contains(&encode_command_result(
+                            1, 1, 1, CommandStatus::Rejected, &payload,
+                        )?));
                         assert!(frames.contains(&result(2, 2, CommandStatus::Accepted)));
-                        assert_eq!(ended(end)?.quest_log.missions.len, usize::from(limit));
+                        let continuity = ended(end)?;
+                        assert_eq!(continuity.quest_log.missions.len, usize::from(limit));
+                        if premium {
+                            authority.premium = false;
+                            let mut resumed = session(selected(&[16, 577]))?;
+                            resumed.continuity.quest_log.missions = continuity.quest_log.missions;
+                            let (end, frames) = serve(&authority, resumed, &[track(1, limit)?]).await?;
+                            let refusal = QuestMissionTrackRefusal::TrackingCapReached { cap: 5 }.encode();
+                            assert!(frames.contains(&encode_command_result(
+                                1, 1, 1, CommandStatus::Rejected, &refusal,
+                            )?));
+                            assert_eq!(ended(end)?.quest_log.missions.len, usize::from(limit));
+                        }
                     }
                     Ok(())
                 })

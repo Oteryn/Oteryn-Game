@@ -601,3 +601,16 @@ fn mission_tracking_codec_checks_distinct_pairs_and_the_premium_bound() {
         Err(QuestLogWireError::LimitExceeded)
     );
 }
+
+
+#[test]
+fn mission_tracking_refusal_codec_requires_a_canonical_cap_field() {
+    for cap in [5, 20] {
+        let refusal = QuestMissionTrackRefusal::TrackingCapReached { cap };
+        assert_eq!(refusal.encode(), [8, cap as u8]);
+        assert_eq!(QuestMissionTrackRefusal::decode(&refusal.encode()), Ok(refusal));
+    }
+    for malformed in [&[][..], &[8], &[8, 0x94, 0], &[8, 20, 8, 20], &[16, 20], &[8, 25]] {
+        assert!(QuestMissionTrackRefusal::decode(malformed).is_err());
+    }
+}
