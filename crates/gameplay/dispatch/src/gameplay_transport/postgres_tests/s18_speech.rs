@@ -190,7 +190,12 @@ async fn speech(harness: &super::Harness) -> TestResult {
                 break;
             }
         }
-        *probe.held.borrow_mut() = Some(harness.root.try_issue_semantic_pass()?);
+        let crate::durability::CheckoutOutcome::Acquired(pass) =
+            harness.root.checkout_semantic_pass().checkout_outcome()
+        else {
+            return Err("could not reserve the holder before the speech command".into());
+        };
+        *probe.held.borrow_mut() = Some(pass);
         let payload = encode_chat_intent(&ChatIntent::Say {
             mode: ChatSpeechMode::Say,
             text: "s18-say-line".into(),
