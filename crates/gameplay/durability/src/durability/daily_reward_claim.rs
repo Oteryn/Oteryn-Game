@@ -193,15 +193,15 @@ pub(super) async fn write_claim(
     let reset_date: i32 = reset.try_get("reset_date")?;
     let reward = crate::content::daily_reward::DailyRewardContent::catalogue()
         .and_then(|content| content.reward_on_reset(receipt.lane_day, premium, reset_date))
-            .ok_or(DurabilityError::InvalidStoredState)?
-            .with_promotion(
-                rates_at(
-                    reset
-                        .try_get::<i64, _>("reset_at_unix_ms")?
-                        .div_euclid(1000),
-                )
-                .double_daily_rewards,
-            );
+        .ok_or(DurabilityError::InvalidStoredState)?
+        .with_promotion(
+            rates_at(
+                reset
+                    .try_get::<i64, _>("reset_at_unix_ms")?
+                    .div_euclid(1000),
+            )
+            .double_daily_rewards,
+        );
     let specification = serde_json::to_string(&[
         reward.cosmetic_tokens,
         reward.prey_wildcards,

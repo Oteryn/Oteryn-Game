@@ -644,7 +644,8 @@ fn loot_tracker_alerts_once_per_item_per_receipt_and_counts_all_units() {
 }
 
 #[test]
-fn loot_tracker_overflow_replay_counts_only_unexpired_receipts()-> Result<(), Box<dyn std::error::Error>> {
+fn loot_tracker_overflow_replay_counts_only_unexpired_receipts()
+-> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_runtime::analyser::AnalyserItemCount;
     use std::num::{NonZeroU16, NonZeroU32};
 

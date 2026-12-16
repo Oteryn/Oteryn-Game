@@ -4,9 +4,9 @@
 //! receipt replay never charges resources or installs another player successor.
 
 use super::{ChannelSpellStates, SpellCastDisposition};
-use crate::gameplay_transport::spell_cooldowns::CooldownCommit;
 use crate::foundation::StagedSpellBatch;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::spell_cooldowns::CooldownCommit;
 use crate::spell::cast::PlayerSpellState;
 use crate::spell::combat_batch::{CombatBatchReceipt, Error, OwnerCombatBatch, OwnerCombatChange};
 use oteryn_protocol_oteryn::damage_element::DamageElement;

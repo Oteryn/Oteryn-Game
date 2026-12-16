@@ -1,8 +1,8 @@
 use super::*;
 use crate::gameplay_transport::format_connection_trace;
-use oteryn_error_codes::{FieldValue, Level, Line};
 use crate::gameplay_transport::item_view::ItemViewSnapshotDomain;
 use crate::gameplay_transport::spell_cooldowns as owner;
+use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_protocol_oteryn::presentation as wire;
 pub(super) use owner::CooldownFeed;
 
@@ -50,7 +50,9 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
     cast_revision: Option<u64>,
 ) -> Result<Vec<Vec<u8>>, ServeEnd> {
     let generation = next.connection_generation;
-    let Some(feed) = feed else { return Ok(Vec::new()); };
+    let Some(feed) = feed else {
+        return Ok(Vec::new());
+    };
     let Some(committed) = feed.take(generation, cast_revision) else {
         return Ok(Vec::new());
     };
@@ -121,10 +123,7 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
                     .field("generation", FieldValue::U64(generation))
                     .field("command_id", FieldValue::U64(commit.command_id))
                     .field("commit_clock_us", FieldValue::U64(commit.clock_us))
-                    .field(
-                        "publication_clock_us",
-                        FieldValue::U64(now_us),
-                    )
+                    .field("publication_clock_us", FieldValue::U64(now_us))
                     .field("cooldown_id", FieldValue::U64(u64::from(id)))
                     .field(field, FieldValue::U64(deadline));
                 if let Some(trace) = trace.as_deref() {

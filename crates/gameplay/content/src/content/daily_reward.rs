@@ -137,12 +137,25 @@ mod promotion_tests {
     #[test]
     fn premium_day_seven_boost_uses_inclusive_reset_dates() -> Result<(), &'static str> {
         let content = DailyRewardContent::catalogue().ok_or("daily rewards")?;
-        for (date, minutes) in [(20250228, 30), (20250301, 60), (20250331, 60), (20250401, 30)] {
-            let tier = content.reward_on_reset(7, true, date).ok_or("premium day seven")?;
-            assert_eq!((tier.xp_boost_percent, tier.xp_boost_minutes), (50, minutes));
+        for (date, minutes) in [
+            (20250228, 30),
+            (20250301, 60),
+            (20250331, 60),
+            (20250401, 30),
+        ] {
+            let tier = content
+                .reward_on_reset(7, true, date)
+                .ok_or("premium day seven")?;
+            assert_eq!(
+                (tier.xp_boost_percent, tier.xp_boost_minutes),
+                (50, minutes)
+            );
         }
         for (day, premium) in [(7, false), (6, true)] {
-            assert_eq!(content.reward_on_reset(day, premium, 20250301), content.reward(day, premium));
+            assert_eq!(
+                content.reward_on_reset(day, premium, 20250301),
+                content.reward(day, premium)
+            );
         }
         Ok(())
     }

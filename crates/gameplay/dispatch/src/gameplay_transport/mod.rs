@@ -1450,9 +1450,10 @@ fn record_entry_decision_with_holder(
     )
     .field("phase", FieldValue::Token(phase));
     if let Some(waiter) = waiter.as_deref() {
-        line = line
-            .field("waiter", FieldValue::Token(waiter))
-            .field("caller", FieldValue::Token(caller.as_deref().unwrap_or("none")));
+        line = line.field("waiter", FieldValue::Token(waiter)).field(
+            "caller",
+            FieldValue::Token(caller.as_deref().unwrap_or("none")),
+        );
     }
     if let Some(holder) = holder {
         line = line.field(

@@ -3804,7 +3804,14 @@ impl ChannelSpellStates {
                 }
             }
             let before = std::mem::replace(&mut self.actors[index].2, next);
-            self.committed_cooldowns(runtime, actor, session, &before, &self.actors[index].2, None);
+            self.committed_cooldowns(
+                runtime,
+                actor,
+                session,
+                &before,
+                &self.actors[index].2,
+                None,
+            );
         }
         if let Some(occurrence) = death {
             self.deaths.push((

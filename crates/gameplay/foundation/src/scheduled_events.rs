@@ -673,7 +673,8 @@ mod tests {
     }
 
     #[test]
-    fn committed_bonus_weekends_apply_only_between_server_saves() -> Result<(), Box<dyn std::error::Error>> {
+    fn committed_bonus_weekends_apply_only_between_server_saves()
+    -> Result<(), Box<dyn std::error::Error>> {
         let schedule = Schedule::parse(SCHEDULE)?;
         for (start, end, hour, experience, spawn, skill) in [
             ("02/06/2026", "02/09/2026", "09:00", 100, 500, 100),
@@ -698,7 +699,10 @@ mod tests {
         }
         let start = utc_instant("10/04/2024", "08:00").ok_or("invalid start")?;
         let end = utc_instant("10/07/2024", "08:00").ok_or("invalid end")?;
-        let expected = EventRates { loot: 200, ..EventRates::default() };
+        let expected = EventRates {
+            loot: 200,
+            ..EventRates::default()
+        };
         assert_eq!(schedule.rates_at(start - 1), EventRates::default());
         assert_eq!(schedule.rates_at(start), expected);
         assert_eq!(schedule.rates_at(end - 1), expected);
