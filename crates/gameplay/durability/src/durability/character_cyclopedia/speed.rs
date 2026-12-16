@@ -1,7 +1,7 @@
 //! Derive the bonus from fenced, persisted completion; never retain a drifting count.
 use super::*;
 impl DurabilityRoot {
-    /// Return the earned discovery reward and its active contribution.
+    /// Returns the earned reward and the contribution at the actor's current area.
     pub async fn read_cyclopedia_speed(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

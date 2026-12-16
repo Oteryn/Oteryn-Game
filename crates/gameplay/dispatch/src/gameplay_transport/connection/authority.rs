@@ -1639,13 +1639,31 @@ pub trait FreshAdmissionAuthority {
         async { crate::gameplay_transport::StaffReply::Rejected }
     }
 
-    /// QUEST-LOG-WIRE-1: the session's quest copy with the quest log content, unless the copy
-    /// still has version `since` (`Unchanged`). `Unavailable` while the copy is not loaded: the
-    /// domain then shows nothing new and every query is `REJECTED`.
     fn quest_tracker_is_premium(&self, _session: GameSessionId) -> impl Future<Output = bool> {
         async { false }
     }
 
+    fn load_quest_tracker(
+        &self,
+        _admitted: AdmittedSession,
+        _mission_tracking: bool,
+    ) -> impl Future<Output = Option<Vec<crate::durability::quest_tracker::QuestTrackerEntry>>>
+    {
+        std::future::ready(None)
+    }
+
+    fn save_quest_tracker(
+        &self,
+        _admitted: AdmittedSession,
+        _mission_tracking: bool,
+        _selection: Vec<crate::durability::quest_tracker::QuestTrackerEntry>,
+    ) -> impl Future<Output = bool> {
+        std::future::ready(false)
+    }
+
+    /// QUEST-LOG-WIRE-1: the session's quest copy with the quest log content, unless the copy
+    /// still has version `since` (`Unchanged`). `Unavailable` while the copy is not loaded: the
+    /// domain then shows nothing new and every query is `REJECTED`.
     fn observe_quest_log(
         &self,
         _actor: ExactActorRef,
@@ -1929,6 +1947,27 @@ pub trait FreshAdmissionAuthority {
         _remaining: &mut usize,
     ) -> impl Future<Output = Option<ChatLine>> {
         self.chat_next(admitted.game_session_id)
+    }
+
+    /// Retain the durable notice identifier alongside its line until the frame is written.
+    fn chat_next_delivery(
+        &self,
+        admitted: AdmittedSession,
+        remaining: &mut usize,
+    ) -> impl Future<Output = Option<(ChatLine, Option<i64>)>> {
+        async move {
+            self.chat_next_bound(admitted, remaining)
+                .await
+                .map(|line| (line, None))
+        }
+    }
+
+    fn guild_war_notice_written(
+        &self,
+        _admitted: AdmittedSession,
+        _notice: i64,
+    ) -> impl Future<Output = ()> {
+        async {}
     }
 
     /// CHAT-WIRE-1: the oldest line queued for the session, if any.

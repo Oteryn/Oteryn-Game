@@ -7,7 +7,7 @@
   "fallback_items": 27,
   "holds": 12,
   "items": 768,
-  "timed_items": 153
+  "timed_items": 154
  },
  "facts_packet": {
   "path": "docs/agents/evidence/OTV2-20261003-equip-abilities-v1.json",
@@ -3061,7 +3061,7 @@
      "class": "OTS_HYPOTHESIS_ONLY"
     }
    ],
-   "timed": false
+   "timed": true
   },
   {
    "fallback": [],

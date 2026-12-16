@@ -577,19 +577,28 @@ mod refusals;
 #[cfg(bevy_shell)]
 #[test]
 fn s6fu1_answered_hireling_checkout_survives_exit() {
-    let (link, _, outbox) = play_channel();
-    let answer = oteryn_client_runtime::server_modal::Answer {
-        dialog_id: 42,
-        button_id: 1,
-        choice_id: Some(1),
-    };
+    for (button_id, choice_id, outcome_unknown) in
+        [(1, Some(1), true), (2, None, false), (3, Some(1), true)]
     {
-        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
-        mailbox.store.hireling_modal_id = Some(answer.dialog_id);
-        mailbox.store.hireling_modal_unsubmitted = true;
-        mailbox.store_modal_select_attempted(answer);
+        let (link, _, outbox) = play_channel();
+        let answer = oteryn_client_runtime::server_modal::Answer {
+            dialog_id: 42,
+            button_id,
+            choice_id,
+        };
+        {
+            let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+            mailbox.store.hireling_modal_id = Some(answer.dialog_id);
+            mailbox.store.hireling_modal_unsubmitted = true;
+            mailbox.store_modal_select_attempted(answer);
+        }
+        outbox.store_modal_answered(answer);
+        outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+        assert_eq!(
+            link.terminal_outcomes()
+                .contains("Hireling checkout answered. The purchase outcome is unknown."),
+            outcome_unknown,
+            "button {button_id}"
+        );
     }
-    outbox.store_modal_answered(answer);
-    outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
-    assert!(link.terminal_outcomes().contains("Hireling checkout answered. The purchase outcome is unknown."));
 }

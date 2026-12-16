@@ -1,28 +1,18 @@
 //! E12 full-row player scenario, derived from the E12 audit/matrix and the native owners.
 //!
-//! 1. Admit the node-boot character and send hireling-management `List`; require one owned
-//!    hireling, its lamp in player custody, and the character's effective owned-house admission.
-//! 2. Walk onto a non-door tile of that owned house, send command 220 `Summon` for the current
-//!    tile, and require an accepted active reply plus the hireling NPC/entity projection delta.
-//! 3. Talk to the projected hireling using ordinary NPC dialogue: exercise its bank service and
-//!    buy a named cook meal with earned carried coins; require the dialogue reply and Inbox delta.
-//! 4. Use the delivered food from the Inbox and require its authoritative condition/vitals delta.
-//! 5. Send hireling-management `Outfit` for an entitled outfit and require `Committed`, followed
-//!    by a changed projected appearance; then request an unowned outfit and require
-//!    `Refused(OutfitNotOwned)` with no appearance change.
-//! 6. Send `Dismiss`/`ReturnToLamp`; require an inactive reply, removal of the projected NPC, and
-//!    the durable lamp returning to the Inbox. A repeated dismiss is the refusal path and must
-//!    remain inactive without minting another lamp.
-//! 7. Log out, obtain a fresh admission, and re-run `List`/`Query`; require the selected outfit,
-//!    hireling identity and lamp custody to persist while no dismissed NPC is projected.
-//!
-//! The first command is deliberately the durable owner's native List rather than a source probe.
-//! If node-boot content supplies neither an owned house nor a purchased hireling, the server
-//! returns an accepted empty State. That observed prerequisite failure is reported and later
-//! identity/house-bound commands cannot be truthfully fabricated by the test.
+//! Prove the lamp, summon, outfit, Banker and Cook lifecycle through the admitted player.
+//! Read the live gourmet bonus and active hireling after a fresh admission, then return the
+//! hireling to the Inbox and prove its inactive outfit and lamp after another fresh admission.
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::hireling::{self, management};
+use oteryn_protocol_oteryn::hireling::management;
+
+#[path = "hireling_food_readback.rs"]
+mod hireling_food_readback;
+#[path = "hireling_lifecycle_checks.rs"]
+mod hireling_lifecycle_checks;
+
+use hireling_lifecycle_checks as lifecycle;
 
 const DEADLINE: Duration = Duration::from_secs(180);
 
@@ -62,7 +52,7 @@ fn token(value: &str) -> String {
 async fn management_command(
     client: &mut DevClientSession,
     request: management::Request,
-) -> Result<(CommandStatus, Option<management::Reply>), StepFailure> {
+) -> Result<(u64, CommandStatus, Option<management::Reply>), StepFailure> {
     let response = client
         .session_mut()
         .gated_command(
@@ -81,263 +71,126 @@ async fn management_command(
             }
         })?;
     let reply = management::Reply::decode_wire(&response.payload);
-    Ok((response.status, reply))
+    Ok((response.command_id, response.status, reply))
 }
 
 async fn talk(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
     text: &str,
-) -> Result<oteryn_protocol_oteryn::npc_service::NpcConversation, StepFailure> {
-    use oteryn_dev_client::client_runtime::npc_shop;
+) -> TestResult<(u64, oteryn_protocol_oteryn::npc_service::NpcConversation)> {
     use oteryn_protocol_oteryn::npc_service as wire;
-    let disposition = npc_shop::talk(
-        client.session_mut(),
-        &wire::NpcTalkIntent {
-            npc_actor: npc,
-            text: text.into(),
-        },
-    )
-    .await
-    .map_err(|error| {
-        verdict::record_error(verdict::IndexedError::as_error(&error));
-        StepFailure {
-            step: 3,
-            observed: format!("talk-{text}-transport-{error}"),
-            need: "responsive-projected-hireling-dialogue",
-            source: Some(error.into()),
-        }
-    })?;
-    if disposition != wire::NpcIntentDisposition::Ok {
-        return Err(StepFailure {
-            step: 3,
-            observed: format!("talk-{text}-disposition-{disposition:?}"),
-            need: "admitted-owner-hireling-service",
-            source: None,
-        });
+    let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+        npc_actor: npc,
+        text: text.into(),
+    })
+    .map_err(|error| format!("encode {text} talk: {error:?}"))?;
+    let result = client
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        )
+        .await?;
+    if result.status != CommandStatus::Accepted
+        || wire::decode_npc_intent_result(&result.payload) != Ok(wire::NpcIntentDisposition::Ok)
+    {
+        return Err(format!("hireling talk {text} failed: {result:?}").into());
     }
     let delta = client
         .session_mut()
-        .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
-        .await
-        .map_err(|error| {
-            verdict::record_error(verdict::IndexedError::as_error(&error));
-            StepFailure {
-                step: 3,
-                observed: format!("talk-{text}-delta-{error}"),
-                need: "hireling-conversation-delta",
-                source: Some(error.into()),
-            }
-        })?;
-    wire::decode_npc_conversation(&delta.payload).map_err(|error| StepFailure {
-        step: 3,
-        observed: format!("talk-{text}-invalid-delta-{error:?}"),
-        need: "decodable-hireling-conversation-delta",
-        source: None,
-    })
+        .read_gated_delta(
+            wire::STATE_DOMAIN_NPC_CONVERSATION,
+            wire::DELTA_TYPE_NPC_CONVERSATION_V1,
+        )
+        .await?;
+    let conversation = wire::decode_npc_conversation(&delta.payload)
+        .map_err(|error| format!("decode {text} dialogue: {error:?}"))?;
+    if delta.server_sequence <= result.server_sequence
+        || conversation.open.map(|(actor, _)| actor) != Some(npc)
+        || conversation.lines.is_empty()
+    {
+        return Err(format!("missing live dialogue for {text}: {conversation:?}").into());
+    }
+    Ok((result.command_id, conversation))
 }
 
 async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
-    let mut client = connect_world(clients, 0xe1).await.map_err(|error| {
-        verdict::record_error(verdict::IndexedError::as_error(&error));
-        StepFailure {
-            step: 1,
-            observed: format!("admission-{error}"),
-            need: "fresh-player-admission",
-            source: Some(error),
-        }
-    })?;
+    let mut client = connect_world(clients, 0xe1)
+        .await
+        .map_err(|error| step_failure(1, "fresh-player-admission", error))?;
     if !client
         .selected_capabilities()
         .contains(&management::CAPABILITY_HIRELING_MANAGEMENT_V1)
     {
-        return Err(StepFailure {
-            step: 1,
-            observed: "capability-250-not-selected".into(),
-            need: "activated-hireling-capability",
-            source: None,
-        });
+        return Err(step_failure(
+            1,
+            "activated-hireling-capability",
+            "capability 250 was not selected".into(),
+        ));
     }
 
-    let (status, reply) = management_command(&mut client, management::Request::List).await?;
-    let entries = match (status, reply) {
-        (CommandStatus::Accepted, Some(management::Reply::State(entries)))
-            if !entries.is_empty() =>
-        {
-            entries
+    let (_, status, reply) = management_command(&mut client, management::Request::List).await?;
+    let listed = match (status, reply) {
+        (CommandStatus::Accepted, Some(management::Reply::State(entries))) => {
+            match entries.as_slice() {
+                [entry] if entry.position.is_none() => entry.clone(),
+                _ => {
+                    return Err(step_failure(
+                        1,
+                        "one-inactive-owned-hireling",
+                        format!("List returned {entries:?}").into(),
+                    ));
+                }
+            }
         }
         (status, reply) => {
-            return Err(StepFailure {
-                step: 1,
-                observed: format!("status-{status:?}-reply-{reply:?}"),
-                need: "player-obtainable-owned-house-and-hireling-lamp",
-                source: None,
-            });
+            return Err(step_failure(
+                1,
+                "player-obtainable-owned-house-and-hireling-lamp",
+                format!("{status:?}/{reply:?}").into(),
+            ));
         }
     };
-    let owned = &entries[0];
-    let position = client.world_spatial().actor_position;
-    let summon = hireling::Request::Summon {
-        x: u16::try_from(position.x).map_err(|_| StepFailure {
-            step: 2,
-            observed: format!("invalid-x-{}", position.x),
-            need: "house-position-in-wire-range",
-            source: None,
-        })?,
-        y: u16::try_from(position.y).map_err(|_| StepFailure {
-            step: 2,
-            observed: format!("invalid-y-{}", position.y),
-            need: "house-position-in-wire-range",
-            source: None,
-        })?,
-        floor: i8::try_from(position.floor).map_err(|_| StepFailure {
-            step: 2,
-            observed: format!("invalid-floor-{}", position.floor),
-            need: "house-position-in-wire-range",
-            source: None,
-        })?,
-    };
-    let response = client
-        .session_mut()
-        .gated_command(
-            hireling::CAPABILITY_HIRELING_V1,
-            hireling::COMMAND_TYPE_HIRELING,
-            &summon.encode(),
+    let world = (|| {
+        let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+        let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+        load_world(
+            bytes,
+            &pin,
+            WorldId::decode(&clients.world)?,
+            ChannelId::decode(&clients.channel)?,
         )
+    })()
+    .map_err(|error| step_failure(2, "qualified-world-bundle", error))?;
+    let house = hireling_food_readback::owned_house(clients, world, &mut client)
         .await
-        .map_err(|error| {
-            verdict::record_error(verdict::IndexedError::as_error(&error));
-            StepFailure {
-                step: 2,
-                observed: format!("transport-{error}"),
-                need: "responsive-hireling-summon-route",
-                source: Some(error.into()),
-            }
-        })?;
-    if response.status != CommandStatus::Accepted
-        || hireling::decode_reply(&response.payload) != Some(true)
-    {
-        return Err(StepFailure {
-            step: 2,
-            observed: format!(
-                "status-{:?}-payload-{:?}",
-                response.status, response.payload
-            ),
-            need: "walkable-owned-house-non-door-tile",
-            source: None,
-        });
-    }
+        .map_err(|error| step_failure(2, "settled-house", error))?;
+    let mut db = hireling_food_readback::database(clients)
+        .await
+        .map_err(|error| step_failure(2, "durable-hireling-readback", error))?;
 
-    // The remaining lifecycle is reachable only after the real summon. Refuse to claim the
-    // projected identity until the server publishes the exact durable hireling binding.
-    let (status, projection) =
-        management_command(&mut client, management::Request::Projection).await?;
-    let npc = match projection {
-        Some(management::Reply::Projection(bindings))
-            if status == CommandStatus::Accepted
-                && bindings
-                    .iter()
-                    .any(|binding| binding.hireling == owned.hireling) =>
-        {
-            bindings
-                .into_iter()
-                .find(|binding| binding.hireling == owned.hireling)
-                .map(|binding| binding.entity)
-                .ok_or_else(|| StepFailure {
-                    step: 2,
-                    observed: "projection-lost-matching-binding".into(),
-                    need: "summoned-hireling-entity-projection",
-                    source: None,
-                })?
-        }
-        reply => {
-            return Err(StepFailure {
-                step: 2,
-                observed: format!("projection-status-{status:?}-reply-{reply:?}"),
-                need: "summoned-hireling-entity-projection",
-                source: None,
-            });
-        }
-    };
+    let (active, npc) = lifecycle::summon_and_outfit(&mut db, &mut client, world, &house, &listed)
+        .await
+        .map_err(|error| step_failure(2, "lamp-summon-and-outfit-lifecycle", error))?;
+    let meal_command =
+        lifecycle::bank_and_cook(&mut db, &mut client, &house.row.house, active.hireling, npc)
+            .await
+            .map_err(|error| step_failure(3, "live-banker-and-cook-services", error))?;
+    hireling_food_readback::finish(clients, world, &mut db, client, house, active, meal_command)
+        .await
+        .map_err(|error| step_failure(4, "retrieve-use-relog-and-return-to-lamp", error))
+}
 
-    let mut colors = owned.colors;
-    colors[0] = u8::from(colors[0] == 0);
-    let (status, outfit) = management_command(
-        &mut client,
-        management::Request::Outfit {
-            hireling: owned.hireling,
-            look_type: owned.look_type,
-            colors,
-        },
-    )
-    .await?;
-    if status != CommandStatus::Accepted || outfit != Some(management::Reply::Committed) {
-        return Err(StepFailure {
-            step: 3,
-            observed: format!("outfit-status-{status:?}-reply-{outfit:?}"),
-            need: "owned-hireling-outfit-update",
-            source: None,
-        });
+fn step_failure(step: u8, need: &'static str, error: Box<dyn std::error::Error>) -> StepFailure {
+    verdict::record_error(verdict::IndexedError::as_error(&error));
+    StepFailure {
+        step,
+        observed: error.to_string(),
+        need,
+        source: Some(error),
     }
-    let (status, state) = management_command(&mut client, management::Request::List).await?;
-    if status != CommandStatus::Accepted
-        || !matches!(state, Some(management::Reply::State(ref entries)) if entries.iter().any(|entry| {
-            entry.hireling == owned.hireling && entry.look_type == owned.look_type
-                && entry.colors == colors && entry.position.is_some()
-        }))
-    {
-        return Err(StepFailure {
-            step: 3,
-            observed: format!("outfit-readback-{state:?}"),
-            need: "exact-active-hireling-outfit-and-placement",
-            source: None,
-        });
-    }
-
-    for word in ["hi", "food", "specific", "carrot pie"] {
-        let conversation = talk(&mut client, npc, word).await?;
-        if conversation.open.map(|(actor, _)| actor) != Some(npc) || conversation.lines.is_empty() {
-            return Err(StepFailure {
-                step: 3,
-                observed: format!("talk-{word}-conversation-{conversation:?}"),
-                need: "cook-service-dialogue-and-delivery",
-                source: None,
-            });
-        }
-        if word == "food"
-            && conversation
-                .lines
-                .iter()
-                .any(|line| line.contains("do not have mastery"))
-        {
-            return Err(StepFailure {
-                step: 3,
-                observed: format!("talk-food-reply-{:?}", conversation.lines),
-                need: "player-obtainable-cook-hireling-skill",
-                source: None,
-            });
-        }
-        if word == "carrot pie"
-            && !conversation
-                .lines
-                .iter()
-                .any(|line| line.contains("delivered to your Inbox"))
-        {
-            return Err(StepFailure {
-                step: 3,
-                observed: format!("talk-carrot-pie-reply-{:?}", conversation.lines),
-                need: "earned-90000-gold-and-inbox-capacity",
-                source: None,
-            });
-        }
-    }
-
-    Err(StepFailure {
-        step: 4,
-        observed: "food-delivered-awaiting-player-inbox-use".into(),
-        need: "retrieve-and-use-delivered-food-and-fresh-admission-house-outfit-readback",
-        source: None,
-    })
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -349,9 +202,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             started.elapsed().as_secs_f64()
         )),
         Ok(Err(error)) => {
-            evidence(&format!(
-                "E12_GAP {error} source:crates/gameplay/dispatch/src/gameplay_transport/hireling_management.rs:22"
-            ));
+            evidence(&format!("E12_GAP {error}"));
             evidence(&format!(
                 "e2e_all scenario=E12.full status=FAIL seconds={:.3} evidence={error}",
                 started.elapsed().as_secs_f64()

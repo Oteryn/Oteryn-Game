@@ -195,14 +195,16 @@ where
     let Some(state) = session.quest_log.as_mut() else {
         return Ok(());
     };
+    let restore = !state.tracker_loaded && session.admitted.item_fence.is_some();
+    let since = if restore { None } else { state.version() };
     let observation = authority
-        .observe_quest_log(
-            session.actor,
-            session.admitted.game_session_id,
-            state.version(),
-        )
+        .observe_quest_log(session.actor, session.admitted.game_session_id, since)
         .await;
     let progressed = state.progressed(&observation);
+    if restore {
+        state.tracker_loaded =
+            restore_quest_tracker(authority, &mut session.admitted, &observation).await;
+    }
     let Ok(changed) = state.refresh(&mut session.admitted.continuity.quest_log, observation) else {
         return Err(ServeEnd::Disconnected);
     };
@@ -236,6 +238,31 @@ where
         ServeEnd::ControlLost("server_message_timeout")
     })?
     .ok_or(ServeEnd::Disconnected)
+}
+
+pub(super) async fn restore_quest_tracker<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    observation: &QuestLogObservation,
+) -> bool {
+    let QuestLogObservation::Changed(source) = observation else {
+        return false;
+    };
+    let mission_tracking = admitted
+        .continuity
+        .selected_capabilities
+        .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1);
+    let Some(saved) = authority
+        .load_quest_tracker(*admitted, mission_tracking)
+        .await
+    else {
+        return false;
+    };
+    admitted
+        .continuity
+        .quest_log
+        .restore(source, mission_tracking, saved);
+    true
 }
 
 pub(super) async fn chat<S, A>(
@@ -306,8 +333,8 @@ where
     // At most one full queue per turn, whether woken by the relay or the refresh cadence.
     let mut owner_reads = EGRESS_MAX_LINES;
     for _ in 0..EGRESS_MAX_LINES {
-        let Some(line) = authority
-            .chat_next_bound(session.admitted, &mut owner_reads)
+        let Some((line, war_notice)) = authority
+            .chat_next_delivery(session.admitted, &mut owner_reads)
             .await
         else {
             break;
@@ -342,8 +369,12 @@ where
         if session.selected_capabilities.contains(290) {
             authority.cast_heard(session.admitted, &line).await;
         }
-        // A marker takes no slot, so only a real line frees one.
-        if !matches!(line, ChatLine::Dropped) {
+        // An escrow notice is acknowledged only after the socket write, and did not use a queue slot.
+        if let Some(notice) = war_notice {
+            authority
+                .guild_war_notice_written(session.admitted, notice)
+                .await;
+        } else if !matches!(line, ChatLine::Dropped) {
             authority
                 .chat_delivered(session.admitted.game_session_id)
                 .await;

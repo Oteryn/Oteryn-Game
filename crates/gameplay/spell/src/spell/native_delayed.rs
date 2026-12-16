@@ -843,7 +843,7 @@ mod tests {
             "effect_asset_binding":"canary.appearance:effect/death_echo",
             "chain_effect_asset_binding":"canary.appearance:effect/blow_white",
             "marker_asset_binding":"canary.appearance:effect/divine_grenade",
-            "cooldown_ms_by_stage":[26000,20000,16000],"base_damage_bonus_percent_by_stage":[30,60,100]})
+            "cooldown_ms_by_stage":[26000,20000,14000],"base_damage_bonus_percent_by_stage":[30,60,100]})
     }
     #[test]
     fn area_strikes_share_one_roll_while_outburst_keeps_independent_draws() {
@@ -1202,11 +1202,11 @@ mod tests {
     }
 
     #[test]
-    fn grenade_cast_selects_crystal_cooldown_at_each_wheel_grade() {
+    fn grenade_cast_selects_global_cooldown_at_each_wheel_grade() {
         use super::super::native::{Facts, Plan};
         let compiled = grenade_profile();
         let mut f = facts();
-        for (stage, expected) in [(1, 26000), (2, 20000), (3, 16000)] {
+        for (stage, expected) in [(1, 26000), (2, 20000), (3, 14000)] {
             f.cast.stage = stage;
             let Plan::Delayed(result) = compiled
                 .plan(Facts::Delayed(&f), &mut |_, _| panic!("no cast damage"))
@@ -1222,7 +1222,7 @@ mod tests {
     }
 
     #[test]
-    fn grenade_keeps_planting_bounds_and_marker_cleanup_survives_logout() {
+    fn grenade_keeps_cast_bounds_and_marker_cleanup_survives_logout() {
         let mut f = facts();
         let p = strike_parameters("divine grenade");
         let NativeDelayedPlan::Cast {

@@ -43,6 +43,7 @@ use oteryn_protocol_oteryn::item_view::{
 use oteryn_protocol_oteryn::refusal_detail::{
     CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
 };
+
 use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, UseDisposition, UseIntent, UseTarget, decode_use_result,
     encode_item_use_intent,
@@ -68,8 +69,8 @@ pub(super) const VICTIM: MovementLocalPosition = MovementLocalPosition {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Case {
-    CrossFloor { detail: bool },
     ClosedSuddenDeath,
+    CrossFloor { detail: bool },
     EngencTraining,
     IntenseHealingOwnSummon,
     MagnoliaDeathHealing,
@@ -299,17 +300,25 @@ async fn client_cast(
         if envelope.message_type() == MessageType::SnapshotChunk {
             let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
             for domain in domains {
-                if matches!(case, Case::IntenseHealingOwnSummon | Case::CrossFloor { .. })
+                if case == Case::IntenseHealingOwnSummon
                     && domain.domain_id == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
                 {
                     use oteryn_protocol_oteryn::world_spatial_entities as wire;
                     assert_eq!(domain.snapshot_type, wire::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2);
                     let spatial = wire::decode_world_spatial_entities_snapshot(domain.payload)
                         .map_err(debug)?;
-                    own_position = Some(spatial.actor_position);
                     own_summon_visible = spatial.entities.iter().any(|entry| {
                         entry.entity == victim && entry.kind == wire::EntityKind::Creature
                     });
+                }
+                if matches!(case, Case::CrossFloor { .. })
+                    && domain.domain_id == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+                {
+                    use oteryn_protocol_oteryn::world_spatial_entities as wire;
+                    assert_eq!(domain.snapshot_type, wire::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2);
+                    let spatial = wire::decode_world_spatial_entities_snapshot_with_item_handles(domain.payload)
+                        .map_err(debug)?;
+                    own_position = Some(spatial.actor_position);
                 }
                 if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
                     source = decode_character_inventory(domain.payload)

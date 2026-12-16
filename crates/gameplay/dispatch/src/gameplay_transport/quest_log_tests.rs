@@ -640,6 +640,7 @@ mod connection {
         map_marks: Vec<oteryn_protocol_oteryn::quest_log::QuestMapMark>,
         content: QuestLogLines,
         premium: bool,
+        saved: RefCell<Vec<QuestTrackerEntry>>,
     }
 
     impl QuestAuthority {
@@ -653,6 +654,7 @@ mod connection {
                 map_marks: Vec::new(),
                 content: content(),
                 premium: false,
+                saved: RefCell::default(),
             }
         }
     }
@@ -686,6 +688,16 @@ mod connection {
 
         async fn quest_tracker_is_premium(&self, _session: GameSessionId) -> bool {
             self.premium
+        }
+
+        async fn save_quest_tracker(
+            &self,
+            _admitted: AdmittedSession,
+            _mission_tracking: bool,
+            selection: Vec<QuestTrackerEntry>,
+        ) -> bool {
+            self.saved.replace(selection);
+            true
         }
 
         async fn observe_quest_log(
@@ -954,7 +966,9 @@ mod connection {
                         assert!(frames.contains(&result(2, 2, CommandStatus::Accepted)));
                         let continuity = ended(end)?;
                         assert_eq!(continuity.quest_log.missions.len, usize::from(limit));
+                        assert_eq!(authority.saved.borrow().len(), usize::from(limit));
                         if premium {
+                            let saved = serde_json::to_value(&*authority.saved.borrow())?;
                             authority.premium = false;
                             let mut resumed = session(selected(&[16, 577]))?;
                             resumed.continuity.quest_log.missions = continuity.quest_log.missions;
@@ -970,6 +984,7 @@ mod connection {
                                 &refusal,
                             )?));
                             assert_eq!(ended(end)?.quest_log.missions.len, usize::from(limit));
+                            assert_eq!(serde_json::to_value(&*authority.saved.borrow())?, saved);
                         }
                     }
                     Ok(())
@@ -1654,4 +1669,36 @@ fn q7_rashid_journal_dispatches_earned_missions() -> Result<(), Box<dyn std::err
     assert_eq!(completed.missions.len(), 7);
     assert!(completed.missions.iter().all(|mission| mission.done));
     Ok(())
+}
+
+#[test]
+fn tracker_restores_quest_keys_and_rejects_stale_mission_revisions() {
+    let journal = source(Facts::with(&[(RATS_START, 1), (RATS_STAGE, 1)]), 1);
+    let mut continuity = QuestLogContinuity::FRESH;
+    let saved = journal.saved_quest(RATS_INDEX).expect("listed quest");
+    assert_eq!(saved.quest_key, RATS);
+    continuity.restore(&journal, false, vec![saved]);
+    assert_eq!(
+        continuity.tracked,
+        TrackedQuests::new(&[RATS_INDEX]).expect("tracked quest")
+    );
+    let pair = TrackedMission {
+        quest_index: RATS_INDEX,
+        mission_index: 0,
+    };
+    let saved = journal.saved_mission(pair).expect("listed mission");
+    continuity.restore(&journal, true, vec![saved]);
+    assert_eq!(
+        continuity.missions,
+        TrackedMissions::new(&[pair]).expect("tracked mission")
+    );
+    let mut stale = journal.saved_mission(pair).expect("listed mission");
+    stale
+        .mission
+        .as_mut()
+        .expect("saved revision")
+        .0
+        .push_str("-retired");
+    continuity.restore(&journal, true, vec![stale]);
+    assert_eq!(continuity.missions, TrackedMissions::NONE);
 }

@@ -100,6 +100,23 @@ fn guild_intent_feedback(code: u8) -> &'static str {
     }
 }
 
+pub fn request_message(
+    own: &guild::GuildSummary,
+    text: &str,
+) -> Result<GuildCommand, &'static str> {
+    if own.own_rank > 2 {
+        return Err(tr!("Guild request refused by the server"));
+    }
+    if text.trim().is_empty() || text.len() > 255 || text.chars().any(char::is_control) {
+        return Err(tr!("Guild request refused by the server"));
+    }
+    Ok(GuildCommand::SetMessage(guild::GuildTextIntent {
+        guild: own.guild,
+        expected_revision: own.revision,
+        edit: guild::GuildTextEdit::Message(text.into()),
+    }))
+}
+
 pub fn apply_result(panel: &mut GuildPanel, reply: &GuildReply) {
     panel.pending = false;
     match reply {

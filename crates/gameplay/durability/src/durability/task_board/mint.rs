@@ -10,7 +10,7 @@ use super::super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
 };
 use super::super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
 };
 use super::super::item_mint::TypedDefinitionRef;
 use super::super::item_mint_audit::Type2Transaction;
@@ -21,6 +21,35 @@ use oteryn_gameplay_quests::quest::task_board::full::{
     SHOP_OFFERS, TaskBoardEffects, TaskBoardItemQuantity, TaskBoardShopKind,
 };
 use sha2::{Digest, Sha256};
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static PREPARATION_COMMIT_TRANSPORT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+#[cfg(feature = "test-support")]
+impl DurabilityRoot {
+    pub async fn with_task_board_preparation_commit_loss<F: std::future::Future>(
+        armed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        operation: F,
+    ) -> F::Output {
+        PREPARATION_COMMIT_TRANSPORT_LOSS
+            .scope(armed, operation)
+            .await
+    }
+}
+
+async fn finish_preparation_read(
+    tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    deadline: tokio::time::Instant,
+) -> Result<(), DurabilityError> {
+    let commit = commit_semantic_read(tx, deadline);
+    #[cfg(feature = "test-support")]
+    if let Ok(armed) = PREPARATION_COMMIT_TRANSPORT_LOSS.try_with(Clone::clone) {
+        return super::super::db::with_commit_transport_loss(armed, commit).await;
+    }
+    commit.await
+}
 
 pub(super) struct Preparation {
     pub replay: Option<TaskBoardCommit>,
@@ -105,14 +134,14 @@ pub(super) async fn prepare(
         assert_recovery_fence(&mut tx,&recovery).await?;
         lock_admission_relations(&mut tx).await?;
         match state::replay(&mut tx,fence,&request_copy,&binding).await {
-            Ok(Some(replay))=>{commit_semantic_transaction(tx,deadline).await?;return Ok(Ok((Some(replay),None)));},
+            Ok(Some(replay))=>{finish_preparation_read(tx,deadline).await?;return Ok(Ok((Some(replay),None)));},
             Ok(None)=>{},Err(error)=>return Ok(Err(error)),
         }
         if let Err(error)=assert_gameplay_fence(&mut tx,&fence,&node_copy).await? {return Ok(Err(error));}
         let revisions:(String,String,String)=sqlx::query_as("SELECT content_revision,ruleset_revision,simulation_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
         if revisions.0 != expected_content { return Ok(Err(CharacterProgressionError::ProgressionContextMismatch)); }
-        commit_semantic_transaction(tx,deadline).await?;
+        finish_preparation_read(tx,deadline).await?;
         Ok(Ok((None,Some(revisions))))
     })).await.map_err(|error| {
         if error.holder_busy().is_some() {

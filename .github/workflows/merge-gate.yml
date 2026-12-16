@@ -397,21 +397,9 @@ jobs:
           KEY: ${{ steps.jr_key.outputs.key }}
         run: python -I tools/repository/job_result_key.py verify --key "$KEY" --dir "$RUNNER_TEMP/jobresult"
 
-      - name: Validate agent governance
-        if: steps.jr_hit.outputs.hit != 'true'
-        run: python tools/agents/validate_governance.py
-
-      - name: Validate repository policy
-        if: steps.jr_hit.outputs.hit != 'true'
-        run: python tools/repository/validate_repository_policy.py
-
-      - name: Test canonical PG/SIM and job-result cache regressions
-        if: steps.jr_hit.outputs.hit != 'true'
-        run: |
-          python tools/repository/test_validate_pr_gate_pg_sim.py
-          python tools/repository/test_job_result_key.py
-
-      # Every repository tool test runs here; test_repository_tests_run.py keeps it that way.
+      # Every repository tool test runs here; test_repository_tests_run.py keeps it that way and
+      # pins its plain job-result condition, so it runs first. The checks after it run even when
+      # an earlier one failed (!cancelled()); any failed step still fails the job.
       - name: Run every repository tool test
         if: steps.jr_hit.outputs.hit != 'true'
         run: |
@@ -424,6 +412,20 @@ jobs:
             python "$test"
             echo "::endgroup::"
           done
+
+      - name: Validate agent governance
+        if: ${{ !cancelled() && steps.jr_hit.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
+        run: python tools/agents/validate_governance.py
+
+      - name: Validate repository policy
+        if: ${{ !cancelled() && steps.jr_hit.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
+        run: python tools/repository/validate_repository_policy.py
+
+      - name: Test canonical PG/SIM and job-result cache regressions
+        if: ${{ !cancelled() && steps.jr_hit.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
+        run: |
+          python tools/repository/test_validate_pr_gate_pg_sim.py
+          python tools/repository/test_job_result_key.py
 
       - name: Record job-result marker
         if: success() && steps.jr_key.outputs.key != '' && steps.jr_hit.outputs.hit != 'true'
@@ -580,14 +582,15 @@ jobs:
 
       - name: Install Rust toolchain
         if: steps.jr_hit.outputs.hit != 'true'
+        id: toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
 
       - name: Verify locked metadata
-        if: steps.jr_hit.outputs.hit != 'true'
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
         run: cargo +1.100.1 metadata --locked --format-version 1 >/dev/null
 
       - name: Verify formatting
-        if: steps.jr_hit.outputs.hit != 'true'
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
         run: |
           cargo +1.100.1 fmt --all --check
           # Cargo fmt does not follow include! from the Dispatch crate roots.
@@ -597,11 +600,11 @@ jobs:
           fi
 
       - name: Verify machine workspace boundaries
-        if: steps.jr_hit.outputs.hit != 'true'
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
         run: cargo +1.100.1 run --locked -p oteryn-architecture-check -- workspace .
 
       - name: Verify migration JSON
-        if: steps.jr_hit.outputs.hit != 'true'
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
         run: |
           python - <<'PY'
           import json
@@ -616,7 +619,7 @@ jobs:
           PY
 
       - name: Verify production closure negatives
-        if: steps.jr_hit.outputs.hit != 'true'
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
         run: |
           for package in oteryn-client oteryn-game-server; do
             cargo +1.100.1 tree --locked -p "$package" --edges normal,build > "${package}-production-tree.txt"
@@ -1264,17 +1267,24 @@ jobs:
               && cut -f1 "$RUNNER_TEMP/rust-fast-packages.tsv" | grep -qx "$dispatch"; then
             with_dispatch=true; other_args=(--workspace --exclude "$dispatch")
           fi
+          # Every Clippy run goes on after a failure (and --keep-going lints the crates that
+          # do not depend on a failed one), so one run reports every lint; any failure fails
+          # the step at the end.
+          status=0
           if [[ "$with_dispatch" != true ]]; then
-            cargo +1.100.1 clippy --locked "${package_args[@]}" --all-targets -- -D warnings
+            cargo +1.100.1 clippy --locked --keep-going "${package_args[@]}" --all-targets -- -D warnings || status=1
           else
             if (( ${#other_args[@]} )); then
-              cargo +1.100.1 clippy --locked "${other_args[@]}" --all-targets -- -D warnings
+              cargo +1.100.1 clippy --locked --keep-going "${other_args[@]}" --all-targets -- -D warnings || status=1
             fi
-            cargo +1.100.1 clippy --locked -p "$dispatch" --lib --bins --examples -- -D warnings
+            cargo +1.100.1 clippy --locked -p "$dispatch" --lib --bins --examples -- -D warnings || status=1
             for shard in 1 2 3 4; do
               OTERYN_DISPATCH_PG_SHARD="$shard/4" OTERYN_DISPATCH_PG_UNITS=separate \
-                cargo +1.100.1 clippy --locked -p "$dispatch" --tests -- -D warnings -A unused
+                cargo +1.100.1 clippy --locked -p "$dispatch" --tests -- -D warnings -A unused || status=1
             done
+          fi
+          if (( status != 0 )); then
+            exit "$status"
           fi
           echo 'completed=true' >> "$GITHUB_OUTPUT"
 

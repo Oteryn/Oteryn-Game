@@ -293,6 +293,7 @@ fn target(
     if let Some((wire, physical)) = original.use_with_position.zip(position)
         && physical.floor != caster.position().floor
     {
+        // Global wire z increases downwards. Use it for both frames before choosing the detail.
         let detail = frame.project(caster.position()).and_then(|actor| {
             RefusalDetail::of_floors(-i32::from(actor.floor), -i32::from(wire.floor))
         });

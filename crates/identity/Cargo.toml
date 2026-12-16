@@ -18,5 +18,8 @@ oteryn-platform-contracts = { version = "=0.1.0", path = "../platform-contracts"
 sha2.workspace = true
 tokio.workspace = true
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
 [lints]
 workspace = true

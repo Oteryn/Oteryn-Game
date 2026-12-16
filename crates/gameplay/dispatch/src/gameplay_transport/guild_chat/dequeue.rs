@@ -148,4 +148,65 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         None
     }
+
+    pub(in super::super) async fn guild_war_chat_notice(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<(ChatLine, i64)> {
+        if !self.states.chat.guild.poll_war_notices(&admitted) {
+            return None;
+        }
+        let fence = {
+            let runtime = self.runtime.lock().await;
+            qualified_fence(&admitted, &runtime)?
+        };
+        let notice = self
+            .root
+            .guild_war_notice(self.character, self.holder, fence, None)
+            .await
+            .ok()??;
+        let line = if notice.guild_room_visible {
+            ChatLine::Guild(oteryn_protocol_oteryn::chat::guild_room::GuildChatLine {
+                guild_id: notice.guild,
+                rank: 1,
+                speaker_name: "[Guild War]".into(),
+                text: notice.message,
+            })
+        } else {
+            // The client hides guild-room lines once its membership snapshot is Absent.
+            let text = format!("[Guild War] {}", notice.message);
+            if admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_CHAT_SYSTEM_MESSAGE_V1)
+            {
+                ChatLine::System { text }
+            } else {
+                // Same downgrade as the chat egress for clients without system lines.
+                ChatLine::Private {
+                    speaker_name: "Game".into(),
+                    text,
+                }
+            }
+        };
+        Some((line, notice.id))
+    }
+
+    pub(in super::super) async fn ack_guild_war_chat_notice(
+        &self,
+        admitted: AdmittedSession,
+        notice: i64,
+    ) {
+        let fence = {
+            let runtime = self.runtime.lock().await;
+            qualified_fence(&admitted, &runtime)
+        };
+        if let Some(fence) = fence {
+            // If writing the cursor fails, the next connection can replay the notice.
+            let _ = self
+                .root
+                .guild_war_notice(self.character, self.holder, fence, Some(notice))
+                .await;
+        }
+    }
 }
