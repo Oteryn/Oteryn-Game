@@ -18,8 +18,6 @@ use oteryn_protocol_oteryn::damage_element::DamageElement;
 #[path = "analyser/production.rs"]
 mod production;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
-pub(super) use production::publish_party_loot;
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "analyser/tests.rs"]
 mod tests;
 

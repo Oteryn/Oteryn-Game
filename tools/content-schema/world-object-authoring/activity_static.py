@@ -652,7 +652,11 @@ def outputs(root=ROOT):
         for family, rows in records.items()
     }
     herald = {
-        family: [row for row in rows if row["provenance"]["source_item_id"] in HERALD_IDENTIFIERS]
+        family: [
+            row
+            for row in rows
+            if row["provenance"]["source_item_id"] in HERALD_IDENTIFIERS
+        ]
         for family, rows in appended.items()
     }
     for family, rows in herald.items():
@@ -666,9 +670,11 @@ def outputs(root=ROOT):
         for family, rows in appended.items()
     }
     files["content/world/terrain/terrain-08889-08889.json"] = encode(
-        {"family": "Terrain", "records": herald["Terrain"]})
+        {"family": "Terrain", "records": herald["Terrain"]}
+    )
     files["content/world/objects/objects-13115-13115.json"] = encode(
-        {"family": "WorldObject", "records": herald["WorldObject"]})
+        {"family": "WorldObject", "records": herald["WorldObject"]}
+    )
     files[existing_path] = encode(existing)
     terrain_keys = set()
     for path in (root / "content/world/terrain").glob("terrain-*.json"):

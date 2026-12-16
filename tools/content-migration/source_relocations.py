@@ -82,13 +82,14 @@ RELOCATIONS = {
     **QUEST_PLAN_PLACEMENT_RELOCATIONS,
     # The spawn index grew on staging (#3775, #3776, #3778, #3784) and the regenerated
     # quest plans now cite it directly, so it is no longer a plan-citation
-    # relocation; the earlier pin still resolves to the current index.
+    # relocation; the earlier pin still resolves to the current index. The q115
+    # train 2 merge of staging ccf78b095d (#4081) regenerates it with both sides' rows.
     (
         "content/world/placements/index.json",
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "f6e96467d525c25c5a0a194047fb7ab4e4859d28eb1c3aa957cd368752e3c407",
+        "4be293b9af082f2ef33734fc38afdbd914248619cc3d0130853f82fa00a427e7",
     ),
     # Train 5 admits the exact appearance-only Cradle arena ground witness.
     (
@@ -227,26 +228,29 @@ RELOCATIONS = {
     ),
     # The closed139 name packet changes only terrain fingerprints. Its Rust
     # consumer changes only that packet's digest; qualification and rows are exact.
+    # The q115 train 2 merge of staging ccf78b095d (#4081) changes only its
+    # world-owner fingerprints again (WorldObject and Terrain indexes plus the
+    # objects-13115..13141 and terrain-08887/08889 owner files); rows are exact.
     (
         "docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json",
         "a3c59faa4b6ccab7e0b4029004c0a1bbe22a8e246c6029ae479d63029972d0f9",
     ): (
         "docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json",
-        "53c0dfeb3f370d036edc73a2944b972e0fe88899ba097b06d10602d028d64629",
+        "1998d7e3fc88697182a9f813de4152ebb3271da486b8066de9790b4c0787e09f",
     ),
     (
         "crates/gameplay/content/src/content/item_name_promotion.rs",
         "36b822f96bab04e4ac6566a5742ee29f8616d6c283fb67e92f1528ee8e8eee0d",
     ): (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
-        "d23e53bc91054fa723657cbaf8fa7e4f73e1070d7d3ab0a6bc691d8689248f63",
+        "6785e2324fe2b3024eb8f31fa5e87a8254958bf808e1a3f20bb99a8fe97c8739",
     ),
     (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
         "36b822f96bab04e4ac6566a5742ee29f8616d6c283fb67e92f1528ee8e8eee0d",
     ): (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
-        "d23e53bc91054fa723657cbaf8fa7e4f73e1070d7d3ab0a6bc691d8689248f63",
+        "6785e2324fe2b3024eb8f31fa5e87a8254958bf808e1a3f20bb99a8fe97c8739",
     ),
     # QMINT3's tree-first reference view changes only the Forge289 compiler and
     # mapper fingerprints. All454 binding rows and289 literal promotions are

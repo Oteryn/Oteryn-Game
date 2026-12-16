@@ -184,6 +184,9 @@ fn validate_numeric_predecessor(
         )
         .map_err(|_| Error::StaleOwner)
 }
+// The due-callback owner proof needs the live runtime, both state maps, the book, the
+// qualified casters, the semantic time and both loaded catalogues as separate inputs.
+#[allow(clippy::too_many_arguments)]
 fn apply_due_under_current_owners(
     runtime: &mut crate::foundation::ChannelRuntimeV1,
     states: &mut super::ChannelSpellStates,

@@ -2526,10 +2526,9 @@ fn clear_refused_pvp_target(attack: &mut ChannelAttackStates, hit: &PvpSwing) {
             .party_attack_state(hit.actor, hit.session)
             .and_then(|state| state.held_target_lineage())
             == Some((hit.target, hit.lineage))
+        && let Some(index) = attack.index(hit.actor, hit.session)
     {
-        if let Some(index) = attack.index(hit.actor, hit.session) {
-            attack.entries[index].finish_primary();
-        }
+        attack.entries[index].finish_primary();
     }
 }
 

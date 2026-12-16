@@ -283,7 +283,7 @@ async fn buy(
     let (status, bytes) =
         command_purchase(owner, admitted, catalogue, command, seed, offer).await?;
     assert_eq!(status, CommandStatus::Accepted);
-    Ok(wire::decode_purchase_result(&bytes).map_err(debug)?)
+    wire::decode_purchase_result(&bytes).map_err(debug)
 }
 
 async fn command_purchase(
