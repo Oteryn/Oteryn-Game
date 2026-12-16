@@ -16,7 +16,7 @@ fn q04_native_cue_follows_committed_primal_entry_on_postgres() -> TestResult {
         run(async |admin| {
             super::super::reset();
             let source = PinnedActivitySourceRoom::Primal;
-            let scene = SourceScene::new(
+            let (scene, activation_pin) = SourceScene::new_with_activation(
                 source,
                 MovementLocalPosition {
                     x: 33548,
@@ -27,7 +27,7 @@ fn q04_native_cue_follows_committed_primal_entry_on_postgres() -> TestResult {
             let h =
                 Harness::create_with_admission_seed(admin, "q04_native_cue", false, false).await?;
             eprintln!("Q04_NATIVE_CUE_POSTGRES_STARTED");
-            let result = qualify(&h, &scene, source).await;
+            let result = qualify(&h, &scene, &activation_pin, source).await;
             h.cleanup().await?;
             result?;
             eprintln!("Q04_NATIVE_CUE_POSTGRES_COMPLETED");
@@ -36,7 +36,12 @@ fn q04_native_cue_follows_committed_primal_entry_on_postgres() -> TestResult {
     })
 }
 
-async fn qualify(h: &Harness, scene: &SourceScene, source: PinnedActivitySourceRoom) -> TestResult {
+async fn qualify(
+    h: &Harness,
+    scene: &SourceScene,
+    activation_pin: &crate::foundation::ChannelContentPin,
+    source: PinnedActivitySourceRoom,
+) -> TestResult {
     let evidence = super::super::house_transfer_fixtures::RecoverySource::start(h).await?;
     super::super::house_transfer_fixtures::prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -49,7 +54,20 @@ async fn qualify(h: &Harness, scene: &SourceScene, source: PinnedActivitySourceR
     let mut owner = deps.owner(h, &authority);
     owner.evidence = &evidence.evidence;
     install_scene(&mut owner, scene, source)?;
-    super::super::boss_activity_fixtures::issue_content_and_reset(h, &scene.pin).await?;
+    let map_revision = crate::map::overlay::map_revision(
+        owner
+            .bundle_map()
+            .ok_or("Primal source bundle map")?
+            .overlay
+            .base(),
+    );
+    super::super::boss_activity_fixtures::issue_content_and_reset_with_runtime_pin(
+        h,
+        activation_pin,
+        &scene.pin,
+        &map_revision,
+    )
+    .await?;
     {
         let runtime = owner.runtime.lock().await;
         let offers = with_native_map_presentation_offer(
@@ -92,6 +110,7 @@ async fn qualify(h: &Harness, scene: &SourceScene, source: PinnedActivitySourceR
             .contains(cues::CAPABILITY_NATIVE_MAP_CUES_V1)
     );
     prepare_player(h, &owner, &mut admitted, 1999).await?;
+    super::super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     let instance = super::super::activity_runtime_fixtures::allocate_ready_instance(h, 209).await?;
     let mut frames = Vec::new();
     let origin = admitted;
