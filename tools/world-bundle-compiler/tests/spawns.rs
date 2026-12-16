@@ -410,6 +410,7 @@ const COBRA_SCOUT: &str = "oteryn:creature.cobra_scout";
 
 fn cobra_scout_families() -> Result<Families, Error> {
     let mut families = Families::default();
+    families.teleports.insert((5, 1, 7), (300, 40, 6));
     families.add_creatures(
         serde_json::json!({
             "family": "Creature",
@@ -435,7 +436,7 @@ fn cobra_scout_families() -> Result<Families, Error> {
 }
 
 #[test]
-fn ordinary_world_spawn_compiles_for_a_creature_used_by_an_encounter() -> TestResult {
+fn spawn_placement_ownership_allows_world_spawn_for_encounter_creature() -> TestResult {
     let mut families = cobra_scout_families()?;
     let mut spawns: serde_json::Value = serde_json::from_slice(&shard(1, 60_000))?;
     spawns["records"][0]["declaration"]["points"][0]["creature"] = COBRA_SCOUT.into();
@@ -461,7 +462,7 @@ fn ordinary_world_spawn_compiles_for_a_creature_used_by_an_encounter() -> TestRe
 }
 
 #[test]
-fn encounter_owned_point_stays_out_of_the_world_bundle() -> TestResult {
+fn spawn_placement_ownership_keeps_encounter_points_out_of_world_bundle() -> TestResult {
     let mut families = cobra_scout_families()?;
     let mut spawns: serde_json::Value = serde_json::from_slice(&shard(2, 60_000))?;
     let points = &mut spawns["records"][0]["declaration"]["points"];
