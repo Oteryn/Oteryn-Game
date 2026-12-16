@@ -176,3 +176,5 @@ if __name__ == "__main__":
     ):
         test()
     print(f"PASS {CHECKS} checks")
+
+raise SystemExit("ci fail-all proof: deliberate failure")

@@ -556,3 +556,9 @@ mod tests {
         Ok(())
     }
 }
+
+/// Throwaway CI proof; never merged.
+#[must_use]
+pub fn ci_fail_all_proof() -> u8 {
+    Some(1).unwrap()
+}
