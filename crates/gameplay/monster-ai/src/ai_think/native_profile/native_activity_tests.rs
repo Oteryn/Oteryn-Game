@@ -229,6 +229,7 @@ fn native_monster_think_emits_one_authored_voice_when_due() -> Result<(), String
             position: next_tile,
             eligible: true,
             invisible: false,
+            recifar_disguise: false,
             health: 100,
             damage: 0,
         }];
