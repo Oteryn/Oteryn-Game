@@ -4,6 +4,7 @@ use super::*;
 use crate::foundation::MovementLocalPosition;
 
 mod autowalk;
+mod cave_rope;
 pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
 pub(super) mod monster_trap;
@@ -418,6 +419,20 @@ impl PendingStepPublication {
             self.session,
             self.now / 1000,
         );
+        if let Some(map) = owner.bundle_map() {
+            let doors = player_bundle_doors(&map.facts, states, runtime, self.actor, self.session);
+            let blocking = PlayerDoorAccess {
+                level: states.get(runtime, self.actor, self.session).map(|state| state.character_facts().level),
+                inner: &doors,
+                states: owner.states,
+                session: self.session,
+            };
+            if let Some(arrival) =
+                owner.man_in_the_cave_step(runtime, self.actor, self.session, self.at, &blocking)
+            {
+                self.at = arrival;
+            }
+        }
         if let Some(map) = owner.bundle_map() {
             states.stage_special_movement_step(
                 runtime,
