@@ -422,9 +422,11 @@ impl PendingStepPublication {
         if let Some(map) = owner.bundle_map() {
             let doors = player_bundle_doors(&map.facts, states, runtime, self.actor, self.session);
             let blocking = PlayerDoorAccess {
-                level: states.get(runtime, self.actor, self.session).map(|state| state.character_facts().level),
+                level: states
+                    .get(runtime, self.actor, self.session)
+                    .map(|state| state.character_facts().level),
                 inner: &doors,
-                states: owner.states,
+                states: &owner.states,
                 session: self.session,
             };
             if let Some(arrival) =
