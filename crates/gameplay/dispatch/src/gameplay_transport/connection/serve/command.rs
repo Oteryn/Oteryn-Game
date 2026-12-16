@@ -35,6 +35,10 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
             started.elapsed().as_millis(),
             kind.unwrap_or("error"),
         ));
+        return ServeEnd::CommandFailure(CommandFailure {
+            stage: source,
+            kind: kind.unwrap_or("error").to_owned(),
+        });
     }
     ServeEnd::Disconnected
 }
