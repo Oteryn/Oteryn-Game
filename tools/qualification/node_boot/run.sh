@@ -230,6 +230,62 @@ fi
 if [[ -n "$w11_rows" ]]; then
   WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"
 fi
+node_boot_groups="${NODE_BOOT_E2E_ONLY:-}"
+node_boot_groups=${node_boot_groups//[[:space:]]/}
+# The NPC sweep uses authored placement cells in addition to the normal profile.
+# Retain the town entry and existing qualification facts in the same bundle.
+if [[ "$NODE_BOOT_WORLD" == 1 && ",${node_boot_groups}," == *,npc_sweep,* ]]; then
+  WORLD_REGIONS="$(python3 - "$GAME_SOURCE" "$WORLD_REGIONS" "${OTERYN_E2E_NPC_SWEEP_BATCH:-0:3}" <<'PY_NPC_REGIONS'
+import json
+import re
+import sys
+from pathlib import Path
+
+root, baseline, batch = sys.argv[1:]
+if not re.fullmatch(r"[0-9]+:[0-9]+", batch):
+    raise SystemExit("invalid NPC sweep batch")
+start, length = map(int, batch.split(":"))
+if not length:
+    raise SystemExit("NPC sweep batch length must be positive")
+root = Path(root)
+index = json.loads((root / "content/world/npc-placements/index.json").read_text())
+placements = sorted(
+    (row["declaration"] for shard in index["shards"]
+     for row in json.loads((root / shard).read_text())["records"]),
+    key=lambda row: (row["npc"], row["identity"]["key"]),
+)
+regions = {tuple(map(int, region.split(","))) for region in baseline.split(";")}
+npc_keys = set(sorted({row["npc"] for row in placements})[start:start + length])
+selected = [row for row in placements if row["npc"] in npc_keys]
+def add_region(cell):
+    regions.add((cell["x"] // 256, cell["y"] // 256))
+
+for row in selected:
+    add_region(row["cell"])
+
+def declarations(family):
+    index = json.loads((root / "content" / family / "index.json").read_text())
+    for shard in index["shards"]:
+        for row in json.loads((root / shard).read_text())["records"]:
+            yield row["declaration"]
+
+travel_services = {
+    service["key"]
+    for npc in declarations("npcs/definitions") if npc["identity"]["key"] in npc_keys
+    for service in npc["services"] if service["key"].startswith("oteryn:service.travel.")
+}
+for service in declarations("services/travel"):
+    if service["identity"]["key"] in travel_services:
+        for route in service["routes"]:
+            add_region(route["destination"])
+corrections = root / "crates/gameplay/content/src/content/npc_catalogue/travel_routes.json"
+for route in json.loads(corrections.read_text()):
+    if route["key"].split("/", 1)[0] in travel_services and not route["held"]:
+        add_region(route)
+print(";".join(f"{x},{y}" for x, y in sorted(regions)))
+PY_NPC_REGIONS
+)"
+fi
 readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows
 # A kept or reused stack is one topology, so it never runs the separate basic pass.
 # The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
@@ -251,6 +307,10 @@ fi
 readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
 NODE_ACTIVATION_WAIT_SECONDS="$(node_activation_wait_seconds "$NODE_BOOT_WORLD" "$NODE_BOOT_SPELLS")"
+if [[ "$NODE_BOOT_WORLD" == 1 && ",${node_boot_groups}," == *,npc_sweep,* ]] &&
+  (( NODE_ACTIVATION_WAIT_SECONDS < 300 )); then
+  NODE_ACTIVATION_WAIT_SECONDS=300
+fi
 NODE_GAMEPLAY_ENV=()
 NODE_NPC_ARGS=()
 if [[ "$NODE_BOOT_SPELLS" == 1 || "$NODE_BOOT_WORLD" == 1 ]]; then
@@ -776,13 +836,19 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
   # Seed these disposable accounts at the Platform snapshot authority before admission.
   platform_db="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")"
   [[ "$platform_db" =~ ^portal_e2e_[0-9a-f]{12}$ ]] || fail "invalid Premium fixture database"
+  sweep_premium="$SECOND_ACCOUNT_ID"
+  if [[ ",${node_boot_groups}," == *,npc_sweep,* ]]; then
+    sweep_premium="${EXTRA_WORLD_ACCOUNTS[4]}"
+  fi
   docker exec -i "$GP_PG_CONTAINER" psql -Xq -v ON_ERROR_STOP=1 \
     -U game_platform_admin -d "$platform_db" \
     -v core_second="$SECOND_ACCOUNT_ID" -v packet_first="$PACKET_ACCOUNT_ID" \
-    -v packet_second="$SECOND_PACKET_ACCOUNT_ID" <<'SQL_PREMIUM_FIXTURE'
+    -v packet_second="$SECOND_PACKET_ACCOUNT_ID" -v sweep_premium="$sweep_premium" <<'SQL_PREMIUM_FIXTURE'
 WITH accounts AS (
     INSERT INTO premium_authority (account_id)
-    VALUES (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid)
+    SELECT DISTINCT account_id FROM (VALUES
+        (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid), (:'sweep_premium'::uuid)
+    ) AS selected(account_id)
     RETURNING account_id
 ), grants AS (
     INSERT INTO premium_ledger (
@@ -1898,7 +1964,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
-  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S OTERYN_E2E_INTERACTION_SWEEP_BATCH; do
+  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S OTERYN_E2E_INTERACTION_SWEEP_BATCH OTERYN_E2E_NPC_SWEEP_BATCH; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"

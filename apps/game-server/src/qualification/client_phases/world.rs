@@ -24,6 +24,8 @@ mod interaction_sweep;
 #[path = "mp/mount.rs"]
 mod mp;
 pub(in crate::qualification) use mp::legacy_d150;
+#[path = "npc_sweep.rs"]
+mod npc_sweep;
 
 include!("character_core.rs");
 include!("character_release.rs");
@@ -1215,6 +1217,10 @@ pub(super) async fn journeys(
         started.elapsed().as_millis()
     ));
     let groups = verdict::Groups::from_env()?;
+    if groups.only("npc_sweep") {
+        let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
+        return npc_sweep::run(&sweep.clients(clients), world).await;
+    }
     if groups.only("interaction_sweep") {
         let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
         return interaction_sweep::run(&sweep.clients(clients), world, &bytes).await;
@@ -3394,13 +3400,17 @@ pub(super) async fn journeys(
     let sweep_selected = groups.runs("creature_sweep")
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
     let interaction_selected = groups.opted_in("interaction_sweep");
-    if mp_selected || sweep_selected || interaction_selected {
+    let npc_selected = groups.opted_in("npc_sweep");
+    if mp_selected || sweep_selected || interaction_selected || npc_selected {
         let [mp_first, mp_second, sweep] = extra_world_fixtures(clients, packet_clients).await?;
         if sweep_selected {
             creature_sweep::run(&sweep.clients(clients), world, &generation.rewards).await?;
         }
         if interaction_selected {
             interaction_sweep::run(&sweep.clients(clients), world, &bytes).await?;
+        }
+        if npc_selected {
+            npc_sweep::run(&sweep.clients(clients), world).await?;
         }
         if mp_selected {
             mp::run(

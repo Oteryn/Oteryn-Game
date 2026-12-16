@@ -775,6 +775,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("f7run", &[]),
     ("interaction_sweep", &[]),
     ("mp", &[]),
+    ("npc_sweep", &[]),
     ("rows", &[]),
 ];
 
