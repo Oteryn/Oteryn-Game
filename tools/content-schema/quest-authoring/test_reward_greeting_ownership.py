@@ -59,6 +59,7 @@ class RewardGreetingOwnership(unittest.TestCase):
             [
                 "oteryn:quest-reward/aritos-task/accept",
                 "oteryn:quest-reward/aritos-task/acquitted",
+                "oteryn:quest-reward/nomads-land-arito-acquitted",
                 "oteryn:quest-reward/nomads-land-arito-referral",
             ],
         )

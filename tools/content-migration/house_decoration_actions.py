@@ -20,7 +20,7 @@ import build_source_item_profiles as source
 from build_spell_item_identities import BINDINGS, bind_profiles, binding_index
 
 CATALOGUE = 'tools/content-schema/native-gameplay/house-decoration-actions.json'
-GATED_SQL = 'apps/game-server/migrations/3961_house_gated_transform_pairs.sql'
+GATED_SQL = 'apps/game-server/migrations/4220_house_gated_transform_pairs.sql'
 GOLDEN_DISPLAY = 'data-global/scripts/actions/object/golden_outfit_display.lua'
 PROFILES = 'tools/content-schema/native-gameplay/house-decoration-profiles.json'
 SQL = 'apps/game-server/migrations/1161_house_decoration_source_pairs.sql'

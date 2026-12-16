@@ -94,6 +94,17 @@ mod tests {
             (&*reward.item, reward.count),
             ("oteryn:item.tibia.i3035", 100)
         );
+        for (keyword, topic) in [("yes", 1), ("acquitted", 2)] {
+            let offered = rewards
+                .iter()
+                .filter(|row| {
+                    row.npc == "oteryn:npc.arito"
+                        && row.topic == topic
+                        && row.keywords.iter().any(|k| k == keyword)
+                })
+                .count();
+            assert_eq!(offered, 1, "Arito offers {keyword} once");
+        }
         Ok(())
     }
 }
