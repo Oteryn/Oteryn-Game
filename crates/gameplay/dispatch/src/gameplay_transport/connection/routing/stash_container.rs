@@ -66,6 +66,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }
             Some(Dispatch::CarriedBatch(result.reply))
         }
+        Err(_) if matches!(request, Request::Confirm { quote: None, .. }) => {
+            Some(Dispatch::Unregistered)
+        }
         Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout) => {
             None
         }
