@@ -238,6 +238,7 @@ pub(super) fn participants(source: &PartySnapshot, principal: [u8; 16]) -> Optio
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn freeze_at(
     source: Option<PartySnapshot>,
     principal: [u8; 16],

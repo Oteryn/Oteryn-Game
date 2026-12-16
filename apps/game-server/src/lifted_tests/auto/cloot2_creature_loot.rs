@@ -136,7 +136,14 @@ fn check_middle_creature_loot() -> Result<(), Box<dyn std::error::Error + Send +
     for creature in creatures {
         match rewards.row(creature) {
             Ok(row) => {
-                let table = bindings[creature].ok_or("missing loot binding")?;
+                let Some(table) = bindings[creature] else {
+                    // Isle of Evil reward bosses settle with an empty corpse loot table.
+                    if !ISLE_REWARD_BOSSES.contains(&creature) {
+                        return Err(format!("{creature} has no loot binding").into());
+                    }
+                    assert!(row.loot_table.entries.is_empty(), "{creature}");
+                    continue;
+                };
                 let mammoth = matches!(
                     creature,
                     "oteryn:creature.mammoth" | "oteryn:creature.memory_of_a_mammoth"

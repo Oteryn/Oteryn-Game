@@ -419,13 +419,11 @@ fn scenario_case(
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
     let start = if demon_access {
         demon_helmet::start(name)?
-    } else if orcsoberfest {
+    } else if orcsoberfest || yakchal {
         Position {
             y: trigger.y - 1,
             ..trigger
         }
-    } else if yakchal {
-        Position { y: trigger.y - 1, ..trigger }
     } else if cursed_crystal_vortex {
         trigger
     } else if erayo {
@@ -433,9 +431,7 @@ fn scenario_case(
             x: trigger.x + 1,
             ..trigger
         }
-    } else if calassa {
-        Position { y: trigger.y - 1, ..trigger }
-    } else if inquisition_ward {
+    } else if calassa || inquisition_ward {
         Position {
             y: trigger.y - 1,
             ..trigger
@@ -2502,14 +2498,6 @@ fn scenario_case(
             super::super::source_world_crop::compiled_step_passage(
                 [tile(start), tile(landing), tile(refusal)],
                 generation.native_gameplay().ok_or("Erayo native policies")?,
-            )?
-        } else if cursed_crystal_vortex {
-            use crate::map::overlay::TilePos;
-            let at = TilePos { x: start.x, y: start.y, floor: start.floor };
-            let landing = crate::gameplay_transport::quest_callbacks::temporary_portal::CARRIED_PORTALS[0].portal.destination;
-            super::super::source_world_crop::compiled_step_passage(
-                [at, TilePos { x: at.x - 1, ..at }, landing],
-                generation.native_gameplay().ok_or("Cursed Crystal policies")?,
             )?
         } else if beregar_foundation {
             super::super::source_world_crop::compiled_region(

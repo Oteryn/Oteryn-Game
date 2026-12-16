@@ -314,6 +314,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Ordinary carried quest tools borrow the same fenced quest/value owner as
     /// NPC exchanges. The selected instance and ingress remain in its input proof.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn use_carried_quest_item(
         &self,
         actor: ExactActorRef,

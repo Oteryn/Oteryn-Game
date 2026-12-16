@@ -1137,17 +1137,6 @@ fn draw(draw: u64) -> u64 {
     }
     draw
 }
-#[cfg(test)]
-pub(super) mod test_draw {
-    use std::cell::Cell;
-    thread_local! { static NEXT:Cell<Option<u64>>=const {Cell::new(None)}; }
-    pub(in crate::gameplay_transport) fn set(draw: u64) {
-        NEXT.set(Some(draw));
-    }
-    pub(super) fn take() -> Option<u64> {
-        NEXT.take()
-    }
-}
 
 /// Resolve a bare-ground click only for an exact authored fluid-pour selector.
 fn fluid_pour_target(
@@ -1188,4 +1177,16 @@ fn fluid_pour_target(
         placement,
         expected_revision: map.facts.object_revision(key),
     })
+}
+
+#[cfg(test)]
+pub(super) mod test_draw {
+    use std::cell::Cell;
+    thread_local! { static NEXT:Cell<Option<u64>>=const {Cell::new(None)}; }
+    pub(in crate::gameplay_transport) fn set(draw: u64) {
+        NEXT.set(Some(draw));
+    }
+    pub(super) fn take() -> Option<u64> {
+        NEXT.take()
+    }
 }

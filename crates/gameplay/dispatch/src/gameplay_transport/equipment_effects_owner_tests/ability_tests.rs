@@ -466,9 +466,10 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
 
 // q115 quest Items that ITEMCAP admitted with unknown speed and the q115 item-profile
 // providers now qualify. Crystal 201189f8 items.xml declares no speed for any of them.
-const Q115_ZERO_SPEED_IDS: [u32; 17] = [
-    4049, 4050, 6018, 9114, 9115, 9696, 9697, 9698, 9699, 12252, 12557, 20053, 20054, 20169, 20170,
-    21192, 21208,
+// 397, 9201, 9234, 9308, 9390 and 12057 are the Isle of Evil quest Items.
+const Q115_ZERO_SPEED_IDS: [u32; 23] = [
+    397, 4049, 4050, 6018, 9114, 9115, 9201, 9234, 9308, 9390, 9696, 9697, 9698, 9699, 12057,
+    12252, 12557, 20053, 20054, 20169, 20170, 21192, 21208,
 ];
 
 fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
