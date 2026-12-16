@@ -103,7 +103,8 @@ impl ItemLoopContent for Content {
         if !bag
             && !matches!(
                 item.production_key.as_str(),
-                "oteryn:item.tibia.i901001"
+                "oteryn:item.tibia.i2923"
+                    | "oteryn:item.tibia.i901001"
                     | "oteryn:item.tibia.i901002"
                     | "oteryn:item.tibia.i901003"
             )
@@ -124,7 +125,7 @@ impl ItemLoopContent for Content {
 fn gap_sv2_i05_postgres_chain_custody_handoff_and_replay() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(ChainCustody::Carried).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "I05 worker panicked")?
         .map_err(Into::into)
@@ -133,12 +134,33 @@ fn gap_sv2_i05_postgres_chain_custody_handoff_and_replay() -> TestResult {
 #[test]
 fn srx1_i05_depot_chain_pending_withdrawal_catchup_and_replay_postgres() -> TestResult {
     std::thread::Builder::new().stack_size(64 << 20)
-        .spawn(|| scenario(true).map_err(|error|error.to_string()))?
+        .spawn(|| scenario(ChainCustody::Depot).map_err(|error|error.to_string()))?
         .join().map_err(|_|"I05 depot worker panicked")?.map_err(Into::into)
 }
 
-fn scenario(depot: bool) -> TestResult {
+#[test]
+fn xdecay_postgres_ground_rooted_container_advances_without_character_custody() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| scenario(ChainCustody::Ground).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "ground nested decay worker panicked")?
+        .map_err(Into::into)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ChainCustody {
+    Carried,
+    Depot,
+    Ground,
+}
+
+fn scenario(custody: ChainCustody) -> TestResult {
     run("gap_sv2_i05", async |h| {
+        let depot = custody == ChainCustody::Depot;
         let started = std::time::Instant::now();
         let (_runtime, origin) = spell_origin(h)?;
         let bag = mint_quantity(h, 1, 1, &target(), 1).await?[0];
@@ -220,6 +242,21 @@ fn scenario(depot: bool) -> TestResult {
                 immovable_block_solid: false,
             },
         ];
+        if custody == ChainCustody::Ground {
+            let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
+            let (controller, _) =
+                oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
+                    world, None,
+                );
+            let native = controller.active().and_then(|active| active.native_gameplay())
+                .ok_or("native Content")?;
+            item = xdecay_chain(native, 2921, false)?;
+            assert_eq!(item.decay_chain.len(), 4);
+            item.content_generation_digest = [7; 32];
+            for stage in &mut item.decay_chain {
+                stage.duration_millis = 1;
+            }
+        }
         let request = spell_request(
             &origin,
             801,
@@ -240,12 +277,16 @@ fn scenario(depot: bool) -> TestResult {
             .map_err(debug)?;
         tx.commit().await?;
         drop(permit);
-        assert_eq!(h.count("game_spell_field_temporal_schedules").await?, 2);
-        // Wait for the actual database deadline; each drain is explicitly limited to one stage.
+        assert_eq!(
+            h.count("game_spell_field_temporal_schedules").await?,
+            if custody == ChainCustody::Ground { 4 } else { 2 }
+        );
+        // Wait for the original terminal deadline. Each drain opens one due stage.
+        let final_stage = if custody == ChainCustody::Ground { 4_i32 } else { 2_i32 };
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
-                let due: bool = sqlx::query_scalar("SELECT max(expires_at_unix_ms)<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint FROM game_spell_field_temporal_schedules")
-                    .fetch_one(&h.pool).await?;
+                let due: bool = sqlx::query_scalar("SELECT expires_at_unix_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint FROM game_spell_field_temporal_schedules WHERE source_stage=$1")
+                    .bind(final_stage).fetch_one(&h.pool).await?;
                 if due { break Ok::<(), sqlx::Error>(()); }
                 tokio::task::yield_now().await;
             }
@@ -299,6 +340,27 @@ fn scenario(depot: bool) -> TestResult {
                 .map_err(debug)?;
             assert!(moved.is_ok(), "custody move refused: {moved:?}");
         }
+        if custody == ChainCustody::Ground {
+            let moved = h
+                .root
+                .commit_item_loop_move(
+                    &permit,
+                    &recovery,
+                    &h.node,
+                    &fence,
+                    command(804)?,
+                    &Content,
+                    LoopMoveRequest {
+                        item: id(190),
+                        count: None,
+                        pickup_cell: None,
+                        destination: LoopDestination::Ground(ground),
+                    },
+                )
+                .await
+                .map_err(debug)?;
+            assert!(moved.is_ok(), "root backpack drop refused: {moved:?}");
+        }
         drop(permit);
         if depot {
             let schedules:serde_json::Value=sqlx::query_scalar("SELECT jsonb_agg(to_jsonb(p) ORDER BY source_stage) FROM game_spell_field_temporal_schedules p").fetch_one(&h.pool).await?;
@@ -316,13 +378,35 @@ fn scenario(depot: bool) -> TestResult {
             }
         }
         assert_eq!(drain(h).await?, 1);
-        assert_eq!(drain(h).await?, 0);
         let stored: (String, String, i64) = sqlx::query_as("SELECT definition_production_key,state_revision::text,quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(180).as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(stored, ("oteryn:item.tibia.i901003".into(), if depot {"7"} else {"5"}.into(), 1));
+        let successor = if custody == ChainCustody::Ground {
+            "oteryn:item.tibia.i2925"
+        } else {
+            "oteryn:item.tibia.i901003"
+        };
+        assert_eq!(stored, (successor.into(), if depot {"7"} else {"5"}.into(), 1));
+        if custody == ChainCustody::Ground {
+            let receipt: (i16, bool, bool) = sqlx::query_as(
+                "SELECT custody_kind, character_id IS NULL, game_session_id IS NULL
+                 FROM game_spell_field_temporal_receipts WHERE source_stage=2",
+            ).fetch_one(&h.pool).await?;
+            assert_eq!(receipt, (2, true, true));
+        }
         assert_eq!(h.count("game_spell_field_temporal_receipts").await?, 2);
         assert_eq!(h.count("game_spell_field_temporal_audit").await?, 2);
         assert_eq!(h.count("game_item_decay_handoffs").await?, if depot {4} else {2});
+        if custody == ChainCustody::Ground {
+            assert_eq!(drain(h).await?, 1, "the third stage leaves a burnt-down torch");
+            assert_eq!(drain(h).await?, 1, "the fourth stage retires the nested torch");
+            let retired: (i16, i64, bool) = sqlx::query_as(
+                "SELECT i.lifecycle,i.quantity,NOT EXISTS(
+                    SELECT 1 FROM game_item_nested_entries n WHERE n.item_instance_id=i.item_instance_id)
+                 FROM game_item_instances i WHERE i.item_instance_id=encode($1,'hex')::uuid",
+            ).bind(id(180).as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(retired, (2, 0, true));
+        }
+        assert_eq!(drain(h).await?, 0);
         let mut denied = h.pool.begin().await?;
         sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
             .execute(&mut *denied)
@@ -454,4 +538,170 @@ fn crystal_venorean_spice_has_a_native_regrowth_chain() -> TestResult {
                    format!("oteryn:item.tibia.i{target}"));
     }
     Ok(())
+}
+
+fn xdecay_chain(
+    native: &oteryn_gameplay_content::content::native_gameplay::NativeGameplayState,
+    id: u32,
+    field: bool,
+) -> TestResult<crate::durability::spell_items_abi::QualifiedItemDefinition> {
+    use crate::durability::native_world_items::{qualify_source_field_chain, qualify_source_item_chain};
+    use crate::durability::spell_items_abi::QualifiedItemDefinition;
+    let key = format!("oteryn:item.tibia.i{id}");
+    let revision = native
+        .item_index()
+        .and_then(|index| index.revision(&key))
+        .ok_or_else(|| format!("missing native decay reference {id}"))?;
+    let policy = native
+        .item_policy(&key, revision)
+        .ok_or_else(|| format!("missing qualified native decay source {id}"))?;
+    let item = QualifiedItemDefinition::from_native_policy(policy)?;
+    let chain = if field {
+        qualify_source_field_chain(native, item)
+    } else {
+        qualify_source_item_chain(native, item)
+    }
+    .map_err(debug)?;
+    assert!(!chain.decay_chain.is_empty(), "empty source chain for {id}");
+    Ok(chain)
+}
+
+#[test]
+fn xdecay_inventory_qualifies_every_reported_world_chain() -> TestResult {
+    let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
+    let (controller, _) =
+        oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
+            world, None,
+        );
+    let native = controller
+        .active()
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native Content")?;
+    let inventory: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../tools/content-migration/samples/crystal-item-decay-inventory.json"
+    ))?;
+    let rows = inventory["records"].as_array().ok_or("Item decay census")?;
+    for row in rows {
+        let kind = row["kind"].as_str().ok_or("Item decay kind")?;
+        if row["after"] != "qualified and runnable"
+            || matches!(kind, "corpses" | "rings and amulets with duration" | "other worn items")
+        {
+            continue;
+        }
+        let source = u32::try_from(row["id"].as_u64().ok_or("Item decay ID")?)?;
+        xdecay_chain(native, source, matches!(kind, "fields" | "magic walls and similar"))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn xdecay_postgres_fire_field_advances_a_source_stage() -> TestResult {
+    xdecay_postgres_stage(2131, 120_000, Some(2132), true)
+}
+
+#[test]
+fn xdecay_postgres_lit_torch_advances_a_source_stage() -> TestResult {
+    xdecay_postgres_stage(2921, 600_000, Some(2923), false)
+}
+
+#[test]
+fn xdecay_postgres_ice_cream_retires_at_its_deadline() -> TestResult {
+    xdecay_postgres_stage(229, 120_000, None, false)
+}
+
+#[test]
+fn xdecay_postgres_magic_wall_retires_at_its_deadline() -> TestResult {
+    xdecay_postgres_stage(2128, 20_000, None, true)
+}
+
+#[test]
+fn xdecay_postgres_energy_net_retires_at_its_deadline() -> TestResult {
+    xdecay_postgres_stage(9150, 60_000, None, false)
+}
+
+fn xdecay_postgres_stage(
+    source: u32,
+    duration: u32,
+    target_id: Option<u32>,
+    field: bool,
+) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            run("xdecay_source_stage", async |h| {
+                let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
+                let (controller, _) =
+                    oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
+                        world, None,
+                    );
+                let native = controller
+                    .active()
+                    .and_then(|active| active.native_gameplay())
+                    .ok_or("native Content")?;
+                let mut definition = xdecay_chain(native, source, field)?;
+                let first = definition.decay_chain.first_mut().ok_or("source stage")?;
+                let successor = target_id.map(|id| format!("oteryn:item.tibia.i{id}"));
+                assert_eq!(first.duration_millis, duration);
+                assert_eq!(
+                    first.target.as_ref().map(|reference| &reference.production_key),
+                    successor.as_ref()
+                );
+                let blocks_movement = first.blocks_movement;
+                let blocks_projectile = first.blocks_projectile;
+                // Compress the first interval only after checking the exact source
+                // policy. Both scheduling and advancement still use the production DB owner.
+                first.duration_millis = 1;
+                definition.content_generation_digest = [7; 32];
+                let (_runtime, origin) = spell_origin(h)?;
+                let request = spell_request(
+                    &origin,
+                    801,
+                    166,
+                    vec![SpellItemOperation::MintGround {
+                        item_instance_id: id(180),
+                        definition,
+                        quantity: 1,
+                        placement: ground_placement(&target()),
+                        lifetime_millis: None,
+                        blocks_movement,
+                        blocks_projectile,
+                        description: None,
+                    }],
+                )?;
+                let mut tx = h.pool.begin().await?;
+                let (permit, current) = player_authority(&mut tx, h, request.command).await?;
+                let expected_scope = harness::scope()?;
+                let caster = SpellFieldOrigin::Player(std::sync::Arc::new(move |scope, generation, policy| {
+                    scope == expected_scope && generation == 1 && policy == harness::WORLD_POLICY_REVISION
+                }));
+                apply_spell_items_in_transaction(&mut tx, &current, &request, &caster)
+                    .await.map_err(debug)?;
+                tx.commit().await?;
+                drop(permit);
+                tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    loop {
+                        if drain(h).await? == 1 {
+                            return Ok::<(), Box<dyn std::error::Error>>(());
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                }).await??;
+                let stored: (String, i16, i64) = sqlx::query_as(
+                    "SELECT definition_production_key,lifecycle,quantity FROM game_item_instances
+                     WHERE item_instance_id=encode($1,'hex')::uuid",
+                ).bind(id(180).as_slice()).fetch_one(&h.pool).await?;
+                match successor {
+                    Some(key) => assert_eq!(stored, (key, 1, 1)),
+                    None => assert_eq!(stored, (format!("oteryn:item.tibia.i{source}"), 2, 0)),
+                }
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "source decay worker panicked")?
+        .map_err(Into::into)
 }

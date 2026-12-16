@@ -1,6 +1,8 @@
 use super::*;
 use crate::durability::character_death::CommittedCharacterDeath;
 use crate::durability::character_last_position::LastVitals;
+use crate::gameplay_transport::spell_character_facts::level_maxima;
+use crate::spell::cast::PlayerSpellState;
 
 pub(super) fn black_skull_vitals(death: &CommittedCharacterDeath) -> Option<LastVitals> {
     // Tibia Fandom archive, Skull System: a black-skulled character respawns with 40 HP / 0 mana.
@@ -10,9 +12,6 @@ pub(super) fn black_skull_vitals(death: &CommittedCharacterDeath) -> Option<Last
         None
     }
 }
-
-use crate::gameplay_transport::spell_character_facts::level_maxima;
-use crate::spell::cast::PlayerSpellState;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Resolves the lethal delta's identity. An absent ID means a definitive

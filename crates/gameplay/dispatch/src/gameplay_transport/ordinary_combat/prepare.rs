@@ -855,7 +855,7 @@ async fn qualify_targets(
                 objects,
                 runtime
                     .read_actor_position(actor)
-                    .map_err(|_| SpellCastDisposition::TargetIllegal)?
+                    .map_err(|_| SpellCastDisposition::Rejected)?
                     .position(),
             )
             .await

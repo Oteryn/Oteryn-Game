@@ -14,18 +14,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         fence: CurrentCharacterGameplayFence,
-    ) -> Result<Option<CommittedCharacterDeath>, CharacterProgressionError> {
+    ) -> Result<(), CharacterProgressionError> {
         if let Some(occurrence) = self
             .root
             .pending_player_death_item_occurrence(self.character, self.holder, fence)
             .await?
         {
-            return self
-                .resume_player_death_items(permit, fence, occurrence)
-                .await
-                .map(Some);
+            self.resume_player_death_items(permit, fence, occurrence)
+                .await?;
         }
-        Ok(None)
+        Ok(())
     }
 
     pub(super) async fn resume_pending_entry_death_items(
@@ -66,6 +64,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .reconcile_character_death(self.character, occurrence)
             .await?
             .ok_or(CharacterProgressionError::InvalidInput)?;
+        // An old receipt has no item obligation. History is never redrawn.
+        if death.items.is_none() {
+            return Ok(death);
+        }
         self.apply_player_death_items(permit, fence, &death).await?;
         Ok(death)
     }

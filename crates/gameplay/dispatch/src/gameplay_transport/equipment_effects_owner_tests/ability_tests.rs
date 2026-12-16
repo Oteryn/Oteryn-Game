@@ -1380,6 +1380,30 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             .collect::<std::collections::BTreeSet<_>>(),
     );
 
+    // xdecay's equipment stages retain their Crystal slots. The other stages
+    // carry no equipment, and the provider leaves their raw speed unqualified.
+    let decay_equipment = [
+        2918, 2919, 2921, 2923, 2925, 2926, 5812, 9098, 9099, 9392, 9394, 9395, 9398, 9446, 9447,
+        9802, 9803, 11585, 12731, 12732, 12733, 12741, 22114, 22889, 22890, 28915, 28916, 28917,
+        28918, 37111, 37112, 37113, 37114, 39697, 39698, 39700, 39702, 39703, 50192,
+    ]
+    .map(|id| format!("oteryn:item.tibia.i{id}"));
+    let decay_non_equipment = [
+        181, 182, 183, 188, 189, 197, 198, 211, 316, 321, 325, 326, 327, 328, 329, 331, 332, 333,
+        334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 1066, 1067, 1080, 2074,
+        2131, 2888, 2889, 2890, 2891, 5468, 5469, 5512, 5513, 6494, 6497, 7174, 7175, 7176, 7177,
+        7359, 7360, 7925, 7926, 7927, 7928, 7929, 7930, 7931, 8157, 8325, 8326, 8982, 9039, 9069,
+        9070, 9071, 9072, 9073, 9074, 9075, 9076, 9077, 9078, 10799, 11361, 11754, 14030, 15701,
+        15704, 15705, 15706, 15707, 15708, 15709, 15796, 15797, 15798, 15799, 15800, 15816, 15826,
+        15829, 15830, 15831, 16169, 16170, 16171, 19075, 19076, 19208, 19209, 19210, 19211, 19212,
+        19213, 19217, 19379, 21104, 21105, 21106, 21107, 21125, 21126, 21127, 21128, 21129, 21130,
+        21131, 21132, 21161, 21163, 21387, 21396, 21743, 21744, 21851, 21852, 21854, 21855, 21971,
+        21972, 22683, 22684, 22689, 22690, 22696, 22697, 33782, 33783, 33790, 33791, 37558, 37560,
+        39232, 39696, 42075, 43792, 43793, 43794, 43795, 43796, 43797, 43798, 43799, 43800, 43801,
+        43810, 43811, 50242, 50244, 54636,
+    ]
+    .map(|id| format!("oteryn:item.tibia.i{id}"));
+
     let content = native(&input)?;
     let mut unknown_speed = std::collections::BTreeSet::new();
     let diary = profiles
@@ -1428,11 +1452,15 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             } else {
                 let key = &record.production_definition.production_key;
                 let expected_equipment = itemcap_equipment.get(key).copied();
+                let decay_has_equipment = decay_equipment.contains(key);
                 assert_eq!(
                     matches!(record.semantics.equipment, ReferenceItemField::Known(_)),
-                    expected_equipment.unwrap_or(false),
+                    expected_equipment.unwrap_or(false) || decay_has_equipment,
                     "{key}"
                 );
+                if decay_has_equipment || decay_non_equipment.contains(key) {
+                    assert!(record.admission.materializable, "{key}");
+                }
                 if let Some(has_equipment) = expected_equipment {
                     assert!(record.admission.materializable, "{key}");
                     if has_equipment {
@@ -1547,6 +1575,8 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         )
         // ITEMCAP portable admissions carry no qualified speed.
         .chain(itemcap_equipment.into_keys())
+        .chain(decay_equipment)
+        .chain(decay_non_equipment)
         // The q115 quest Items now have the exact donor speed 0, asserted above.
         .filter(|key| {
             !Q115_ZERO_SPEED_IDS

@@ -367,6 +367,9 @@ fn decode_response(
         UseDisposition::NothingToUse if label == "Fishing" => "nothing caught",
         UseDisposition::NothingToUse => "nothing to use here",
         UseDisposition::RequirementNotMet => "requirements not met",
+        UseDisposition::PremiumRequired => {
+            return Response::Feedback("You need a premium account.".into());
+        }
         UseDisposition::Exhausted => "exhausted",
         UseDisposition::Full => "already full",
         UseDisposition::NoTarget => "no target",

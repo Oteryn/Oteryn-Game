@@ -295,12 +295,14 @@ fn s6fu1_confirmed_talisman_purchase_survives_eof() -> Result<(), Error> {
     use oteryn_protocol_oteryn as wire;
     use oteryn_session::{read_frame, write_frame};
     std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
-        tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+        tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build()?.block_on(async {
             tokio::time::timeout(Duration::from_secs(3), async {
                 let (session, mut peer) = wire_admission(1, &[6, 72], None).await?;
                 let (link, commands, outbox) = play_channel();
                 let task = tokio::spawn(run_session(session?, commands, outbox));
-                selected(&link).await?;
+                while !link.task_board_panel().selected {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
                 assert!(link.task_board_talisman_request(oteryn_client_ui::task_board::talisman::Intent::Buy));
                 let frame = read_frame(&mut peer).await?;
                 let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;

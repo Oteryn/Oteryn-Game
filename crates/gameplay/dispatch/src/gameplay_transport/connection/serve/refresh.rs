@@ -1,7 +1,6 @@
 //! Periodic state refreshes and chase progression.
 
 use super::*;
-use crate::gameplay_transport::quest_log::QuestLogObservation;
 
 /// Replace domain 17 from the native World owner. Other domains and command state retain their
 /// own cursors. The serve loop writes the whole snapshot before polling further input.
@@ -152,11 +151,11 @@ where
     let observation = authority
         .observe_quest_log(session.actor, session.admitted.game_session_id, since)
         .await;
+    let progressed = state.progressed(&observation);
     if restore {
         state.tracker_loaded =
             restore_quest_tracker(authority, &mut session.admitted, &observation).await;
     }
-    let progressed = state.progressed(&observation);
     let Ok(changed) = state.refresh(&mut session.admitted.continuity.quest_log, observation) else {
         return Err(ServeEnd::Disconnected);
     };
@@ -285,8 +284,8 @@ where
     // At most one full queue per turn, whether woken by the relay or the refresh cadence.
     let mut owner_reads = EGRESS_MAX_LINES;
     for _ in 0..EGRESS_MAX_LINES {
-        let Some(line) = authority
-            .chat_next_bound(session.admitted, &mut owner_reads)
+        let Some((line, war_notice)) = authority
+            .chat_next_delivery(session.admitted, &mut owner_reads)
             .await
         else {
             break;
@@ -321,8 +320,12 @@ where
         if session.selected_capabilities.contains(290) {
             authority.cast_heard(session.admitted, &line).await;
         }
-        // A marker takes no slot, so only a real line frees one.
-        if !matches!(line, ChatLine::Dropped) {
+        // An escrow notice is acknowledged only after the socket write, and did not use a queue slot.
+        if let Some(notice) = war_notice {
+            authority
+                .guild_war_notice_written(session.admitted, notice)
+                .await;
+        } else if !matches!(line, ChatLine::Dropped) {
             authority
                 .chat_delivered(session.admitted.game_session_id)
                 .await;

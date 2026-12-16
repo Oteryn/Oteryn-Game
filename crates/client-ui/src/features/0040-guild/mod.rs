@@ -20,7 +20,6 @@ pub enum Intent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GuildPanel {
     pub selected: bool,
-    pub text_selected: bool,
     pub open: bool,
     pub pending: bool,
     pub feedback: Option<String>,
@@ -99,6 +98,26 @@ fn guild_intent_feedback(code: u8) -> &'static str {
         14 => "Enter a valid guild name",
         _ => "Invalid guild reply",
     }
+}
+
+pub fn request_message(
+    own: &guild::GuildSummary,
+    text: &str,
+) -> Result<GuildCommand, &'static str> {
+    if own.own_rank != 1 {
+        return Err(tr!("Guild request refused by the server"));
+    }
+    if (!text.is_empty() && text.trim().is_empty())
+        || text.len() > 255
+        || text.chars().any(char::is_control)
+    {
+        return Err(tr!("Guild request refused by the server"));
+    }
+    Ok(GuildCommand::SetMessage(guild::GuildTextIntent {
+        guild: own.guild,
+        expected_revision: own.revision,
+        edit: guild::GuildTextEdit::Message(text.into()),
+    }))
 }
 
 pub fn apply_result(panel: &mut GuildPanel, reply: &GuildReply) {

@@ -75,7 +75,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 #[cfg(test)]
                 eprintln!("PR3056_PRIMAL_ENTRY stage=source_lobby_room refusal=ContentUnavailable");
             })?;
-        if !active.qualifies_primal_source_lobby(origin, &template) {
+        let origin_pin = {
+            let runtime = self.runtime.lock().await;
+            let pin = runtime.content_pin();
+            let start = pin.entry_start();
+            crate::foundation::ChannelContentPin::from_activation(
+                pin.world_id(),
+                pin.activation_sequence(),
+                pin.server_artifact_digest(),
+                pin.client_artifact_digest(),
+                pin.frame_binding_digest(),
+                pin.map_revision_digest(),
+                (start.x, start.y, start.floor),
+            )
+        };
+        let world_origin = active
+            .qualify_published_world_context(origin, &origin_pin)
+            .map(|_| (origin, &origin_pin));
+        // The published World has its own pinned bundle. Only private lobbies
+        // use the captured source cells as their origin proof.
+        if world_origin.is_none() && !active.qualifies_primal_source_lobby(origin, &template) {
             #[cfg(test)]
             eprintln!(
                 "PR3056_PRIMAL_ENTRY stage=source_lobby_qualification refusal=ContentUnavailable"
@@ -89,7 +108,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root);
         let activated = budget
             .retry_preparation(async || {
-                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template, origin).await
+                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template, origin, world_origin).await
             })
             .await
             .map_err(|error| {

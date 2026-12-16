@@ -6,7 +6,8 @@ use oteryn_session::{Session, SessionError, SessionStream};
 pub enum GuildCommand {
     Intent(guild::GuildIntent),
     Query(guild::GuildQuery),
-    Text(guild::GuildTextIntent),
+    ChatOwn,
+    SetMessage(guild::GuildTextIntent),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +31,11 @@ pub async fn send<S: SessionStream>(
             guild::COMMAND_TYPE_GUILD_INTENT,
             guild::encode_guild_intent(value),
         ),
-        GuildCommand::Text(value) => (
+        GuildCommand::ChatOwn => (
+            guild::COMMAND_TYPE_GUILD_QUERY,
+            guild::encode_guild_query(&guild::GuildQuery::Own),
+        ),
+        GuildCommand::SetMessage(value) => (
             guild::COMMAND_TYPE_GUILD_TEXT_INTENT,
             guild::encode_guild_text_intent(value),
         ),
@@ -39,7 +44,7 @@ pub async fn send<S: SessionStream>(
             guild::encode_guild_query(value),
         ),
     };
-    let capability = if matches!(command, GuildCommand::Text(_)) {
+    let capability = if matches!(command, GuildCommand::SetMessage(_)) {
         guild::CAPABILITY_GUILD_TEXT_V1
     } else {
         guild::CAPABILITY_GUILD_V1
@@ -51,14 +56,14 @@ pub async fn send<S: SessionStream>(
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     );
     match command {
-        GuildCommand::Intent(_) | GuildCommand::Text(_) => Ok(GuildReply::Intent {
+        GuildCommand::Intent(_) | GuildCommand::SetMessage(_) => Ok(GuildReply::Intent {
             status: reply.status,
             result: accepted
                 .then(|| guild::decode_guild_intent_result(&reply.payload))
                 .transpose()
                 .map_err(|_| SessionError::SessionUnusable)?,
         }),
-        GuildCommand::Query(_) => Ok(GuildReply::Query {
+        GuildCommand::Query(_) | GuildCommand::ChatOwn => Ok(GuildReply::Query {
             status: reply.status,
             result: accepted
                 .then(|| guild::decode_guild_query_result(&reply.payload))

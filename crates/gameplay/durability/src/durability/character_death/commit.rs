@@ -1,10 +1,9 @@
 //! Fenced death commit, including promotion and held-blessing settlement.
-use super::super::character_progression::assert_gameplay_fence_with_account;
 use super::super::pvp_death_consequences::{RetroDeath, apply_pvp_death_in_transaction};
-use super::super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
 use super::*;
+use super::super::character_progression::assert_gameplay_fence_with_account;
 use crate::domain::death::DeathExperienceRule;
-use crate::domain::progression::DeathLossModifiers;
+use super::super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
 
 impl DurabilityRoot {
     #[allow(
@@ -210,22 +209,20 @@ impl DurabilityRoot {
                         regular_blessings,
                         promoted_with_current_premium: promotion::benefit(&mut tx, fence.character_id, premium).await?,
                     };
-                    let opponent_levels = if !adventurer_applied && world == Some(FieldWorldType::Pvp) {
+                    let opponent_levels = if !adventurer_applied && matches!(world, Some(FieldWorldType::Pvp)) {
                         unfair_fight_opponent_levels(&mut tx, fence, contributors).await?
-                    } else {
-                        0
-                    };
-                    let mut staged = match crate::domain::progression::calculate_progression_with_death_modifiers(
+                    } else { 0 };
+                    let mut staged = match crate::domain::progression::calculate_progression_with_opponents(
                         &snapshot,
                         &request.context,
                         &request.policy_revision,
                         &operation,
                         &request.policy,
-                        DeathLossModifiers {
+                        crate::domain::progression::DeathLossModifiers {
                             bless_reduction_percent: charm_loss.as_ref().map_or(0, |loss| loss.percent),
+                            death_rule: world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
                             opponent_levels,
                         },
-                        world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
                     ) {
                         Ok(staged) => staged,
                         Err(error) => {
@@ -309,15 +306,15 @@ impl DurabilityRoot {
                     let skull: Option<i16> = sqlx::query_scalar(
                         "SELECT skull FROM game_character_pvp_state \
                          WHERE character_id = encode($1,'hex')::uuid \
-                           AND skull > 0 AND skull_until > statement_timestamp()",
+                           AND skull > 0 AND skull_until > clock_timestamp()",
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
                     .fetch_optional(&mut *tx)
                     .await?;
-                    let effective_red_or_black = skull.is_some();
-                    let black_skull = skull == Some(2);
-                    let effective_red_or_black = effective_red_or_black
+
+                    let effective_red_or_black = skull.is_some()
                         && !retro_world.is_some_and(|world| world.is_hardcore());
+                    let black_skull = effective_red_or_black && skull == Some(2);
                     let disposition = oteryn_gameplay_combat_rules::pvp::death::blessing_disposition(
                         !contributors.is_empty(),
                         effective_red_or_black,

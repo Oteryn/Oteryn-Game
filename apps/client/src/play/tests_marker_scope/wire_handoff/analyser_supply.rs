@@ -67,7 +67,6 @@ fn analyser_supply_usage_requests_npc_sell_quotes_through_play() -> Result<(), E
         }
 
         assert!(link.analyser_select(oteryn_client_ui::analyser::Tool::Supplies.key()));
-        assert!(link.analyser_item_price("2", "7"));
         link.analyser_resolve_items();
         let frame = tokio::time::timeout(std::time::Duration::from_secs(1), read_frame(&mut peer))
             .await
@@ -86,12 +85,12 @@ fn analyser_supply_usage_requests_npc_sell_quotes_through_play() -> Result<(), E
             )?,
         )
         .await?;
-        while !link.analyser_panel().supply_quote_pending.is_empty() {
+        while link.analyser_panel().supply_quote_pending {
             tokio::task::yield_now().await;
         }
         assert!(link.analyser_panel().capabilities.npc_prices);
         link.analyser_resolve_items();
-        assert!(link.analyser_panel().supply_quote_pending.is_empty());
+        assert!(!link.analyser_panel().supply_quote_pending);
 
         let retry_at = link
             .analyser_panel()
@@ -103,6 +102,7 @@ fn analyser_supply_usage_requests_npc_sell_quotes_through_play() -> Result<(), E
         let query = wire::decode_wire_envelope(&frame)?.client_command(1)?;
         assert_eq!(query.command_type, COMMAND_TYPE_ANALYSER_NPC_PRICES);
         assert_eq!(decode_npc_price_request(query.payload)?, (vec![1, 2], true));
+        assert!(link.analyser_item_price("2", "7"));
         write_frame(
             &mut peer,
             &wire::encode_command_result(
@@ -200,7 +200,7 @@ fn analyser_supply_quotes_back_off_then_recover_through_play() -> Result<(), Err
                 )?,
             )
             .await?;
-            while !link.analyser_panel().supply_quote_pending.is_empty() {
+            while link.analyser_panel().supply_quote_pending {
                 tokio::task::yield_now().await;
             }
             if sequence == 3
@@ -212,7 +212,7 @@ fn analyser_supply_quotes_back_off_then_recover_through_play() -> Result<(), Err
 
         link.analyser_resolve_items();
         assert!(
-            link.analyser_panel().supply_quote_pending.is_empty(),
+            !link.analyser_panel().supply_quote_pending,
             "repeated empty refusals must stop automatic supply quote requests"
         );
         {
@@ -239,7 +239,7 @@ fn analyser_supply_quotes_back_off_then_recover_through_play() -> Result<(), Err
             )?,
         )
         .await?;
-        while !link.analyser_panel().supply_quote_pending.is_empty() {
+        while link.analyser_panel().supply_quote_pending {
             tokio::task::yield_now().await;
         }
         assert_eq!(link.analyser_panel().supply_cost(), 50);
