@@ -2386,7 +2386,7 @@ struct FamiliarFinishProgress {
 
 impl FamiliarFinishProgress {
     fn report_deadline(&self, stage: &'static str) {
-        operator_event(&format!(
+        super::super::operator_event(&format!(
             "event=familiar_finish_deadline stage={stage} retained_receipt={}",
             self.committed.is_some(),
         ));
@@ -2458,7 +2458,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let (progression, loaded, unix) = snapshot
             .map_err(|error| FamiliarLoginError::progression("lifecycle_snapshot", error))?
-        .ok_or(())?;
+            .ok_or(())?;
         // Terminal events need no equipment. Only fresh preparation uses this read.
         let is_end = matches!(
             event,
@@ -2479,7 +2479,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _measurement = FamiliarOwnerTurnMeasurement(std::time::Instant::now());
         let mut states = self.states.spell_states.lock().await;
         if login_budget.is_some() {
-            crate::gameplay_transport::record_slow_join_phase("familiar_owner_locks", locks_started);
+            crate::gameplay_transport::record_slow_join_phase(
+                "familiar_owner_locks",
+                locks_started,
+            );
         }
         if !current_owner(&runtime, &fence, actor, session)
             || runtime.content_pin().server_artifact_digest() != content.source_digest()
@@ -2832,7 +2835,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::spell::companion_lifecycle::commit_lifecycle_familiar;
         use crate::spell::delayed_execution::LifecycleScheduleRequest;
         use FamiliarLoginError::{Refused, WriteCheckoutUnavailable};
-        finish.check_deadline()?;
+        finish.check_deadline("before_finish")?;
         let actor = prepared.actor;
         let session = prepared.session;
         let index = prepared.spell_index;
@@ -2992,7 +2995,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
             };
             if finish.deadline.is_some() {
-                crate::gameplay_transport::record_slow_join_phase("familiar_owner_write", write_started);
+                crate::gameplay_transport::record_slow_join_phase(
+                    "familiar_owner_write",
+                    write_started,
+                );
             }
             #[cfg(test)]
             if let Some(held) = held_for_test {
@@ -3063,7 +3069,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::gameplay_transport::character_gameplay_fence::current_once(self, session, false)
                 .await;
         if finish.deadline.is_some() {
-            crate::gameplay_transport::record_slow_join_phase("familiar_final_fence_read", fence_started);
+            crate::gameplay_transport::record_slow_join_phase(
+                "familiar_final_fence_read",
+                fence_started,
+            );
             if matches!(&fresh, Err(DurabilityError::RootPassDeadlineExceeded)) {
                 finish.report_deadline("final_fence_read");
             }
