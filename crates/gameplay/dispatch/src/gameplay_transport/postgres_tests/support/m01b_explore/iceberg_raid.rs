@@ -206,6 +206,35 @@ pub(in super::super) async fn exercise(
         experience(h).await? - before,
         finish.experience.ok_or("patrol XP")?
     );
+    let mut journal_session = *admitted;
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    capabilities.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    journal_session.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            crate::gameplay_transport::connection::FreshAdmissionAuthority::offered_capabilities(
+                owner,
+            ),
+            &capabilities,
+        )
+        .ok_or("iceberg journal capability")?;
+    let description = super::super::quest_world_callbacks_fixtures::native_journal_description(
+        owner,
+        journal_session,
+        "Chakoya Iceberg",
+        "Record the patrol",
+        true,
+    )
+    .await?;
+    assert!(
+        description.contains("recorded the completed iceberg patrol"),
+        "{description}"
+    );
     Ok(())
 }
 

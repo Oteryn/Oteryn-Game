@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 use super::super::loader::LoweredQuestState;
 use super::journal_source::{Journal, track};
 use super::source_texts::SourceTexts;
+
+#[path = "expeditions.rs"]
+mod expeditions;
 use super::{
     JournalPiece, JournalText, QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind,
     QuestLogMission, QuestLogQuest,
@@ -276,7 +279,8 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     if let Some(journal) = asura_palace_journal(lowered) {
         entries.push(journal);
     }
-    if let Some(journal) = bewitched_journal(lowered) {
+    if let Some(mut journal) = bewitched_journal(lowered) {
+        expeditions::append_bewitched_ingredients(lowered.catalogue(), &mut journal);
         entries.push(journal);
     }
     if let Some(journal) = blind_the_enemy_journal(lowered) {
@@ -396,6 +400,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
+    expeditions::append_iceberg(lowered.catalogue(), &mut entries);
     super::civic::append(&mut entries)?;
     if let Some(journal) = podzilla_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);

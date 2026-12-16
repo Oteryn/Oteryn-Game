@@ -379,6 +379,30 @@ pub(super) fn needs_quest_clock(
     })
 }
 
+fn cartography_map_admitted(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+) -> bool {
+    use crate::content::native_gameplay::NativeItemDestination;
+
+    const MAP: &str = "oteryn:item.tibia.i22107";
+    const REVISION: &str = "definition-r1";
+    let generation = admission.active_generation;
+    super::super::item_ref_admission::pinned_index(runtime, generation)
+        .and_then(|index| index.definition_ref("Item", MAP, REVISION))
+        .is_some()
+        && generation
+            .and_then(|active| active.native_gameplay())
+            .and_then(|native| native.item_policy(MAP, REVISION))
+            .is_some_and(|policy| {
+                let admission = &policy.record().admission;
+                admission.materializable
+                    && admission
+                        .legal_destinations
+                        .contains(&NativeItemDestination::CharacterInventory)
+            })
+}
+
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -433,6 +457,8 @@ pub(super) fn prepare(
             scheduled_now.is_some_and(|now| day.monday_index() == server_save_weekday_index(now))
         })
     };
+    let cartography_map_available =
+        context.2 != "oteryn:npc.rotem_valos" || cartography_map_admitted(admission, runtime);
     let placement = twenty_miles_placement(
         &context.2,
         runtime,
@@ -577,6 +603,14 @@ pub(super) fn prepare(
             });
             let callbacks = callbacks
                 .iter()
+                .filter(|callback| {
+                    cartography_map_available
+                        || !matches!(
+                            callback.key.as_str(),
+                            "oteryn:quest-reward/cartography-101/assign"
+                                | "oteryn:quest-reward/cartography-101/replace"
+                        )
+                })
                 .filter(|callback| available(callback.weekday))
                 .filter(|callback| {
                     callback.npc_area.as_ref().is_none_or(|area| {
