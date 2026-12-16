@@ -6,7 +6,7 @@ afflicted_outfits_quest	Slice	qengine_voucher_stories::qengine_l9_afflicted_comp
 alawar_s_vault_quest	Journey	alawars_vault_journey::alawars_vault_full_journey	Chosen Folda approach, locks and vault rewards.
 an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_in_botany_full_journey	Native sampling and the final report.
 an_uneasy_alliance_quest	Journey	m44_source_lifecycle::curos_journey_earns_rebel_door_tower_and_tome	Staging covers Curos’s briefing, the rebel kill, the tower’s crystal ball and one Tome at the final hand-in.
-assassin_outfit	Slice	qengine_outfit_stories::qengine_l7_assassin_complete_source_outfit_story	Staging covers the outfit exchanges with prepared materials.
+assassin_outfit	Journey	assassin_outfits_journey::assassin_outfits_full_journey	Ship repair, Vescu’s potion, Erayo’s hut, Atrad’s fire and both addons through relog.
 authored.20_years_a_cook_quest	Journey	cook_journey::the_draccoon_recovers_ratha_and_awards_the_herald_outfit_after_fryclops	The seven authored tasks, Bullwreck's controller, Fryclops, the Herald outfit and the return portal.
 authored.a_pirate_s_death_to_me	Journey	pirate_torch_journey::pirate_torch_voyage_gates_boarding_clears_the_deck_and_awards_one_crew_bag	Torch mark, Spectral Scum capture, boarding and lower-deck clearance, one crew reward and native journal.
 authored.annual_autumn_vintage	Journey	annual_vintage_journey::annual_vintage_uses_hunted_berries_and_gruffy_awards_one_daily_batch	Emilie’s assignment, hunted winterberries, cellar entry, mould and vat, Gruffy’s daily reward and native journal.
@@ -26,7 +26,7 @@ authored.hive_outpost_mini_world_change	Slice	engworldchg_journals::engworldchg_
 authored.insectoid_invasion_world_change	Journey	engworldchg_journals::engworldchg_insectoid_counter_completion_postgres	Staging covers the selected personal incursion from entry through native scout waves and one completion.
 authored.kingdom_of_kormarak_quest	Slice	questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs	Native cache guardian and four outputs.
 authored.kingsday_mini_world_change	Slice	engworldchg_journals::engworldchg_kingsday_native_npc_journal_postgres	Staging covers the King’s native greeting and refusal to create a personal mission. Crystal supplies no personal Kingsday quest.
-authored.magic_sword_quest	Slice	questpc8_magic_sword::questpc8_magic_sword_two_and_four_native_demons_both_caches_once	Native demon quotas and both caches.
+authored.magic_sword_quest	Journey	magic_sword_journey::magic_sword_full_journey	Mintwallin entry, numbered door, both Demon quotas and both fenced cache claims through relog.
 authored.make_believe_quest	Slice	phosphorus_fight_journey::phosphorus_rivals_and_rematches_open_waylands_fate_forge	Native rivals, rematches and the Fate Forge. Separate cases cover the briefing, voyage, Mimar’s cannons, Maior’s three energy floors, the last forcefield and selected difficulty.
 authored.mastermind_potion_quest	Slice	questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold	Premium, payment and both native caches.
 authored.mystery_of_the_valley_quest	Slice	questpc8_mystery_geometry::questpc8_mystery_native_landmark_geometry_and_lai_receipts	Lai and native landmarks. Component assembly has a separate case.
@@ -36,7 +36,7 @@ authored.small_ruby_quest	Slice	l6_world_pickups::l6_small_ruby_native_pickup_re
 authored.small_sapphire_quest	Slice	qh_authored_cases::qh_small_sapphire_premium_chest_mints_bag_once_postgres	Premium chest and its once claim from the island approach.
 authored.top_of_the_city_quest	Journey	top_of_the_city_journey::top_of_the_city_earns_the_final_reward_once	Opening, pursuit, door, deaths, dig, rope, crate and final exchange in one character. Travel between sites uses fixture relocation.
 authored.torch_quest	Journey	questpc8_bridge_routes::questpc8_torch_native_academy_lever_rat_and_reward_once	Native Academy lever and bridge, Rat death and the cache torch once, refused after cache reload.
-authored.venore_daily_tasks_quest	Journey	questpc8_venore::questpc8_venore_native_daily_circuit_and_exact_repeat_boundary	Selected daily circuit and repeat boundary.
+authored.venore_daily_tasks_quest	Journey	venore_daily_tasks_quest_journey::venore_daily_tasks_quest_full_journey	All three jobs, bonuses, cooldowns and journal through relog.
 authored.voodoo_doll_quest	Journey	questpc8_voodoo::questpc8_voodoo_three_native_witches_two_boxes_and_replay	Native hole entry, three Witch deaths and both swamp boxes once each, refused after cache reload.
 authored.waterskin_of_mead_quest	Slice	l6_mead::l6_mead_native_barrel_requires_mission_and_mints_complete_filled_bag	Native eastern barrel with Premium and the accepted Ice Islands mission, one claim and replay refusals. The mission is seeded and the route starts inside the mine room.
 authored.windward_survey	Slice	windward_survey_room::windward_survey_room_native_route_and_optional_report	Optional native survey from eligibility through room entry, inspection, return and report. The test seeds the earlier Stag stage. A client case verifies the inspection system chat with the return tile and reporting instructions.
@@ -100,6 +100,7 @@ fire_axe_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_full_charge_
 fishing_box_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_07_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 flower_month	Slice	srvwld_dryad_garden::srvwld_dryad_garden_enter_teleports_and_publishes_destination_splash	Dryad Garden event passage. A separate case exercises the return.
 forgotten_knowledge_quest	Journey	questpc7_forgotten_story::questpc7_forgotten_replica_gate_lloyd_and_native_learning	Selected expedition and powerful imbuement learning.
+formal_dress_outfits_quest	Journey	formal_dress_outfits_journey::formal_dress_outfits_full_journey	King’s commission, both displays, both addons and Sharp Dressed through relog.
 formogar_mine_hoist	Journey	questpc7_hoist_story::questpc7_hoist_full_knowledge_control_completion_and_native_binding	Knowledge programme and position-bound transport.
 friends_and_traders	Journey	questpc7_friends::questpc7_friends_full_route_and_repeatable_unlocked_services	Selected friendships, priests and unlocked services.
 frost_dragon_quest	Slice	r4_c03_frost_dragon_quest::r4_c03_frost_dragon_quest_claim_use_refusal_and_replay	Staging covers the native claim and repeat handling from the reward area.

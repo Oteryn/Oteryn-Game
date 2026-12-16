@@ -30,6 +30,7 @@ mod dreamer_puzzles;
 mod effects;
 mod encounter;
 pub(super) use encounter::room_contains;
+mod erayo;
 mod execute;
 mod goblin_elevator;
 mod ground_stack;
@@ -3326,6 +3327,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(map) = self.bundle_map() else {
             return entered;
         };
+        if trigger == Trigger::StepIn
+            && erayo::is_hut_entrance(map, origin.position(), entered.position())
+        {
+            return self
+                .assassin_hut_entry(permit, actor, session, origin, entered, map)
+                .await;
+        }
         let selected_position = if trigger == Trigger::StepOut {
             origin.position()
         } else {

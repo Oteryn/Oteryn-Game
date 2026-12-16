@@ -310,7 +310,14 @@ async fn play(h: &Harness) -> TestResult {
     progress(&owner, &admitted, h, 3).await?;
 
     for open in [false, true] {
-        use_object(&mut owner, &mut admitted, LEVER, 1, UseDisposition::Committed).await?;
+        use_object(
+            &mut owner,
+            &mut admitted,
+            LEVER,
+            1,
+            UseDisposition::Committed,
+        )
+        .await?;
         for wall in walls {
             assert_eq!(hidden_placement(&owner, wall, 1)?, open);
         }
@@ -532,7 +539,7 @@ async fn progress(
     Ok(())
 }
 
-async fn reconnect(
+pub(super) async fn reconnect(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     old: AdmittedSession,
     h: &Harness,

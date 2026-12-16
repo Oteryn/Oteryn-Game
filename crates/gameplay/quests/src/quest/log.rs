@@ -30,6 +30,7 @@ mod journal_source;
 pub mod loader;
 mod source_texts;
 mod travelling_trader;
+mod venore_daily;
 
 use std::collections::BTreeMap;
 
@@ -280,8 +281,41 @@ impl QuestLogCatalogue {
     /// for a track this revision does not declare: it never reads as an initial value.
     fn value(&self, facts: &(impl QuestLogFacts + ?Sized), track: &str) -> Option<i64> {
         let initial = *self.initial.get(track)?;
-        let value = facts.track_value(track).unwrap_or(initial);
+        let value = facts
+            .track_value(track)
+            .or_else(|| {
+                super::venore_predecessor::is_job_stage(track)
+                    .then(|| facts.track_value(super::venore_predecessor::STAGE))
+                    .flatten()
+                    .and_then(super::venore_predecessor::inherited_job_stage)
+            })
+            .unwrap_or(initial);
+        let value = magic_sword_journal_value(track, value, facts);
         Some(travelling_trader::journal_value(track, value, facts))
+    }
+}
+
+// The numbered door has its own durable owner. Crossing the corridor after
+// opening it advances the quest stage and marks the journal's passage complete.
+fn magic_sword_journal_value(
+    track: &str,
+    value: i64,
+    facts: &(impl QuestLogFacts + ?Sized),
+) -> i64 {
+    let threshold = match track {
+        "oteryn:quest-progress/chosen/magic_sword/entry" => 1,
+        "oteryn:quest-progress/chosen/magic_sword/passage" => 2,
+        "oteryn:quest-progress/authored/magic_sword_quest/s5" => 3,
+        "oteryn:quest-progress/authored/magic_sword_quest/s6" => 4,
+        _ => return value,
+    };
+    if facts
+        .track_value("oteryn:quest-progress/chosen/magic_sword/stage")
+        .is_some_and(|stage| stage >= threshold)
+    {
+        1
+    } else {
+        value
     }
 }
 
@@ -449,7 +483,17 @@ impl QuestLogContent {
             return None;
         }
         let (track, at_least) = quest.start.as_ref()?;
-        (catalogue.value(facts, track)? >= *at_least).then_some((catalogue, quest, completed))
+        let started = if quest.key == super::venore_predecessor::QUEST {
+            // Norman's three jobs can be accepted independently.
+            quest.missions.iter().any(|mission| {
+                catalogue
+                    .value(facts, &mission.track)
+                    .is_some_and(|value| value >= mission.start_value)
+            })
+        } else {
+            catalogue.value(facts, track)? >= *at_least
+        };
+        started.then_some((catalogue, quest, completed))
     }
 
     /// Detect a committed update to a journal start, completion, mission track or rendered value.

@@ -15,6 +15,9 @@ use super::{
 const APE_CITY: &str = "oteryn:quest.the_ape_city_quest";
 const APE_CITY_STAGE: &str = "oteryn:quest-progress/chosen/ape-city/stage";
 
+const FORMAL_DRESS: &str = "oteryn:quest.formal_dress_outfits_quest";
+const FORMAL_DRESS_PROGRAMME: &str = "oteryn:quest-progress/questpc7/formal/programme";
+
 const QUESTS: &str = include_str!(
     "../../../../../../tools/content-schema/quest-authoring/samples/questlog/quests.json"
 );
@@ -82,6 +85,112 @@ pub fn load_embedded_quest_log(lowered: &LoweredQuestState) -> Result<LoadedQues
     parse(QUESTS, TEXTS, lowered)
 }
 
+fn formal_dress_journal(title: String) -> QuestLogQuest {
+    use super::JournalText;
+
+    // The source script has no journal. The admitted exhibition programme
+    // starts when the king accepts the commission and ends at his final report.
+    QuestLogQuest {
+        key: FORMAL_DRESS.into(),
+        title,
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((FORMAL_DRESS_PROGRAMME.into(), 0)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The Anniversary Exhibition".into(),
+            track: FORMAL_DRESS_PROGRAMME.into(),
+            start_value: 0,
+            end_value: 5,
+            journal: QuestJournal::PerStage(
+                [
+                    (0, "Visit the anniversary exhibition."),
+                    (1, "Use the display to claim your Formal Dress."),
+                    (2, "Ask the king for a Brass Button."),
+                    (
+                        3,
+                        "Attach the Brass Button, then ask the king for a Decorative Plume.",
+                    ),
+                    (
+                        4,
+                        "Attach the Decorative Plume, then report back to the king.",
+                    ),
+                    (5, "You completed the exhibition and earned Sharp Dressed."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    }
+}
+
+fn magic_sword_journal() -> QuestLogQuest {
+    use super::JournalText;
+
+    const CHOSEN: &str = "oteryn:quest-progress/chosen/magic_sword";
+    const AUTHORED: &str = "oteryn:quest-progress/authored/magic_sword_quest";
+    let mission = |name: &str, track: String, start_value, end_value, text: &str| QuestLogMission {
+        name: name.into(),
+        track,
+        start_value,
+        end_value,
+        journal: QuestJournal::Fixed(JournalText::Text(text.into())),
+    };
+    QuestLogQuest {
+        key: "oteryn:quest.authored.magic_sword_quest".into(),
+        title: "Magic Sword Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((format!("{CHOSEN}/stage"), 1)),
+        hide_when_completed: false,
+        missions: vec![
+            mission(
+                "Mintwallin Vault",
+                format!("{CHOSEN}/entry"),
+                1,
+                1,
+                "Find the southern Mintwallin vault entrance.",
+            ),
+            mission(
+                "Upper Chamber",
+                format!("{CHOSEN}/upper"),
+                0,
+                2,
+                "Defeat the two Demons in the upper chamber.",
+            ),
+            mission(
+                "Fire Corridor",
+                format!("{CHOSEN}/passage"),
+                1,
+                1,
+                "Descend through the western hole and open the fire corridor.",
+            ),
+            mission(
+                "Lower Vault",
+                format!("{CHOSEN}/lower"),
+                0,
+                4,
+                "Defeat the four Demons guarding the lower vault.",
+            ),
+            mission(
+                "Northern Chest",
+                format!("{AUTHORED}/s5"),
+                0,
+                1,
+                "Open the northern chest for the wand and first armour set.",
+            ),
+            mission(
+                "Southern Chest",
+                format!("{AUTHORED}/s6"),
+                0,
+                1,
+                "Open the southern chest for the sword and second armour set.",
+            ),
+        ],
+    }
+}
+
 fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<LoadedQuestLog, String> {
     let document: Document = serde_json::from_str(quests).map_err(|e| e.to_string())?;
     let texts = SourceTexts::parse(texts)?;
@@ -100,6 +209,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             && lowered.catalogue().definition_hash(&key).is_some()
         {
             entries.push(super::super::crystal_warlord::journal());
+            continue;
+        }
+        if key == FORMAL_DRESS && lowered.catalogue().track(FORMAL_DRESS_PROGRAMME).is_some() {
+            entries.push(formal_dress_journal(quest.display_name));
             continue;
         }
         if key == "oteryn:quest.nightmare_isles_mini_world_change"
@@ -199,7 +312,15 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                     continue;
                 }
             }
-            let binding = track(lowered, &mission.progress);
+            // The donor labels this line as the second addon and gives it
+            // Atrad's 1–2 text, but points it at Vescu's 1–9 potion track.
+            let mission_progress = match (key.as_str(), mission.key.as_str()) {
+                ("oteryn:quest.outfit_and_addon_quests", "assassin_addon_the_red_death") => {
+                    "canary:quest-progress/quest/u7_8/assassin_outfits/assassin_second_addon"
+                }
+                _ => &mission.progress,
+            };
+            let binding = track(lowered, mission_progress);
             let journal = mission.journal.lower(lowered, &texts)?;
             let (Some(track), Some(journal)) = (binding, journal) else {
                 exclusions.push(QuestLogExclusion {
@@ -405,6 +526,14 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    if lowered
+        .catalogue()
+        .track("oteryn:quest-progress/chosen/magic_sword/entry")
+        .is_some()
+    {
+        entries.push(magic_sword_journal());
+    }
+    super::venore_daily::append_journal(lowered.catalogue(), &mut entries);
     super::super::world_change_journals::append_journals(&mut entries)?;
     super::civic::append(&mut entries)?;
     if let Some(journal) = royal_bounacean_journal(lowered) {
