@@ -1271,6 +1271,80 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the runtime turn owns both the lever revision and ordered spawn attempts"
+    )]
+    fn open_tbi_technomancer_lever(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        map: &BundleMap,
+        encounter: &world_callbacks::Encounter,
+        key: u64,
+        expected_revision: u64,
+        after: EntryFacts,
+    ) -> UseDisposition {
+        let Some(native) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return UseDisposition::Rejected;
+        };
+        if !states
+            .get(runtime, actor, session)
+            .is_some_and(|state| state.character_facts().level >= encounter.minimum_level)
+            || native.install_companion_policies(runtime).is_err()
+        {
+            return UseDisposition::Rejected;
+        }
+        let Ok(census) = runtime.positioned_melee_census() else {
+            return UseDisposition::Rejected;
+        };
+        if !map
+            .facts
+            .apply_quest_callback(key, expected_revision, after, &[], &[], false, None)
+        {
+            return UseDisposition::Rejected;
+        }
+        let mut occupied: Vec<_> = census.into_iter().map(|(_, at, _)| at.position()).collect();
+        for monster in &encounter.monsters {
+            let at = local(monster.position);
+            if occupied.contains(&at)
+                || self.movement_cells.index().lookup(
+                    self.movement_cells.scope(),
+                    LogicalCell {
+                        x: at.x,
+                        y: at.y,
+                        z: i32::from(at.floor),
+                    },
+                ) != Ok(CollisionClass::Walkable)
+                || map.facts.quest_callback_blocked(
+                    map.overlay.base(),
+                    tile(monster.position),
+                    false,
+                )
+            {
+                continue;
+            }
+            // The source attempts each authored spawn even when another cell is occupied.
+            if let Ok(policy) = runtime.companion_policy(&monster.creature)
+                && runtime
+                    .commit_quest_creature_spawn(&[(
+                        monster.creature.as_str(),
+                        policy.maximum_health,
+                        at,
+                    )])
+                    .is_ok()
+            {
+                occupied.push(at);
+            }
+        }
+        UseDisposition::Committed
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn quest_encounter(
         &self,
@@ -1293,6 +1367,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(encounter) = &callback.effects.encounter else {
             return UseDisposition::Rejected;
         };
+        if callback.key == world_callbacks::TBI_TECHNOMANCER_LEVER {
+            return self.open_tbi_technomancer_lever(
+                runtime,
+                states,
+                actor,
+                session,
+                map,
+                encounter,
+                key,
+                expected_revision,
+                after,
+            );
+        }
         let solo_timer = encounter.timing.filter(|timing| timing.eject_to.is_some());
         let deployment = callback.effects.encounter_deployment.as_ref();
         let in_place = matches!(deployment, Some(EncounterDeployment::InPlace { .. }));

@@ -172,7 +172,7 @@ royal_costume_outfits_quest	Slice	qengine_outfit_stories::qengine_l4_royal_costu
 sam_s_old_backpack_quest	Slice	qd_world::qd_sams_old_backpack_kroox_door_and_dwarven_armor_chest	Sam and Kroox, sealed door and final chest with the backpack supplied by the fixture.
 sanctuary_of_the_lizard_god	Slice	quest_catalogue_chests_qchk5::quest_catalogue_chests_qchk5_sanctuary_legion_helmet_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 scale_armor_quest	Slice	quest_catalogue_chests_qchk7::quest_catalogue_chests_qchk7_scale_armor_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
-secret_service_quest	Slice	quest_catalogue_chests_qchk2::quest_catalogue_chests_qchk2_secret_service_use_replay_and_refusal	Staging exercises 10 mapped reward claims through dispatch. The entry route has no continuous case.
+secret_service_quest	Journey	secret_service_tbi_journey::secret_service_tbi_full_journey_earns_final_package	Chester’s TBI route through native chests, reconnaissance, Black Knight, Technomancer and the final package.
 serpentine_tower_quest	Journey	serpentine_tower_journey::serpentine_tower_full_journey	Chosen tower mechanisms and reward.
 shadows_of_yalahar_quest	Slice	qcx_shadows_of_yalahar::telas_entry_gate_and_all_five_research_notes	Telas entry and research notes only.
 shaman_treasure_quest	Slice	quest_catalogue_chests_qchk7::quest_catalogue_chests_qchk7_shaman_treasure_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
@@ -206,6 +206,7 @@ the_first_dragon_quest	Slice	qcx_the_first_dragon::gelidrazah_quiz_requires_all_
 the_hidden_city_of_beregar_quest	Slice	quest_catalogue_chests_qchk4::quest_catalogue_chests_qchk4_beregar_use_replay_and_refusal	Staging exercises 6 mapped reward claims through dispatch. The entry route has no continuous case.
 the_ice_islands_quest	Slice	quest_catalogue_chests_qchk6::quest_catalogue_chests_qchk6_the_ice_islands_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
 the_inquisition_quest	Slice	inquisition_coffin_recovery::inquisition_coffin_recovers_paid_weakened_count_after_losing_pending_state	Native coffin recovery. Unbroken introduction, trials and reward remain unproven.
+the_new_frontier_quest	Journey	new_frontier_journey::new_frontier_full_settlement_journey_earns_rewards	Chosen Farmine settlement and rewards. New Horizons reports unlock late tome deliveries and the Zao fare in new_horizons_journey::new_frontier_mission_ten_unlocks_cael_and_zao.
 the_new_frontier_quest	Journey	new_frontier_journey::new_frontier_full_settlement_journey_earns_rewards	Chosen Farmine settlement and rewards. The Children opening also exercises the prison note, secret door and Ztiss deal.
 the_outlaw_camp_quest	Journey	outlaw_camp_journey::outlaw_camp_full_journey	Chosen route on the shipped map through USE, STEP and journal.
 the_paradox_tower_quest	Journey	paradox_tower_journey::paradox_tower_full_journey	Native route including riddles and reward.

@@ -1419,6 +1419,10 @@ pub struct EncounterRecovery {
     pub return_to: Position,
 }
 
+/// The Secret Service lever attempts each spawn in order when opened.
+pub const TBI_TECHNOMANCER_LEVER: &str =
+    "oteryn:quest-callback/secret-service-tbi-technomancer-lever";
+
 pub(super) fn valid(callback: &Callback) -> bool {
     if callback
         .effects
@@ -2620,6 +2624,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let unique_from: BTreeSet<_> = encounter.players.iter().map(|p| p.from).collect();
         let unique_to: BTreeSet<_> = encounter.players.iter().map(|p| p.to).collect();
         let unique_monsters: BTreeSet<_> = encounter.monsters.iter().map(|p| p.position).collect();
+        let tbi_lever = callback.key == TBI_TECHNOMANCER_LEVER;
         let source_party = encounter.phase.is_some();
         let court = encounter.phase == Some(EncounterPhase::CourtWarlock);
         let delayed = court || (exact_library && callback.key.ends_with("/finale"));
@@ -2935,19 +2940,35 @@ pub(super) fn valid(callback: &Callback) -> bool {
                         && encounter.room_min.x <= group.staging_max.x
                         && group.staging_min.y <= encounter.room_max.y
                         && encounter.room_min.y <= group.staging_max.y)
+            } else if tbi_lever {
+                !encounter.players.is_empty()
+                    || callback.quest != "oteryn:quest.secret_service_quest"
+                    || callback.selector.position != Some(Position { x: 32576, y: 31862, floor: -14 })
+                    || callback.has_state()
+                    || callback.lever != Some([2772, 2773])
+                    || !callback.reversible
+                    || callback.trigger != Trigger::Use
+                    || callback.actor_kind != ActorKind::Player
+                    || callback.item_on_target.is_some()
+                    || callback.native_rule.is_some()
+                    || !callback.offerings.is_empty()
+                    || deployment.is_some()
+                    || source_party
+                    || encounter.monsters.len() != 19
             } else {
                 deployment.is_none()
                     && !(1..=if encounter.phase.is_some() { 16 } else { 8 })
                         .contains(&encounter.players.len())
             }
-            || !(usize::from(!delayed)..=if encounter.phase.is_some() { 16 } else { 8 })
-                .contains(&encounter.monsters.len())
+            || (!tbi_lever && !(usize::from(!delayed)..=if source_party { 16 } else { 8 })
+                .contains(&encounter.monsters.len()))
+            || (tbi_lever && (encounter.timing.is_some() || encounter.group_lease.is_some()))
             || (encounter.phase.is_some() && encounter.timing.is_some())
             || (encounter.group_lease.is_some() && encounter.timing.is_some())
-            || (callback.reversible && !source_party && encounter.group_lease.is_none())
+            || (callback.reversible && !source_party && encounter.group_lease.is_none() && !tbi_lever)
             || unique_from.len() != encounter.players.len()
             || (unique_to.len() != encounter.players.len() && !source_party)
-            || unique_monsters.len() != encounter.monsters.len()
+            || (!tbi_lever && unique_monsters.len() != encounter.monsters.len())
             || !unique_to.is_disjoint(&unique_monsters)
             || encounter.spectator_bounds.is_some_and(|[min, max]| {
                 !pos(min)
