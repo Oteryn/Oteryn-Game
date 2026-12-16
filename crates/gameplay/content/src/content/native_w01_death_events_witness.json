@@ -6929,7 +6929,7 @@
               ],
               "corpse_item": {
                 "family": "Item",
-                "key": "oteryn:item.tibia.i48402",
+                "key": "oteryn:item.tibia.i48401",
                 "revision": "definition-r1"
               },
               "critical_chance_ppm": 0,
@@ -7112,7 +7112,7 @@
               ],
               "corpse_item": {
                 "family": "Item",
-                "key": "oteryn:item.tibia.i48397",
+                "key": "oteryn:item.tibia.i48396",
                 "revision": "definition-r1"
               },
               "critical_chance_ppm": 0,
@@ -10352,7 +10352,7 @@
                 "reward_boss": false
               }
             },
-            "experience": 1600,
+            "experience": 0,
             "health": 3600,
             "mitigation": {
               "denominator": 100,
@@ -12044,5 +12044,5 @@
     }
   ],
   "schema": "OTERYN_W01_ORDERED_NATIVE_DEATH_EVENTS/v1",
-  "source_definitions_sha256": "ebf36f74da2ae5989a7dbd65ca1f6a9b4062709a10cdad219ab0ac25f52e4924"
+  "source_definitions_sha256": "9a6f085f2bebbc2e689b860182668977892ec7e771e12d085128d71263f2fe66"
 }

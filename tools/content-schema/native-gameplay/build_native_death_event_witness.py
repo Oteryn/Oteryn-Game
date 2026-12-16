@@ -9,7 +9,7 @@ from pathlib import Path
 import argparse, hashlib, json, re
 import death_event_source as p
 ROOT=Path(__file__).resolve().parents[3]
-EXPECTED_PARENT_ROWS_SHA256='390b57a7d0115522d4673a3f924c97fb0c55f011dfa3f80909466591c85a2dba'
+EXPECTED_PARENT_ROWS_SHA256='f71d0c8535c7d8f0df8437445953a5d527d172f11653e3d32819591efd3d3adb'
 def canonical(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 def source_bytes(cache,blob):
