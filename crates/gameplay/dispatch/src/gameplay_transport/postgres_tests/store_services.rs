@@ -3,11 +3,20 @@ use super::fixture::{Harness, debug, id, run};
 use super::store_fixtures::{FakePlatform, Ledger, uuid};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::CommandStatus;
-use crate::gameplay_transport::store::{RuntimeCatalogue, execute_with_catalogue};
+use crate::gameplay_transport::store::{
+    RuntimeCatalogue, active_catalogue_revision, execute, execute_with_catalogue,
+};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::native_admission_source::store::StoreClient;
 use oteryn_protocol_oteryn::store as wire;
 use std::sync::{Arc, Mutex};
+
+#[test]
+fn store_wildcard_packs_credit_once_and_refuse_over_cap_before_debit() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-wildcards", || {
+        scenario(Scenario::Wildcards)
+    })
+}
 
 #[test]
 fn store_xp_boost_replays_and_refuses_wrong_tier_and_an_active_boost() -> TestResult {
@@ -87,6 +96,7 @@ fn store_premium_time_registers_exact_platform_days_and_replays_without_regranti
 }
 
 enum Scenario {
+    Wildcards,
     XpBoost,
     Blessings,
     Rollback,
@@ -199,6 +209,10 @@ fn scenario(scenario: Scenario) -> TestResult {
             "oteryn-game/store-consumer".into(),
         ))));
         let debits = match scenario {
+            Scenario::Wildcards => {
+                wildcards(&h, &owner, admitted).await?;
+                vec![100, 100, 25, 25]
+            }
             Scenario::XpBoost => {
                 xp_boost(&h, &owner, admitted).await?;
                 vec![30]
@@ -232,6 +246,8 @@ fn scenario(scenario: Scenario) -> TestResult {
     })
 }
 
+const PACK_FIVE: &str = "store:prey-wildcards-5";
+const PACK_TWENTY: &str = "store:prey-wildcards-20";
 const PREMIUM: &str = "store:premium-30d";
 const ACCESS: &str = "store:instant-reward-access";
 const WEEKLY: &str = "store:permanent-weekly-task-expansion";
@@ -306,6 +322,57 @@ async fn command_purchase(
     let (status, bytes) =
         execute_with_catalogue(owner, admitted, command, &payload, |_| Some(catalogue)).await;
     Ok((status, bytes))
+}
+
+async fn wildcards(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    for (index, (seed, pack, price, expected)) in [
+        (60, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
+        (60, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
+        (61, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
+        (
+            62,
+            PACK_TWENTY,
+            100,
+            wire::StorePurchaseCode::OfferUnavailable,
+        ),
+        (63, PACK_FIVE, 25, wire::StorePurchaseCode::Accepted),
+        (64, PACK_FIVE, 25, wire::StorePurchaseCode::Accepted),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let payload = wire::encode_purchase_request(&wire::StorePurchaseRequest {
+            requested_name: None,
+            purchase_request_id: id(seed),
+            offer_key: pack.into(),
+            catalog_revision: active_catalogue_revision().into(),
+            price,
+            currency: "TIBIA_COIN".into(),
+        })
+        .map_err(debug)?;
+        let (status, bytes) = execute(
+            owner,
+            admitted,
+            (index + 1) as u64,
+            wire::COMMAND_TYPE_STORE_PURCHASE,
+            &payload,
+        )
+        .await;
+        assert_eq!(status, CommandStatus::Accepted);
+        let result = wire::decode_purchase_result(&bytes).map_err(debug)?;
+        assert_eq!(result.code, expected);
+    }
+    let settled: (i16, i64, i64, i64) = sqlx::query_as(
+        "SELECT balance,(SELECT count(*) FROM game_account_prey_wildcard_entries WHERE kind='STORE'),
+                (SELECT count(*) FROM store_delivery_receipts),(SELECT count(*) FROM store_receipt_outbox)
+         FROM game_account_prey_wildcards",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(settled, (50, 4, 4, 4));
+    Ok(())
 }
 
 async fn xp_boost(

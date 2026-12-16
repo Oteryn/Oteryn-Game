@@ -479,6 +479,30 @@
       "source_line": 0
     },
     {
+      "key": "store:prey-wildcards-20",
+      "category": "extras.useful-things",
+      "title": "20 Prey Wildcards",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "source_line": 6536,
+      "service": {
+        "kind": "prey_wildcards",
+        "count": 20
+      }
+    },
+    {
+      "key": "store:prey-wildcards-5",
+      "category": "extras.useful-things",
+      "title": "5 Prey Wildcards",
+      "price": 25,
+      "currency": "TIBIA_COIN",
+      "source_line": 6536,
+      "service": {
+        "kind": "prey_wildcards",
+        "count": 5
+      }
+    },
+    {
       "key": "store:strong-health-keg",
       "category": "consumables.kegs",
       "title": "Strong Health Keg",
