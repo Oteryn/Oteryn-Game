@@ -219,7 +219,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Some(ResultCode::Stale.into());
                 }
                 let lives = self.trade_lives(&record)?;
-                let check = async {
+                let check: Result<Option<Result<_, CommandOutcome>>, CheckError> = async {
                     let captured = self.capture_trade_read(&runtime, &lives).await?;
                     drop(runtime);
                     let fences = match self.trade_fences(&lives).await {
@@ -441,6 +441,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
+        let mut book = self
+            .states
+            .player_trades
+            .0
+            .lock()
+            .map_err(|_| CheckError::Caused(CommandOutcome::rejected("book_poisoned")))?;
+        if !lives.iter().all(|live| {
+            book.live.get(&live.admitted.game_session_id)
+                .is_some_and(|current| current.matches_admitted(&live.admitted))
+        }) || prior.as_ref().is_some_and(|old| !book.matches_accept_snapshot(old, &lives))
+            || (prior.is_none() && (lives.iter().any(|live| {
+                book.index.contains_key(&live.admitted.game_session_id)
+            }) || !has_capacity(book.records.len(), false)))
+        {
+            return Err(ResultCode::Stale.into());
+        }
         let record = if let Some(mut old) = prior {
             old.lifecycle
                 .counter_offer(command, command, now)
@@ -481,12 +497,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request: None,
             }
         };
-        let mut book = self
-            .states
-            .player_trades
-            .0
-            .lock()
-            .map_err(|_| CheckError::Caused(CommandOutcome::rejected("book_poisoned")))?;
         book.publish(&record).ok_or(ResultCode::Rejected)?;
         Ok(ResultCode::Offered)
     }

@@ -357,7 +357,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if states.is_dead(*actor)
                         || states.has_pending_spell_commit(*actor, *session)
                         || runtime.house_actor_state(*actor, *session).is_ok()
-                        || !runtime.player_control_facts(*actor, *session)
+                        || !runtime
+                            .player_control_facts(*actor, *session)
                             .is_ok_and(|facts| facts.control_loss.is_none())
                     {
                         continue;
@@ -481,7 +482,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if let Ok(position) = runtime.read_actor_position(actor) {
-            states.get_mut(&runtime, actor, session)?
+            states
+                .get_mut(&runtime, actor, session)?
                 .poll_divine_empowerment(position.position(), now.get());
         }
         let state = states.get(&runtime, actor, session)?;

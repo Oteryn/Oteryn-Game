@@ -776,12 +776,14 @@ async fn prepare_spatial(
             for x in -1..=1 {
                 let position = offset(position, x, y)?;
                 let tile = tiles.get(&position).ok_or(SpellCastDisposition::Rejected)?;
-                field.field_tiles.push(crate::spell::native_delayed::FieldTileSnapshot {
-                    position,
-                    exists: tile.present,
-                    immovable_block_solid: tile.solid,
-                    floor_change: tile.floor_change,
-                });
+                field
+                    .field_tiles
+                    .push(crate::spell::native_delayed::FieldTileSnapshot {
+                        position,
+                        exists: tile.present,
+                        immovable_block_solid: tile.solid,
+                        floor_change: tile.floor_change,
+                    });
             }
         }
     }
@@ -1483,9 +1485,12 @@ fn prepare_payment(
         timers,
         magnitude,
         presentation,
-        field: delayed_plan.filter(|plan| matches!(
-            plan, crate::spell::native_delayed::NativeDelayedPlan::CreateField { .. }
-        )),
+        field: delayed_plan.filter(|plan| {
+            matches!(
+                plan,
+                crate::spell::native_delayed::NativeDelayedPlan::CreateField { .. }
+            )
+        }),
     })
 }
 

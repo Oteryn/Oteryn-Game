@@ -988,7 +988,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 let Some(retained) = i32::try_from(player.divine_empowerment_percent(now.get()))
-                    .ok().and_then(|bonus| retained.checked_add(bonus))
+                    .ok()
+                    .and_then(|bonus| retained.checked_add(bonus))
                 else {
                     continue;
                 };

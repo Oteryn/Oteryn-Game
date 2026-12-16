@@ -1346,7 +1346,8 @@ mod connection {
                 ..ItemViewContinuity::default()
             };
             let mut mirror = SessionItemView::resume(carried);
-            let domains = mirror.snapshot(inventory(&[1]), None)
+            let domains = mirror
+                .snapshot(inventory(&[1]), None)
                 .map_err(|_| "closed corpse snapshot")?;
             let authority = ViewAuthority::new(Some(inventory(&[1]))).targets(vec![None]);
             let (end, frames) = serve(&authority, session(selected(carried))?, &[]).await?;

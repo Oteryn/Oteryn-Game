@@ -3493,30 +3493,20 @@ impl ChannelSpellStates {
         if position.context() != r.pinned_movement_context() {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch);
         }
-        let Some((_, session, state)) = self.actors.iter().find(|(a, _, _)| *a == source)
-        else {
+        let Some((_, session, state)) = self.actors.iter().find(|(a, _, _)| *a == source) else {
             // An extant live actor with no canonical state is UNKNOWN, not
             // a positive no-attacker fact. A retired exact generation is absent.
-            return Err(
-                oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-            );
+            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         };
         let current = r.player_control_facts(source, *session)?;
-        if current.control_loss.is_some()
-            || self.is_dead(source)
-            || state.vitals().health == 0
-        {
+        if current.control_loss.is_some() || self.is_dead(source) || state.vitals().health == 0 {
             return Ok(None);
         }
         if !state.owned_conditions().accepts_time(at) {
-            return Err(
-                oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-            );
+            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
         if self.has_pending_spell_commit(source, *session) {
-            return Err(
-                oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-            );
+            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
         r.assert_actor_spell_unreserved(source)?;
         use oteryn_gameplay_domain::domain::condition::ConditionValues;
@@ -3548,7 +3538,9 @@ impl ChannelSpellStates {
         oteryn_gameplay_domain::domain::carrier_values::CarrierError,
     > {
         runtime.apply_creature_periodic_turn_with_sources(
-            target, now.get(), facts,
+            target,
+            now.get(),
+            facts,
             &mut |runtime, source, at| self.periodic_player_source(runtime, source, target, at),
         )
     }
