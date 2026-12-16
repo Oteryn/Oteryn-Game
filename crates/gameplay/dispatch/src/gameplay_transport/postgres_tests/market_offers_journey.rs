@@ -36,7 +36,7 @@ const SELLER_ACCOUNT: u8 = 63;
 mod contract {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../tools/qualification/e2e_all/e05_market_evidence.rs"
+        "/../../../apps/game-server/src/qualification/client_phases/e05_market_evidence.rs"
     ));
 }
 use contract::{AMOUNT, PRICE, ROPE, offer_id};
