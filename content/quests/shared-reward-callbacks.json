@@ -2859,6 +2859,43 @@
       "completes": true
     },
     {
+      "key": "oteryn:quest-reward/l11-makeshift-reconcile",
+      "quest": "oteryn:quest.makeshift_warrior_outfits_quest",
+      "npc": "oteryn:npc.gnomadness",
+      "keywords": [
+        "document"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/makeshift_warrior/qualification",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your Makeshift Warrior outfit and both addons are complete."
+      ],
+      "sources": [
+        "owner:preserve-previously-earned-makeshift-addons"
+      ],
+      "completes": true,
+      "minimum_level": 100,
+      "requires_premium": true,
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.makeshift_warrior",
+          "addons": 3
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/l12-dragon-slayer-base",
       "quest": "oteryn:quest.authored.dragon_slayer_outfits_quest",
       "npc": "oteryn:npc.a_sweaty_cyclops",

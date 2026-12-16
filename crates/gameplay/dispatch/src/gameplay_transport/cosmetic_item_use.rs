@@ -311,6 +311,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: &ConsumeTransformRequest,
         receipt: crate::durability::consume_transform::ConsumeTransformResult,
     ) -> Result<UseOutcome, ()> {
+        if receipt.disposition == UseDisposition::Committed {
+            self.record_makeshift_item_progress(request.command, &receipt.effects)
+                .await?;
+        }
         let (runtime, mut states) =
             super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
         let original_pending = states.pending_item_effects.iter().any(|memo| {
@@ -350,6 +354,68 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition: receipt.disposition,
             ..UseOutcome::rejected()
         })
+    }
+
+    async fn record_makeshift_item_progress(
+        &self,
+        command: CommandRef,
+        effects: &serde_json::Value,
+    ) -> Result<(), ()> {
+        use crate::durability::quest_state::{
+            QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
+        };
+        use oteryn_gameplay_quests::quest::{
+            QuestRefusal,
+            reward_callbacks::{MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE},
+        };
+
+        let cosmetic = &effects["cosmetic"];
+        if cosmetic["consumed"].as_bool() != Some(true) {
+            return Ok(());
+        }
+        let key = match cosmetic["source_item_id"].as_u64() {
+            Some(27655) => MAKESHIFT_BASE_USE,
+            Some(27656 | 27657)
+                if cosmetic["achievements"].as_array().is_some_and(|keys| {
+                    keys.iter()
+                        .any(|key| key.as_str() == Some("oteryn:achievement/cobbled_and_patched"))
+                }) =>
+            {
+                MAKESHIFT_FINAL_USE
+            }
+            _ => return Ok(()),
+        };
+        let Some(catalogue) = self.quest_catalogue.as_ref() else {
+            return Ok(());
+        };
+        let session = command.game_session_id();
+        let fence = self.current_quest_fence(session).await?.ok_or(())?;
+        let mut sequence = self.revision_sequencer.acquire(fence.character_id).await;
+        // Lost acknowledgements re-enter here with the original item and quest causes.
+        let result = sequence
+            .commit_quest_transition_with_admission(
+                self.root,
+                self.character,
+                self.holder,
+                fence,
+                QuestTransitionRequest {
+                    transition_key: key.into(),
+                    cause: QuestCause::Use(command),
+                },
+                catalogue.clone(),
+                &self.premium_coordinator,
+            )
+            .await
+            .map_err(|_| ())?;
+        drop(sequence);
+        match result {
+            QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_) => {
+                self.refresh_quest_session(session, false).await;
+                Ok(())
+            }
+            QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch) => Ok(()),
+            _ => Err(()),
+        }
     }
 }
 

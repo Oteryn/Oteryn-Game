@@ -221,6 +221,11 @@ async fn scenario(
         if hand_in == Some(returns::Case::Announcements) {
             bank.before_robbery(&owner, fence.item_fence()).await?;
         }
+        if let Some((active, stale)) = hand_in.and_then(returns::Case::thawing) {
+            return bank
+                .thawing_announcements(&mut owner, fence.item_fence(), h, active, stale)
+                .await;
+        }
         owner.runtime = SharedOwner::Borrowed(&deps.runtime);
     }
     sqlx::query(
@@ -361,7 +366,7 @@ fn scene(
     // Trade checks occupied endpoints through the qualified spell tile reader.
     // Use the native grass identity so both movement and sight can read the ground.
     manifest.palette[0].key = "oteryn:terrain.tibia.i4526".into();
-    let board = if hand_in == Some(returns::Case::Announcements) {
+    let board = if hand_in.is_some_and(returns::Case::uses_board) {
         let key = returns::BOARD;
         let facts =
             crate::map::boot::native_item_definition(Some(native), key).ok_or("Board Item")?;

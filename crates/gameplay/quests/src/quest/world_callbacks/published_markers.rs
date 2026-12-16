@@ -36,7 +36,9 @@ pub(super) fn needs_marker(callback: &Callback, published: &BTreeSet<String>) ->
 
 pub(in crate::quest) fn key(callback: &Callback) -> Result<String, String> {
     use sha2::{Digest, Sha256};
-    let digest: String = Sha256::digest(serde_json::to_vec(callback).map_err(|e| e.to_string())?)
+    let mut plan = callback.clone();
+    super::super::published_quest_pins::preserve_plan_citations(&mut plan.sources);
+    let digest: String = Sha256::digest(serde_json::to_vec(&plan).map_err(|e| e.to_string())?)
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();

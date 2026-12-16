@@ -4,7 +4,6 @@ use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -2792,14 +2791,6 @@ fn extend_callbacks(
         .map_err(|e| format!("{e:?}"))
 }
 
-fn world_plan_key(callback: &Callback) -> Result<String, String> {
-    let digest: String = Sha256::digest(serde_json::to_vec(callback).map_err(|e| e.to_string())?)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    Ok(format!("oteryn:quest-world-plan/{digest}"))
-}
-
 /// Admit the exact summit-only definition for players already on the western approach.
 pub(super) fn retain_tinder_box_predecessor(
     catalogue: &mut QuestStateCatalogue,
@@ -2811,7 +2802,7 @@ pub(super) fn retain_tinder_box_predecessor(
     let Some(mut claim) = load()?.into_iter().find(|row| row.key == CLAIM) else {
         return Err("missing Tinder Box summit callback".into());
     };
-    let current_marker = world_plan_key(&claim)?;
+    let current_marker = published_markers::key(&claim)?;
     claim.storage[0].maximum = 1;
     claim.state_ops.clear();
     claim.effects.annual_window = None;
@@ -2825,7 +2816,7 @@ pub(super) fn retain_tinder_box_predecessor(
     let mut marker = transitions
         .remove(&current_marker)
         .ok_or("missing summit marker")?;
-    marker.key = world_plan_key(&claim)?;
+    marker.key = published_markers::key(&claim)?;
     transitions.insert(marker.key.clone(), marker);
     transitions.retain(|key, _| !key.starts_with("oteryn:quest-callback/tinder-box/"));
     transitions.insert(CLAIM.into(), primary_transition(&claim)?);

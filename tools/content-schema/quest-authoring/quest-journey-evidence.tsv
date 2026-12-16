@@ -136,7 +136,7 @@ lions_rock	Slice	m01b_explore::m01b_lions_rock_native_entry_requires_current_pre
 lone_medusa_quest	Journey	q3_reward_journeys::lone_medusa_reward_access	Walk from the eastern ledge to the four-gem cache. Verify refusal and durable reward after reload.
 longsword_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_10_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
 mad_mage_room_quest	Journey	q4_journeys::mad_mage_room_access_to_claim_and_reload	Level 40 hall visit, carried prisoner key 3666, lower lock and separate upper hall approach to 6080.
-makeshift_warrior_outfits_quest	Slice	qengine_level_stories::qengine_l11_makeshift_uses_boss_tokens_and_earns_achievement_with_both_addons	Staging covers both addon exchanges and the achievement with prepared boss tokens.
+makeshift_warrior_outfits_quest	Journey	makeshift_apprenticeship::q171_final_makeshift_addon_completes_the_apprenticeship	Both native addons, token custody, achievement, apprenticeship completion and duplicate use.
 medusa_shield_quest	Journey	medusa_shield_journey::medusa_shield_from_drefia_guardians_through_the_full_cache	Two Vampire deaths, Demon Skeleton death, expertise door and complete shield cache. Transfers between guardian floors use fixture relocation.
 minotaur_hell_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_10_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
 minotaur_leather_quest	Journey	q4_journeys::minotaur_leather_access_to_claim_and_reload	Walk to the ungated container 6149 and claim one leather.
@@ -190,6 +190,7 @@ studded_legs_quest	Journey	q6_journeys::studded_legs_flower_access_to_claim_and_
 studded_shield_quest	Journey	q6_journeys::studded_shield_both_palms_access_to_claims_and_reload	Free palm 6016 and premium palm 6017 each claimed once, replay refused and reload checked. Neither claim carries a Premium gate.
 swamp_fever_world_change	Slice	r4_d07_swamp_fever_world_change::receipt_committed_before_3598_recovers_swamp_fever_collect_postgres	Staging covers recovery of the native collection after a previously committed receipt.
 thais_lighthouse_quest	Journey	thais_lighthouse_journey::thais_lighthouse_full_journey	Native map route and canonical once claims.
+thawing_mini_world_change	Slice	bankrob::returns::thawing_active_day_announces_on_board_and_towncryer	Live Thawing announcement on the World Board and Towncryer, with inactive and stale reset variants.
 the_ancient_tombs_quest	Slice	qcx_the_ancient_tombs::morguthis_seven_flames_preserve_higher_imported_progress	Morguthis flames. Separate cases cover boss-room passes and helmet effects.
 the_annihilator	Journey	annihilator_route::annihilator_source_route_earned_reward_exit_and_reentry	Access callback key for the indexed Annihilator journey.
 the_annihilator_quest	Journey	annihilator_route::annihilator_source_route_earned_reward_exit_and_reentry	Genuine party, native room clearance, earned reward and exit.
