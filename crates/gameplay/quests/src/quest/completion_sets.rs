@@ -333,7 +333,7 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                 track.quest == *quest && (track.min..=track.max).contains(minimum)
             } else {
                 // An explicit snapshot that omits a canonical kill track cannot earn it.
-                omitted_authored_progress(&base, &quest, key, *minimum)?
+                omitted_authored_progress(&base, quest, key, *minimum)?
             };
             if !valid {
                 return Err("completion requires its exact quest progress tracks".into());
