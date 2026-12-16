@@ -45,6 +45,8 @@ async fn exercise_busy_p04_delivery(
     use crate::foundation::{
         CommandId, CommandRef, ConnectionGeneration, GameSessionId, ScopeOwnershipGeneration,
     };
+    use oteryn_gameplay_durability::durability::CheckoutOutcome;
+    use sqlx::pool::PoolConnectionReturnDisposition;
     use std::future::Future;
     use std::task::Poll;
 
@@ -149,7 +151,9 @@ async fn exercise_busy_p04_delivery(
         quest_transition: None,
         key_number: None,
     };
-    let held = root.try_issue_semantic_pass()?;
+    let CheckoutOutcome::Acquired(mut held) = root.checkout_ready().checkout_outcome() else {
+        return Err("expected a ready holder to contend with the delivery reservation".into());
+    };
     let mut reserve = std::pin::pin!(reserve_p04_delivery_bag(
         root,
         &authority,
@@ -164,7 +168,10 @@ async fn exercise_busy_p04_delivery(
         first.is_pending(),
         "the weighted reservation must wait for the busy holder"
     );
-    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert_eq!(
+        held.return_to_pool_observed().await,
+        PoolConnectionReturnDisposition::ReturnedToIdle
+    );
     reserve.await.map_err(debug)?;
     let reservations: i64 = sqlx::query_scalar("SELECT count(*) FROM game_reward_claim_mint_reservations WHERE game_session_id=encode($1,'hex')::uuid")
         .bind(session.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
