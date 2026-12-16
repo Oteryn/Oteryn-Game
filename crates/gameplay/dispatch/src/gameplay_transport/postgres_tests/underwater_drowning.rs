@@ -26,13 +26,13 @@ enum SwimmingAppearanceCase {
 fn fixm10_swimming_and_map_traps_postgres() -> TestResult {
     on_thread(|| {
         scenario(None, false)?;
-        scenario_in_world(None, false, false, None, false, None)
+        scenario_in_world(None, false, false, None, false, false, None)
     })
 }
 
 #[test]
 fn jaw_trap_step_queues_on_busy_movement_policy() -> TestResult {
-    on_thread(|| scenario_in_world(None, false, false, None, true, None))
+    on_thread(|| scenario_in_world(None, false, false, None, true, false, None))
 }
 
 #[test]
@@ -40,12 +40,12 @@ fn m10_swimming_spatial_wire_restores_original_outfit_postgres() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::EnterAndExit), false, None))
+    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::EnterAndExit), false, false, None))
 }
 
 #[test]
 fn ghost_mode_denies_swimming_entry() -> TestResult {
-    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::GhostEntry), false, None))
+    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::GhostEntry), false, false, None))
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn troll_sabotage_dive_requires_head_slot_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    on_thread(|| scenario_in_world(None, false, true, None, false, Some("dive-north")))
+    on_thread(|| scenario_in_world(None, false, true, None, false, false, Some("dive-north")))
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn troll_sabotage_return_jump_requires_feet_slot_and_approach_postgres() -> Test
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    on_thread(|| scenario_in_world(None, false, true, None, false, Some("jump-south")))
+    on_thread(|| scenario_in_world(None, false, true, None, false, false, Some("jump-south")))
 }
 
 fn on_thread(scenario: fn() -> TestResult) -> TestResult {
@@ -485,7 +485,15 @@ async fn install(
 }
 
 fn scenario(callback: Option<(u16, u16, bool)>, portals: bool) -> TestResult {
-    scenario_in_world(callback, portals, true, None, false, None)
+    scenario_in_world(callback, portals, true, None, false, false, None)
+}
+
+#[test]
+fn underwater_postgres_first_entry_rebuilds_drowning_on_the_saved_cell() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(|| scenario_in_world(None, false, true, None, false, true, None))
 }
 
 fn scenario_in_world(
@@ -494,6 +502,7 @@ fn scenario_in_world(
     optional: bool,
     appearance_case: Option<SwimmingAppearanceCase>,
     busy_jaw: bool,
+    saved_underwater: bool,
     step_callback: Option<&str>,
 ) -> TestResult {
     let started = std::time::Instant::now();
@@ -507,7 +516,7 @@ fn scenario_in_world(
         eprintln!(
             "POSTGRES_STARTED PAR-M10 callback={callback:?} portals={portals} optional={optional}"
         );
-        prepare_current_session(&h).await?;
+        let entry = prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -594,7 +603,7 @@ fn scenario_in_world(
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
-        super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
+        if !saved_underwater { super::initialize_positioned_actor_with_lease(&owner, &deps).await?; }
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -605,6 +614,36 @@ fn scenario_in_world(
         sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',$2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'fixm10-fixture')")
             .bind(id(42).as_slice()).bind(if optional { 1_i16 } else { 2_i16 }).execute(&h.pool).await?;
         let (actor, session) = (deps.actor, deps.admitted.game_session_id);
+        if saved_underwater {
+            sqlx::query(
+                "INSERT INTO game_character_last_positions
+                    (character_id,world_id,tile_x,tile_y,tile_floor,coordinate_frame_digest,
+                     map_revision_digest,server_artifact_digest,character_lease_generation,write_sequence)
+                 SELECT character_id,world_id,2,0,7,$2,$3,$4,character_lease_generation-1,1
+                 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid",
+            )
+            .bind(session.as_bytes().as_slice())
+            .bind(map.frame_binding_digest(world).as_slice())
+            .bind(map.map_revision_digest().as_slice())
+            .bind(active.identity().server_artifact_digest().as_slice())
+            .execute(&h.pool)
+            .await?;
+            let (outcome, _, _) = Box::pin(owner.initialize_first_entry(
+                &entry, session, entry.operation().authorization.transport, actor,
+            )).await;
+            assert_eq!(
+                outcome, crate::gameplay_transport::connection::FirstEntryOutcome::Positioned,
+            );
+            assert_eq!(
+                deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+                MovementLocalPosition { x: 2, y: 0, floor: 7 },
+            );
+            assert!(drowning(&owner, actor, session).await?, "first entry must reapply the tile's drowning");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let mover = (deps.admitted, actor, session);
         if let Some(callback) = step_callback {
             install(&owner, actor, session, false).await?;

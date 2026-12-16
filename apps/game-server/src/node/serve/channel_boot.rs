@@ -242,7 +242,7 @@ pub(super) async fn prepare_channel(
     let active = active_content.active();
     let offers = crate::gameplay_transport::with_store_offer(
         offered_for_scope(bundle.is_some(), active),
-        true, // The node's required Platform descriptor composes its Store client.
+        config.platform.store.is_some(),
     );
     let offers =
         with_native_map_presentation_offer(offers, active, combat_room.as_ref(), &channel_pin);

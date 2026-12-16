@@ -9,6 +9,7 @@ use sqlx::Row;
 mod admin;
 mod jail;
 mod mute;
+pub(in crate::durability) mod namelock;
 pub mod staff;
 pub use admin::{AdminDecision, AdminDecisionError, AdminProfile, decide_admin_enforcement};
 pub use jail::{JailPlacement, JailPlacementResult, JailReconciliation};

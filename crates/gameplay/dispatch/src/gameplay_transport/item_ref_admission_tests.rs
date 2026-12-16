@@ -435,6 +435,17 @@ fn corpse_take_facts_are_the_generation_item_profiles() {
         }),
         Err(ItemWeightRefused::DefinitionMismatch)
     );
+    for (key, weight) in [
+        ("oteryn:item.tibia.i283", 100),
+        ("oteryn:item.tibia.i284", 135),
+        ("oteryn:item.tibia.i285", 75),
+    ] {
+        assert_eq!(
+            NativeItemWeights(native).weight_of(&item(key)),
+            Ok(weight),
+            "{key}"
+        );
+    }
     let not_found = |definition: TypedDefinitionRef| {
         generation_item_facts(native, &definition) == Err(PickupContentError::DefinitionNotFound)
     };

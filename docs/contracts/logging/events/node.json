@@ -477,6 +477,16 @@
       "note": "The optional Loyalty stream could not be prepared. Required streams are evaluated independently."
     },
     {
+      "event": "platform_store_disabled",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "Store requests and receipt reconciliation are unavailable when [platform.store] is omitted."
+    },
+    {
       "event": "platform_streams_disabled",
       "level": "info",
       "span": false,

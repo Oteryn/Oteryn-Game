@@ -362,6 +362,9 @@ async fn journey(
     evidence(&format!(
         "W23_CHECK refusal PASS reply={outcome:?} position={temple:?}"
     ));
+    if home_town(&mut database, &clients.characters[1]).await? != home {
+        return Err("Svargrond refusal changed citizenship".into());
+    }
     let logout = fresh.session_mut().logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=final-logout observed={logout:?} need=accepted").into());
