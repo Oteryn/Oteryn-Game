@@ -48,8 +48,7 @@ impl DurabilityRoot {
         })).await?
     }
 
-    /// HOUSE-1a backend pass. A VACANT anchor cannot open an auction; D1383's
-    /// qualified catalogue and runtime acceptance remain separate activation gates.
+    /// Fund a bid and open the auction atomically for a qualified vacant property.
     pub async fn house_bid<G: PremiumGateOwner>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

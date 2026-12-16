@@ -17,6 +17,7 @@ use super::{
 
 mod audit_collector;
 mod channel_boot;
+mod house_auctions;
 mod journal_worker;
 mod public_house_catalogue;
 mod qualification_fixture;
@@ -5322,6 +5323,24 @@ async fn boot_and_serve(
         // enforcement-owner exit authoritative while this auxiliary worker is idle.
         std::future::pending::<()>().await;
     };
+    let auctions = async {
+        if let Some(bundle) = bundle.as_ref() {
+            house_auctions::HouseAuctions {
+                root,
+                authority,
+                node: proof,
+                premium: &premium_reads,
+                catalogue: crate::durability::house_ownership::HouseAuctionCatalogue {
+                    scope: RuntimeScopeRefV1::channel(material.world, material.channel),
+                    generation,
+                    reset_epoch,
+                    map_revision: bundle.map_revision(),
+                    content_digest: qualified_room.compiled().server_digest(),
+                },
+            }.run(bundle, &shutdown).await;
+        }
+        std::future::pending::<()>().await;
+    };
     let receipts = crate::gameplay_transport::run_store_receipt_outbox(
         root,
         authority,
@@ -5354,7 +5373,7 @@ async fn boot_and_serve(
     };
     let result = first(
         first(
-            first(first(serving, enforcement_owner), catalogue),
+            first(first(serving, enforcement_owner), Box::pin(async { first(catalogue, auctions).await; })),
             Box::pin(receipts),
         ),
         Box::pin(delivery_status),
