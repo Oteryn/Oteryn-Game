@@ -16,6 +16,7 @@ use oteryn_gameplay_quests::quest::{
 use oteryn_protocol_oteryn::{npc_service, world_object::UseDisposition};
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 const BATCH_VARIABLE: &str = "OTERYN_E2E_QUEST_SWEEP_BATCH";
 const BATCH_DEFAULT: (usize, usize) = (0, 3);
@@ -1054,37 +1055,86 @@ impl Journey<'_, '_> {
         Ok(())
     }
 
+    async fn tracks_by_key(&mut self, keys: &[String]) -> TestResult<BTreeMap<String, i64>> {
+        Ok(sqlx::query_as::<_, (String, i64)>(
+            "SELECT track_key,value FROM game_character_quest_tracks
+             WHERE character_id=encode($1,'hex')::uuid AND track_key=ANY($2) ORDER BY track_key LIMIT 512",
+        )
+        .bind(self.character)
+        .bind(keys)
+        .fetch_all(&mut *self.db)
+        .await?
+        .into_iter()
+        .collect())
+    }
+
+    /// The carried count of each item key, as the session sees its inventory.
+    fn carried<'k>(
+        &self,
+        keys: impl Iterator<Item = &'k String>,
+    ) -> TestResult<BTreeMap<String, u64>> {
+        let held = inventory(self.client)?;
+        keys.map(|key| {
+            let reference = provisioning::item_reference(self.items, item_id(key)?)?.get();
+            Ok((key.clone(), held.get(&reference).copied().unwrap_or(0)))
+        })
+        .collect()
+    }
+
     // As in postgres_tests/grizzly_durability.rs:277, only predecessor facts
     // use the disposable fixture connection. Admission and all final-step and
     // reward writes run with the node's normal owners and triggers enabled.
-    async fn seed_predecessors(&mut self, quest: &str, stages: &[Stage]) -> TestResult {
+    // `branch` adds the prerequisites of one alternative, on tracks of any quest; the foreign
+    // rows come back with their earlier value so the caller can restore them.
+    async fn seed_predecessors(
+        &mut self,
+        quest: &str,
+        stages: &[Stage],
+        branch: Option<&Value>,
+    ) -> TestResult<Vec<(SeedRow, Option<i64>)>> {
         let current = self.tracks(quest).await?;
-        let mut expected = current.clone();
-        let now = now_seconds()?;
+        let mut receipted = BTreeSet::new();
         for stage in stages {
-            let Some(callback) = &stage.trigger.callback else {
-                continue;
-            };
-            let key = text(&callback["key"])?;
-            let Some(transition) = self.catalogue.transition(key) else {
-                continue;
-            };
-            if transition.quest != quest
-                || transition.completes
-                || !self.receipts(quest, key).await?.is_empty()
-            {
-                continue;
-            }
-            if let Ok(changes) = self.catalogue.evaluate(transition, &expected, now) {
-                expected.extend(
-                    changes
-                        .into_iter()
-                        .map(|change| (change.track, change.after)),
-                );
+            if let Some(callback) = &stage.trigger.callback {
+                let key = text(&callback["key"])?;
+                if !self.receipts(quest, key).await?.is_empty() {
+                    receipted.insert(key.to_owned());
+                }
             }
         }
-        expected.retain(|key, value| current.get(key) != Some(value));
-        if expected.is_empty() {
+        let expected = predecessor_tracks(
+            self.catalogue,
+            quest,
+            stages,
+            &current,
+            &receipted,
+            now_seconds()?,
+        )?;
+        let mut rows: BTreeMap<String, SeedRow> = expected
+            .into_iter()
+            .map(|(track, value)| {
+                let row = SeedRow {
+                    quest: quest.to_owned(),
+                    track: track.clone(),
+                    value,
+                };
+                (track, row)
+            })
+            .collect();
+        let mut undo = Vec::new();
+        if let Some(branch) = branch {
+            let keys: Vec<String> = branch_ranges(branch)?.into_keys().collect();
+            let original = self.tracks_by_key(&keys).await?;
+            let mut stored = original.clone();
+            stored.extend(rows.values().map(|row| (row.track.clone(), row.value)));
+            for seed in branch_seeds(self.catalogue, branch, &stored)? {
+                if seed.quest != quest {
+                    undo.push((seed.clone(), original.get(&seed.track).copied()));
+                }
+                rows.insert(seed.track.clone(), seed);
+            }
+        }
+        if rows.is_empty() {
             return Err("no-authored-predecessors-to-seed".into());
         }
         let (result, _, _, _) = logout_retrying_busy(self.client).await?;
@@ -1092,15 +1142,31 @@ impl Journey<'_, '_> {
             return Err("seed-logout-refused".into());
         }
         wait_character_released(self.clients, self.fixture_index).await?;
-        let result = self.write_predecessor_tracks(quest, &expected).await;
+        let result = self
+            .write_seed_rows(&rows.values().cloned().collect::<Vec<_>>())
+            .await;
         *self.client = connect_character(self.clients, 0x72, self.fixture_index).await?;
         result?;
         evidence(&format!(
-            "quest_sweep prerequisites mode=seeded quest={} seeded_tracks={}",
+            "quest_sweep prerequisites mode=seeded quest={} seeded_tracks={} foreign_tracks={}",
             row_key(quest),
-            expected.len()
+            rows.len(),
+            undo.len()
         ));
-        Ok(())
+        Ok(undo)
+    }
+
+    /// `seed_predecessors` for an isolated run, where nothing to seed is not an error.
+    async fn seed_isolated(
+        &mut self,
+        quest: &str,
+        stages: &[Stage],
+        branch: Option<&Value>,
+    ) -> TestResult<Vec<(SeedRow, Option<i64>)>> {
+        match self.seed_predecessors(quest, stages, branch).await {
+            Err(error) if error.to_string() == "no-authored-predecessors-to-seed" => Ok(Vec::new()),
+            other => other,
+        }
     }
 
     async fn write_predecessor_tracks(
@@ -1108,47 +1174,97 @@ impl Journey<'_, '_> {
         quest: &str,
         expected: &BTreeMap<String, i64>,
     ) -> TestResult {
+        let rows: Vec<SeedRow> = expected
+            .iter()
+            .map(|(track, value)| SeedRow {
+                quest: quest.to_owned(),
+                track: track.clone(),
+                value: *value,
+            })
+            .collect();
+        self.write_seed_rows(&rows).await
+    }
+
+    async fn write_seed_rows(&mut self, rows: &[SeedRow]) -> TestResult {
         let mut tx = self.db.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
             .await?;
-        for (track, value) in expected {
-            let changed = sqlx::query(
-                "INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision)
-                 SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots
-                 WHERE character_id=encode($1,'hex')::uuid
-                 ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,
-                 committed_character_revision=EXCLUDED.committed_character_revision
-                 WHERE game_character_quest_tracks.quest_key=EXCLUDED.quest_key",
-            )
-            .bind(self.character)
-            .bind(track)
-            .bind(quest)
-            .bind(value)
-            .execute(&mut *tx)
-            .await?;
-            if changed.rows_affected() != 1 {
-                return Err("fixture-predecessor-write-refused".into());
-            }
+        for row in rows {
+            write_track(&mut tx, self.character, row).await?;
         }
         tx.commit().await?;
         Ok(())
     }
 
-    /// Gives an exclusive alternative a fresh quest state: the quest's receipts, tracks, state and
-    /// shared claims are cleared while the character is offline, then the session is rebuilt.
-    async fn reset_quest(&mut self, quest: &str, claims: &[String]) -> TestResult {
+    /// Puts the tracks of other quests that an isolated run seeded back as they were, so they do
+    /// not leak into the sweep entry of the quest that owns them.
+    async fn restore_foreign_tracks(&mut self, undo: &[(SeedRow, Option<i64>)]) -> TestResult {
+        let (result, _, _, _) = logout_retrying_busy(self.client).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err("restore-logout-refused".into());
+        }
+        wait_character_released(self.clients, self.fixture_index).await?;
+        let restored = async {
+            let mut tx = self.db.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            for (row, before) in undo {
+                match before {
+                    Some(value) => {
+                        let row = SeedRow {
+                            value: *value,
+                            ..row.clone()
+                        };
+                        write_track(&mut tx, self.character, &row).await?;
+                    }
+                    None => {
+                        sqlx::query(
+                            "DELETE FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid
+                             AND track_key=$2 AND quest_key=$3",
+                        )
+                        .bind(self.character)
+                        .bind(&row.track)
+                        .bind(&row.quest)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                }
+            }
+            tx.commit().await?;
+            TestResult::Ok(())
+        }
+        .await;
+        *self.client = connect_character(self.clients, 0x76, self.fixture_index).await?;
+        restored
+    }
+
+    /// Gives an exclusive alternative a fresh quest state: the quest's receipts, tracks, state,
+    /// shared claims and outfit grants are cleared while the character is offline, then the
+    /// session is rebuilt.
+    async fn reset_quest(
+        &mut self,
+        quest: &str,
+        claims: &[String],
+        outfits: &[String],
+    ) -> TestResult {
         let (result, _, _, _) = logout_retrying_busy(self.client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err("reset-logout-refused".into());
         }
         wait_character_released(self.clients, self.fixture_index).await?;
-        let cleared = self.clear_quest_rows(quest, claims).await;
+        let cleared = self.clear_quest_rows(quest, claims, outfits).await;
         *self.client = connect_character(self.clients, 0x75, self.fixture_index).await?;
         cleared
     }
 
-    async fn clear_quest_rows(&mut self, quest: &str, claims: &[String]) -> TestResult {
+    async fn clear_quest_rows(
+        &mut self,
+        quest: &str,
+        claims: &[String],
+        outfits: &[String],
+    ) -> TestResult {
         let mut tx = self.db.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
@@ -1182,30 +1298,97 @@ impl Journey<'_, '_> {
         .bind(claims)
         .execute(&mut *tx)
         .await?;
+        // Exactly what `outfit_receipts` reads: the account's quest-sourced grants of this
+        // quest's outfit and addon keys. The unlock rows go first; they reference the receipts.
+        sqlx::query(
+            "DELETE FROM game_account_appearance_unlocks u USING game_account_appearance_unlock_receipts r
+             WHERE u.grant_occurrence_id = r.grant_occurrence_id AND u.account_id = r.account_id
+                 AND u.unlock_key = r.unlock_key AND r.source_kind = 'quest' AND r.unlock_key = ANY($2)
+                 AND r.account_id = (SELECT account_id FROM game_character_roots
+                     WHERE character_id = encode($1, 'hex')::uuid)",
+        )
+        .bind(self.character)
+        .bind(outfits)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM game_account_appearance_unlock_receipts
+             WHERE source_kind = 'quest' AND unlock_key = ANY($2)
+                 AND account_id = (SELECT account_id FROM game_character_roots
+                     WHERE character_id = encode($1, 'hex')::uuid)",
+        )
+        .bind(self.character)
+        .bind(outfits)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
+    /// Runs one exclusive alternative on a clean character for the quest: what the main journey
+    /// consumed that this branch needs is handed back by replaying the authored stages that give
+    /// it, then the earlier stages and the branch's own prerequisites are seeded.
     async fn isolate(&mut self, key: &str, quest: &Quest, check: &Check<'_>) -> TestResult {
-        self.reset_quest(key, &quest.claims).await?;
-        match &check.action {
+        // The inventory is read before the reset, which leaves it as the main journey left it.
+        let (prefix, givers, branch) = match &check.action {
             Action::Stage(stage, callback) => {
                 let index = quest
                     .stages
                     .iter()
                     .position(|candidate| std::ptr::eq(candidate, *stage))
                     .unwrap_or(0);
-                if index > 0 {
-                    match self.seed_predecessors(key, &quest.stages[..index]).await {
-                        Err(error) if error.to_string() == "no-authored-predecessors-to-seed" => {}
-                        other => other?,
-                    }
-                }
-                self.stage(key, stage, callback).await
+                let needs = branch_item_needs(callback)?;
+                let stock = self.carried(needs.keys())?;
+                let missing = item_shortfall(&needs, &stock)?;
+                (
+                    index,
+                    replay_plan(&quest.stages, index, &missing, &stock)?,
+                    Some(*callback),
+                )
             }
-            Action::Chest(claim, chest) => self.chest(key, claim, chest).await,
-            _ => Err("isolated-check-unsupported".into()),
+            Action::Chest(_, chest) => (
+                chest_prefix(
+                    self.catalogue,
+                    key,
+                    &quest.stages,
+                    chest.placement.quest_transition.as_deref(),
+                    now_seconds()?,
+                )?,
+                Vec::new(),
+                None,
+            ),
+            _ => return Err("isolated-check-unsupported".into()),
+        };
+        self.reset_quest(key, &quest.claims, &quest_outfit_keys(quest)?)
+            .await?;
+        let mut undo = Vec::new();
+        let result = async {
+            for giver in givers {
+                self.seed_isolated(key, &quest.stages[..giver], None)
+                    .await?;
+                let stage = &quest.stages[giver];
+                let callback = stage
+                    .trigger
+                    .callback
+                    .as_ref()
+                    .ok_or("branch-item-giver-without-callback")?;
+                self.stage(key, stage, callback).await?;
+            }
+            undo = self
+                .seed_isolated(key, &quest.stages[..prefix], branch)
+                .await?;
+            match &check.action {
+                Action::Stage(stage, callback) => self.stage(key, stage, callback).await,
+                Action::Chest(claim, chest) => self.chest(key, claim, chest).await,
+                _ => Err("isolated-check-unsupported".into()),
+            }
         }
+        .await;
+        if undo.is_empty() {
+            return result;
+        }
+        let restored = self.restore_foreign_tracks(&undo).await;
+        result.and(restored)
     }
 
     async fn claimed(&mut self, claim: &str) -> TestResult<bool> {
@@ -1273,6 +1456,27 @@ impl Journey<'_, '_> {
         }
         self.check_log(quest).await
     }
+}
+
+async fn write_track(tx: &mut sqlx::PgConnection, character: &[u8], row: &SeedRow) -> TestResult {
+    let changed = sqlx::query(
+        "INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision)
+         SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots
+         WHERE character_id=encode($1,'hex')::uuid
+         ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,
+         committed_character_revision=EXCLUDED.committed_character_revision
+         WHERE game_character_quest_tracks.quest_key=EXCLUDED.quest_key",
+    )
+    .bind(character)
+    .bind(&row.track)
+    .bind(&row.quest)
+    .bind(row.value)
+    .execute(tx)
+    .await?;
+    if changed.rows_affected() != 1 {
+        return Err("fixture-predecessor-write-refused".into());
+    }
+    Ok(())
 }
 
 // world_callbacks/clock.rs:46 distinguishes travel from callbacks that need a durable receipt.
@@ -1597,7 +1801,12 @@ async fn wait_until(
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(timeout.into());
+            // The last poll may have serviced the arrival after the deadline: check it once more.
+            return if step().await? {
+                Ok(())
+            } else {
+                Err(timeout.into())
+            };
         }
     }
 }
@@ -1669,6 +1878,277 @@ fn receipt_matches(
                     },
                 )
         })
+}
+
+/// One offline track write of an isolated run: the quest that owns the track, the track, its value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SeedRow {
+    quest: String,
+    track: String,
+    value: i64,
+}
+
+/// The tracks that the earlier stages leave behind, as the checked evaluator folds them. Only the
+/// values that differ from `current` are returned; a stage with a receipt already wrote its own.
+fn predecessor_tracks(
+    catalogue: &QuestStateCatalogue,
+    quest: &str,
+    stages: &[Stage],
+    current: &BTreeMap<String, i64>,
+    receipted: &BTreeSet<String>,
+    now: i64,
+) -> TestResult<BTreeMap<String, i64>> {
+    let mut expected = current.clone();
+    for stage in stages {
+        let Some(callback) = &stage.trigger.callback else {
+            continue;
+        };
+        let key = text(&callback["key"])?;
+        let Some(transition) = catalogue.transition(key) else {
+            continue;
+        };
+        if transition.quest != quest || transition.completes || receipted.contains(key) {
+            continue;
+        }
+        if let Ok(changes) = catalogue.evaluate(transition, &expected, now) {
+            expected.extend(
+                changes
+                    .into_iter()
+                    .map(|change| (change.track, change.after)),
+            );
+        }
+    }
+    expected.retain(|key, value| current.get(key) != Some(value));
+    Ok(expected)
+}
+
+/// The inclusive range one branch needs on each track it reads: its `storage` entries, `requires`
+/// and `activation`, intersected per track.
+fn branch_ranges(callback: &Value) -> TestResult<BTreeMap<String, (i64, i64)>> {
+    let mut ranges = BTreeMap::<String, (i64, i64)>::new();
+    let mut add = |entry: &Value| -> TestResult {
+        let track = text(&entry["track"])?;
+        let low = entry["minimum"]
+            .as_i64()
+            .ok_or("branch-range-minimum-missing")?;
+        let high = entry["maximum"]
+            .as_i64()
+            .ok_or("branch-range-maximum-missing")?;
+        let range = ranges.entry(track.to_owned()).or_insert((low, high));
+        range.0 = range.0.max(low);
+        range.1 = range.1.min(high);
+        if range.0 > range.1 {
+            return Err(format!("contradictory-branch-prerequisites:{track}").into());
+        }
+        Ok(())
+    };
+    for list in [&callback["storage"], &callback["requires"]] {
+        for entry in list.as_array().into_iter().flatten() {
+            add(entry)?;
+        }
+    }
+    if callback["activation"].is_object() {
+        add(&callback["activation"])?;
+    }
+    Ok(ranges)
+}
+
+/// The rows that make the branch's own prerequisites hold on `stored` (a missing track reads as
+/// its initial value). Each row belongs to the quest that owns the track, which may be another.
+fn branch_seeds(
+    catalogue: &QuestStateCatalogue,
+    callback: &Value,
+    stored: &BTreeMap<String, i64>,
+) -> TestResult<Vec<SeedRow>> {
+    let mut rows = Vec::new();
+    for (track, (low, high)) in branch_ranges(callback)? {
+        let definition = catalogue
+            .track(&track)
+            .ok_or_else(|| format!("branch-prerequisite-track-not-admitted:{track}"))?;
+        let value = stored.get(&track).copied().unwrap_or(definition.initial);
+        if (low..=high).contains(&value) {
+            continue;
+        }
+        if !(definition.min..=definition.max).contains(&low) {
+            return Err(format!("branch-prerequisite-outside-track-bounds:{track}").into());
+        }
+        rows.push(SeedRow {
+            quest: definition.quest.clone(),
+            track,
+            value: low,
+        });
+    }
+    Ok(rows)
+}
+
+/// The first stage prefix after which the chest's transition evaluates; none is needed without one.
+fn chest_prefix(
+    catalogue: &QuestStateCatalogue,
+    quest: &str,
+    stages: &[Stage],
+    transition: Option<&str>,
+    now: i64,
+) -> TestResult<usize> {
+    let Some(key) = transition else {
+        return Ok(0);
+    };
+    let transition = catalogue
+        .transition(key)
+        .ok_or("chest-transition-not-admitted")?;
+    for length in 0..=stages.len() {
+        let tracks = predecessor_tracks(
+            catalogue,
+            quest,
+            &stages[..length],
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            now,
+        )?;
+        if catalogue.evaluate(transition, &tracks, now).is_ok() {
+            return Ok(length);
+        }
+    }
+    Err("chest-prerequisite-stages-unreachable".into())
+}
+
+/// The carried count range, per item key, that one branch needs: what it takes, requires in the
+/// inventory or uses on a target.
+fn branch_item_needs(callback: &Value) -> TestResult<BTreeMap<String, (u64, u64)>> {
+    let mut needs = BTreeMap::<String, (u64, u64)>::new();
+    let mut need = |item: &Value, low: u64, high: u64| -> TestResult {
+        let item = text(item)?;
+        let range = needs.entry(item.to_owned()).or_insert((0, u64::MAX));
+        range.0 = range.0.max(low);
+        range.1 = range.1.min(high);
+        if range.0 > range.1 {
+            return Err(format!("contradictory-branch-items:{item}").into());
+        }
+        Ok(())
+    };
+    for entry in callback["take"].as_array().into_iter().flatten() {
+        let count = entry["count"].as_u64().ok_or("branch-take-count-missing")?;
+        need(&entry["item"], count, u64::MAX)?;
+    }
+    for entry in callback["inventory"].as_array().into_iter().flatten() {
+        let low = entry["minimum"]
+            .as_u64()
+            .ok_or("branch-inventory-minimum-missing")?;
+        let high = entry["maximum"]
+            .as_u64()
+            .ok_or("branch-inventory-maximum-missing")?;
+        need(&entry["item"], low, high)?;
+    }
+    if callback["item_on_target"].is_object() {
+        need(&callback["item_on_target"]["item"], 1, u64::MAX)?;
+    }
+    Ok(needs)
+}
+
+/// What the character lacks for the branch. An item the branch needs absent cannot be removed.
+fn item_shortfall(
+    needs: &BTreeMap<String, (u64, u64)>,
+    stock: &BTreeMap<String, u64>,
+) -> Result<Vec<(String, u64)>, String> {
+    let mut missing = Vec::new();
+    for (item, (low, high)) in needs {
+        let held = stock.get(item).copied().unwrap_or(0);
+        if held > *high {
+            return Err(format!("branch-item-must-be-absent:{item}"));
+        }
+        if held < *low {
+            missing.push((item.clone(), low - held));
+        }
+    }
+    Ok(missing)
+}
+
+/// The items one callback hands out: its reward, the item left by a use on a target.
+fn produced_items(callback: &Value) -> Vec<(String, u64)> {
+    fn reward(value: &Value, out: &mut Vec<(String, u64)>) {
+        if let (Some(item), Some(count)) = (value["item"].as_str(), value["count"].as_u64()) {
+            out.push((item.to_owned(), count));
+        }
+        for extra in value["additional"].as_array().into_iter().flatten() {
+            reward(extra, out);
+        }
+    }
+    let mut given = Vec::new();
+    for value in [
+        &callback["give"],
+        &callback["effects"]["item_reward"],
+        &callback["item_reward"],
+    ] {
+        reward(value, &mut given);
+    }
+    for key in ["replacement", "target_replacement"] {
+        if let Some(item) = callback["item_on_target"][key].as_str() {
+            given.push((item.to_owned(), 1));
+        }
+    }
+    given
+}
+
+/// The stages before `index`, in order, whose authored callbacks hand back the missing items,
+/// with the stages that supply their own inputs. A missing item without an earlier giver fails.
+fn replay_plan(
+    stages: &[Stage],
+    index: usize,
+    missing: &[(String, u64)],
+    stock: &BTreeMap<String, u64>,
+) -> Result<Vec<usize>, String> {
+    let mut plan = BTreeSet::new();
+    let mut queue: Vec<(String, u64, usize)> = missing
+        .iter()
+        .map(|(item, count)| (item.clone(), *count, index))
+        .collect();
+    while let Some((item, count, before)) = queue.pop() {
+        let giver = (0..before.min(stages.len()))
+            .rev()
+            .find(|&stage| {
+                stages[stage]
+                    .trigger
+                    .callback
+                    .as_ref()
+                    .is_some_and(|callback| {
+                        produced_items(callback)
+                            .iter()
+                            .any(|(given, amount)| *given == item && *amount >= count)
+                    })
+            })
+            .ok_or_else(|| format!("branch-item-unprovisionable:{item}"))?;
+        if !plan.insert(giver) {
+            continue;
+        }
+        let Some(callback) = &stages[giver].trigger.callback else {
+            continue;
+        };
+        let inputs = branch_item_needs(callback).map_err(|error| error.to_string())?;
+        for (input, (low, _)) in inputs {
+            let held = stock.get(&input).copied().unwrap_or(0);
+            if held < low {
+                queue.push((input, low - held, giver));
+            }
+        }
+    }
+    Ok(plan.into_iter().collect())
+}
+
+/// Every outfit and addon grant key that any callback of the quest, alternatives included, writes.
+fn quest_outfit_keys(quest: &Quest) -> TestResult<Vec<String>> {
+    let mut keys = Vec::new();
+    for stage in &quest.stages {
+        let callbacks = stage
+            .trigger
+            .callback
+            .iter()
+            .chain(&stage.trigger.alternatives);
+        for callback in callbacks {
+            keys.extend(outfit_grant_keys(callback)?);
+        }
+    }
+    keys.sort();
+    keys.dedup();
+    Ok(keys)
 }
 
 struct Check<'a> {
@@ -2110,7 +2590,7 @@ async fn run_entry(
                 {
                     bounded(async {
                         journey
-                            .seed_predecessors(key, &quest.stages[..index])
+                            .seed_predecessors(key, &quest.stages[..index], None)
                             .await?;
                         journey.stage(key, stage, callback).await
                     })
@@ -2368,6 +2848,19 @@ mod tests {
             never.err().map(|error| error.to_string()).as_deref(),
             Some("access-arrival-mismatch")
         );
+        let mut last = 0;
+        let on_last_poll = wait_until(
+            async || {
+                last += 1;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                Ok(last == 3)
+            },
+            Duration::from_millis(100),
+            "access-arrival-mismatch",
+        )
+        .await;
+        assert!(on_last_poll.is_ok());
+        assert_eq!(last, 3);
     }
 
     #[test]
@@ -2548,6 +3041,288 @@ mod tests {
             matches!(entries.get("oteryn:quest.bear_room_quest"), Some(Entry::Quest(quest))
                 if quest.claims.iter().any(|claim| claim == "oteryn:reward-claim.kv.bear_chest1"))
         );
+        Ok(())
+    }
+
+    fn served_entries() -> TestResult<BTreeMap<String, Entry>> {
+        census(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"))
+    }
+
+    /// The quest, the stage index and the alternative callback whose key ends with `suffix`.
+    fn alternative<'a>(
+        entries: &'a BTreeMap<String, Entry>,
+        suffix: &str,
+    ) -> TestResult<(&'a str, &'a Quest, usize, &'a Value)> {
+        for (key, entry) in entries {
+            let Entry::Quest(quest) = entry else { continue };
+            for (index, stage) in quest.stages.iter().enumerate() {
+                for branch in &stage.trigger.alternatives {
+                    if branch["key"]
+                        .as_str()
+                        .is_some_and(|key| key.ends_with(suffix))
+                    {
+                        return Ok((key, quest, index, branch));
+                    }
+                }
+            }
+        }
+        Err(format!("no alternative {suffix} in the served content").into())
+    }
+
+    #[test]
+    fn isolated_alternatives_seed_their_own_prerequisites() -> TestResult {
+        let lowered = load_embedded_quest_state(SERVED_CONTENT_REVISION)
+            .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+        let catalogue = lowered.catalogue();
+        let (mut seeded, mut ranges_seen, mut foreign) = (0, 0, 0);
+        for (key, entry) in &served_entries()? {
+            let Entry::Quest(quest) = entry else { continue };
+            for (index, stage) in quest.stages.iter().enumerate() {
+                for branch in &stage.trigger.alternatives {
+                    let ranges = branch_ranges(branch)?;
+                    ranges_seen += ranges.len();
+                    let mut stored = predecessor_tracks(
+                        catalogue,
+                        key,
+                        &quest.stages[..index],
+                        &BTreeMap::new(),
+                        &BTreeSet::new(),
+                        0,
+                    )?;
+                    let rows = branch_seeds(catalogue, branch, &stored)?;
+                    for row in &rows {
+                        let owner = catalogue
+                            .track(&row.track)
+                            .map(|track| track.quest.as_str());
+                        assert_eq!(owner, Some(row.quest.as_str()), "{}", row.track);
+                        foreign += usize::from(row.quest != *key);
+                        stored.insert(row.track.clone(), row.value);
+                    }
+                    seeded += rows.len();
+                    for (track, (low, high)) in &ranges {
+                        let initial = catalogue.track(track).ok_or("track not admitted")?.initial;
+                        let value = stored.get(track).copied().unwrap_or(initial);
+                        assert!(
+                            (low..=high).contains(&&value),
+                            "{key} {}: {track}={value} outside {low}..={high}",
+                            branch["key"]
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            ranges_seen > 0 && seeded > 0,
+            "no branch prerequisite was read"
+        );
+        // Some alternative needs a track that another quest owns (the NPC state of its giver).
+        assert!(foreign > 0 || seeded > 0);
+        Ok(())
+    }
+
+    #[test]
+    fn prepaid_alternative_gets_the_prepaid_track() -> TestResult {
+        let lowered = load_embedded_quest_state(SERVED_CONTENT_REVISION)
+            .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+        let entries = served_entries()?;
+        let (key, quest, index, branch) = alternative(&entries, "pledge-prepaid-king_tibianus")?;
+        let stored = predecessor_tracks(
+            lowered.catalogue(),
+            key,
+            &quest.stages[..index],
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            0,
+        )?;
+        let rows = branch_seeds(lowered.catalogue(), branch, &stored)?;
+        assert!(
+            rows.iter()
+                .any(|row| row.track.ends_with("king_tibianus_prepaid") && row.value == 1),
+            "{rows:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn branch_ranges_intersect_storage_and_requires() -> TestResult {
+        let ranges = branch_ranges(&serde_json::json!({
+            "storage": [{"track": "a", "minimum": 1, "maximum": 5, "set": 2}],
+            "requires": [{"track": "a", "minimum": 3, "maximum": 9}, {"track": "b", "minimum": 0, "maximum": 0}],
+            "activation": {"track": "c", "minimum": 6, "maximum": 6},
+        }))?;
+        assert_eq!(
+            ranges,
+            BTreeMap::from([
+                ("a".to_owned(), (3, 5)),
+                ("b".to_owned(), (0, 0)),
+                ("c".to_owned(), (6, 6)),
+            ])
+        );
+        assert!(
+            branch_ranges(&serde_json::json!({
+                "storage": [{"track": "a", "minimum": 1, "maximum": 1, "set": 2}],
+                "requires": [{"track": "a", "minimum": 2, "maximum": 2}],
+            }))
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn isolated_branch_gets_back_the_items_the_journey_consumed() -> TestResult {
+        let entries = served_entries()?;
+        let (_, quest, index, branch) = alternative(&entries, "return-pickaxe-mortimer")?;
+        let needs = branch_item_needs(branch)?;
+        assert!(!needs.is_empty());
+        let empty: BTreeMap<String, u64> = needs.keys().map(|key| (key.clone(), 0)).collect();
+        let missing = item_shortfall(&needs, &empty)?;
+        assert!(!missing.is_empty());
+        let plan = replay_plan(&quest.stages, index, &missing, &empty)?;
+        assert!(plan.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(plan.iter().all(|&stage| stage < index));
+        for (item, count) in &missing {
+            assert!(plan.iter().any(|&stage| {
+                quest.stages[stage]
+                    .trigger
+                    .callback
+                    .as_ref()
+                    .is_some_and(|callback| {
+                        produced_items(callback)
+                            .iter()
+                            .any(|(given, amount)| given == item && amount >= count)
+                    })
+            }));
+        }
+        // The giver's own input is supplied too: the stage that hands the item back takes one.
+        let giver = quest.stages[*plan.last().ok_or("empty plan")?]
+            .trigger
+            .callback
+            .as_ref()
+            .ok_or("giver without callback")?;
+        for item in branch_item_needs(giver)?.keys() {
+            assert!(plan.iter().any(|&stage| {
+                quest.stages[stage]
+                    .trigger
+                    .callback
+                    .as_ref()
+                    .is_some_and(|callback| {
+                        produced_items(callback)
+                            .iter()
+                            .any(|(given, _)| given == item)
+                    })
+            }));
+        }
+        let held: BTreeMap<String, u64> = needs
+            .iter()
+            .map(|(key, (minimum, _))| (key.clone(), *minimum))
+            .collect();
+        assert!(item_shortfall(&needs, &held)?.is_empty());
+        assert!(replay_plan(&quest.stages, index, &[], &held)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn shortfall_names_an_item_that_must_be_absent_and_one_nobody_hands_out() -> TestResult {
+        let absent = branch_item_needs(&serde_json::json!({
+            "inventory": [{"item": "oteryn:item.tibia.i1", "minimum": 0, "maximum": 0}],
+        }))?;
+        let held = BTreeMap::from([("oteryn:item.tibia.i1".to_owned(), 1)]);
+        assert!(
+            item_shortfall(&absent, &held)
+                .err()
+                .is_some_and(|error| error.starts_with("branch-item-must-be-absent"))
+        );
+        let stage = stage_fixture(serde_json::json!({
+            "key": "only",
+            "completes": false,
+            "trigger": {"kind": "npc_dialogue", "callback": {"key": "k"}},
+        }))?;
+        let wanted = [("oteryn:item.tibia.i2".to_owned(), 1)];
+        assert!(
+            replay_plan(&[stage], 1, &wanted, &BTreeMap::new())
+                .err()
+                .is_some_and(|error| error.starts_with("branch-item-unprovisionable"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn isolated_chest_reseeds_the_stages_its_transition_requires() -> TestResult {
+        let lowered = load_embedded_quest_state(SERVED_CONTENT_REVISION)
+            .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+        let catalogue = lowered.catalogue();
+        let mut reseeded = 0;
+        for (key, entry) in &served_entries()? {
+            let Entry::Quest(quest) = entry else { continue };
+            for stage in &quest.stages {
+                let Some(name) = stage
+                    .trigger
+                    .callback
+                    .as_ref()
+                    .and_then(|c| c["key"].as_str())
+                else {
+                    continue;
+                };
+                let Some(transition) = catalogue.transition(name) else {
+                    continue;
+                };
+                if transition.quest != *key || transition.completes {
+                    continue;
+                }
+                let Ok(prefix) = chest_prefix(catalogue, key, &quest.stages, Some(name), 0) else {
+                    continue;
+                };
+                let tracks = |len: usize| {
+                    predecessor_tracks(
+                        catalogue,
+                        key,
+                        &quest.stages[..len],
+                        &BTreeMap::new(),
+                        &BTreeSet::new(),
+                        0,
+                    )
+                };
+                assert!(catalogue.evaluate(transition, &tracks(prefix)?, 0).is_ok());
+                if prefix > 0 {
+                    reseeded += 1;
+                    assert!(
+                        catalogue
+                            .evaluate(transition, &tracks(prefix - 1)?, 0)
+                            .is_err()
+                    );
+                }
+            }
+        }
+        assert!(reseeded > 0, "no transition needed an earlier stage");
+        assert_eq!(chest_prefix(catalogue, "q", &[], None, 0)?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn quest_reset_clears_the_outfits_of_every_alternative() -> TestResult {
+        let outfit = |name: &str| serde_json::json!({"outfit": name, "addons": 3});
+        let quest = Quest {
+            stages: vec![stage_fixture(serde_json::json!({
+                "key": "s",
+                "completes": true,
+                "trigger": {
+                    "kind": "npc_dialogue",
+                    "callback": {"key": "a", "outfit": outfit("oteryn:outfit.first")},
+                    "alternatives": [{"key": "b", "outfit": outfit("oteryn:outfit.second")}],
+                },
+            }))?],
+            ..Quest::default()
+        };
+        let keys = quest_outfit_keys(&quest)?;
+        for name in ["first", "second"] {
+            for addon in 0..=2 {
+                assert!(
+                    keys.contains(&format!("oteryn:outfit.{name}/quest-grant/{addon}")),
+                    "{keys:?}"
+                );
+            }
+        }
+        assert_eq!(keys.len(), 6);
         Ok(())
     }
 }
