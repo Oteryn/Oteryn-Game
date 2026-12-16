@@ -400,6 +400,7 @@ async fn reconnect(
                     owner.owner_now(),
                     admitted_vitals(&position, owner.world_id),
                     bed_regen::admitted_rest(&position, owner.world_id),
+                    None,
                 )
                 .is_some()
         );

@@ -1,0 +1,13 @@
+{
+  "acl_revision": "1",
+  "bound_to_other": 0,
+  "contents_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "drain_batches": 1,
+  "house_key": "oteryn:content.house.rent_test",
+  "item_count": 0,
+  "owner_character_id": "01909b22-2b1a-78e1-8409-09538a52e151",
+  "ownership_generation": "1",
+  "revision": "1",
+  "sale": null,
+  "world_id": "01909b22-2b1a-78e1-8409-09538a52e146"
+}

@@ -176,13 +176,15 @@ async fn cast_command(
     });
     assert_eq!(
         read_frame(peer).await?,
-        wire::encode_client_command(
+        // Both the original join and the resume accept GameSession `id(1)`.
+        wire::encode_client_command_for_session(
             generation,
             &wire::ClientCommandValue {
                 command_id,
                 command_type: spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
                 payload: &payload,
-            }
+            },
+            &id(1),
         )?
     );
     Ok(())
@@ -364,10 +366,14 @@ async fn scenario() -> Result<(), Error> {
     ));
     link.cast_spell_slot(HEAL);
     // Frozen production codec frames for the mixed slot, including the sequence of
-    // sparse cooldown delta, successful result and paid vitals delta.
+    // sparse cooldown delta, successful result and paid vitals delta. The command ends with
+    // field 16, the resumed GameSession `id(1)`.
     assert_eq!(
         read_frame(&mut peer).await?,
-        [8, 7, 16, 2, 34, 10, 8, 2, 16, 3, 34, 4, 8, 1, 16, 1]
+        [
+            8, 7, 16, 2, 34, 29, 8, 2, 16, 3, 34, 4, 8, 1, 16, 1, 130, 1, 16, 1, 1, 1, 1, 1, 1,
+            112, 1, 128, 1, 1, 1, 1, 1, 1, 1
+        ]
     );
     let cast_frames: [&[u8]; 3] = [
         &[

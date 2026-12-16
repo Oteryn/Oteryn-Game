@@ -8,6 +8,7 @@
 
 use crate::foundation::WorldId;
 use oteryn_gameplay_node_files::secure_file::{self, FileClass, FileError};
+use oteryn_gameplay_quests::quest::world_callbacks::light_period::{self, Period};
 use oteryn_protocol_oteryn::world_clock::{TIBIAN_MINUTES_PER_DAY, WorldClock};
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 
@@ -185,6 +186,11 @@ pub fn light_level(minute: u32) -> u8 {
     u8::try_from(level).unwrap_or(DAY_LIGHT_LEVEL)
 }
 
+/// The light period after sunset has reached night and before sunrise begins.
+pub fn is_night(minute: u32) -> bool {
+    in_world_time(minute, NIGHT_START, SUNRISE_START)
+}
+
 /// §11.5: `is_day`, 06:00 to 18:00.
 pub fn is_day(minute: u32) -> bool {
     (SUNRISE_START..SUNSET_START + 30).contains(&(minute % TIBIAN_MINUTES_PER_DAY))
@@ -195,6 +201,23 @@ pub fn is_spawn_day_at_utc(now: Option<u64>) -> Option<bool> {
     WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS)
         .tibian_minute(now?)
         .map(|minute| is_day(minute) || minute == SUNSET_START + 30)
+}
+
+/// The dusk-to-dawn occurrence on the World clock, keyed by the UTC hour
+/// containing its dawn. A skipped sunrise still changes the occurrence.
+pub fn dusk_night_occurrence_at_utc(utc_ms: u64) -> Option<u64> {
+    // The World clock's epochs are whole real hours. Dusk and the following midnight
+    // share an occurrence even though their UTC hour changes.
+    const DAY_MS: u64 = TIBIAN_MINUTES_PER_DAY as u64 * TIBIAN_MINUTE_MS;
+    let minute = utc_ms % DAY_MS / TIBIAN_MINUTE_MS;
+    let hour = utc_ms / DAY_MS;
+    if minute >= u64::from(SUNSET_START) {
+        Some(hour + 1)
+    } else if minute < u64::from(SUNRISE_START) {
+        Some(hour)
+    } else {
+        None
+    }
 }
 
 /// §11.5: the `world_time {from_minute, to_minute}` predicate on a Tibian minute; the range is
@@ -235,6 +258,44 @@ impl WorldClockSource {
     pub fn tibian_minute(&self, now_utc_ms: u64) -> Option<u32> {
         let elapsed = self.absolute_elapsed_ms(now_utc_ms)?;
         u32::try_from((elapsed / TIBIAN_MINUTE_MS) % u64::from(TIBIAN_MINUTES_PER_DAY)).ok()
+    }
+
+    pub fn light_period(&self, now_utc_ms: u64) -> Option<Period> {
+        Some(match self.tibian_minute(now_utc_ms)? {
+            SUNRISE_START..DAY_START => Period::Sunrise,
+            DAY_START..SUNSET_START => Period::Day,
+            SUNSET_START..NIGHT_START => Period::Sunset,
+            _ => Period::Night,
+        })
+    }
+
+    /// Project all light-period callbacks onto the tiles loaded by this Channel.
+    pub fn project_light_period(
+        &self,
+        base: &crate::map::WorldBase,
+        facts: &crate::map::facts::BundleFacts,
+        now_utc_ms: u64,
+    ) -> Result<(), String> {
+        let Some(period) = self.light_period(now_utc_ms) else {
+            return Ok(());
+        };
+        let mut result = Ok(());
+        for item in light_period::shared_items()? {
+            let pos = crate::map::overlay::TilePos {
+                x: item.position.x,
+                y: item.position.y,
+                floor: item.position.floor,
+            };
+            if base.tile(pos.x, pos.y, pos.floor).is_some()
+                && !facts.project_light_period_item(pos, item.appearance, period == item.period, 0)
+            {
+                result = Err(format!(
+                    "light-period projection refused for {}",
+                    item.callback
+                ));
+            }
+        }
+        result
     }
 
     /// The wire payload at a time fact; `None` before the epoch.
@@ -283,6 +344,19 @@ impl WorldClockDeltaPacer {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn q115_night_cycle_keys_dusk_and_midnight_to_one_occurrence_and_ends_at_dawn() {
+        let day_ms = u64::from(TIBIAN_MINUTES_PER_DAY) * TIBIAN_MINUTE_MS;
+        let dusk = u64::from(SUNSET_START) * TIBIAN_MINUTE_MS;
+        let dawn = u64::from(SUNRISE_START) * TIBIAN_MINUTE_MS;
+        assert_eq!(dusk_night_occurrence_at_utc(dusk - 1), None);
+        assert_eq!(dusk_night_occurrence_at_utc(dusk), Some(1));
+        assert_eq!(dusk_night_occurrence_at_utc(day_ms), Some(1));
+        assert_eq!(dusk_night_occurrence_at_utc(day_ms + dawn - 1), Some(1));
+        assert_eq!(dusk_night_occurrence_at_utc(day_ms + dawn), None);
+        assert_eq!(dusk_night_occurrence_at_utc(day_ms + dusk), Some(2));
+    }
 
     const HOUR_MS: u64 = 3_600_000;
 
@@ -430,5 +504,34 @@ mod tests {
         pacer.reset(source.reading(at(364)).expect("reading"), at(364));
         assert_eq!(pacer.due(&source, at(364) + 9_999), None);
         assert!(pacer.due(&source, at(368)).is_some());
+    }
+}
+
+#[cfg(test)]
+mod light_period_tests {
+    use super::*;
+
+    #[test]
+    fn light_period_boundaries_wrap_and_respect_the_world_epoch() {
+        let epoch = 3_600_000;
+        let source = WorldClockSource::new(epoch);
+        assert_eq!(source.light_period(epoch - 1), None);
+        for (minute, period) in [
+            (0, Period::Night),
+            (SUNRISE_START - 1, Period::Night),
+            (SUNRISE_START, Period::Sunrise),
+            (DAY_START - 1, Period::Sunrise),
+            (DAY_START, Period::Day),
+            (SUNSET_START - 1, Period::Day),
+            (SUNSET_START, Period::Sunset),
+            (NIGHT_START - 1, Period::Sunset),
+            (NIGHT_START, Period::Night),
+            (TIBIAN_MINUTES_PER_DAY, Period::Night),
+        ] {
+            assert_eq!(
+                source.light_period(epoch + u64::from(minute) * TIBIAN_MINUTE_MS),
+                Some(period)
+            );
+        }
     }
 }

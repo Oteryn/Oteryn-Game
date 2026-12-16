@@ -1,4 +1,4 @@
-//! C08: read the admitted actor's two existing condition owners under their locks.
+//! C08: project the admitted actor's live conditions and timed equipment.
 use super::{
     ComposedFreshAdmission, actor_spell::ChannelSpellStates, capabilities::OfferedCapability,
     connection::AdmittedSession,
@@ -9,7 +9,7 @@ use oteryn_gameplay_domain::domain::condition::{
 };
 use oteryn_gameplay_foundation::foundation::condition::ConditionStore;
 use oteryn_protocol_oteryn::condition_status::{
-    ActiveCondition, CAPABILITY_CONDITION_STATUS_V1, ConditionStatus,
+    ActiveCondition, CAPABILITY_CONDITION_STATUS_V1, ConditionStatus, MAX_CONDITION_STATUS_COUNT,
 };
 
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
@@ -81,6 +81,23 @@ fn catalogue(kind: ConditionType) -> Option<(u8, u8)> {
         ConditionType::Agony => (27, 0),
     })
 }
+fn merge(
+    conditions: &mut std::collections::BTreeMap<(u8, u8), i64>,
+    key: (u8, u8),
+    remaining: i64,
+) {
+    conditions
+        .entry(key)
+        .and_modify(|current| {
+            *current = if *current == -1 || remaining == -1 {
+                -1
+            } else {
+                (*current).max(remaining)
+            };
+        })
+        .or_insert(remaining);
+}
+
 fn append<S: Clone>(
     conditions: &mut std::collections::BTreeMap<(u8, u8), i64>,
     store: &ConditionStore<S>,
@@ -90,16 +107,7 @@ fn append<S: Clone>(
         // The monster-only source marker is not a byte-sized player icon.
         // Refuse an unrepresentable player snapshot instead of truncating it.
         let key = catalogue(kind)?;
-        conditions
-            .entry(key)
-            .and_modify(|current| {
-                *current = if *current == -1 || remaining == -1 {
-                    -1
-                } else {
-                    (*current).max(remaining)
-                };
-            })
-            .or_insert(remaining);
+        merge(conditions, key, remaining);
     }
     Some(())
 }
@@ -128,6 +136,42 @@ pub(super) fn snapshot(
     let mut conditions = std::collections::BTreeMap::new();
     append(&mut conditions, state.owned_conditions(), now)?;
     append(&mut conditions, native, now)?;
+    let equipment = [
+        (
+            catalogue(ConditionType::Invisible)?,
+            state
+                .equipped_invisibility_sources()
+                .iter()
+                .filter_map(|item| state.equipped_remaining_ms(item, now))
+                .max(),
+        ),
+        (
+            // Sub-id zero denotes native equipment regeneration.
+            catalogue(ConditionType::SpellRegeneration(0))?,
+            state
+                .equipped_regeneration()
+                .iter()
+                .filter_map(|clock| state.equipped_remaining_ms(&clock.worn.item, now))
+                .max(),
+        ),
+    ];
+    for (key, remaining) in equipment {
+        let Some(remaining) = remaining else { continue };
+        if conditions.len() == MAX_CONDITION_STATUS_COUNT && !conditions.contains_key(&key) {
+            // Keep the worn entries and the existing wire bound at a full snapshot.
+            let last_unworn = conditions
+                .keys()
+                .rev()
+                .find(|key| {
+                    !equipment
+                        .iter()
+                        .any(|(worn, time)| worn == *key && time.is_some())
+                })
+                .copied()?;
+            conditions.remove(&last_unworn);
+        }
+        merge(&mut conditions, key, remaining);
+    }
     Some(ConditionStatus {
         conditions: conditions
             .into_iter()

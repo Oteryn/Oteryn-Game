@@ -1,5 +1,8 @@
+//! Raw B3 custody regression. Q33 replaces this loose ruby in compiled worlds.
+//! Keep the pre-projection fixture to exercise shared pickup and reset semantics.
+//! See small_ruby_journey for the player-facing reward on the compiled map.
 //! Shared physical source pickups: no personal quest claim substitutes for map custody.
-use super::l6_world_pickups_fixtures::{RUBY};
+use super::l6_world_pickups_fixtures::RUBY;
 
 use super::TestResult;
 

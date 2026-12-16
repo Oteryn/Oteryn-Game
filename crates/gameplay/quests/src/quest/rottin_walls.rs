@@ -28,6 +28,7 @@ pub(crate) fn callbacks() -> [Callback; 6] {
         effects.transform = Some(repaired);
         effects.reset_after_ms = Some(120_000);
         Callback {
+            step_requirements: None,
             key: format!("{PREFIX}{action}"),
             quest: QUEST.into(),
             trigger: Trigger::Use,

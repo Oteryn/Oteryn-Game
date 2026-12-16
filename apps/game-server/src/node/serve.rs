@@ -8,6 +8,7 @@
 //! signal or the end of any loop. Events are single stderr lines without
 //! secrets (D6).
 
+mod analytics_spool;
 use super::{
     boot_report::{self, Step},
     runtime_status::workers::{self, Worker},
@@ -29,6 +30,8 @@ mod recovery_locator;
 mod supervision;
 mod t94;
 mod world_reset;
+#[cfg(test)]
+pub(crate) use world_reset::recover_retiring;
 
 use super::cancellation::first;
 use super::config::NodeConfig;
@@ -108,6 +111,8 @@ use tokio::sync::Mutex;
 
 pub(crate) mod bundle_npcs;
 pub(crate) mod daily_world_changes;
+#[cfg(test)]
+mod seasonal_projections;
 
 /// Registered protocol facts fixed by the build (D5).
 const PROTOCOL_MAJOR: u64 = 1;
@@ -3843,6 +3848,7 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
             BootErrorKind::DatabaseUnavailable,
         );
     }
+    crate::durability::report_holder_tag_summary();
     watcher.abort();
     drop(npc_catalogue);
     result
@@ -4064,6 +4070,59 @@ pub(crate) async fn realize_bundle_spawns(
             |key| runtime.bundle_spawn_eligibility(key),
         )
         .ok_or_else(refuse)?;
+    let mut encounter_sources = Vec::new();
+    if let Some(epoch) = world.base().layer_epoch() {
+        let layers = world.base().active_layers();
+        for encounter in oteryn_gameplay_world_change::owner::encounters::definitions() {
+            let open = layers.contains(&encounter.open_layer);
+            if !open && !layers.contains(&encounter.sealed_layer) {
+                continue;
+            }
+            let enterable = |(x, y, z): (u16, u16, i8)| {
+                world.enterable(crate::map::overlay::TilePos { x, y, floor: -z })
+            };
+            if !enterable(encounter.exit.0)
+                || !enterable(encounter.exit.1)
+                || enterable(encounter.entry.0) != open
+                || open && (!enterable(encounter.home) || !enterable(encounter.entry.1))
+            {
+                return Err(BootError::Readiness("world-change encounter geometry"));
+            }
+            let (x, y, z) = encounter.home;
+            let home = (i32::from(x), i32::from(y), i16::from(z));
+            // Both layers own the home. Only the open layer adds a boss to it.
+            for (points, _) in &mut sources {
+                points.retain(|point| point.position != home);
+            }
+            if !open {
+                continue;
+            }
+            let policy = runtime
+                .companion_policy(&encounter.creature)
+                .map_err(|_| refuse())?;
+            encounter_sources.push((
+                encounter.key.as_str(),
+                epoch,
+                (
+                    vec![ActivationSpawnPoint::from((
+                        home,
+                        encounter.respawn_ms,
+                        encounter.creature.clone(),
+                        u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
+                        policy.blocked_by_nearby_players,
+                    ))],
+                    5_000,
+                ),
+            ));
+        }
+    }
+    sources.retain(|(points, _)| !points.is_empty());
+    let mut encounter_cohorts = Vec::new();
+    for (key, epoch, source) in encounter_sources {
+        let index = u16::try_from(sources.len()).map_err(|_| refuse())?;
+        encounter_cohorts.push((index, key, epoch));
+        sources.push(source);
+    }
     let bindings =
         crate::durability::world_event::changes::counters::bindings().map_err(|_| refuse())?;
     for source in &bindings.spawn_sources {
@@ -4229,8 +4288,11 @@ pub(crate) async fn realize_bundle_spawns(
             ));
         }
     }
+    let variants = daily_world_changes::append_variant_spawns(runtime, world, &mut sources)
+        .map_err(|_| refuse())?;
     let source_count = sources.len();
-    let realized = realize_activation_paced(runtime, sources, signalled).await?;
+    let realized =
+        realize_activation_paced_with_guards(runtime, sources, variants.guards, signalled).await?;
     if realized.is_some() {
         if let Some((_, cycles)) = runtime.world_change_cycles()
             && let Some(&generation) = cycles.get("thornfire")
@@ -4241,10 +4303,23 @@ pub(crate) async fn realize_bundle_spawns(
                     .map_err(|_| refuse())?;
             }
         }
+        for (source, key, epoch) in encounter_cohorts {
+            runtime
+                .bind_world_spawn_source(source, key, epoch)
+                .map_err(|_| refuse())?;
+        }
         for (source, cohort) in voice_sources {
             runtime
                 .bind_world_spawn_source(source, cohort, 1)
                 .map_err(|_| refuse())?;
+        }
+        if !variants.cohorts.is_empty() {
+            let epoch = world.base().layer_epoch().ok_or_else(refuse)?;
+            for (source, cohort) in variants.cohorts {
+                runtime
+                    .bind_world_spawn_source(source, cohort, epoch)
+                    .map_err(|_| refuse())?;
+            }
         }
         boot_report::loaded(Step::Spawns, source_count);
         for source in mummy_sources {
@@ -4258,15 +4333,50 @@ pub(crate) async fn realize_bundle_spawns(
 
 /// Realizes `sources` as one activation paced at most one `CREATUREAI0-RL-14` window per
 /// 50 ms owner window (see [`realize_bundle_spawns`]).
+#[cfg(test)]
 async fn realize_activation_paced(
     runtime: &mut ChannelRuntimeV1,
     sources: Vec<crate::map::boot::BundleSpawnFacts>,
     signalled: &CancellationToken,
 ) -> Result<Option<(usize, u64)>, BootError> {
+    realize_activation_paced_with_guards(runtime, sources, Default::default(), signalled).await
+}
+
+async fn realize_activation_paced_with_guards(
+    runtime: &mut ChannelRuntimeV1,
+    sources: Vec<crate::map::boot::BundleSpawnFacts>,
+    mut guards: std::collections::BTreeMap<u16, Vec<daily_world_changes::GuardHome>>,
+    signalled: &CancellationToken,
+) -> Result<Option<(usize, u64)>, BootError> {
+    use oteryn_gameplay_entities::carrier::SpawnDefinition;
     let refuse = || BootError::Readiness("creature spawn realization");
-    runtime
-        .begin_activation_spawn_sources(sources)
-        .map_err(|_| refuse())?;
+    let dormant = guards.len();
+    if guards.is_empty() {
+        runtime
+            .begin_activation_spawn_sources(sources)
+            .map_err(|_| refuse())?;
+    } else {
+        let definitions = sources
+            .into_iter()
+            .enumerate()
+            .map(|(index, source)| {
+                let index = u16::try_from(index)
+                    .map_err(|_| crate::foundation::CarrierError::CapacityExceeded)?;
+                let definition = SpawnDefinition::from_activation_source(source)?;
+                match guards.remove(&index) {
+                    Some(guard_homes) => definition.with_kill_prerequisites(guard_homes),
+                    None => Ok(definition),
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| refuse())?;
+        if !guards.is_empty() {
+            return Err(refuse());
+        }
+        runtime
+            .begin_spawn_definitions(definitions)
+            .map_err(|_| refuse())?;
+    }
     let origin = tokio::time::Instant::now();
     let mut windows = 0u64;
     loop {
@@ -4278,7 +4388,10 @@ async fn realize_activation_paced(
             windows += 1;
         }
         if progress.remaining == 0 {
-            return Ok(Some((progress.realized_total, windows)));
+            return Ok(Some((
+                progress.realized_total.saturating_sub(dormant),
+                windows,
+            )));
         }
         let next = (now / SPAWN_ACTIVATION_WINDOW_MICROS)
             .saturating_add(1)
@@ -4816,7 +4929,14 @@ async fn boot_and_serve(
     // runtime pins exactly that generation.
     boot_report::start(Step::Reset);
     let Some(reset_recovery) = first(
-        world_reset::recover_retiring(root, material, &authority, &proof),
+        world_reset::recover_retiring(
+            root,
+            config,
+            material.world,
+            &authority,
+            &proof,
+            bundle.as_ref(),
+        ),
         signalled.cancelled(),
     )
     .await
@@ -5058,6 +5178,17 @@ async fn boot_and_serve(
         "event=store_configuration store_purchases={}",
         config.store_purchases.as_str()
     );
+    let (analytics_spool, analytics_publisher) = analytics_spool::start(
+        root,
+        crate::gameplay_transport::analytics_spool::StreamScope {
+            node_id: proof.fact().node_id(),
+            world_id: material.world,
+            channel_id: material.channel,
+        },
+    )
+    .map_or((None, None), |(spool, publisher)| {
+        (Some(spool), Some(publisher))
+    });
     let prey_store = || {
         let descriptor = material.prey_store_v2.as_ref()?;
         let prey = config.platform.prey_store_v2.as_ref()?;
@@ -5071,6 +5202,7 @@ async fn boot_and_serve(
         ))
     };
     let owners = GameplaySeamOwners {
+        analytics_spool,
         platform_enforcement_enabled: enforcement_clients.is_some(),
         chat_relay_keys_file: config
             .chat_relay
@@ -5104,6 +5236,7 @@ async fn boot_and_serve(
         premium_only: config.scope.premium_only,
         required_capabilities: required_capabilities.clone(),
         runtime: &runtime,
+        revision_sequencer: Default::default(),
         movement_cells: &movement_cells,
         door: &door,
         chest: &chest,
@@ -5233,6 +5366,9 @@ async fn boot_and_serve(
     .flatten()
     .flatten()
     .unwrap_or(Err(BootError::Serve));
+    if let Some(publisher) = analytics_publisher {
+        analytics_spool::finish(publisher).await;
+    }
     if let Some(metrics) = metrics {
         metrics.stop().await;
     }

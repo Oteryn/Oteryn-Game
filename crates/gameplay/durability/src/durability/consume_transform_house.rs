@@ -10,10 +10,12 @@ use oteryn_gameplay_items::novelty_items::{self, GroundEffect};
 
 #[path = "consume_transform_house/decorations.rs"]
 mod decorations;
+pub(in crate::durability) use decorations::{completion_kit, transform_allowed};
 #[path = "consume_transform_house/timed_decorations.rs"]
 mod timed_decorations;
 
 pub(in crate::durability) use decorations::native_rotation_key;
+pub use decorations::is_placed_house_rotatable;
 
 /// The actual House actor owner constructs this context. Neither wire positions nor
 /// a Channel equipment fence can stand in for the current named-House lease.

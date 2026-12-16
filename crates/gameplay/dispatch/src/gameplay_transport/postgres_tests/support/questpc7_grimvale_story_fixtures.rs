@@ -51,6 +51,14 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
             }
         }
     }
+    for room in rows.iter().filter_map(|c| c.effects.encounter.as_ref()) {
+        let cells_in_room = room.players.iter().map(|player| player.to)
+            .chain(room.monsters.iter().map(|monster| monster.position))
+            .chain(room.timing.and_then(|timing| timing.eject_to));
+        for p in cells_in_room {
+            cells.entry((p.x, p.y, p.floor)).or_insert(100);
+        }
+    }
     for c in &rows {
         let p = c.selector.position.ok_or("position")?;
         cells.insert(
@@ -373,5 +381,65 @@ pub(super) async fn exercise(
     eprintln!(
         "QUESTPC7_GRIMVALE_STORY all13 selected stages,35 native kills,5 blossoms,exact trap,amulet,two achievements,completion,replay and earned island travel PASS"
     );
+    Ok(())
+}
+
+pub(super) fn ancient_feud_entry() -> TestResult<Callback> {
+    Ok(callback(&callbacks()?, "ancient-feud-enter-yirkas_blue_scales")?.clone())
+}
+
+pub(super) async fn exercise_ancient_feud(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    callback: &Callback,
+) -> TestResult {
+    let room = callback.effects.encounter.as_ref().ok_or("solo room")?;
+    let member = room.players.first().ok_or("solo player")?;
+    let timing = room.timing.ok_or("solo deadline")?;
+    let exit = timing.eject_to.ok_or("solo exit")?;
+    let clock = &callback.operations().next().ok_or("persistent cooldown")?.track;
+    let origin = Position { x: member.from.x - 1, ..member.from };
+    at(owner, admitted, origin).await?;
+    assert_eq!(value(owner, admitted, clock).await?, -1);
+
+    let blocker_session =
+        crate::foundation::GameSessionId::decode(&super::fixture::id(91)).map_err(debug)?;
+    let blocker = {
+        let mut runtime = owner.runtime.lock().await;
+        let reservation = runtime.reserve_fresh_session(blocker_session).map_err(debug)?;
+        let blocker = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime.initialize_pinned_test_position(
+            blocker, super::quest_world_callbacks_fixtures::local(member.to),
+        ).map_err(debug)?;
+        blocker
+    };
+    step(owner, admitted, StepDirection::East).await?;
+    at(owner, admitted, origin).await?;
+    assert_eq!(value(owner, admitted, clock).await?, -1);
+    owner.runtime.lock().await.remove_terminal_session(blocker_session, blocker).map_err(debug)?;
+
+    step(owner, admitted, StepDirection::East).await?;
+    at(owner, admitted, member.to).await?;
+    let admitted_at = value(owner, admitted, clock).await?;
+    assert!(admitted_at > 0);
+    let spawn = room.monsters.first().ok_or("solo boss")?;
+    let boss = owner.runtime.lock().await.positioned_melee_census().map_err(debug)?
+        .into_iter()
+        .find(|(_, at, session)| session.is_none() && at.position() == super::quest_world_callbacks_fixtures::local(spawn.position))
+        .ok_or("boss missing at its authored spawn")?.0;
+
+    owner.clock_origin = owner.clock_origin
+        .checked_sub(std::time::Duration::from_millis(u64::from(timing.reset_after_ms)))
+        .ok_or("owner clock")?;
+    owner.drain_quest_encounter_deadlines().await;
+    at(owner, admitted, exit).await?;
+    assert!(!owner.runtime.lock().await.contains_live_creature(boss));
+
+    let alongside = Position { y: origin.y + 1, ..origin };
+    walk(owner, admitted, alongside).await?;
+    walk(owner, admitted, origin).await?;
+    step(owner, admitted, StepDirection::East).await?;
+    at(owner, admitted, origin).await?;
+    assert_eq!(value(owner, admitted, clock).await?, admitted_at);
     Ok(())
 }

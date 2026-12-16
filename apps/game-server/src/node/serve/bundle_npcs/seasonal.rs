@@ -3,6 +3,7 @@ use super::*;
 use crate::durability::world_event::vintage::{EMILIE, EMILIE_CELL, EVENT, GRUFFY, GRUFFY_CELL};
 use crate::map::overlay::TilePos;
 
+pub(super) const CASPER: &str = "oteryn:npc.casper";
 const BRUTUS: &str = "oteryn:npc.brutus_the_baker";
 const BRUTUS_POSITION: (u16, u16, i8) = (33303, 32064, 7);
 
@@ -120,6 +121,39 @@ impl SeasonalNpcSpawns {
             }
         }
         // The bundle supplies the cells and facing; the reset calendar supplies activation.
+        if seasonal
+            .iter()
+            .any(|event| event == oteryn_gameplay_world_change::seasonal::LAST_CREEP)
+            && let Some(NpcBoot::Place {
+                table, admitted, ..
+            }) = boot
+            && admitted.contains(CASPER)
+        {
+            let fallback = [NpcPlacement {
+                x: 33261,
+                y: 32363,
+                floor: -7,
+                direction: MovementFacing::South,
+            }];
+            let cells = table
+                .npcs
+                .iter()
+                .find(|npc| npc.key == CASPER)
+                .map_or(fallback.as_slice(), |npc| npc.placements.as_slice());
+            for &placement in cells {
+                if enterable(TilePos {
+                    x: placement.x,
+                    y: placement.y,
+                    floor: placement.floor,
+                }) {
+                    placements.push(SeasonalPlacement {
+                        key: CASPER,
+                        placement,
+                        actor: None,
+                    });
+                }
+            }
+        }
         if christmas
             && let Some(NpcBoot::Place {
                 table, admitted, ..

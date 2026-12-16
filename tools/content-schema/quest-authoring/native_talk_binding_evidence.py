@@ -10,12 +10,19 @@ from jsonschema import Draft202012Validator, ValidationError
 # These runtime journeys have their own stages in addition to the chosen
 # recipe steps. Only overlapping non-terminal TALK steps belong to this plan.
 NATIVE_JOURNEY_OWNERS = {
+    "20_years_a_cook_journey.json": "oteryn:quest.authored.20_years_a_cook_quest",
+    "m01a-a-pirates-death-to-me.json": "oteryn:quest.authored.a_pirate_s_death_to_me",
+    "m01a-starter-talk-routes.json": "oteryn:quest.authored.annual_autumn_vintage",
+    "make_believe_journey.json": "oteryn:quest.authored.make_believe_quest",
     "podzilla.json": "oteryn:quest.authored.podzilla_quest",
+    "shards_of_a_broken_moon_journey.json": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
     "the-ape-city.json": "oteryn:quest.the_ape_city_quest",
     "the-explorer-society.json": "oteryn:quest.the_explorer_society_quest",
     "the-new-frontier.json": "oteryn:quest.the_new_frontier_quest",
     "the-shattered-isles.json": "oteryn:quest.the_shattered_isles_quest",
+    "threatened_dreams_journey.json": "oteryn:quest.threatened_dreams_quest",
     "to-blind-the-enemy.json": "oteryn:quest.to_blind_the_enemy_quest",
+    "within_the_tides_journey.json": "oteryn:quest.within_the_tides_quest",
 }
 
 

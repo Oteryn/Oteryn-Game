@@ -1,0 +1,26 @@
+{
+  "mechanic": "0756-title-selection-refusal",
+  "kind": "handlers",
+  "id": "0756-title-selection-refusal-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "server_to_client",
+  "capability": 756,
+  "entry_owner": "native",
+  "entry": "features/0097-character-info/protocol.rs::apply",
+  "push_messages": [
+    "CommandResult"
+  ],
+  "reducer": "features/0097-character-info/protocol.rs::apply",
+  "test": "features/0097-character-info/tests/e2e_p12a.rs::e2e_p12a_typed_refusal_names_the_unearned_select",
+  "shared_commands": [
+    113
+  ],
+  "not_applicable": {
+    "state": "The existing character info panel keeps the refusal feedback.",
+    "protocol": "The existing Character Info result carries the typed refusal.",
+    "view": "The existing title panel displays the refusal feedback.",
+    "input": "The existing Select request is unchanged.",
+    "settings": "This capability adds no client settings."
+  }
+}

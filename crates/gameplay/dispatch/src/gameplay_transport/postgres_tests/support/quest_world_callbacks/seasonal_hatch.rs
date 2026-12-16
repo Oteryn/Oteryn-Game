@@ -21,7 +21,7 @@ pub(super) async fn exercise(
     let revision = crate::map::overlay::map_revision(map.overlay.base());
     let pin = owner.runtime.lock().await.content_pin().clone();
     let at: i64 = sqlx::query_scalar(
-        "SELECT extract(epoch FROM TIMESTAMPTZ '2027-04-16 06:00 Europe/Berlin')::bigint",
+        "SELECT extract(epoch FROM TIMESTAMPTZ '2027-04-16 10:00 Europe/Berlin')::bigint",
     )
     .fetch_one(&h.pool)
     .await?;

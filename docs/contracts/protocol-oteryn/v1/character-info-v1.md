@@ -32,6 +32,13 @@ reply has the one-byte payload `1` (`AUTHORIZATION_DENIED`). The same refusal
 covers an unknown target. Sessions without 670 and storage failures use the
 empty rejection payload. The S7 P12c qualification client negotiates 670.
 
+A `Select` of a title the character has not earned, or whose award has expired, returns
+`REJECTED`. With capability 756 (`TITLE_SELECTION_REFUSAL_V1`, requires 97) selected, this
+reply has the two-byte payload `2, title_id` (`TITLE_INELIGIBLE`), naming the requested title.
+Code 2 extends the capability-670 refusal codes; code 1 keeps its meaning. Sessions without
+756 and fence or storage failures keep the existing rejection payload. The native client
+advertises 756 and shows the refusal on the title panel.
+
 Permanent titles remain earned. Conditional titles are displayable only while their predicate is
 true. Rotation titles carry the next-rotation expiry. A read or look requalifies the selected title;
 the fenced durable owner clears a selection that is no longer qualified.

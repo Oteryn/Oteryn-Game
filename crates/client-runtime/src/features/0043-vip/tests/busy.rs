@@ -65,6 +65,9 @@ async fn exchange() -> Result<(), Error> {
             let mut sent = vec![8, command_id, 16];
             varint(&mut sent, expected.kind as usize);
             bytes(&mut sent, 4, &expected.payload);
+            // Field 16 (two-byte tag) is the admitted GameSession id from accepted field 1.
+            sent.extend_from_slice(&[130, 1, 16]);
+            sent.extend_from_slice(&identity(1));
             assert_eq!(read_frame(&mut server).await?, frame(7, 1, 0, &sent));
             let mut result = vec![8, command_id, 16, CommandStatus::Rejected as u8];
             bytes(&mut result, 5, refusal);

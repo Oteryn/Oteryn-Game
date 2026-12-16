@@ -3179,7 +3179,7 @@ mod native_ability_coverage {
         let expected: BTreeMap<String, usize> = [
             ("melee:Ok(())", 1798),
             ("spell:Err(UnsupportedShape)", 127),
-            ("spell:Ok(())", 4415),
+            ("spell:Ok(())", 4416),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))

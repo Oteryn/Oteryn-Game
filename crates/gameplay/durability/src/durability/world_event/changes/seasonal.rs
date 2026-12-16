@@ -41,10 +41,10 @@ async fn clock(
             "WITH t AS (SELECT coalesce(to_timestamp($1::bigint / 1000.0),clock_timestamp()) AT TIME ZONE 'Europe/Berlin' AS local),
              d AS (SELECT local, extract(year FROM local)::integer AS y FROM t)
              SELECT y, floor(extract(epoch FROM local AT TIME ZONE 'Europe/Berlin')*1000)::bigint,
-             (extract(epoch FROM make_timestamptz(y,$2,$3,6,0,0,'Europe/Berlin'))*1000)::bigint,
-             (extract(epoch FROM make_timestamptz(y,$2,$4,6,0,0,'Europe/Berlin'))*1000)::bigint,
-             (extract(epoch FROM make_timestamptz(y,$2,$5,6,0,0,'Europe/Berlin'))*1000)::bigint,
-             (extract(epoch FROM ((date_trunc('day',local - interval '6 hours') + interval '30 hours') AT TIME ZONE 'Europe/Berlin'))*1000)::bigint
+             (extract(epoch FROM make_timestamptz(y,$2,$3,10,0,0,'Europe/Berlin'))*1000)::bigint,
+             (extract(epoch FROM make_timestamptz(y,$2,$4,10,0,0,'Europe/Berlin'))*1000)::bigint,
+             (extract(epoch FROM make_timestamptz(y,$2,$5,10,0,0,'Europe/Berlin'))*1000)::bigint,
+             (extract(epoch FROM game_server_save_at(game_server_save_day(local AT TIME ZONE 'Europe/Berlin')+1))*1000)::bigint
              FROM d",
         )
         .bind(at)

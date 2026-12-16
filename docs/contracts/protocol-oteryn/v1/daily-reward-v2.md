@@ -88,8 +88,9 @@ bytes. Maximum 1104 bytes.
 
 Command 6323 requires capability 580 and uses an empty request. Its `DRD2` result
 has the same layout after the magic bytes, with mandatory `next_reset_at`
-appended as i64 LE Unix milliseconds. This is the 06:00 Europe/Berlin
-boundary following the committed reset day, including DST transitions. If
+appended as i64 LE Unix milliseconds. This is the 10:00 Europe/Berlin
+Server Save boundary (owner decision, 2026-12-15) following the committed
+reset day, including DST transitions. If
 activation is delayed, the scheduled boundary can already have passed. It
 does not authorize a claim. Maximum 1112 bytes. Command 738 continues to
 return `DRD1` for older clients.

@@ -483,7 +483,7 @@ fn scenario_with_creature_observed(
                 policy,
                 oteryn_gameplay_content::content::BossPolicy::AtReset { .. }
             ) {
-                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
+                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM'))")
                     .bind(id(42).as_slice()).bind([1u8;32].as_slice()).execute(&harness.pool).await?;
                 sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0)")
                     .bind(id(42).as_slice())
@@ -703,7 +703,7 @@ fn scenario_with_creature_observed(
             // Bootstrap the actual durable reset identity for this isolated source-world
             // reward scenario. Production's bundle boot already owns this row.
             let digest = room.map_revision_digest();
-            sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'daily-boost-rewards',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
+            sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'daily-boost-rewards',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM'))")
                 .bind(world.as_bytes().as_slice()).bind(digest.as_slice()).execute(&harness.pool).await?;
             sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0)")
                 .bind(world.as_bytes().as_slice())
@@ -1582,6 +1582,7 @@ fn scenario_with_creature_observed(
         } else {
             None
         };
+        super::w22a_loot_fixtures::fail_flat_mint_once(&owner, &harness, session).await?;
         let mut drains = 0;
         while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
             drains += 1;
@@ -1617,6 +1618,17 @@ fn scenario_with_creature_observed(
                 .fetch_one(&harness.pool)
                 .await?;
         assert_eq!(experience, expected_xp);
+        if matches!(
+            super::w22a_loot_fixtures::CASE.get(),
+            Some(super::w22a_loot_fixtures::Case::FlatExhausted)
+        ) {
+            assert_eq!(corpse_receipts(&harness).await?, 0);
+            super::w22a_loot_fixtures::qualify(&mut owner, &harness).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         // Corpse: one materialized corpse minted for this Character's kill, and its loot rows
         // are children of that very corpse.
         assert_eq!(corpse_receipts(&harness).await?, 1);

@@ -15,7 +15,11 @@ fn ordinary_offer_id(item_key: &str) -> String {
 
 // The other tuple slots hold the NPC and direction. Length-prefix the item key
 // so the boundary between key and revision is unambiguous.
-fn protected_offer_id(item: &ProjectV2DefinitionRef, unit_price: u64, count: u32) -> String {
+pub(super) fn protected_offer_id(
+    item: &ProjectV2DefinitionRef,
+    unit_price: u64,
+    count: u32,
+) -> String {
     format!(
         "protected:{:?}:{unit_price}:{count}:{}:{}{}",
         item.family,

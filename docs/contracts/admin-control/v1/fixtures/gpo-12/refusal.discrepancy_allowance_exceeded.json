@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "DISCREPANCY_ALLOWANCE_EXCEEDED",
+    "retryable": false
+  },
+  "result": null
+}

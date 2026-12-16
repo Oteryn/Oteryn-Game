@@ -1,4 +1,5 @@
 //! Session session exchange.
+pub(super) use super::replacement_snapshot::terminal_protocol_error;
 use super::*;
 
 use oteryn_protocol_oteryn::weapon_proficiency_receipt::{self, Reply, Request, Submission};
@@ -274,6 +275,7 @@ impl<S: SessionStream> Session<S> {
             error,
             SessionError::ScopeChanged
                 | SessionError::ActivityScopeChanged
+                | SessionError::MapResynchronized { .. }
                 | SessionError::LogoutInterrupted { .. }
         ) {
             self.unusable = true;
@@ -654,6 +656,46 @@ impl<S: SessionStream> Session<S> {
             .ok_or(SessionError::SessionUnusable)
     }
 
+    /// Retain the original request and reply for a Highscores page or catalogue.
+    pub async fn capture_highscores_command(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<HighscoresExchange, SessionError> {
+        use oteryn_protocol_oteryn::{highscores, highscores_catalogue as catalogue};
+        self.ensure_usable()?;
+        if !matches!(
+            (capability, command_type),
+            (
+                highscores::CAPABILITY_HIGHSCORES_V1,
+                highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1
+            ) | (
+                catalogue::CAPABILITY,
+                catalogue::COMMAND_CATALOGUE | catalogue::COMMAND_QUERY
+            )
+        ) {
+            return Err(FoundationProtocolError::NotSupported.into());
+        }
+        if !self.is_selected(capability) {
+            return Err(SessionError::CapabilityNotSelected { capability });
+        }
+        self.exchange_capture = Some(HighscoresExchange {
+            game_session_id: self.join_snapshot.game_session_id,
+            request_frame: Vec::new(),
+            previous_server_sequence: self.last_server_sequence,
+            pushed_frames: Vec::new(),
+            result_frame: Vec::new(),
+            error_code: 0,
+        });
+        let result = self.send_and_read_result(command_type, payload).await;
+        let capture = self.exchange_capture.take();
+        let result = self.poison_on_error(result)?;
+        let mut capture = capture.ok_or(SessionError::SessionUnusable)?;
+        capture.error_code = result.error_code;
+        Ok(capture)
+    }
+
     /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
     pub(super) async fn send_and_read_result(
         &mut self,
@@ -686,6 +728,9 @@ impl<S: SessionStream> Session<S> {
             command_type,
             payload,
         })?;
+        if let Some(capture) = self.exchange_capture.as_mut() {
+            capture.request_frame.clone_from(&frame);
+        }
         let gate = &self.logout_gate;
         if let Err(denied) = bounded(
             self.deadline,
@@ -732,7 +777,29 @@ impl<S: SessionStream> Session<S> {
 
         loop {
             let (message_type, server_sequence, result_payload) =
-                self.read_sequenced_push("CommandResult").await?;
+                match self.read_sequenced_push("CommandResult").await {
+                    Err(SessionError::MapResynchronized {
+                        command_id: refused,
+                    }) if refused < command_id => continue,
+                    // Preserve the existing USE API after confirmed recovery. The refusal
+                    // is local and uses the replacement snapshot's sequence boundary.
+                    Err(SessionError::MapResynchronized {
+                        command_id: refused,
+                    }) if refused == command_id
+                        && command_type == world_object::COMMAND_TYPE_USE_INTENT =>
+                    {
+                        return Ok(Some(ReceivedResult {
+                            command_id,
+                            error_code: 0,
+                            status: CommandStatus::Accepted,
+                            server_sequence: self.last_server_sequence,
+                            payload: world_object::encode_use_result(
+                                world_object::UseDisposition::StaleState,
+                            )?,
+                        }));
+                    }
+                    result => result?,
+                };
             if message_type == MessageType::StateDelta {
                 // Pushed before the result (the session never predicts the next frame's domain).
                 let event = self
@@ -815,8 +882,33 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
-    pub(super) fn queue_event(&mut self, event: SessionEvent) -> Result<(), SessionError> {
-        if self.events.len() >= MAX_QUEUED_EVENTS {
+    pub(super) fn non_loot_event_count(&self) -> usize {
+        self.events
+            .iter()
+            .filter(|event| !server_messages::is_party_loot(event))
+            .count()
+    }
+
+    pub(super) fn queue_event(&mut self, mut event: SessionEvent) -> Result<(), SessionError> {
+        const MAX_QUEUED_LOOT_NOTICES: usize = 32;
+        if let SessionEvent::ServerMessage(delta) = &mut event
+            && let ServerMessage::PartyLoot(notice) = &mut delta.value
+        {
+            let mut loot = self
+                .events
+                .iter()
+                .enumerate()
+                .filter(|(_, event)| server_messages::is_party_loot(event));
+            if let Some((oldest, _)) = loot.next()
+                && loot.nth(MAX_QUEUED_LOOT_NOTICES - 2).is_some()
+                && let SessionEvent::ServerMessage(evicted) = self.events.remove(oldest)
+                && let ServerMessage::PartyLoot(evicted) = evicted.value
+            {
+                notice.carry_evicted_tracker_loss(&evicted);
+            }
+        } else if self.events.len() >= MAX_QUEUED_EVENTS
+            && self.non_loot_event_count() >= MAX_QUEUED_EVENTS
+        {
             return Err(SessionError::EventQueueOverflow {
                 limit: MAX_QUEUED_EVENTS,
             });
@@ -883,8 +975,8 @@ impl<S: SessionStream> Session<S> {
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
             self.check_generation(&envelope)?;
-            if let Some(error) = self.terminal_protocol_error(&envelope)? {
-                return Err(error);
+            if let Some(command_id) = self.resolve_protocol_control(&envelope).await? {
+                return Err(SessionError::MapResynchronized { command_id });
             }
             if envelope.message_type() == MessageType::SnapshotBegin {
                 if let Some(changed) = self
@@ -901,28 +993,6 @@ impl<S: SessionStream> Session<S> {
             self.answer_probe(envelope.payload()).await?;
         }
     }
-}
-
-/// A post-admission `ProtocolError` as the terminal `ServerProtocolError`; `None` for any other
-/// message. A trace without the selected trace capability fails closed.
-pub(super) fn terminal_protocol_error(
-    envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
-    selected_capabilities: &[u32],
-) -> Result<Option<SessionError>, SessionError> {
-    if envelope.message_type() != MessageType::ProtocolError {
-        return Ok(None);
-    }
-    let error = decode_protocol_error(envelope.payload())?;
-    if error.connection_trace.is_some()
-        && !selected_capabilities
-            .contains(&oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1)
-    {
-        return Err(FoundationProtocolError::MalformedEnvelope.into());
-    }
-    Ok(Some(SessionError::ServerProtocolError {
-        code: error.error_code,
-        connection_trace: error.connection_trace,
-    }))
 }
 
 #[cfg(test)]

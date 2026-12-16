@@ -171,6 +171,7 @@ impl Fight {
                                 position: [at.x, at.y, -i32::from(at.floor)],
                                 dealt_damage: false,
                                 top_damage_character: None,
+                                protected_victory: None,
                             }),
                         },
                     })

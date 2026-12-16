@@ -1,5 +1,8 @@
 //! Apply one admitted Ground AddItem consequence with the ordinary move receipt.
 use super::*;
+use crate::durability::character_last_position::{
+    FinalLastPosition, LastPositionKey, LastPositionWrite, upsert_last_position,
+};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use oteryn_gameplay_quests::quest::{
     QuestStateCatalogue,
@@ -10,6 +13,7 @@ pub struct GroundAddTarget<'a> {
     pub anchor: Position,
     pub placement: Vec<u8>,
     pub reset_epoch: i64,
+    pub arrival: Option<FinalLastPosition>,
     pub recipient_unavailable: bool,
     pub recipient: Option<(CurrentCharacterGameplayFence, &'a QuestStateCatalogue)>,
 }
@@ -45,6 +49,7 @@ impl DurabilityRoot {
             anchor,
             placement,
             reset_epoch,
+            arrival,
             recipient_unavailable,
             ..
         } = target;
@@ -123,10 +128,22 @@ impl DurabilityRoot {
                 .bind(&envelope).execute(&mut **tx).await?;
 
                 let deliver = if let Some((recipient, catalogue)) = recipient {
-                    if recipient.runtime_scope != fence.runtime_scope
+                    let Some(arrival) = arrival else { return refuse(LoopMoveRefusal::Blocked) };
+                    let at = arrival.record.cell;
+                    if (at.x,at.y,at.floor) != (i32::from(rule.destination.x),i32::from(rule.destination.y),-i16::from(rule.destination.floor))
+                        || arrival.record.world_id != fence.runtime_scope.world_id()
+                        || arrival.record.server_artifact_digest != content.loop_content_digest()
+                        || recipient.runtime_scope != fence.runtime_scope
                         || recipient.scope_ownership_generation != fence.scope_ownership_generation
                         || !super::super::quest_state::ground_add::apply(&mut tx, &node, recipient, catalogue, rule, occurrence).await?
                     {
+                        return refuse(LoopMoveRefusal::Stale);
+                    }
+                    let key = LastPositionKey {
+                        character_lease_generation: recipient.character_lease_generation,
+                        write_sequence: arrival.write_sequence,
+                    };
+                    if upsert_last_position(&mut tx,recipient.character_id.as_bytes(),key,&arrival.record).await? != LastPositionWrite::Written {
                         return refuse(LoopMoveRefusal::Stale);
                     }
                     true

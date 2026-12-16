@@ -10,8 +10,19 @@ use crate::durability::DurabilityError;
 use crate::durability::spell_item_transaction::run_detached_spell_map_read;
 use crate::foundation::MovementLocalPosition;
 use crate::foundation::MovementPositionSnapshot;
-use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
+use oteryn_protocol_oteryn::creature_push::CreaturePushDisposition;
+#[cfg(test)]
+use oteryn_protocol_oteryn::creature_push::CreaturePushIntent;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+
+pub(super) const PUSH_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+
+pub(super) enum PushTiming {
+    #[cfg(test)]
+    Immediate,
+    Schedule,
+    Due(MovementLocalPosition),
+}
 
 enum Target {
     Creature(MovementLocalPosition),
@@ -19,6 +30,7 @@ enum Target {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) async fn push_creature_now(
         &self,
         actor: ExactActorRef,
@@ -26,10 +38,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: CreaturePushIntent,
     ) -> CreaturePushDisposition {
         let ActorPosition { x, y, floor } = intent.destination;
-        self.push_now(actor, session, intent.target, x, y, Some(floor))
-            .await
+        self.push_now(
+            actor,
+            session,
+            intent.target,
+            x,
+            y,
+            Some(floor),
+            PushTiming::Immediate,
+        )
+        .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn push_now(
         &self,
         actor: ExactActorRef,
@@ -38,6 +59,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         to_x: i32,
         to_y: i32,
         wire_floor: Option<i16>,
+        timing: PushTiming,
     ) -> CreaturePushDisposition {
         use CreaturePushDisposition::{
             DestinationOutOfReach, Moved, NotEnoughRoom, NotMovable, NotPossible, Rejected,
@@ -158,6 +180,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             eprintln!("M25 physical PUSH refusal at {}", line!());
             return NotPossible;
         }
+        match timing {
+            PushTiming::Due(original) if original != from => return NotPossible,
+            PushTiming::Schedule => {
+                // Re-resolve the exact target and all movement checks after the delay.
+                drop((states, runtime, permit));
+                tokio::time::sleep(PUSH_DELAY).await;
+                return Box::pin(self.push_now(
+                    actor,
+                    session,
+                    target_ref,
+                    to_x,
+                    to_y,
+                    wire_floor,
+                    PushTiming::Due(from),
+                ))
+                .await;
+            }
+            _ => {}
+        }
         // Canary game.cpp:1865: no push out of a protection or no-PvP zone into a weaker one.
         let (Some(origin), Some(landing)) = (self.push_zones(from), self.push_zones(destination))
         else {
@@ -223,8 +264,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 return Ok(());
                             };
                             permit.check_scope(scope)?;
-                            let (Ok(mut runtime), Ok(states)) =
-                                (owner.runtime.try_lock(), owner.states.spell_states.try_lock())
+                            let (Ok(mut runtime), Ok(states), Ok(mut attack)) =
+                                (owner.runtime.try_lock(), owner.states.spell_states.try_lock(), owner.states.attack.try_lock())
                             else {
                                 return Ok(());
                             };
@@ -244,7 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 return Ok(());
                             }
                             **disposition = owner.commit_creature_push(
-                                &mut runtime, &states, target, from, destination,
+                                &mut runtime, &states, &mut attack, target, from, destination,
                             );
                             Ok(())
                         })
@@ -315,7 +356,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     fn commit_creature_push(
         &self,
         runtime: &mut ChannelRuntimeV1,
-        states: &ChannelSpellStates,
+        states: &ChannelSpellStates, attack: &mut super::attack::ChannelAttackStates,
         target: ExactActorRef,
         from: MovementLocalPosition,
         destination: MovementLocalPosition,
@@ -357,7 +398,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 to: snapshot.position(),
             });
             super::paced_movement::monster_trap::apply_monster_trap_steps(
-                runtime, states, map, self.owner_now().get(),
+                runtime, states, attack, map, self.owner_now().get(),
             );
         }
         Moved
@@ -448,7 +489,17 @@ macro_rules! composed_methods {
             session: $crate::foundation::GameSessionId,
             intent: oteryn_protocol_oteryn::creature_push::CreaturePushIntent,
         ) -> oteryn_protocol_oteryn::creature_push::CreaturePushDisposition {
-            self.push_creature_now(actor, session, intent).await
+            let destination = intent.destination;
+            self.push_now(
+                actor,
+                session,
+                intent.target,
+                destination.x,
+                destination.y,
+                Some(destination.floor),
+                $crate::gameplay_transport::creature_push::PushTiming::Schedule,
+            )
+            .await
         }
 
         async fn push_creature_on_target_floor(
@@ -457,8 +508,16 @@ macro_rules! composed_methods {
             session: $crate::foundation::GameSessionId,
             intent: oteryn_protocol_oteryn::world_interaction::PushIntent,
         ) -> oteryn_protocol_oteryn::creature_push::CreaturePushDisposition {
-            self.push_now(actor, session, intent.target, intent.to_x, intent.to_y, None)
-                .await
+            self.push_now(
+                actor,
+                session,
+                intent.target,
+                intent.to_x,
+                intent.to_y,
+                None,
+                $crate::gameplay_transport::creature_push::PushTiming::Schedule,
+            )
+            .await
         }
     };
 }

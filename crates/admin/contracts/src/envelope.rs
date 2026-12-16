@@ -106,6 +106,9 @@ pub enum ErrorCode {
     AdmTargetNotFound,
     AdmTargetUnavailable,
     AdmUnknownOperation,
+    AppearanceCombinationInvalid,
+    AppearanceNotReversible,
+    AppearanceStateBusy,
     AudienceNotAllowed,
     BroadcastExpired,
     BroadcastRateLimited,
@@ -116,6 +119,7 @@ pub enum ErrorCode {
     CharCmdOwnerMismatch,
     CharCmdStalePrecondition,
     CorrectionAlreadyApplied,
+    CosmeticNotEntitled,
     CursorStale,
     DeletionScheduleSuperseded,
     DeletionStatusUnavailable,
@@ -127,6 +131,7 @@ pub enum ErrorCode {
     ItemHeldInEscrow,
     LossAllowanceExceeded,
     MessageInvalid,
+    OutfitUnknown,
     ProvenanceUnverified,
     QuantityLimit,
     ScopeDenied,
@@ -158,6 +163,7 @@ impl ErrorCode {
             Self::AdmTargetUnavailable
                 | Self::AdmBusy
                 | Self::AdmInternal
+                | Self::AppearanceStateBusy
                 | Self::BroadcastRateLimited
                 | Self::SessionTerminationUnconfirmed
                 | Self::DeletionStatusUnavailable

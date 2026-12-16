@@ -4864,6 +4864,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oteryn-analytics-worker"
+version = "0.1.0"
+dependencies = [
+ "hmac",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "oteryn-architecture-check"
 version = "0.1.0"
 dependencies = [
@@ -5034,6 +5047,7 @@ dependencies = [
  "httparse",
  "oteryn-admin-agent",
  "oteryn-admin-contracts",
+ "oteryn-analytics-worker",
  "oteryn-client",
  "oteryn-dev-client",
  "oteryn-error-codes",
@@ -5741,6 +5755,8 @@ name = "oteryn-session"
 version = "0.1.0"
 dependencies = [
  "oteryn-protocol-oteryn",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
