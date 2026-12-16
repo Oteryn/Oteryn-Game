@@ -220,6 +220,7 @@ impl ActiveGeneration {
             }
         }
         Ok(QualifiedActivityRoomTemplate {
+            protected_positions: Vec::new(),
             spite_source_setup: None,
             boss_forms: None,
             boss_key: format!("oteryn:boss.{slug}"),

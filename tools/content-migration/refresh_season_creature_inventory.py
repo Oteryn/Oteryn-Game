@@ -11,6 +11,7 @@ import crystal_creature_parity as crystal
 import raid_catalogue
 from crystal_spawn_creatures import KEYS as CRYSTAL_SPAWN_KEYS
 from cyclopedia_creatures import inventory as cyclopedia_inventory
+from quest_shared_boss_corpses import ASURI_PRINCESS_FORMS
 from world_project_v2_to_tree import CREATURE_FAMILIES, git_blob_sha
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,7 +19,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def ctgap_inventory(root, rows, native):
     """Qualify the promoted cohort against the original Wiki authoring bundles."""
-    from ctgap_creature_admission import SPELL_APPEARANCES, illusion_targets, native_authoring, stage
+    from copy import deepcopy
+
+    from ctgap_creature_admission import (
+        SPELL_APPEARANCES,
+        illusion_targets,
+        native_authoring,
+        stage,
+    )
+    from tibiadrome_combat_profiles import KITS, bind_drome_creature
 
     cohort, _ = stage(root)
     canonical = {cake.identity(row["definition"]["identity"]): row for row in rows}
@@ -26,6 +35,13 @@ def ctgap_inventory(root, rows, native):
     bindings = {cake.identity(row["target"]): row for row in cohort.bindings}
     profiles = {cake.identity(row["target"]): row for row in cohort.profiles.values()}
     linked_illusions = illusion_targets(json.loads((root / SPELL_APPEARANCES).read_bytes()))
+    shared_bodies = {
+        royal: ("Creature", "oteryn:creature." + normal, "definition-r1")
+        for normal, royal, _ in ASURI_PRINCESS_FORMS
+    }
+    shared_bodies["venerable_foam_stalker"] = (
+        "Creature", "oteryn:creature.foam_stalker", "definition-r1"
+    )
     creatures = schedules = 0
     attacks = Counter()
     item_operations = Counter()
@@ -43,6 +59,30 @@ def ctgap_inventory(root, rows, native):
             authoring, profiles[cake.identity(definition["presentation"])]["data"], key in linked_illusions
         )
         behavior = profiles[cake.identity(definition["behavior"])]
+        # The coverage test pinned below reads the World tree, which keeps the authored
+        # Wiki attacks; the Tibiadrome kits live only in the native Creature provider.
+        world_attacks = behavior["data"]["profile"].get("attacks", [])
+        species = key[1].removeprefix("oteryn:creature.")
+        if species in shared_bodies:
+            # The variant shares its ordinary form's native body: the stronger Asuri
+            # forms (quest_shared_boss_corpses.bind_asuri_princess_corpses) and the
+            # Marapur Foam Stalker (quest_corpse_profiles.bind_marapur_foam_stalker).
+            body = cake.source_profile(active[shared_bodies[species]]["profile"])["data"]
+            native_profile = deepcopy(native_profile)
+            native_profile["profile"]["details"]["corpse_item"] = deepcopy(
+                body["profile"]["details"]["corpse_item"]
+            )
+        if species in KITS:
+            expected = deepcopy(creature)
+            expected["profile"]["data"] = deepcopy(native_profile)
+            expected["profile"]["data"]["profile"]["details"].setdefault("reference_level", None)
+            expected["behavior"] = deepcopy(behavior)
+            bind_drome_creature(species, expected)
+            if (expected["attack_definitions"] != creature["attack_definitions"]
+                or expected["source_item_abilities"] != creature["source_item_abilities"]):
+                raise ValueError(f"Drome native attack closure drift: {key}")
+            native_profile = cake.source_profile(expected["profile"])["data"]
+            behavior = expected["behavior"]
         if (
             row["definition"] != definition
             or cake.source_profile({"target": definition["identity"], "data": row["authoring"]})["data"]
@@ -54,7 +94,7 @@ def ctgap_inventory(root, rows, native):
         creatures += 1
         schedule = behavior["data"]["profile"]
         schedules += sum(len(schedule.get(group, [])) for group in ("attacks", "defenses"))
-        for attack in schedule.get("attacks", []):
+        for attack in world_attacks:
             details = profiles[cake.identity(attack["ability"])]["data"]["profile"]["details"]
             operations = [
                 effect["effect"]["operation"]
@@ -64,7 +104,7 @@ def ctgap_inventory(root, rows, native):
             # The generic spell parser requires a qualified variant parent and
             # delegates item and summon operations to their own owners.
             unsupported = details.get("variants") or any(
-                operation["operation"] in {"CreateItem", "SummonCreature"}
+                operation["operation"] in {"CreateItem", "RemoveItems", "SummonCreature"}
                 or (
                     operation.get("condition", {}).get("condition_type") == "paralyze"
                     and "speed_formula" not in operation["condition"]
@@ -427,10 +467,12 @@ def generated(root):
     )
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
     if (
-        # q115: Gaz'haragoth's prison raid and its Dreamcatcher Hill opening;
+        # q115: the Chakoya Iceberg mini world change adds one active Port Hope raid;
+        # q115: the Salgadora Moonspawn Invasion (TibiaWiki BR 440735, Make Believe);
+        # Gaz'haragoth's prison raid and its Dreamcatcher Hill opening;
         # Spring Into Life adds two active timed-hatch nest raids.
-        len(raids) != 239 + 1 + 1 + 1 + 2
-        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 2 + 2
+        len(raids) != 239 + 1 + 1 + 1 + 1 + 1 + 2
+        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 1 + 1 + 2 + 2
         or len(crystal_admissions) != 19
         or not crystal_admissions <= active_keys
         or hare not in active_keys

@@ -48,7 +48,7 @@ pub(super) fn run_scenario_with_read_priority(
     run_trade_case(
         inspection,
         offer_contention,
-        read_priority,
+        read_priority.then_some(ReadCase::Priority),
         contents,
         check_capacity,
         None,
@@ -59,7 +59,7 @@ pub(super) fn run_suspended_capacity() -> TestResult {
     run_trade_case(
         false,
         false,
-        false,
+        None,
         false,
         true,
         Some(CapacityCase::Suspended),
@@ -73,14 +73,21 @@ pub(super) enum CapacityCase {
     ConcurrentClockChange,
 }
 
+#[derive(Clone, Copy)]
+enum ReadCase { Priority, AcceptDuringMovement }
+
+pub(super) fn run_accept_during_movement() -> TestResult {
+    run_trade_case(false, false, Some(ReadCase::AcceptDuringMovement), false, false, None)
+}
+
 pub(super) fn run_capacity_interleaving(case: CapacityCase) -> TestResult {
-    run_trade_case(false, false, false, false, true, Some(case))
+    run_trade_case(false, false, None, false, true, Some(case))
 }
 
 fn run_trade_case(
     inspection: bool,
     offer_contention: bool,
-    read_priority: bool,
+    read_priority: Option<ReadCase>,
     contents: bool,
     check_capacity: bool,
     capacity_case: Option<CapacityCase>,
@@ -137,7 +144,7 @@ pub(super) fn run_quest_hand_in_trade() -> TestResult {
                     ScenarioParams {
                         inspection: false,
                         offer_contention: false,
-                        read_priority: false,
+                        read_priority: None,
                         contents: false,
                         check_capacity: false,
                         quest_hand_in: true,
@@ -164,7 +171,7 @@ pub(super) fn run_antidup_trade(interrupt_commit: bool) -> TestResult {
         let result = scenario(&h, ScenarioParams {
             inspection: false,
             offer_contention: false,
-            read_priority: false,
+            read_priority: None,
             contents: false,
             check_capacity: false,
             quest_hand_in: false,
@@ -228,7 +235,7 @@ pub(super) fn run_client(client: ClientTradeDriver) -> TestResult {
 struct ScenarioParams {
     inspection: bool,
     offer_contention: bool,
-    read_priority: bool,
+    read_priority: Option<ReadCase>,
     contents: bool,
     check_capacity: bool,
     quest_hand_in: bool,
@@ -676,7 +683,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         && !check_capacity
         && !inspection
         && !offer_contention
-        && !read_priority;
+        && read_priority.is_none();
     for a in &mut admitted {
         owner.admit_loop_training(a).await;
         assert_eq!(a.first_entry, FirstEntryOutcome::Positioned);
@@ -769,8 +776,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     } else {
         None
     };
-    if read_priority {
-        return read_priority_case(h, &owner, &admitted, &targets).await;
+    if let Some(case) = read_priority {
+        return read_priority_case(h, &owner, &admitted, &targets, matches!(case, ReadCase::AcceptDuringMovement)).await;
     }
 
     if let Some(drive) = client {
@@ -1746,6 +1753,7 @@ async fn read_priority_case(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &[AdmittedSession],
     targets: &[EntityRef],
+    accept_during_movement: bool,
 ) -> TestResult {
     use crate::gameplay_transport::session_ingress::SessionCommandStream;
     for session in admitted {
@@ -1818,6 +1826,33 @@ async fn read_priority_case(
         .ok_or("ready trade")?;
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
+    if accept_during_movement {
+        let mut locker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *locker).await?;
+        sqlx::query("LOCK TABLE game_durability_admission_account_guards IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *locker)
+            .await?;
+        let mut accept = std::pin::pin!(reserved_trade_command(
+            owner, admitted[0], &mut streams[0], 2, Intent::Accept { trade_id }, None,
+        ));
+        tokio::select! {
+            result = &mut accept => return Err(format!("accept ended during SQL contention: {:?}", result?).into()),
+            result = wait_for_trade_sql_lock(&h.pool, pid) => result?,
+        }
+        {
+            let mut runtime = owner.runtime.try_lock().map_err(|_| "accept held the runtime during SQL")?;
+            move_trade_partner_away(&mut runtime, admitted[1])?;
+        }
+        locker.rollback().await?;
+        assert_eq!(accept.await?, ResultCode::TooFar);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
+                .fetch_one(&h.pool)
+                .await?,
+            0
+        );
+        return Ok(());
+    }
     trade_inspection_retries_busy_spell_lane(
         owner,
         admitted[0],
@@ -1873,6 +1908,42 @@ async fn read_priority_case(
         1,
         "one atomic exchange"
     );
+    Ok(())
+}
+
+async fn wait_for_trade_sql_lock(pool: &sqlx::PgPool, pid: i32) -> TestResult {
+    tokio::time::timeout(std::time::Duration::from_secs(4), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))",
+            )
+            .bind(pid)
+            .fetch_one(pool)
+            .await?;
+            if waiting {
+                return Ok::<_, sqlx::Error>(());
+            }
+        }
+    })
+    .await??;
+    Ok(())
+}
+
+fn move_trade_partner_away(runtime: &mut ChannelRuntimeV1, partner: AdmittedSession) -> TestResult {
+    let actor = partner.runtime_actor.ok_or("partner actor")?;
+    for _ in 0..3 {
+        let prior = runtime.read_actor_position(actor).map_err(debug)?;
+        runtime
+            .borrow_movement_position()
+            .commit_cardinal(
+                prior,
+                crate::foundation::MovementLocalPosition {
+                    x: prior.position().x + 1,
+                    ..prior.position()
+                },
+            )
+            .map_err(debug)?;
+    }
     Ok(())
 }
 

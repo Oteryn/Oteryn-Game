@@ -265,6 +265,7 @@ async fn deliver(
         .ok_or("pending icon")?;
     let capacity_filler = filler.weight.ok_or("carried filler weight")?;
     let request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
             additional_items: Vec::new(),
         command: CommandRef::new(

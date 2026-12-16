@@ -157,6 +157,146 @@ fn normalized_item_weight(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_crocodile_steak_is_admitted_to_character_inventory()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_content::content::ReferenceItemConsumption;
+        use oteryn_gameplay_content::content::native_gameplay::ItemProfileRecord;
+
+        let definition = TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: "oteryn:item.tibia.i10219".into(),
+            revision_ref: "definition-r1".into(),
+        };
+        let document: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/items/definitions/spell-native-profiles.json"
+        )))?;
+        let value = document["records"]
+            .as_array()
+            .ok_or("records")?
+            .iter()
+            .find(|row| row["production_definition"]["production_key"] == definition.production_key)
+            .ok_or("active crocodile steak profile")?;
+        let record: ItemProfileRecord = serde_json::from_value(value.clone())?;
+        let facts = profile_item_facts(
+            &record,
+            &definition,
+            NativeItemDestination::CharacterInventory,
+        )?;
+        assert_eq!(
+            facts.stack,
+            ItemStackClass::Stackable {
+                proven_maximum: Some(100)
+            }
+        );
+        assert!(matches!(
+            record.semantics.consumption,
+            ReferenceItemField::Known(ReferenceItemConsumption::Food(food))
+                if food.regeneration_seconds == 120
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn active_item_generation_resolves_exact_portable_items_and_corpse_states()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let world = oteryn_gameplay_content::content::native_gameplay_test_world_id()?;
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/spells.manifest.json");
+        let native =
+            oteryn_gameplay_content::content::native_gameplay::retained_callback_native_fixture_at(
+                world, &manifest,
+            );
+        for (id, portable) in [
+            (836, true),
+            (860, true),
+            // The dead rat stages keep their published Ground-only custody: the active
+            // corpse owner holds them (ordinary_corpse_profiles.py PUBLISHED_GROUND_PICKUP)
+            // and exact custody never replaces an active owner.
+            (3994, false),
+            (3995, false),
+            (3996, false),
+            (5678, true),
+            (5949, true),
+            (5964, false),
+            (6125, true),
+            (6278, true),
+            (6392, true),
+            (7373, true),
+            (7374, true),
+            (7376, true),
+            (8012, true),
+            (8177, true),
+            (8747, true),
+            (8862, true),
+            (8864, true),
+            (54373, false),
+            (54374, false),
+            (54375, false),
+            (54376, false),
+            (54396, false),
+            (54397, false),
+            (54398, false),
+            (54399, false),
+            (54412, false),
+            (54413, false),
+            (54414, false),
+            (54415, false),
+            (54568, false),
+            (54569, false),
+            (54570, false),
+            (54571, false),
+            (54678, false),
+            (54679, false),
+            (54680, false),
+            (54681, false),
+        ] {
+            let definition = TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: format!("oteryn:item.tibia.i{id}"),
+                revision_ref: "definition-r1".into(),
+            };
+            let facts = generation_item_facts(&native, &definition)
+                .map_err(|error| format!("{id}: {error:?}"))?;
+            assert_eq!(facts.stack != ItemStackClass::Unknown, portable, "{id}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn adventurers_stone_passes_character_inventory_admission()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_content::content::native_gameplay::ItemProfileRecord;
+
+        let document: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/items/definitions/spell-native-profiles.json"
+        )))?;
+        let key = "oteryn:item.tibia.i16277";
+        let row = document["records"]
+            .as_array()
+            .ok_or("native Item profiles")?
+            .iter()
+            .find(|row| row["production_definition"]["production_key"] == key)
+            .ok_or("Adventurer's Stone profile")?;
+        let record: ItemProfileRecord = serde_json::from_value(row.clone())?;
+        let definition = TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: key.into(),
+            revision_ref: "definition-r1".into(),
+        };
+        let facts = profile_item_facts(
+            &record,
+            &definition,
+            NativeItemDestination::CharacterInventory,
+        )?;
+        assert_eq!(facts.stack, ItemStackClass::NonStackable);
+        assert_eq!(facts.weight, Some(30));
+        Ok(())
+    }
+
     #[test]
     fn native_amphora_ground_facts_do_not_grant_inventory_or_immovable_admission()
     -> Result<(), Box<dyn std::error::Error>> {

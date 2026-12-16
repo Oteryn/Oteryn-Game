@@ -122,7 +122,7 @@ fn take_raid_notice(client: &mut DevClientSession) -> Option<ServerMessage> {
                 message @ (ServerMessage::Warning(_) | ServerMessage::Advance(_)) => Some(message),
                 ServerMessage::StatusText(_)
                 | ServerMessage::BossDefeated(_)
-                | ServerMessage::LeaderMonsterKilled { .. } => None,
+                | ServerMessage::PartyLoot(_) | ServerMessage::LeaderMonsterKilled { .. } => None,
             },
             _ => None,
         })

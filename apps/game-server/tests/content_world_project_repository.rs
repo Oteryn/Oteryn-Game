@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "bf79f6d40fb60be86c7726b1761c4a5c98ef09a5e42b830e217cf3d1f7a006ab",
+        "650775757a156fe0a3926fbeeddc1fa50b34736033a67b78376eadd885189f96",
     ),
     (
         "definitions/declarations.json",
-        28_853_809,
-        "1c7f67dc67fd8551ddaf9338e3e126142c9a9d003a2b429fba3e8071f954c5ba",
+        29_061_534,
+        "62e73e05c783b938ebc257961d62c33318682d017d7c506f183c8752e1a942b9",
     ),
     (
         "definitions/reference.json",
-        27_955_049,
-        "bd79bc35fbd2f21a65f682c9625c3f03344fe2f711f37da92203e99ef8db091f",
+        27_956_995,
+        "83fe33a126672afd64b0d6ad7ebbc76d4bdbd5fc22d3bc05e7a46db7302e79c2",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "80fca18fd0ec93a5e60bef332b735d757487c4e4773f4ec98437e696c1f09c4f",
+        "2b338392f9e7cd24c10d26ef2abdccda3846c91e8b9c9608ae79efad466702c4",
     ),
     (
         "presentations/bindings.json",
@@ -48,17 +48,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "16d6acd73cd0215d19540161d26b8a7f8e0b3e8763b361b98beb332e62731674",
+        "fc0e2462db2a597f0a81c3065b103bbd4c17d80468e4840403547f741e7c1b2e",
     ),
     (
         "provenance/imports.json",
         6_777_747,
-        "cca7ed6d698b687157fa2076eeb97158d683c3830f90e6436958f884ee89434a",
+        "c8c7473b2cfbc367734d931269c6ed24fde55e7a10a35a8ade4deec5647069c3",
     ),
     (
         "provenance/sources.json",
-        1_759_115,
-        "6d5b18b84d4bca0be79bf1cb57ad5a82a197ae0c96e46703b8936958b97ebdb7",
+        1_759_710,
+        "ab514126142ba07746f5f0c889201299fea96e94427d7432ae9a15da907f1416",
     ),
     (
         "worlds/world.json",
@@ -86,14 +86,15 @@ const SUCCESSOR_TREE_MARKERS: [&str; 10] = [
 /// `worlds/`. Legacy lookups of `worlds/world.json` scan that directory, so this exception is
 /// bounded to exactly one shard and is counted in the scan budget of `filesystem_limits`.
 const SHARED_DIRECTORY_SUCCESSOR_SHARDS: [&str; 1] = ["worlds/worlds-00000-00000.json"];
+const CRYSTAL_ITEM_COLLISION: &str = "terrain/crystal-item-collision.bin";
 /// Successor family shards (written by `tools/content-schema/world-authoring`) are likewise
 /// never WorldProject locators. They sit only in a successor directory that holds no legacy
 /// locator, so legacy locator lookups scan no additional directory entries, except for the
 /// single explicit `SHARED_DIRECTORY_SUCCESSOR_SHARDS` entry.
 fn is_successor_shard(locator: &str) -> bool {
-    // Native Activity definitions belong to the compiled successor World, never
-    // to the manifest-listed legacy editable package.
+    // Native Activity definitions and Crystal collision are inputs to the compiled World.
     locator == "source-static-definitions.json"
+        || locator == CRYSTAL_ITEM_COLLISION
         || SHARED_DIRECTORY_SUCCESSOR_SHARDS.contains(&locator)
         || is_unshared_successor_shard(locator)
         || is_spawn_family_file(locator)
@@ -145,7 +146,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "608a4c3328dd940ccba46506f075083a85f67aefeb5f8a43540cc9d513a6ce88";
+const TREE_SHA256: &str = "0650f587d9445dfbb15bcfa8bbd6f3e872b55627644f5e4668b233fe88c4f22b";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -155,19 +156,20 @@ const FULL_FAMILY_MAX_DECODED_FIELDS: usize = 2_400_000;
 const FULL_FAMILY_MAX_STRING_BYTES: usize = 43_000_000;
 /// Canary creature admission pilot (OTERYN_WORLD_PROJECT_V2_CREATURE_ADMISSION_V1 §7 slice 3).
 /// Full generated population, including qualified source proxies and Wiki metadata.
-const CREATURES: usize = 2_136;
+const CREATURES: usize = 2_138;
 // Shared Creature definitions retain every distinct source receipt.
 const CREATURE_SOURCE_BINDINGS: usize = CREATURES + 17;
 const CTGAP_CREATURE_BATCH: &str = "ctgap-wiki-creatures-2026-12-02";
-const CREATURE_RECORDS: usize = 28_206;
-const CREATURE_PROFILES: usize = 26_996;
+const CREATURE_RECORDS: usize = 28_215;
+const CREATURE_PROFILES: usize = 27_005;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
 const NPCS: usize = 1296;
 const NPC_RECORDS: usize = 2_589;
 // Includes BANK-3's Henricus blessing Service.
 // S10 adds one bank, three promotion and six blessing Service declarations.
 // N3 adds Buddel’s travel Service.
-const NPC_DECLARATIONS: usize = 2559;
+// q115 train 2 adds the Battlemart, Cael and The Lootmonger trade Services (2559 before).
+const NPC_DECLARATIONS: usize = 2562;
 const NPC_DIALOGUES: usize = 859;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).
@@ -328,6 +330,7 @@ fn tracked_package_has_exact_inventory_digests_and_no_runtime_identity_layer() {
             .iter()
             .any(|path| path == "source-static-definitions.json")
     );
+    assert!(files_seen.iter().any(|path| path == CRYSTAL_ITEM_COLLISION));
     let (successors, mut actual): (Vec<_>, Vec<_>) = files.into_iter().partition(|locator| {
         SUCCESSOR_TREE_MARKERS.contains(&locator.as_str()) || is_successor_shard(locator)
     });
@@ -2096,8 +2099,10 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
     }
     assert_eq!(d44_wiki_bindings, 1);
     assert_eq!(thaian_wiki_bindings, 1);
-    assert_eq!(ctgap_wiki_pages.len(), 244);
-    assert_eq!(ctgap_wiki_creatures.len(), 244);
+    // q115 train 2 recount: the ctgap TibiaWiki revision binds 246 distinct
+    // page ids to 246 distinct creatures (two creatures joined by the train).
+    assert_eq!(ctgap_wiki_pages.len(), 246);
+    assert_eq!(ctgap_wiki_creatures.len(), 246);
     assert!(ctgap_wiki_creatures.contains("oteryn:creature.chayenne"));
     assert!(spawn_monsters.is_empty());
     assert!(crystal_spawn_bindings.is_empty());

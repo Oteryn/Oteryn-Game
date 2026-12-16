@@ -1,3 +1,5 @@
+//! One character walks the sewer to the dead explorer and takes the brooch.
+use super::classic_quest_native_fixtures;
 use super::explorer_brooch_journey_fixtures::{
     Route, assert_at, cell, chest, claims, hidden_log, relog, rewards, run, use_expect, walk,
 };
@@ -9,6 +11,11 @@ use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, NothingToU
 use oteryn_protocol_oteryn::world_spatial::StepDirection::North;
 
 const CLAIM: &str = "oteryn:reward-claim.kv.explorerbrooch";
+
+#[test]
+fn explorer_brooch_from_sewer_through_dead_explorer() -> TestResult {
+    classic_quest_native_fixtures::run("explorer-brooch-journey")
+}
 
 #[test]
 fn explorer_brooch_full_journey() -> TestResult {

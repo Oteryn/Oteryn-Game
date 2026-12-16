@@ -305,6 +305,10 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                     NpcRuleGuard::Level { op, value } => {
                         *value >= 0 && *op != NpcComparison::Between
                     }
+                    NpcRuleGuard::HourlyWindow {
+                        start_minute,
+                        end_minute,
+                    } => *start_minute < 60 && *end_minute < 60 && start_minute != end_minute,
                     NpcRuleGuard::CalendarMonth { value } => (1..=12).contains(value),
                     NpcRuleGuard::CalendarWindow {
                         start_month,
@@ -319,6 +323,12 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                     NpcRuleGuard::Vocation { value } => valid_quest_key(value),
                     NpcRuleGuard::Premium { .. } => true,
                     NpcRuleGuard::Sex { value } => *value <= 1,
+                    NpcRuleGuard::CyclopediaAreas { areas, minimum } => {
+                        (1..=areas.len()).contains(minimum)
+                            && areas.len() <= 512
+                            && areas.iter().all(|id| (1..=1024).contains(id))
+                            && areas.windows(2).all(|ids| ids[0] < ids[1])
+                    }
                     NpcRuleGuard::Outfit { look_type, addon } => *look_type > 0 && *addon <= 3,
                 };
                 if !valid {
@@ -366,6 +376,15 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                     }
                     NpcRuleEffect::TakeMoney { amount, .. }
                     | NpcRuleEffect::GiveMoney { amount, .. } => *amount > 0,
+                    NpcRuleEffect::DamagePlayer { amount, tutorial_hint } => {
+                        *amount > 0
+                            && *tutorial_hint != Some(0)
+                            && !rule.continue_matching
+                            && rule.effects.iter().filter(|effect| {
+                                matches!(effect, NpcRuleEffect::DamagePlayer { .. })
+                            }).count() == 1
+                            && !rule.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::Teleport { .. }))
+                    }
                     NpcRuleEffect::Experience { amount } => *amount > 0 && *amount <= 100_000_000,
                     NpcRuleEffect::Achievement { name } => !name.is_empty() && name.len() <= 256,
                     NpcRuleEffect::Outfit { look_type, addon }

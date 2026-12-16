@@ -190,9 +190,16 @@ if __name__ == "__main__":
     )
     path = ROOT / "content/quests/authored-world-callbacks.json"
     callbacks = json.loads(path.read_text())
-    callbacks["callbacks"] = [
+    # qengine_rewards.py owns the trailing q115 rows; keep them after the Nomads rows.
+    q115 = ("oteryn:quest-callback/q115-", "oteryn:quest-callback/authored-q115-")
+    kept = [
         row
         for row in callbacks["callbacks"]
         if not row["key"].startswith("oteryn:quest-callback/authored-nomads-")
-    ] + rows
+    ]
+    callbacks["callbacks"] = (
+        [row for row in kept if not row["key"].startswith(q115)]
+        + rows
+        + [row for row in kept if row["key"].startswith(q115)]
+    )
     write(path, json.dumps(callbacks, ensure_ascii=False, indent=2) + "\n", args.check)

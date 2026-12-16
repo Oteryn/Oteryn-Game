@@ -3,10 +3,10 @@
   "owner_contract": "protocol-oteryn/v1/trade-details-v1.md",
   "resource": "NPC-QUOTE-DETAILS-BYTES",
   "unit": "bytes",
-  "hard_maximum": 170026,
+  "hard_maximum": 229454,
   "configurable_range": {
-    "minimum": 170026,
-    "maximum": 170026
+    "minimum": 229454,
+    "maximum": 229454
   },
   "failure_category": "CAPACITY_EXCEEDED",
   "allocation_impact": "Negotiated multi-stack NPC trade; reject the complete plan before any write when over its bound.",

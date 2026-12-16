@@ -77,6 +77,24 @@ pub(super) fn offered(
             },
         );
     }
+    {
+        use oteryn_protocol_oteryn::presentation::CAPABILITY_PERFECT_SHOT_PRESENTATION_V1;
+        if source_available
+            && !result
+                .iter()
+                .any(|offer| offer.id == CAPABILITY_PERFECT_SHOT_PRESENTATION_V1)
+        {
+            let at =
+                result.partition_point(|offer| offer.id < CAPABILITY_PERFECT_SHOT_PRESENTATION_V1);
+            result.insert(
+                at,
+                OfferedCapability {
+                    id: CAPABILITY_PERFECT_SHOT_PRESENTATION_V1,
+                    requires: &[CAPABILITY_PRESENTATION_V1],
+                },
+            );
+        }
+    }
     result
 }
 
@@ -213,6 +231,14 @@ mod boot_tests {
                     .map_err(|e| format!("{e:?}"))?;
                 assert!(first.selected().contains(23));
                 assert!(first.selected().contains(385), "both required dependencies select the explicit-basis capability");
+                let perfect_shot =
+                    oteryn_protocol_oteryn::presentation::CAPABILITY_PERFECT_SHOT_PRESENTATION_V1;
+                assert!(offered.iter().any(|offer| offer.id == perfect_shot && offer.requires == [23]));
+                assert!(first.selected().contains(perfect_shot));
+                let legacy = supported.iter().copied().filter(|id| *id != perfect_shot).collect::<Vec<_>>();
+                let legacy = bound.authenticate_support(&legacy).map_err(|e| format!("{e:?}"))?;
+                assert!(legacy.selected().contains(23));
+                assert!(!legacy.selected().contains(perfect_shot));
                 assert!(matches!(scene.runtime.binding().runtime_scope(),
                     crate::foundation::RuntimeScopeRefV1::Instance { .. }),
                     "wire fixture remains the actual destination Instance");

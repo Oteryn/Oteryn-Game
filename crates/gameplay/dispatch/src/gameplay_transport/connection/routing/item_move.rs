@@ -343,7 +343,7 @@ pub(super) async fn refresh_projection<A: FreshAdmissionAuthority>(
     match transport::detect_parked_command(transport::container_view::refresh::refresh(
         authority,
         actor,
-        admitted.item_fence,
+        Some(*admitted),
         views,
         view,
     ))

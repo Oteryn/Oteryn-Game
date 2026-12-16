@@ -49,6 +49,8 @@ pub(super) struct Ledger {
     pub(super) slow_claim_reads: Option<Arc<SlowClaimReads>>,
     pub(super) receipt_ready: Arc<tokio::sync::Notify>,
     pub(super) malformed: bool,
+    pub(super) premium_days: Option<u16>,
+    pub(super) service_grants: bool,
     pub(super) entitlement_override: Option<String>,
     pub(super) unit_kind_override: Option<&'static str>,
     pub(super) enforce_active_import: bool,
@@ -128,6 +130,15 @@ impl StoreTransport for FakePlatform {
                     let order = uuid(&id(120 + n));
                     let mut intent = platform_intent(&request, &operation, &order);
                     let mut answer = platform_answer(&request, Some((&order, &operation)), ledger.balance, body);
+                    if let Some(days) = ledger.premium_days {
+                        intent["product_id"] = "oteryn.premium_time".into();
+                        intent["unit_kind"] = "PREMIUM_TIME".into();
+                        intent["grant_key"] = "premium_time".into();
+                        intent["quantity"] = days.into();
+                        answer["units"][0]["unit_kind"] = "PREMIUM_TIME".into();
+                    } else if ledger.service_grants {
+                        intent["grant_key"] = request["offer_key"].clone();
+                    }
                     if let Some(unit) = &imported_unit {
                         for field in ["product_id", "product_version", "grant_key", "grant_revision"] {
                             intent[field] = unit[field].clone();

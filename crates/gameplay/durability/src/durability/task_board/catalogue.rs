@@ -56,7 +56,7 @@ impl TryFrom<&NativeGameplayState> for TaskBoardCatalogue {
             NativeItemDestination, NativeItemStackClass,
         };
         use oteryn_gameplay_quests::quest::task_board::full::{
-            DELIVERY_ITEMS, SHOP_OFFERS, TaskBoardShopKind,
+            DELIVERY_ITEMS, RETIRED_DELIVERY_ITEMS, SHOP_OFFERS, TaskBoardShopKind,
         };
         let creatures = creatures(native);
         if creatures.is_empty()
@@ -70,6 +70,7 @@ impl TryFrom<&NativeGameplayState> for TaskBoardCatalogue {
             .ok_or("Task Board item index unavailable")?;
         let mut ids = std::collections::BTreeSet::from([51_978_u16]);
         ids.extend(DELIVERY_ITEMS.iter().map(|item| item.item_id));
+        ids.extend(RETIRED_DELIVERY_ITEMS.iter().copied());
         for offer in SHOP_OFFERS {
             if matches!(
                 offer.kind,

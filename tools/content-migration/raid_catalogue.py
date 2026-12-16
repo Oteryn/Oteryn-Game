@@ -25,6 +25,7 @@ if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import feroxa_raid
+import salgadora_raid
 import seasonal_raids
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1129,10 +1130,58 @@ def build_records(
     sugar["sources"].append(citation(sources["data/libs/systems/raids.lua"], 90))
     qualify(sugar, creatures, placements)
     records.append(sugar)
+    salgadora = salgadora_raid.record()
+    qualify(salgadora, creatures, placements)
+    records.append(salgadora)
     records.sort(key=lambda r: r["key"])
     if len({r["key"] for r in records}) != len(records):
         raise ValueError("RAID_DUPLICATE_KEY")
     return records
+
+
+def iceberg_raid(placements, creatures, stampede):
+    """Use the donor's Chakoya roster on the retained northern iceberg floor."""
+    source = {
+        "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219",
+        "donor": "https://github.com/zimbadev/crystalserver/blob/"
+                 "201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+    }
+    area = {"from": {"x": 32609, "y": 32547, "floor": 6},
+            "to": {"x": 32619, "y": 32557, "floor": 6}}
+    waves = []
+    for delay, species in [(2000, "windcaller"), (92000, "tribewarden"), (182000, "toolshaper")]:
+        waves.append({"delay_ms": delay, "entries": [{
+            "creature": "oteryn:creature.chakoya_" + species,
+            "source_name": "Chakoya " + species.title(),
+            "amount": {"min": 3, "max": 3},
+            "area_anchor": area_anchor(area),
+            "area": copy.deepcopy(area),
+            "boss": False,
+            "spawn_mode": "area",
+            "source": source,
+        }]})
+    schedule = copy.deepcopy(stampede["schedule"])
+    schedule["source_order"] = 65535  # After the pinned donor XML registry.
+    record = {
+        "key": "raid:porthope.chakoya_iceberg",
+        "name": "porthope.chakoya_iceberg",
+        "schedule": schedule,
+        "end": {"kind": "despawn_after", "despawn_after_ms": schedule["margin_ms"]},
+        "inactive_reasons": [],
+        "variant_group": None,
+        "sources": [source],
+        "compatibility_decision": "Oteryn: Port Hope Stampede's schedule and six-hour margin "
+                                  "supply the cadence and lifetime; Crystal's 90-second "
+                                  "Chakoya respawn supplies the wave spacing.",
+        "variants": [{"key": "oteryn:chakoya_iceberg", "announcements": [{
+            "delay_ms": 1000,
+            "kind": "advance",
+            "text": "A Chakoya iceberg has washed ashore north of Port Hope.",
+            "source": source,
+        }], "waves": waves}],
+    }
+    qualify(record, creatures, placements)
+    return record
 
 
 def registered(project: dict, manifest: dict, lock: dict, count: int) -> tuple:
@@ -1245,6 +1294,8 @@ def outputs(root: Path, *, register: bool = True) -> dict[str, bytes]:
             )
         )
         records.sort(key=lambda record: record["key"])
+    stampede = next(r for r in records if r["key"] == "raid:porthope.stampede")
+    records.append(iceberg_raid(load(root, PLACEMENTS), creature_catalogue(root), stampede))
     records.append(bewitched_raid(root, creature_catalogue(root), load(root, PLACEMENTS)))
     records.extend(timed_hatch_records(root, creature_catalogue(root), load(root, PLACEMENTS)))
     records.sort(key=lambda record: record["key"])

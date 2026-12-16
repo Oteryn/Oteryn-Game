@@ -22,6 +22,9 @@ pub(super) enum Case {
     DuplexOfflineIgnored,
     DuplexOnlineSpent,
     BoostedBossUnique,
+    FlatAtomic,
+    FlatExhausted,
+    DuplexRetry,
 }
 
 /// W13: the next scenario kills a boosted boss whose table holds a unique amulet, a ring and
@@ -49,7 +52,7 @@ pub(super) fn table_override() -> TestResult<Option<Vec<u8>>> {
         .ok_or("rat table")?;
     match case {
         Case::Large => table["entries"] = Value::Array(vec![entry(3031); 20]),
-        Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent => {
+        Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent | Case::FlatAtomic | Case::FlatExhausted | Case::DuplexRetry => {
             table["entries"] = Value::Array(vec![entry(3031); DUPLEX_BASE_ENTRIES]);
         }
         Case::ChargedSubtype => {
@@ -118,6 +121,21 @@ pub(super) async fn before_kill(
     actor: crate::foundation::ExactActorRef,
     session: crate::foundation::GameSessionId,
 ) -> TestResult {
+    if matches!(CASE.get(), Some(Case::DuplexRetry)) {
+        // Start with the active effect. This case expires it between two
+        // settlement attempts for the same death.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx).await?;
+        sqlx::query("WITH instant AS (SELECT game_daily_effect_now() AS at)
+            INSERT INTO game_character_concoction_effects(transaction_id,character_id,concoction,started_at,expires_at)
+            SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,'wealth_duplex',at,at+interval '1 hour' FROM instant")
+            .bind(id(90).as_slice()).bind(id(41).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        return super::cl6_status_fixtures::check_timer(
+            owner, actor, session, "wealth_duplex", true, 3_600_000,
+        ).await;
+    }
     if matches!(CASE.get(), Some(Case::DuplexOn)) {
         return use_wealth_duplex(owner, h, actor, session).await;
     }
@@ -367,6 +385,73 @@ async fn gut_widened_the_roll(
     Ok(())
 }
 
+pub(super) async fn fail_flat_mint_once(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::kill_reward::DrainOutcome;
+    let (ordinal, atomic, faults) = match CASE.get() {
+        Some(Case::FlatAtomic) => (2, true, 1),
+        Some(Case::FlatExhausted) => (2, true, 3),
+        Some(Case::DuplexRetry) => (6, false, 1),
+        _ => return Ok(()),
+    };
+    sqlx::raw_sql("CREATE SEQUENCE creatures_mint_fault_hits;
+        GRANT USAGE ON SEQUENCE creatures_mint_fault_hits TO oteryn_game_runtime;
+        CREATE FUNCTION creatures_mint_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NEW.placement_ordinal = TG_ARGV[0]::integer THEN
+                PERFORM nextval('creatures_mint_fault_hits');
+                RAISE EXCEPTION 'creatures loot fault';
+            END IF;
+            RETURN NEW;
+        END $$;")
+        .execute(&h.pool).await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE TRIGGER creatures_mint_fault BEFORE INSERT ON game_item_corpse_container_entries
+        FOR EACH ROW EXECUTE FUNCTION creatures_mint_fault('{ordinal}')"
+    )))
+    .execute(&h.pool).await?;
+    for fault in 1..=faults {
+        for attempt in 0..8 {
+            assert_eq!(owner.drain_kill_rewards(session).await, DrainOutcome::Deferred);
+            let hits: i64 = sqlx::query_scalar(
+                "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM creatures_mint_fault_hits",
+            )
+            .fetch_one(&h.pool).await?;
+            if hits == fault {
+                break;
+            }
+            assert!(attempt < 7, "the real MINT reached the injected child failure");
+            owner.root.maintain_ready_once().await.map_err(debug)?;
+        }
+    }
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_item_mint_receipts),
+                (SELECT count(*) FROM game_item_corpse_container_entries)",
+    )
+    .fetch_one(&h.pool).await?;
+    eprintln!("CREATURES_FLAT_MINT_POSTGRES_CASE_EXECUTED fault_ordinal={ordinal}");
+    if atomic {
+        assert_eq!(counts, (0, 0), "no corpse or child survives a child MINT failure");
+    } else {
+        assert_eq!(counts, (0, 0), "the extra roll belongs to the atomic batch");
+        age_wealth_duplex(h, session, true).await?;
+    }
+    sqlx::query("DROP TRIGGER creatures_mint_fault ON game_item_corpse_container_entries")
+        .execute(&h.pool).await?;
+    owner.root.maintain_ready_once().await.map_err(debug)?;
+    if matches!(CASE.get(), Some(Case::FlatExhausted)) {
+        assert_eq!(
+            owner.drain_kill_rewards(session).await,
+            DrainOutcome::Drained,
+            "permanent MINT exhaustion releases the ordered kill head"
+        );
+    }
+    Ok(())
+}
+
 pub(super) async fn qualify(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
@@ -382,10 +467,11 @@ pub(super) async fn qualify(
         .await?;
     match case {
         Case::Gut => assert_eq!(nested, 0),
-        Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent => {
+        Case::FlatExhausted => assert_eq!((direct, nested), (0, 0)),
+        Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent | Case::FlatAtomic | Case::DuplexRetry => {
             // W22b: two wall-clock hours spent offline leave the online hour live; spent
             // online, they end it.
-            let rolls = if matches!(case, Case::DuplexOn | Case::DuplexOfflineIgnored) {
+            let rolls = if matches!(case, Case::DuplexOn | Case::DuplexOfflineIgnored | Case::DuplexRetry) {
                 2
             } else {
                 1

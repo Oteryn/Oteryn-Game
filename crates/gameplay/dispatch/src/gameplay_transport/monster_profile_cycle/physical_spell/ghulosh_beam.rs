@@ -310,6 +310,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 owner.imported_charms,
                                 false,
                                 true,
+                                None,
                             )
                             .map_err(|_| DurabilityError::Unavailable)?,
                             Err(PreparationError::Refused) => {}

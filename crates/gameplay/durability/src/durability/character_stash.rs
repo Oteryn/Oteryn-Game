@@ -16,6 +16,7 @@ use crate::foundation::CommandRef;
 use oteryn_gameplay_content::content::ReferenceItemField::Known;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
+use oteryn_gameplay_quests::quest::committed_actions::CommittedAction;
 use oteryn_protocol_oteryn::stash::*;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Row, Transaction};
@@ -387,6 +388,16 @@ impl DurabilityRoot {
                 let planned = plan(&mut tx, fence, &request, context.0, context.1, None).await?;
                 writer.write(&mut tx, planned, 0, 0).await?
             };
+            if receipt.outcome == StashOutcome::Committed {
+                let action = if matches!(request.intent.action, StashAction::Withdraw { .. }) {
+                    CommittedAction::StashWithdrawal
+                } else {
+                    CommittedAction::StashDeposit
+                };
+                super::quest_state::committed_actions::advance(
+                    &mut tx, fence.character_id, request.command, action,
+                ).await?;
+            }
             super::db::house_command_commit_issued(request.command);
             super::db::commit_semantic_transaction(tx,deadline).await?;
             Ok(receipt)

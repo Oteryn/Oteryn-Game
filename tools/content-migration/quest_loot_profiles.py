@@ -20,14 +20,19 @@ MAX_ITEMS, MAX_DEPTH = 512, 8
 
 def required_items(root, creatures, tables):
     # Reuse the validated active rule/objective/native-Creature join.
-    corpse.required(root, creatures)
+    corpse.required(root, creatures, defer_authored=True)
     objectives = {
         row["key"]: row
         for row in json.loads((root / corpse.OBJECTIVES).read_bytes())["objectives"]
     }
     rules = json.loads((root / corpse.RULES).read_bytes())["rules"]
-    rule_creatures = {objectives[rule["objective"]]["creature"] for rule in rules}
     ordinary = json.loads((root / corpse.REQUIREMENTS).read_bytes())
+    # Native conditional drops keep the creature's ordinary loot table.
+    native_drops = ordinary.get("native_drop_corpses", {}) | ordinary.get("authored_drop_corpses", {})
+    rule_creatures = {
+        objectives[rule["objective"]]["creature"] for rule in rules
+        if rule["objective"] not in native_drops
+    }
     selected = (
         rule_creatures
         | {objectives[key]["creature"] for key in ordinary["objectives"]}

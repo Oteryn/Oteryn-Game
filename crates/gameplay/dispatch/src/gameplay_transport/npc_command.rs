@@ -31,7 +31,7 @@ use super::npc_talk::{TalkNpc, asks_to_trade, talk};
 use crate::chat::{ChatPosition, ChatText};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::bank::BankCoinFacts;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
 
 pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
 
@@ -42,7 +42,6 @@ mod bank_dialogue;
 mod bank_robbery;
 #[path = "benevola.rs"]
 mod benevola;
-mod cake;
 mod cake_brutus;
 mod carried_demand;
 pub(super) mod catalogue;
@@ -53,6 +52,7 @@ pub(super) use coin_exchange::resume as resume_coin_exchange;
 mod dark_trails;
 mod endgame;
 mod fire_feathered;
+mod greeting_encounter;
 mod grizzly;
 mod grizzly_shop;
 mod guild_bank;
@@ -86,6 +86,7 @@ mod shared_seasons;
 mod stag_beaks;
 mod threatened_dreams;
 mod viola;
+mod world_contributions;
 mod wrath_sleeping_dragon;
 #[path = "yeo.rs"]
 mod yeo;
@@ -147,7 +148,7 @@ struct SessionNpc {
     monk: Option<monk::Pending>,
     viola: Option<viola::Pending>,
     seasonal: Option<seasonal::Pending>,
-    cake: Option<cake::Pending>,
+    world_contribution: Option<world_contributions::Pending>,
     carried_demand: Option<carried_demand::Pending>,
     quest_dialogue: quest_dialogue::State,
     catalogue: Option<catalogue::Pending>,
@@ -1032,6 +1033,7 @@ pub(super) async fn npc_bank_talk(
         Ok(proof) => proof,
         Err(()) => return unknown(),
     };
+    let source_discovery = catalogue::discovery(admission, actor, command, &intent).await;
     let source_appearance = catalogue::appearance(admission, actor, command, &intent).await;
     let source_inventory = catalogue::inventory(admission, actor, command, &intent).await;
     let blank_scroll_available =
@@ -1343,8 +1345,12 @@ pub(super) async fn npc_bank_talk(
     let needs_clock = context.as_ref().is_some_and(|context| {
         reward_callbacks::needs_quest_clock(admission, command, &context.2, &intent.text)
     });
-    let needs_read = needs_inventory || alternate_opening.is_some() || needs_clock;
-    let (inventory, skip_opening, quest_now) = if needs_read {
+    let needs_quest_quote = context.as_ref().is_some_and(|context| {
+        premium_purchase::quest_callback(admission, &context.2, &intent.text).is_some()
+    });
+    let needs_read =
+        needs_inventory || alternate_opening.is_some() || needs_clock || needs_quest_quote;
+    let (inventory, skip_opening, quest_now, quest_level) = if needs_read {
         drop(runtime);
         let quest_now = if needs_clock {
             let Ok(now) = super::AdmissionRetryBudget::for_command(admission.root)
@@ -1362,6 +1368,20 @@ pub(super) async fn npc_bank_talk(
                 return rejected();
             };
             Some(facts)
+        } else {
+            None
+        };
+        let quest_level = if needs_quest_quote {
+            let Some(fence) = command.item_fence else {
+                return rejected();
+            };
+            admission
+                .root
+                .read_character_progression(admission.character, fence.character_id)
+                .await
+                .ok()
+                .flatten()
+                .map(|state| state.level)
         } else {
             None
         };
@@ -1396,9 +1416,9 @@ pub(super) async fn npc_bank_talk(
         {
             return rejected();
         }
-        (inventory, skip_opening, quest_now)
+        (inventory, skip_opening, quest_now, quest_level)
     } else {
-        (None, None, None)
+        (None, None, None, None)
     };
     if let Some(step) = reward_callbacks::prepare(
         admission,
@@ -1530,10 +1550,10 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return cake_brutus::apply(admission, actor, command, intent, context).await;
     }
-    if let Some(step) = cake::prepare(admission, actor, command, &intent, &runtime) {
+    if let Some(step) = world_contributions::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);
         drop(_trade_permit);
-        return cake::apply(admission, actor, command, intent, step).await;
+        return world_contributions::apply(admission, actor, command, intent, step).await;
     }
     if let Some(context) = shared_seasons::prepare(admission, &runtime, actor, session, &intent) {
         drop(runtime);
@@ -1564,6 +1584,7 @@ pub(super) async fn npc_bank_talk(
         stag_beaks.as_ref(),
         source_appearance.as_ref(),
         source_inventory.as_ref(),
+        source_discovery,
     ) {
         drop(runtime);
         drop(_trade_permit);
@@ -1618,7 +1639,9 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return planegazer_finale::apply(admission, actor, command, intent, step).await;
     }
-    if let Some(step) = premium_purchase::prepare(admission, actor, command, &intent, &runtime) {
+    if let Some(step) =
+        premium_purchase::prepare(admission, actor, command, &intent, &runtime, quest_level)
+    {
         drop(runtime);
         return premium_purchase::apply(admission, actor, command, intent, step).await;
     }
@@ -2038,6 +2061,198 @@ pub(super) async fn npc_bank_talk(
     }
     reply(line)
 }
+#[derive(Clone, Copy)]
+enum QuestNpcRecovery {
+    Monk,
+    Catalogue,
+    LiquidBlack,
+    ThreatenedDreams,
+}
+
+impl QuestNpcRecovery {
+    fn cause(self, state: &SessionNpc) -> Option<crate::durability::quest_state::QuestCause> {
+        use crate::durability::quest_state::QuestCause;
+        match self {
+            Self::Monk => state.monk.as_ref().map(|pending| pending.request.cause),
+            Self::Catalogue => match &state.catalogue {
+                Some(catalogue::Pending::Commit { request, .. }) => {
+                    Some(QuestCause::Command(request.command))
+                }
+                _ => None,
+            },
+            Self::LiquidBlack => match &state.liquid_black {
+                Some(liquid_black::State::Commit { request, .. }) => Some(request.cause),
+                _ => None,
+            },
+            Self::ThreatenedDreams => match &state.threatened_dreams {
+                Some(threatened_dreams::Pending::Commit { request, .. }) => Some(request.cause),
+                _ => None,
+            },
+        }
+    }
+}
+
+impl super::ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn prepare_quest_npc_resume(
+        &self,
+        admitted: &super::connection::AdmittedSession,
+    ) -> bool {
+        use crate::durability::quest_state::QuestCause;
+        let pending = match self.states.npc_conversations.sessions.lock() {
+            Ok(sessions) => sessions.get(&admitted.game_session_id).and_then(|state| {
+                [
+                    QuestNpcRecovery::Monk,
+                    QuestNpcRecovery::Catalogue,
+                    QuestNpcRecovery::LiquidBlack,
+                    QuestNpcRecovery::ThreatenedDreams,
+                ]
+                .into_iter()
+                .find_map(|family| family.cause(state).map(|cause| (cause, family)))
+            }),
+            Err(_) => return false,
+        };
+        let Some((QuestCause::Command(original), family)) = pending else {
+            return pending.is_none();
+        };
+        if original.game_session_id() != admitted.game_session_id
+            || !self.states.command_ingress.reconcilable(original)
+        {
+            return false;
+        }
+        let Some(actor) = admitted.runtime_actor else {
+            return false;
+        };
+        let command = super::connection::UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: original.command_id().get(),
+            item_fence: admitted.item_fence,
+        };
+        let outcome = match family {
+            QuestNpcRecovery::Monk => monk::resume(self, command, true).await,
+            QuestNpcRecovery::Catalogue => catalogue::resume(self, command, Some(actor)).await,
+            QuestNpcRecovery::LiquidBlack => liquid_black::resume(self, command, Some(actor)).await,
+            QuestNpcRecovery::ThreatenedDreams => {
+                threatened_dreams::resume(self, command, Some(actor)).await
+            }
+        };
+        outcome.is_some_and(|outcome| !outcome.unknown)
+    }
+}
+
+fn held_quest_npc() -> NpcTalkOutcome {
+    NpcTalkOutcome {
+        unknown: true,
+        ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+    }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static DROP_QUEST_NPC_ACK: CommandRef;
+    pub(super) static LOST_QUEST_NPC_READ_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[cfg(test)]
+fn drops_quest_npc_ack(command: super::connection::UseCommand) -> bool {
+    DROP_QUEST_NPC_ACK
+        .try_with(|original| {
+            original.game_session_id() == command.game_session_id
+                && original.command_id().get() == command.command_id
+        })
+        .unwrap_or(false)
+}
+
+async fn lock_lost_quest_npc_after_read<'a>(
+    admission: &'a super::ComposedFreshAdmission<'_, '_, '_>,
+) -> tokio::sync::MutexGuard<'a, ChannelRuntimeV1> {
+    #[cfg(test)]
+    if let Ok(barrier) = LOST_QUEST_NPC_READ_BARRIER.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+    admission.runtime.lock().await
+}
+
+/// A reconnect classifies the original receipt without reopening the old NPC conversation.
+/// After the read, prove that this exact lost actor, generation and retained command still own
+/// recovery. Release only that pending state and let the caller publish while holding runtime.
+fn complete_lost_quest_npc(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    command: super::connection::UseCommand,
+    original: CommandRef,
+    family: QuestNpcRecovery,
+    committed: bool,
+) -> bool {
+    if matches!(family, QuestNpcRecovery::Monk) {
+        return false;
+    }
+    let Some(fence) = command.item_fence else {
+        return false;
+    };
+    let session = command.game_session_id;
+    let still_lost = admission.states.lost.lock().is_ok_and(|lost| {
+        lost.get(&session)
+            .is_some_and(|lost| lost.runtime_actor == Some(actor) && lost.item_fence == Some(fence))
+    });
+    if !still_lost
+        || runtime.binding().runtime_scope() != fence.runtime_scope
+        || runtime.binding().scope_generation() != fence.scope_ownership_generation
+        || !runtime
+            .player_control_facts(actor, session)
+            .is_ok_and(|facts| facts.control_loss.is_some())
+        || !runtime
+            .present_player_lease(actor)
+            .is_ok_and(|(owner, lease)| {
+                owner == session
+                    && lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    && lease.accepts_generation(fence.character_lease_generation)
+            })
+        || admission.states.player_trades.transitioning(session)
+    {
+        return false;
+    }
+    let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
+        return false;
+    };
+    let Some(state) = sessions.get_mut(&session) else {
+        return false;
+    };
+    if family.cause(state)
+        != Some(crate::durability::quest_state::QuestCause::Command(
+            original,
+        ))
+        || !complete_quest_npc_ingress(admission, original, committed)
+    {
+        return false;
+    }
+    match family {
+        QuestNpcRecovery::Catalogue => state.catalogue = None,
+        QuestNpcRecovery::LiquidBlack => state.liquid_black = None,
+        QuestNpcRecovery::ThreatenedDreams => state.threatened_dreams = None,
+        QuestNpcRecovery::Monk => return false,
+    }
+    true
+}
+
+fn complete_quest_npc_ingress(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    original: CommandRef,
+    committed: bool,
+) -> bool {
+    let disposition = if committed {
+        NpcIntentDisposition::Ok
+    } else {
+        NpcIntentDisposition::Rejected
+    };
+    admission
+        .states
+        .command_ingress
+        .complete_npc(original, disposition)
+        .is_some()
+}
+
 pub(super) async fn resume_bank_talk(
     admission: &super::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,

@@ -11408,63 +11408,6 @@
         }
       ]
     },
-    "44525": {
-      "item_id": 44525,
-      "observations": [
-        {
-          "content_sha256": "5f58bda6575ee8208129ce38d20c7f670f2b6c5a9e62af579a762f78da8f8a66",
-          "fields": {
-            "objectclass": "Other Items",
-            "primarytype": "Quest Items",
-            "weight": "18.00"
-          },
-          "page_id": 104249,
-          "revision_id": 1047591,
-          "revision_sha1": "c9d88950ef1a3d88ba777d26f155a108552cc1f6",
-          "revision_timestamp": "2023-12-10T06:17:52Z",
-          "url": "https://tibia.fandom.com/wiki/Fryclops_Axe",
-          "wiki_title": "Fryclops Axe"
-        }
-      ]
-    },
-    "44527": {
-      "item_id": 44527,
-      "observations": [
-        {
-          "content_sha256": "635adc918782aa053c00be4992948637048a50f19a302453fa0a365c8994293e",
-          "fields": {
-            "objectclass": "Other Items",
-            "primarytype": "Quest Items",
-            "weight": "6.00"
-          },
-          "page_id": 104250,
-          "revision_id": 1047595,
-          "revision_sha1": "8c1345de4acf0c970c6e540bb7c41b8e32d7ac26",
-          "revision_timestamp": "2023-12-10T06:25:08Z",
-          "url": "https://tibia.fandom.com/wiki/Spirit_Container_(Ratha-Empty)",
-          "wiki_title": "Spirit Container (Ratha-Empty)"
-        }
-      ]
-    },
-    "44528": {
-      "item_id": 44528,
-      "observations": [
-        {
-          "content_sha256": "87d1ac9c6799d5d3606c86c971fc8f6008b09086c856eb83eab5260319c2ec9f",
-          "fields": {
-            "objectclass": "Other Items",
-            "primarytype": "Quest Items",
-            "weight": "6.00"
-          },
-          "page_id": 104252,
-          "revision_id": 1046764,
-          "revision_sha1": "1dd8a53abe04de22a3840af0c7512a58f87391fd",
-          "revision_timestamp": "2023-12-04T09:28:46Z",
-          "url": "https://tibia.fandom.com/wiki/Spirit_Container_(Ratha-Full)",
-          "wiki_title": "Spirit Container (Ratha-Full)"
-        }
-      ]
-    },
     "44546": {
       "item_id": 44546,
       "observations": [
@@ -18092,24 +18035,6 @@
           "revision_timestamp": "2026-09-07T01:07:09Z",
           "url": "https://tibia.fandom.com/wiki/Torch_(SU26)",
           "wiki_title": "Torch (SU26)"
-        }
-      ]
-    },
-    "54610": {
-      "item_id": 54610,
-      "observations": [
-        {
-          "content_sha256": "c5c547bd4bb919c583b096130c2430b3b818ef12cb3d415f321fcc4b79a895f7",
-          "fields": {
-            "slot": "Extra Slot",
-            "weight": "5.00"
-          },
-          "page_id": 110916,
-          "revision_id": 1205301,
-          "revision_sha1": "d6e99b152d1e158a77523135e3afa442eca2139c",
-          "revision_timestamp": "2026-09-07T01:06:14Z",
-          "url": "https://tibia.fandom.com/wiki/Lit_Torch_(SU26)",
-          "wiki_title": "Lit Torch (SU26)"
         }
       ]
     },
@@ -199475,6 +199400,63 @@
         }
       ]
     },
+    "oteryn:item.tibia.i44525": {
+      "item_id": 44525,
+      "observations": [
+        {
+          "content_sha256": "5f58bda6575ee8208129ce38d20c7f670f2b6c5a9e62af579a762f78da8f8a66",
+          "fields": {
+            "objectclass": "Other Items",
+            "primarytype": "Quest Items",
+            "weight": "18.00"
+          },
+          "page_id": 104249,
+          "revision_id": 1047591,
+          "revision_sha1": "c9d88950ef1a3d88ba777d26f155a108552cc1f6",
+          "revision_timestamp": "2023-12-10T06:17:52Z",
+          "url": "https://tibia.fandom.com/wiki/Fryclops_Axe",
+          "wiki_title": "Fryclops Axe"
+        }
+      ]
+    },
+    "oteryn:item.tibia.i44527": {
+      "item_id": 44527,
+      "observations": [
+        {
+          "content_sha256": "635adc918782aa053c00be4992948637048a50f19a302453fa0a365c8994293e",
+          "fields": {
+            "objectclass": "Other Items",
+            "primarytype": "Quest Items",
+            "weight": "6.00"
+          },
+          "page_id": 104250,
+          "revision_id": 1047595,
+          "revision_sha1": "8c1345de4acf0c970c6e540bb7c41b8e32d7ac26",
+          "revision_timestamp": "2023-12-10T06:25:08Z",
+          "url": "https://tibia.fandom.com/wiki/Spirit_Container_(Ratha-Empty)",
+          "wiki_title": "Spirit Container (Ratha-Empty)"
+        }
+      ]
+    },
+    "oteryn:item.tibia.i44528": {
+      "item_id": 44528,
+      "observations": [
+        {
+          "content_sha256": "87d1ac9c6799d5d3606c86c971fc8f6008b09086c856eb83eab5260319c2ec9f",
+          "fields": {
+            "objectclass": "Other Items",
+            "primarytype": "Quest Items",
+            "weight": "6.00"
+          },
+          "page_id": 104252,
+          "revision_id": 1046764,
+          "revision_sha1": "1dd8a53abe04de22a3840af0c7512a58f87391fd",
+          "revision_timestamp": "2023-12-04T09:28:46Z",
+          "url": "https://tibia.fandom.com/wiki/Spirit_Container_(Ratha-Full)",
+          "wiki_title": "Spirit Container (Ratha-Full)"
+        }
+      ]
+    },
     "oteryn:item.tibia.i44545": {
       "item_id": 44545,
       "observations": [
@@ -237135,6 +237117,24 @@
           "revision_timestamp": "2025-12-08T14:38:13Z",
           "url": "https://tibia.fandom.com/wiki/Pirate_Boots",
           "wiki_title": "Pirate Boots"
+        }
+      ]
+    },
+    "oteryn:item.tibia.i54610": {
+      "item_id": 54610,
+      "observations": [
+        {
+          "content_sha256": "c5c547bd4bb919c583b096130c2430b3b818ef12cb3d415f321fcc4b79a895f7",
+          "fields": {
+            "slot": "Extra Slot",
+            "weight": "5.00"
+          },
+          "page_id": 110916,
+          "revision_id": 1205301,
+          "revision_sha1": "d6e99b152d1e158a77523135e3afa442eca2139c",
+          "revision_timestamp": "2026-09-07T01:06:14Z",
+          "url": "https://tibia.fandom.com/wiki/Lit_Torch_(SU26)",
+          "wiki_title": "Lit Torch (SU26)"
         }
       ]
     },
@@ -278547,7 +278547,7 @@
     }
   },
   "schema": "OTERYN_ITEM_WIKI_STATS_SNAPSHOT/v1",
-  "snapshot_sha256": "03c5cb1ebfada3881ba7a57f40f7c887f1412fa2f81757ad11aeba5758f136aa",
+  "snapshot_sha256": "241f197052d19638b40c075e58bcbee515bffaf6e8a5667cf84293de51bd6b6d",
   "source": {
     "api": "https://tibia.fandom.com/api.php",
     "attribution": {

@@ -1,3 +1,4 @@
+use super::classic_quest_native_fixtures;
 use super::explorer_brooch_journey_fixtures::{
     Route, assert_at, assert_progress, cell, chest, claims, hidden_log, relog, rewards, run,
     use_expect, use_key, walk, walk_to,
@@ -26,6 +27,11 @@ fn fanfare_full_journey() -> TestResult {
         },
         play,
     )
+}
+
+#[test]
+fn fanfare_runs_from_the_carlin_key_through_the_crypt_to_the_reward() -> TestResult {
+    classic_quest_native_fixtures::run("fanfare-journey")
 }
 
 async fn play(

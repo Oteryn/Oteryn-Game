@@ -1634,7 +1634,7 @@ SELECT ARRAY[r.world_id::text,r.channel_id::text,r.creature_actor_generation::te
        ARRAY[COALESCE(fc.blocks_movement,l.blocks_movement,nm.blocks_movement,mp.blocks_movement,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
              COALESCE(fc.blocks_projectile,l.blocks_projectile,nm.blocks_projectile,mp.blocks_projectile,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
              COALESCE(fc.immovable_block_solid,l.immovable_block_solid,nm.immovable_block_solid,mp.immovable_block_solid,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
-             nm.transaction_id IS NOT NULL,ef.transaction_id IS NOT NULL,
+             nm.transaction_id IS NOT NULL,(ef.transaction_id IS NOT NULL OR hf.proven IS TRUE),
              COALESCE(game_item_loop_drop_ref(g.corpse_ref),false),
              lm.transaction_id IS NOT NULL, map.in_place_mint] AS collision_flags,
        cm.envelope AS corpse_mint_envelope,
@@ -1719,6 +1719,22 @@ LEFT JOIN game_spell_field_temporal_schedules fc ON fc.item_instance_id=i.item_i
   AND (fc.definition_family,fc.definition_production_key,fc.definition_revision)
       =(i.definition_family,i.definition_production_key,i.definition_revision_ref)
   AND fc.content_digest=l.content_generation_digest
+LEFT JOIN LATERAL (
+ SELECT true AS proven
+ WHERE r.cause_kind=3 AND g.scope_kind=2 AND i.world_id=g.world_id
+   AND i.quantity=1 AND i.definition_family='Item' AND i.definition_revision_ref='definition-r1'
+   AND game_herald_field_ground_source(i.item_instance_id,g.world_id,g.instance_id,g.runtime_scope_ownership_generation,g.stack_ordinal)
+   AND ((i.definition_production_key='oteryn:item.tibia.i2118' AND i.state_revision=1 AND i.last_transaction_id IS NULL)
+     OR (i.definition_production_key IN ('oteryn:item.tibia.i2119','oteryn:item.tibia.i2120')
+         AND fc.source_stage=CASE i.definition_production_key WHEN 'oteryn:item.tibia.i2119' THEN 2 ELSE 3 END
+         AND EXISTS (SELECT 1 FROM game_spell_field_temporal_receipts t
+            JOIN game_spell_field_temporal_audit a ON a.transaction_id=t.transaction_id AND a.event_id=t.event_id
+                  AND a.created_xact_id=t.created_xact_id
+            WHERE t.transaction_id=i.last_transaction_id AND t.item_instance_id=i.item_instance_id
+              AND t.source_stage=fc.source_stage-1 AND t.custody_kind=1 AND t.channel_id IS NULL
+              AND (t.world_id,t.instance_id,t.ownership_generation,t.source_stack_ordinal,t.state_revision_before+1)=
+                  (g.world_id,g.instance_id,g.runtime_scope_ownership_generation,g.stack_ordinal,i.state_revision))))
+ ) hf ON true
 LEFT JOIN game_elemental_energy_field_receipts ef ON ef.item_instance_id=i.item_instance_id
   AND game_elemental_energy_field_source(i.item_instance_id)
 LEFT JOIN game_monster_item_push_receipts mp ON mp.transaction_id=i.last_transaction_id
@@ -3253,12 +3269,16 @@ pub async fn verify_spell_item_chain(
                     .map_err(|_| DurabilityError::InvalidStoredState)?;
             let cause: i16 = row.try_get("cause_kind")?;
             let bytes: Option<Vec<u8>> = row.try_get("cost")?;
-            if cause == 5 {
-                let proven: bool =
-                    sqlx::query_scalar(include_str!("spell_item_transaction/feroxa_history.sql"))
-                        .bind(&cursor)
-                        .fetch_one(&mut **tx)
-                        .await?;
+            let world_retirement = match cause {
+                5 => Some(include_str!("spell_item_transaction/feroxa_history.sql")),
+                7 => Some("SELECT game_server_save_retirement_history($1::uuid)"),
+                _ => None,
+            };
+            if let Some(history) = world_retirement {
+                let proven: bool = sqlx::query_scalar(history)
+                    .bind(&cursor)
+                    .fetch_one(&mut **tx)
+                    .await?;
                 if !proven {
                     return Err(DurabilityError::InvalidStoredState);
                 }
@@ -4384,6 +4404,66 @@ pub async fn creature_ground_scope_empty_in_transaction(
         .bind(instance.as_ref().map(|id| id.as_slice()))
         .fetch_one(&mut **tx)
         .await?)
+}
+
+/// Candidate positions only. The locked tile reader still qualifies the full
+/// definition, ordering and provenance before the caller can use a recipe.
+pub async fn read_creature_field_positions_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+    requested: &[Vec<u8>],
+    field_keys: &[&str],
+) -> Result<Vec<Vec<u8>>> {
+    if requested.len() > 256 || requested.iter().any(|position| position.len() != 10) {
+        return Err(SpellItemError::Rejected(
+            "creature field candidate read bound",
+        ));
+    }
+    check_scope_transaction(tx, authority).await?;
+    let (scope_kind, channel, instance) =
+        super::item_mint::ground_scope_columns(authority.runtime_scope());
+    let scope_id = channel
+        .or(instance)
+        .ok_or(SpellItemError::Rejected("creature field scope"))?;
+    // Each branch uses the existing exact-cell index for its scope kind. At
+    // the tile reader's visit limit we defer to that reader rather than infer
+    // absence from an incomplete stack. Opaque placements also fail closed.
+    Ok(sqlx::query_scalar(
+        "WITH opaque AS MATERIALIZED (
+            SELECT EXISTS(SELECT 1 FROM game_item_ground_locations g
+             WHERE g.world_id=encode($1,'hex')::uuid AND g.scope_kind=$2
+               AND COALESCE(g.channel_id,g.instance_id)=encode($3,'hex')::uuid
+               AND octet_length(g.spatial_position)<>10) AS present
+         )
+         SELECT cell.position FROM unnest($4::bytea[]) AS cell(position), opaque
+         WHERE opaque.present OR (
+            SELECT count(*)>=501 OR COALESCE(bool_or(field.present),false)
+            FROM LATERAL (
+              (SELECT g.item_instance_id FROM game_item_ground_locations g
+               WHERE $2=1 AND g.scope_kind=1 AND g.world_id=encode($1,'hex')::uuid
+                 AND g.channel_id=encode($3,'hex')::uuid AND g.spatial_position=cell.position
+               LIMIT 501)
+              UNION ALL
+              (SELECT g.item_instance_id FROM game_item_ground_locations g
+               WHERE $2=2 AND g.scope_kind=2 AND g.world_id=encode($1,'hex')::uuid
+                 AND g.instance_id=encode($3,'hex')::uuid AND g.spatial_position=cell.position
+               LIMIT 501)
+            ) stack
+            LEFT JOIN LATERAL (
+              SELECT true AS present FROM game_item_instances i
+              WHERE i.item_instance_id=stack.item_instance_id AND i.lifecycle=1
+                AND i.definition_production_key=ANY($5::text[])
+              LIMIT 1
+            ) field ON true
+         )",
+    )
+    .bind(authority.world.as_slice())
+    .bind(scope_kind)
+    .bind(scope_id.as_slice())
+    .bind(requested)
+    .bind(field_keys)
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 /// Empty-cell projection for a read-only creature pass holding the scope Item lock.

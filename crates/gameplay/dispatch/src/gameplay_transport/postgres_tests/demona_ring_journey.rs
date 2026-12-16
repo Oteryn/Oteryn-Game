@@ -1,4 +1,7 @@
+//! One character crosses the Demona level door and claims both rings in the ring room.
+//!
 //! The source expertise door and the two independent, once-only Demona rewards.
+use super::classic_quest_native_fixtures;
 use super::annihilator_route_fixtures::{step, use_target};
 use super::fixture::{Harness, debug, id, run};
 use super::full_world_support::{position, relogin};
@@ -64,6 +67,11 @@ const CHESTS: [(TilePos, &str, &str); 2] = [
 
 const fn tile(x: u16, y: u16, floor: i8) -> TilePos {
     TilePos { x, y, floor }
+}
+
+#[test]
+fn demona_ring_from_demona_gate_through_both_ring_chests() -> TestResult {
+    classic_quest_native_fixtures::run("demona-ring-journey")
 }
 
 #[test]

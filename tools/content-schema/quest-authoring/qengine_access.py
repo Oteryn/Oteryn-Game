@@ -296,6 +296,9 @@ def document():
     import questpc2_access
 
     questpc2_access.extend(rows, callback, position)
+    import galthen_world
+
+    galthen_world.extend(ROOT, rows, callback, position)
     for row in rows:
         encounter = row["effects"]["encounter"]
         if encounter:
@@ -328,6 +331,9 @@ def document():
                 raise ValueError("Asura entry owners disagree")
         else:
             rows.append(row)
+    import questpc_iceberg_approaches
+
+    rows.extend(questpc_iceberg_approaches.route(ROOT))
     import qmech_m03_entry_bindings
 
     # Machine counterparts belong to the authored owner; retain the separate
@@ -337,6 +343,36 @@ def document():
         for row in qmech_m03_entry_bindings.callbacks(ROOT)
         if row["quest"] != "oteryn:quest.25_years_of_tibia_quest"
     )
+    erayo = callback(
+        "assassin-erayo-house",
+        "assassin_outfit",
+        "step_in",
+        "data-global/scripts/quests/assassin_outfit/movements_erayo_house.lua:1-18",
+        # B3 z07-x127-y128 ordinal 0 is down stair 485. The z08
+        # counterpart at the same x/y has north stair 1947, so descent
+        # lands one tile south through the native floor-change rule.
+        teleport=position(32517, 32910, 8),
+        teleport_effect=3,
+    )
+    erayo["selector"]["native"] = {
+        "position": position(32517, 32909, 7),
+        "ordinal": 0,
+        "appearance": 485,
+    }
+    erayo.update(
+        character_requirements={
+            "step_any": {
+                # The donor checks the active ring id. Oteryn's carryable ring
+                # transforms between 3049 and that equipped form (3086).
+                "carried_items": ["oteryn:item.tibia.i3049", "oteryn:item.tibia.i3086"],
+                "active_condition": "invisible",
+            },
+        },
+        return_on_failure=True,
+        failure_teleport=position(32519, 32914, 7),
+        failure_message="Erayo spotted you at the entrance.",
+    )
+    rows.append(erayo)
     return {"schema": 1, "callbacks": sorted(rows, key=lambda row: row["key"])}
 
 
@@ -370,6 +406,14 @@ def main():
     machine_text = (
         json.dumps(qm03_world_admission.machine_document(ROOT), ensure_ascii=False, indent=2) + "\n"
     )
+    import questpc_iceberg_approaches
+    deaths = ROOT / "content/quests/iceberg-raid-death-objectives.json"
+    death_text = json.dumps(questpc_iceberg_approaches.death_objectives(ROOT), indent=2) + "\n"
+    if args.check:
+        if deaths.read_text() != death_text:
+            raise ValueError("stale iceberg raid death objectives")
+    else:
+        deaths.write_text(death_text)
     if args.check:
         if machine.read_text() != machine_text:
             raise ValueError("stale authored time-machine counterparts")

@@ -40,6 +40,8 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
 }
 
 pub(super) struct CommandOutcome {
+    #[cfg(feature = "qualification-clock")]
+    pub(super) logout_release: Option<tokio::time::Instant>,
     pub(super) second_logout: bool,
     pub(super) lost_while_logging_out: bool,
     pub(super) npc_relocation: Option<WorldSpatialObservation>,
@@ -397,6 +399,13 @@ async fn begin_command(
             };
             Err(ServeEnd::Closed(error))
         }
+        Ok(crate::gameplay_transport::session_ingress::CommandAction::ReplayControl(frame)) => {
+            write_frame(stream, &frame)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
+            session.map_resync_pending = true;
+            Ok(false)
+        }
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame, binding)) => {
             session.admitted.continuity.server_sequence = session.sequence;
             let result = Box::pin(outbound::replay(
@@ -589,6 +598,20 @@ where
         session.admitted.game_session_id,
         command,
         Box::pin(async move {
+            if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+                && let Some(view) = session.item_view.as_mut()
+                && let Ok(oteryn_protocol_oteryn::world_object::UseIntent {
+                    target: oteryn_protocol_oteryn::world_object::UseTarget::Item(handle),
+                    use_with: None,
+                    use_with_map_item: None,
+                    use_with_position: None,
+                }) = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
+                    session.admitted.continuity.selected_capabilities.as_slice(),
+                    command.payload,
+                )
+            {
+                view.remember_plain_use(command.command_id, handle);
+            }
             let route = route::execute(stream, authority, session, command, outcome);
             let dispatch = if let Some(deadline) = holder_deadline {
                 crate::durability::with_pass_issuance_deadline(
@@ -599,6 +622,10 @@ where
             } else {
                 route.await
             };
+            if let Some(view) = session.item_view.as_ref() {
+                session.admitted.continuity.item_view.last_plain_use =
+                    view.continuity().last_plain_use;
+            }
             match dispatch? {
                 Dispatch::Retry(busy) => {
                     crate::gameplay_transport::park_command(busy);
@@ -661,6 +688,30 @@ where
                 Ok(()) => return Ok(()),
                 Err(error) => return Err(close(stream, session.admitted, error).await),
             }
+        }
+        Ok(envelope) if envelope.message_type() == MessageType::ResyncRequest => {
+            let last_applied = match envelope.resync_request(session.generation) {
+                Ok(last_applied) => last_applied,
+                Err(error) => return Err(close(stream, session.admitted, error).await),
+            };
+            if last_applied > session.sequence {
+                return Err(close(
+                    stream,
+                    session.admitted,
+                    FoundationProtocolError::MalformedEnvelope,
+                )
+                .await);
+            }
+            if !session.map_resync_pending {
+                // A retransmitted request has no command or publication effects.
+                return Ok(());
+            }
+            return tokio::time::timeout(
+                session.policy.interval,
+                Box::pin(super::refresh::resync_map(stream, authority, session)),
+            )
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
         }
         Ok(envelope) if envelope.message_type() != MessageType::ClientCommand => {
             return Err(close(
@@ -1113,21 +1164,38 @@ where
         && replay.is_none()
         && !guard_deferred
         && training_action
-        && !with_issuance_deadline(
+        && let ready @ (None | Some(false)) = with_issuance_deadline(
             issuance_deadline,
             authority.training_activity(session.admitted, command.command_type),
         )
         .await
     {
-        if woken || store_prewrite_command(command.command_type) {
+        if ready == Some(false) || woken || store_prewrite_command(command.command_type) {
             drop(input_permit.take());
-            let dispatch = wake_exit::resolve(
-                &session.admitted,
-                command,
-                crate::gameplay_transport::current_write(),
-                false,
-                session.item_view.as_mut(),
-            )?;
+            // A deferred exercise stop has not dispatched the command. Return its
+            // normal typed refusal without running any post-dispatch effects.
+            let dispatch = match (ready, command.command_type) {
+                (
+                    Some(false),
+                    oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                ) => Dispatch::Spell(SpellCastOutcome::rejected()),
+                (
+                    Some(false),
+                    oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+                    | oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+                ) => Dispatch::ItemMove(
+                    oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+                    Vec::new(),
+                    None,
+                ),
+                _ => wake_exit::resolve(
+                    &session.admitted,
+                    command,
+                    crate::gameplay_transport::current_write(),
+                    false,
+                    session.item_view.as_mut(),
+                )?,
+            };
             return finish_unavailable(stream, authority, session, command, dispatch).await;
         }
         return Err(ServeEnd::ControlLost("training_activity_unavailable"));
@@ -1138,6 +1206,8 @@ where
         npc_relocation,
         training_logged_out: false,
         refresh_capacity: false,
+        #[cfg(feature = "qualification-clock")]
+        logout_release: None,
     };
     let mut before_use =
         if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT {
@@ -1207,6 +1277,8 @@ where
             None,
         )
     } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
+        #[cfg(feature = "qualification-clock")]
+        let previous = session.pacer.next_due();
         match crate::durability::with_holder_deadline(
             execution_deadline,
             Box::pin(route::step(
@@ -1268,7 +1340,14 @@ where
             )) if tokio::time::Instant::now() >= execution_deadline => {
                 Dispatch::Interrupted(crate::gameplay_transport::WriteState::not_issued())
             }
-            route::StepAction::Dispatch(dispatch) => dispatch,
+            route::StepAction::Dispatch(dispatch) => {
+                #[cfg(feature = "qualification-clock")]
+                if matches!(&dispatch, Dispatch::Step(step, _) if step.disposition == StepDisposition::TooEarly)
+                {
+                    step_clock_trace::refused(session, command.command_id, received_at, previous);
+                }
+                dispatch
+            }
         }
     } else if routing::npc_trade::packed_command(&session.selected_capabilities, command) {
         routing::npc_trade::retain_packed_trade(authority, &session.admitted, command)
@@ -1558,6 +1637,29 @@ where
         if !matches!(publication, Ok(Some(()))) {
             return Err(ServeEnd::Disconnected);
         }
+    }
+    if matches!(&dispatch,Dispatch::Use(result) if result.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::StaleState)
+        && session.world_map.is_some()
+        && decode_use_intent_target(session.selected_capabilities.as_slice(), command.payload)
+            .is_ok_and(|intent| intent.use_with_map_item.is_some())
+    {
+        let frame = crate::gameplay_transport::session_ingress::encode_map_resync(
+            session.generation,
+            command.command_id,
+        )
+        .map_err(|_| ServeEnd::Disconnected)?;
+        session
+            .commands
+            .terminalize_map_resync(command.command_id, &frame, session.sequence, || {
+                authority
+                    .player_trade_terminalized(session.admitted.game_session_id, command.command_id)
+            })
+            .ok_or(ServeEnd::Disconnected)?;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+        session.map_resync_pending = true;
+        return Ok(());
     }
     let cast_revision = match &dispatch {
         Dispatch::Spell(cast) | Dispatch::ParameterSpell(cast, _) => {
@@ -1925,6 +2027,8 @@ pub(super) async fn finish_unavailable(
             npc_relocation: None,
             training_logged_out: false,
             refresh_capacity: false,
+            #[cfg(feature = "qualification-clock")]
+            logout_release: None,
         },
     )
     .await
@@ -1943,6 +2047,7 @@ pub(super) async fn training_ready(
         || authority
             .training_activity(admitted, command.command_type)
             .await
+            == Some(true)
 }
 
 async fn bank_inventory<A>(
@@ -2026,7 +2131,8 @@ pub(super) fn busy_guard_reply(
 /// The busy refusal for a selected command deferred by a busy input-guard holder.
 /// A command with its own typed unavailable refusal keeps that contract; Item Forge
 /// answers without detail unless Refusal Detail is selected, and Forge world open
-/// keeps its typed status.
+/// keeps its typed status. A spell cast's typed Rejected is its non-busy unavailable
+/// refusal; a busy holder answers it with the generic busy refusal, as on a Channel.
 pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) -> Option<Vec<u8>> {
     (selected.command_selected(command_type)
         && !crate::gameplay_transport::item_forge::is_command(command_type)
@@ -2038,7 +2144,10 @@ pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) ->
         ) || route::REGISTERED_ROUTES
             .iter()
             .any(|&(kind, _)| kind == command_type))
-        && result::unavailable_payload(command_type, selected).is_ok_and(|typed| typed.is_empty()))
+        && (command_type
+            == oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+            || result::unavailable_payload(command_type, selected)
+                .is_ok_and(|typed| typed.is_empty())))
     .then(|| oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec())
 }
 

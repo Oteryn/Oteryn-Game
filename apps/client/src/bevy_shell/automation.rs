@@ -7,9 +7,13 @@ use super::{
     selection::PickerControl,
     ui::{Control, toolbar::grid::ControlButton},
 };
-use crate::automation::{
-    Driver, Input, Observation, Scenario, StepKind, Transition,
-    trace::{Milestone, Trace},
+use crate::{
+    automation::{
+        Driver, Input, MoveReplies, Observation, Scenario, StepKind, Transition,
+        trace::{Milestone, Trace},
+    },
+    input::StepDir,
+    play::StepReceipt,
 };
 use bevy::{ecs::system::SystemParam, prelude::*, ui::InteractionDisabled, ui_widgets::Activate};
 use serde::Serialize;
@@ -31,6 +35,10 @@ enum Event {
     CharacterSelected,
     Admitted,
     SnapshotCommitted,
+    /// The server's reply to the accepted one-tile move, as the play view received it.
+    MoveAccepted {
+        receipt: StepReceipt,
+    },
     LoggedOut,
     StepOk {
         index: usize,
@@ -256,8 +264,13 @@ impl Runner {
         &mut self,
         targets: &[Option<Entity>; Input::ALL.len()],
         failure: Option<&'static str>,
+        owner: &mut HostOwner,
         commands: &mut Commands,
     ) -> std::io::Result<Option<Status>> {
+        let receipt = owner
+            .play
+            .as_ref()
+            .and_then(|play| play.view.step_receipt());
         let flags = self.trace.flags();
         self.report_milestones(flags)?;
         let available = targets.map(|target| target.is_some());
@@ -271,6 +284,13 @@ impl Runner {
             character_selected: Milestone::CharacterSelected.observed(flags),
             admitted: Milestone::Admitted.observed(flags),
             snapshot_committed: Milestone::SnapshotCommitted.observed(flags),
+            move_replies: receipt.map_or_else(MoveReplies::default, |receipt| {
+                let (count, accepted_move) = receipt.accepted_move();
+                MoveReplies {
+                    count,
+                    accepted_move,
+                }
+            }),
             logged_out: Milestone::LoggedOut.observed(flags),
             failure: if Milestone::AdmissionFailed.observed(flags) {
                 Some("admission_failed")
@@ -288,7 +308,22 @@ impl Runner {
                 }
                 Ok(None)
             }
+            Transition::Move(direction) => {
+                let direction = match direction {
+                    0 => StepDir::North,
+                    1 => StepDir::East,
+                    2 => StepDir::South,
+                    _ => StepDir::West,
+                };
+                if let Some(play) = owner.play.as_mut() {
+                    play.view.arrow(direction);
+                }
+                Ok(None)
+            }
             Transition::StepOk { index, kind } => {
+                if let (StepKind::MoveOneTile, Some(receipt)) = (kind, receipt) {
+                    self.report(Event::MoveAccepted { receipt })?;
+                }
                 self.report(Event::StepOk { index, step: kind })?;
                 Ok(None)
             }
@@ -339,7 +374,7 @@ impl Controls<'_, '_> {
 fn drive(
     mut commands: Commands,
     mut runner: NonSendMut<Runner>,
-    owner: NonSend<HostOwner>,
+    mut owner: NonSendMut<HostOwner>,
     controls: Controls,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -405,7 +440,7 @@ fn drive(
             .iter()
             .filter_map(|(entity, reply)| reply.confirms_logout().then_some(entity)),
     );
-    let status = match runner.advance(&targets, failure, &mut commands) {
+    let status = match runner.advance(&targets, failure, &mut owner, &mut commands) {
         Ok(None) => return,
         Ok(Some(status)) => status,
         Err(_) => Status::Failed,

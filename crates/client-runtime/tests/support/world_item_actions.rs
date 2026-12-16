@@ -102,12 +102,15 @@ pub fn envelope(kind: u64, generation: u64, sequence: u64, payload: &[u8]) -> Ve
     ])
 }
 
-fn uuid(marker: u8) -> [u8; 16] {
+const fn uuid(marker: u8) -> [u8; 16] {
     let mut uuid = [marker; 16];
     uuid[6] = 0x70;
     uuid[8] = 0x80;
     uuid
 }
+
+/// The admitted GameSession id (accepted field 1) that every ordinary command carries.
+pub const GAME_SESSION: [u8; 16] = uuid(1);
 
 pub async fn joined() -> Result<(Session<DuplexStream>, DuplexStream), BoxError> {
     joined_with_equipment(None).await
@@ -144,7 +147,7 @@ pub async fn joined_with_capabilities(
     let selected = [SELECTED, extra].concat();
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let mut accepted = message(&[
-        field(1, &uuid(1)),
+        field(1, &GAME_SESSION),
         field(2, &uuid(2)),
         field(3, &uuid(3)),
         scalar(4, 1),

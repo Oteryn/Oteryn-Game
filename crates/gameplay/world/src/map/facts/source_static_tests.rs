@@ -18,6 +18,45 @@ fn surface(appearance: u16) -> Result<PaletteEntry, String> {
 }
 
 #[test]
+fn ratha_dust_can_replace_a_placed_surface_when_absent_from_the_base_palette() -> Result<(), String>
+{
+    use crate::map::boot::tests as fixture;
+    let (bytes, _) = fixture::bundle();
+    let source = oteryn_world_bundle::bundle::read(&bytes).map_err(|error| format!("{error:?}"))?;
+    assert!(
+        !source
+            .manifest
+            .palette
+            .iter()
+            .any(|entry| entry.key.ends_with(".i44598"))
+    );
+    let facts = BundleFacts::palette(&source.manifest, fixture::items)
+        .map_err(|error| format!("{error:?}"))?;
+    let key = placement_key(
+        TilePos {
+            x: 1,
+            y: 0,
+            floor: -7,
+        },
+        0,
+    )
+    .ok_or("native placement")?;
+    let replacement = facts
+        .quest_callback_replacement(key, 44598)
+        .ok_or("Ratha dust replacement")?;
+    let source_ref = surface(44598)?
+        .id
+        .checked_add(1)
+        .and_then(NonZeroU32::new)
+        .ok_or("dust reference")?;
+    assert_eq!(replacement.appearance_id, 44598);
+    assert_eq!(replacement.definition, MapDefinition::Terrain(source_ref));
+    assert!(!replacement.pickupable);
+    assert_eq!(facts.override_blocks(replacement), Some(false));
+    Ok(())
+}
+
+#[test]
 fn srx3_static_world_object_keeps_native_blocking_and_has_no_item_reference() -> Result<(), String>
 {
     let id = crate::content::static_surface_definition_id("oteryn:world-object.tibia.i10649")

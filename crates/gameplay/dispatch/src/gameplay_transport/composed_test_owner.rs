@@ -42,6 +42,7 @@ pub(super) fn test_rooms<'a>(
 impl<'a, 'f, 's> ComposedTestOwner<'a, 'f, 's> {
     pub fn build(self) -> ComposedFreshAdmission<'a, 'f, 's> {
         ComposedFreshAdmission {
+            analytics_spool: None,
             proficiency_catalogue: None,
             server_motd: "",
             reset_epoch: 0,

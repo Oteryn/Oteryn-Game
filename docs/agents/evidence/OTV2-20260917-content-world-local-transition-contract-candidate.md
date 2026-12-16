@@ -184,6 +184,7 @@ Extract the Python block between the markers and run it with Python 3.11 or newe
 Trusted inputs, serialized calls and atomic tuple publication are MODEL assumptions.
 Limits are injected fixture values, not production maxima. No persistence is modeled.
 """
+
 from dataclasses import dataclass, replace
 from itertools import product
 import unittest
@@ -202,12 +203,17 @@ class Binding:
 
 def link(binding):
     """Validate the deliberately narrow in-memory fixture, not a source parser."""
-    if (binding.owner != "current-runtime" or binding.lifetime != "scope-ephemeral"
-            or not binding.key or not binding.revision
-            or not binding.footprint or len(set(binding.footprint)) != len(binding.footprint)
-            or binding.states != ("closed", "open")
-            or set(binding.edges) != {("closed", "open"), ("open", "closed")}
-            or len(binding.edges) != 2):
+    if (
+        binding.owner != "current-runtime"
+        or binding.lifetime != "scope-ephemeral"
+        or not binding.key
+        or not binding.revision
+        or not binding.footprint
+        or len(set(binding.footprint)) != len(binding.footprint)
+        or binding.states != ("closed", "open")
+        or set(binding.edges) != {("closed", "open"), ("open", "closed")}
+        or len(binding.edges) != 2
+    ):
         raise ValueError("UNSUPPORTED_OR_AMBIGUOUS_BINDING")
     return binding
 
@@ -269,17 +275,25 @@ class Owner:
         if len(self.state.receipts) >= self.limit:
             return "NOT_ADMITTED"
         before = self.state
-        if (command.placement != "fixture:placement" or command.incarnation != 1
-                or command.content != self.content
-                or command.definition != self.binding.revision):
+        if (
+            command.placement != "fixture:placement"
+            or command.incarnation != 1
+            or command.content != self.content
+            or command.definition != self.binding.revision
+        ):
             outcome = "BINDING_MISMATCH"
         elif command.expected_revision != before.revision:
             outcome = "STALE_STATE"
         elif command.desired not in self.binding.states:
             outcome = "UNSUPPORTED_STATE"
-        elif command.desired == "closed" and self.occupants & set(self.binding.footprint):
+        elif command.desired == "closed" and self.occupants & set(
+            self.binding.footprint
+        ):
             outcome = "OCCUPIED"
-        elif before.opened != (command.desired == "open") and before.revision == self.revision_max:
+        elif (
+            before.opened != (command.desired == "open")
+            and before.revision == self.revision_max
+        ):
             outcome = "REVISION_EXHAUSTED"
         else:
             outcome = "COMMITTED"
@@ -331,10 +345,18 @@ class Client:
         if frame.kind == "result":
             self.sequence = frame.sequence
             return "RESULT_ONLY"
-        if frame.kind != "delta" or frame.base != self.revision or frame.revision <= frame.base:
+        if (
+            frame.kind != "delta"
+            or frame.base != self.revision
+            or frame.revision <= frame.base
+        ):
             self.resync = True
             return "REVISION_GAP"
-        self.sequence, self.revision, self.opened = frame.sequence, frame.revision, frame.opened
+        self.sequence, self.revision, self.opened = (
+            frame.sequence,
+            frame.revision,
+            frame.opened,
+        )
         return "APPLIED"
 
     def snapshot(self, connection, sequence, revision, opened, complete):
@@ -352,6 +374,7 @@ class Client:
 
 class IngressWitness:
     """Behavioral sketch of FND duplicate dispositions; not its implementation."""
+
     def __init__(self):
         self.next_id, self.pending = 1, set()
 
@@ -380,56 +403,85 @@ class IngressWitness:
 
 class ContractWitness(unittest.TestCase):
     def test_linker_rejects_unsupported_or_ambiguous_binding(self):
-        for binding in (replace(Binding(), owner="content"),
-                        replace(Binding(), lifetime="durable"),
-                        replace(Binding(), footprint=(-1, -1)),
-                        replace(Binding(), edges=(("closed", "open"),) * 2)):
+        for binding in (
+            replace(Binding(), owner="content"),
+            replace(Binding(), lifetime="durable"),
+            replace(Binding(), footprint=(-1, -1)),
+            replace(Binding(), edges=(("closed", "open"),) * 2),
+        ):
             with self.subTest(binding=binding), self.assertRaises(ValueError):
                 link(binding)
 
     def test_replay_cannot_reopen_after_later_close(self):
-        owner = Owner(); first = Command()
+        owner = Owner()
+        first = Command()
         owner.apply(owner.current, first)
-        owner.apply(owner.current, Command(command=2, desired="closed", expected_revision=1))
+        owner.apply(
+            owner.current, Command(command=2, desired="closed", expected_revision=1)
+        )
         before = owner.state
         self.assertEqual(owner.apply(owner.current, first), "COMMITTED")
         self.assertEqual(owner.state, before)
         self.assertFalse(owner.state.opened)
 
     def test_same_command_changed_payload_conflicts(self):
-        owner = Owner(); owner.apply(owner.current, Command()); before = owner.state
-        self.assertEqual(owner.apply(owner.current, Command(desired="closed")), "CONFLICT")
+        owner = Owner()
+        owner.apply(owner.current, Command())
+        before = owner.state
+        self.assertEqual(
+            owner.apply(owner.current, Command(desired="closed")), "CONFLICT"
+        )
         self.assertEqual(owner.state, before)
 
     def test_authority_checked_before_replay(self):
-        owner = Owner(); owner.apply(owner.current, Command()); before = owner.state
-        for context in (replace(owner.current, connection=2), replace(owner.current, scope="channel-b"),
-                        replace(owner.current, owner_generation=2), replace(owner.current, session="other")):
+        owner = Owner()
+        owner.apply(owner.current, Command())
+        before = owner.state
+        for context in (
+            replace(owner.current, connection=2),
+            replace(owner.current, scope="channel-b"),
+            replace(owner.current, owner_generation=2),
+            replace(owner.current, session="other"),
+        ):
             self.assertEqual(owner.apply(context, Command()), "FENCED")
         self.assertEqual(owner.state, before)
 
     def test_valid_reconnect_keeps_original_command_identity(self):
-        owner = Owner(); owner.apply(owner.current, Command()); before = owner.state
-        owner.current = replace(owner.current, connection=2)  # trusted fixture rebind, not issuance
+        owner = Owner()
+        owner.apply(owner.current, Command())
+        before = owner.state
+        owner.current = replace(
+            owner.current, connection=2
+        )  # trusted fixture rebind, not issuance
         self.assertEqual(owner.apply(owner.current, Command()), "COMMITTED")
         self.assertEqual(owner.state, before)
 
     def test_unknown_target_revision_and_state_never_mutate_world(self):
-        for command in (Command(placement="other"), Command(incarnation=2), Command(content="other"),
-                        Command(definition="other"), Command(expected_revision=9), Command(desired="locked")):
-            owner = Owner(); outcome = owner.apply(owner.current, command)
+        for command in (
+            Command(placement="other"),
+            Command(incarnation=2),
+            Command(content="other"),
+            Command(definition="other"),
+            Command(expected_revision=9),
+            Command(desired="locked"),
+        ):
+            owner = Owner()
+            outcome = owner.apply(owner.current, command)
             self.assertNotEqual(outcome, "COMMITTED")
             self.assertEqual((owner.state.opened, owner.state.revision), (False, 0))
             self.assertEqual(owner.apply(owner.current, command), outcome)
 
     def test_open_removes_only_own_spatial_contribution(self):
-        owner = Owner(); owner.static_blockers = frozenset({0})
+        owner = Owner()
+        owner.static_blockers = frozenset({0})
         owner.apply(owner.current, Command())
         self.assertEqual(owner.blocked(), frozenset({0}))
         self.assertFalse(owner.enter(0))
 
     def test_occupied_close_is_terminal_for_original_occurrence(self):
-        owner = Owner(); owner.apply(owner.current, Command()); owner.enter(-1)
+        owner = Owner()
+        owner.apply(owner.current, Command())
+        owner.enter(-1)
         close = Command(command=2, desired="closed", expected_revision=1)
         self.assertEqual(owner.apply(owner.current, close), "OCCUPIED")
         owner.occupants = frozenset()
@@ -438,7 +490,8 @@ class ContractWitness(unittest.TestCase):
 
     def test_both_movement_close_orders_are_safe(self):
         for movement_first in (True, False):
-            owner = Owner(); owner.apply(owner.current, Command())
+            owner = Owner()
+            owner.apply(owner.current, Command())
             close = Command(command=2, desired="closed", expected_revision=1)
             if movement_first:
                 self.assertTrue(owner.enter(-1))
@@ -449,49 +502,72 @@ class ContractWitness(unittest.TestCase):
             self.assertFalse(owner.occupants & owner.blocked())
 
     def test_capacity_exhaustion_does_not_evict_replay_guard(self):
-        owner = Owner(limit=1); owner.apply(owner.current, Command()); before = owner.state
+        owner = Owner(limit=1)
+        owner.apply(owner.current, Command())
+        before = owner.state
         self.assertEqual(owner.apply(owner.current, Command(command=2)), "NOT_ADMITTED")
         self.assertEqual(owner.apply(owner.current, Command()), "COMMITTED")
         self.assertEqual(owner.state, before)
 
     def test_prepublication_failure_has_no_partial_commit(self):
-        owner = Owner(); before = owner.state
+        owner = Owner()
+        before = owner.state
         self.assertEqual(owner.apply(owner.current, Command(), True), "NOT_ADMITTED")
         self.assertEqual(owner.state, before)
         self.assertEqual(owner.apply(owner.current, Command()), "COMMITTED")
 
     def test_revision_exhaustion_cannot_wrap(self):
-        owner = Owner(revision_max=1); owner.apply(owner.current, Command())
-        self.assertEqual(owner.apply(owner.current, Command(command=2, desired="closed", expected_revision=1)),
-                         "REVISION_EXHAUSTED")
+        owner = Owner(revision_max=1)
+        owner.apply(owner.current, Command())
+        self.assertEqual(
+            owner.apply(
+                owner.current, Command(command=2, desired="closed", expected_revision=1)
+            ),
+            "REVISION_EXHAUSTED",
+        )
         self.assertEqual((owner.state.opened, owner.state.revision), (True, 1))
 
     def test_live_activation_does_not_reset_overlay_or_receipts(self):
-        owner = Owner(); owner.apply(owner.current, Command()); before = owner.state
+        owner = Owner()
+        owner.apply(owner.current, Command())
+        before = owner.state
         self.assertEqual(owner.activate_other_content(), "LIVE_SCOPE_REJECTED")
         self.assertEqual(owner.state, before)
 
     def test_current_result_frame_cannot_overwrite_newer_world_state(self):
-        client = Client(); client.apply(Frame(1)); client.apply(Frame(2, base=1, revision=2, opened=False))
-        self.assertEqual(client.apply(Frame(3, kind="result", opened=True)), "RESULT_ONLY")
-        self.assertEqual((client.sequence, client.revision, client.opened), (3, 2, False))
+        client = Client()
+        client.apply(Frame(1))
+        client.apply(Frame(2, base=1, revision=2, opened=False))
+        self.assertEqual(
+            client.apply(Frame(3, kind="result", opened=True)), "RESULT_ONLY"
+        )
+        self.assertEqual(
+            (client.sequence, client.revision, client.opened), (3, 2, False)
+        )
 
     def test_old_connection_frame_does_not_poison_current_stream(self):
         client = Client()
         self.assertEqual(client.apply(Frame(7, connection=2)), "FENCED")
-        self.assertEqual((client.sequence, client.revision, client.resync), (0, 0, False))
+        self.assertEqual(
+            (client.sequence, client.revision, client.resync), (0, 0, False)
+        )
 
     def test_sequence_or_revision_gap_requires_snapshot(self):
         for frame in (Frame(2), Frame(1, base=8, revision=9)):
-            client = Client(); client.apply(frame)
+            client = Client()
+            client.apply(frame)
             self.assertTrue(client.resync)
-            self.assertEqual((client.sequence, client.revision, client.opened), (0, 0, False))
+            self.assertEqual(
+                (client.sequence, client.revision, client.opened), (0, 0, False)
+            )
             self.assertEqual(client.apply(Frame(1)), "RESYNC_REQUIRED")
             self.assertEqual(client.snapshot(1, 2, 2, True, False), "REJECTED")
             self.assertEqual(client.snapshot(1, 2, 2, True, True), "INSTALLED")
 
     def test_duplicate_and_stale_snapshot_do_not_regress_client(self):
-        client = Client(); client.apply(Frame(1)); before = (client.sequence, client.revision, client.opened)
+        client = Client()
+        client.apply(Frame(1))
+        before = (client.sequence, client.revision, client.opened)
         self.assertEqual(client.apply(Frame(1, opened=False)), "DUPLICATE")
         self.assertEqual(client.snapshot(1, 0, 0, False, True), "STALE")
         self.assertEqual((client.sequence, client.revision, client.opened), before)
@@ -508,22 +584,36 @@ class ContractWitness(unittest.TestCase):
     def test_ingress_gap_and_terminal_order(self):
         ingress = IngressWitness()
         self.assertEqual(ingress.reserve(2), "SEQUENCE_GAP")
-        ingress.reserve(1); ingress.reserve(2)
+        ingress.reserve(1)
+        ingress.reserve(2)
         self.assertFalse(ingress.terminal(2))
         self.assertTrue(ingress.terminal(1))
         self.assertTrue(ingress.terminal(2))
 
     def test_equal_revision_inconsistent_snapshot_is_rejected(self):
-        client = Client(); client.apply(Frame(1))
+        client = Client()
+        client.apply(Frame(1))
         self.assertEqual(client.snapshot(1, 2, 1, False, True), "CONFLICT")
-        self.assertEqual((client.sequence, client.revision, client.opened), (1, 1, True))
+        self.assertEqual(
+            (client.sequence, client.revision, client.opened), (1, 1, True)
+        )
 
     def test_all_bounded_serialized_traces(self):
         # 8^4 sequences, not a concurrency or production-state-space proof.
-        events = ("open", "close", "replay", "conflict", "enter", "leave", "fail", "fenced")
+        events = (
+            "open",
+            "close",
+            "replay",
+            "conflict",
+            "enter",
+            "leave",
+            "fail",
+            "fenced",
+        )
         checked = 0
         for trace in product(events, repeat=4):
-            owner = Owner(limit=5); saved = None
+            owner = Owner(limit=5)
+            saved = None
             for number, event in enumerate(trace, 1):
                 before = owner.state
                 if event == "enter":
@@ -532,13 +622,24 @@ class ContractWitness(unittest.TestCase):
                     owner.occupants = frozenset()
                 elif event in {"replay", "conflict"}:
                     if saved is not None:
-                        request = saved if event == "replay" else replace(saved, content="other")
+                        request = (
+                            saved
+                            if event == "replay"
+                            else replace(saved, content="other")
+                        )
                         owner.apply(owner.current, request)
                         self.assertEqual(owner.state, before)
                 else:
-                    request = Command(command=number, desired="closed" if event == "close" else "open",
-                                      expected_revision=before.revision)
-                    context = replace(owner.current, connection=9) if event == "fenced" else owner.current
+                    request = Command(
+                        command=number,
+                        desired="closed" if event == "close" else "open",
+                        expected_revision=before.revision,
+                    )
+                    context = (
+                        replace(owner.current, connection=9)
+                        if event == "fenced"
+                        else owner.current
+                    )
                     outcome = owner.apply(context, request, event == "fail")
                     if event in {"fail", "fenced"}:
                         self.assertEqual(owner.state, before)

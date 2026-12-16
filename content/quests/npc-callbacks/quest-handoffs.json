@@ -1,0 +1,269 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u8_0/the_ice_islands/memory_crystal",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:143-149"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/bloody-tusks-into-the-grave",
+      "quest": "oteryn:quest.bloody_tusks_quest",
+      "npc": "oteryn:npc.an_ominous_bat",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/into_the_grave",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The grave is calling you."
+      ],
+      "sources": [
+        "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/an_ominous_bat.lua:53-69",
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+      ],
+      "minimum_level": 250
+    },
+    {
+      "key": "oteryn:quest-reward/dream-courts-join-summer",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.vanys",
+      "keywords": [
+        "task"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_summer_court",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_winter_court",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i30132",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take this dream talisman and empower the eight ward stones."
+      ],
+      "sources": [
+        "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vanys.lua:98-113"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/dream-courts-report-ward-stones",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.vanys",
+      "keywords": [
+        "task"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_summer_court",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/count",
+          "minimum": 8,
+          "maximum": 2147483647,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/questline",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The ward stones are empowered. Find the seven keys in the Dream Labyrinth."
+      ],
+      "sources": [
+        "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vanys.lua:90-97"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/waterskin-of-mead-memory-crystal-report",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.lurik",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 33,
+          "maximum": 33,
+          "set": 34
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission08",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i7281",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Give me some time to evaluate the information. Then ask about your mission."
+      ],
+      "sources": [
+        "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:143-149"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/memory_crystal",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/waterskin-of-mead-mine-handoff",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.lurik",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 34,
+          "maximum": 34,
+          "set": 35
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission08",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission09",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/formorgar_mines_door",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Investigate the Formorgar Mines. Here is how to open the old mining door."
+      ],
+      "sources": [
+        "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:109-120"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/memory_crystal",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 300
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    }
+  ]
+}

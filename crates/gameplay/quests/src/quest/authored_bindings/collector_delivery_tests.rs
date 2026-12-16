@@ -2,8 +2,7 @@ use crate::quest::{QuestRefusal, loader};
 use std::collections::BTreeMap;
 
 #[test]
-fn pilgrimage_collector_requires_all_ordered_visits_and_delivers_only_at_completion()
--> Result<(), String> {
+fn pilgrimage_collector_binds_ordered_purchases_and_refund_cutoff() -> Result<(), String> {
     let loaded = loader::load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
     let catalogue = loaded.catalogue();
     let quest = catalogue
@@ -15,6 +14,23 @@ fn pilgrimage_collector_requires_all_ordered_visits_and_delivers_only_at_complet
         })
         .ok_or("Pilgrimage collector binding missing")?;
     assert_eq!(quest.stages.len(), 8);
+    assert!(
+        crate::quest::npc_rules::legacy_defaults(
+            catalogue,
+            &quest.quest,
+            &crate::quest::published_quest_pins::hash(
+                b"0ade3e6fa8048134c119ece949eb80c9807bc4a8b6131d131a48c59125ee1790",
+            ),
+        )
+        .is_some()
+    );
+    let premium_at = quest
+        .admission
+        .as_ref()
+        .and_then(|admission| admission.premium_at.as_deref())
+        .ok_or("Premium stage")?;
+    let offers = crate::quest::reward_callbacks::offered_for(catalogue)?;
+    let mut paid_blessings = Vec::new();
     let mut state = BTreeMap::new();
     let last = catalogue
         .transition("oteryn:quest-reward/m01c-pilgrimage-s8")
@@ -39,13 +55,37 @@ fn pilgrimage_collector_requires_all_ordered_visits_and_delivers_only_at_complet
             .next()
             .ok_or("NPC callback")?;
         if index == 8 {
-            let give = callback.give.as_ref().ok_or("platinum delivery")?;
+            let give = callback.give.as_ref().ok_or("platinum refund")?;
+            let terms = callback
+                .blessing_turn_in
+                .as_ref()
+                .ok_or("blessing requirement")?;
+            assert_eq!(terms.required, paid_blessings);
+            assert!(terms.refund_applies(24));
+            assert!(!terms.refund_applies(25));
+            assert!(!terms.refund_applies(120));
             assert_eq!(
                 (give.item.as_str(), give.count),
                 ("oteryn:item.tibia.i3035", 20)
             );
         } else {
             assert!(callback.give.is_none());
+            if index > 1 {
+                let terms = callback
+                    .blessing_purchase
+                    .as_ref()
+                    .ok_or("quest purchase")?;
+                assert!(offers.iter().all(|offer| offer.key != callback.key));
+                if index == 5 {
+                    assert_eq!(terms.discount_gold, 0);
+                    assert!(terms.service.ends_with(".phoenix_prerequisite"));
+                } else {
+                    assert_eq!(terms.discount_gold, 1_000);
+                    paid_blessings.push(terms.service.replace(":service.blessing.", ":blessing."));
+                }
+                assert_eq!(callback.requires_premium, index == 7);
+                assert_eq!(callback.key == premium_at, index == 7);
+            }
             assert_eq!(catalogue.evaluate(last, &state, 0).is_ok(), index == 7);
         }
     }

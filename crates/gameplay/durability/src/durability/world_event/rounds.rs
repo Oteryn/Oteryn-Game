@@ -11,11 +11,11 @@ async fn occurrence(
     rule: &Series,
     now: i64,
 ) -> Result<i64, DurabilityError> {
-    // World calendar follows the Oteryn 06:00 Berlin server save.
+    // World calendar follows the 10:00 Europe/Berlin Server Save.
     Ok(sqlx::query_scalar(
         "SELECT extract(epoch FROM (make_date(
             extract(year FROM to_timestamp($1::bigint) AT TIME ZONE 'Europe/Berlin')::int,$2,$3)
-            + time '06:00') AT TIME ZONE 'Europe/Berlin')::bigint",
+            + time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint",
     )
     .bind(now)
     .bind(rule.start_month)

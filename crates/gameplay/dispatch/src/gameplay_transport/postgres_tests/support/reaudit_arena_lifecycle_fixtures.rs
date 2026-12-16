@@ -25,6 +25,7 @@ pub(super) enum Physical {
     SomersaultFx,
     NativeWave,
     PublicNativeWave,
+    PublicNativeCombat,
     /// Public entry beside another participant's preparing battle, this many tiles east.
     Join(i32),
 }
@@ -136,9 +137,17 @@ pub(super) fn physical_context(
             Physical::Join(distance) => Some(distance),
             _ => None,
         };
-        let public_native = matches!(case, Physical::PublicNativeWave) || join.is_some();
-        let source_hall =
-            public_native || matches!(case, Physical::Source | Physical::RotationRestart);
+        let public_native = matches!(
+            case,
+            Physical::PublicNativeWave | Physical::PublicNativeCombat
+        ) || join.is_some();
+        // The public-wave and join cases use the donor hall. The combat case uses the
+        // open arena bundle so line-of-sight remains available to the spell kits.
+        let source_hall = join.is_some()
+            || matches!(
+                case,
+                Physical::PublicNativeWave | Physical::Source | Physical::RotationRestart
+            );
         let mechanics_test_context = mechanics_test_context && !matches!(case, Physical::Source);
         let unqualified_pool = !mechanics_test_context && !public_native;
         let world = if source_hall {
@@ -511,7 +520,14 @@ pub(super) fn physical_context(
             assert_eq!(updated.rows_affected(), 1);
         }
         if public_native {
-            return assert_public_native_wave(&owner, &mut admitted, &harness, entered).await;
+            return assert_public_native_wave(
+                &owner,
+                &mut admitted,
+                &harness,
+                entered,
+                matches!(case, Physical::PublicNativeCombat),
+            )
+            .await;
         }
         let wave_start = std::time::Instant::now() + std::time::Duration::from_secs(9);
         {
@@ -1320,6 +1336,7 @@ async fn assert_public_native_wave(
     admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
     harness: &Harness,
     entered: oteryn_protocol_oteryn::arena::DromeResult,
+    exercise_combat: bool,
 ) -> TestResult {
     use crate::durability::tibiadrome::{PREPARATION_SECONDS, ROTATION_SECONDS, monster_count};
     use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::{
@@ -1388,8 +1405,21 @@ async fn assert_public_native_wave(
             .collect();
         assert_eq!(Some(targets.len()), monster_count(1));
         native_wave::assert_wave(&runtime, &targets, entered.wave)?;
+        native_wave::assert_outfits(&runtime, &targets)?;
         targets
     };
+    if exercise_combat {
+        return native_wave::assert_combat(
+            owner,
+            harness,
+            actor,
+            admitted.game_session_id,
+            &record,
+            selection,
+            &targets,
+        )
+        .await;
+    }
     let left = drome_exchange(owner, admitted, wire::DromeAction::Leave).await?;
     assert_eq!((left.disposition, left.phase), (1, 0));
     assert!(left.cooldown > 0);

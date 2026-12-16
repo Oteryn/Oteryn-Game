@@ -164,7 +164,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         creature.creature.as_str(), &policy.definition_revision,
                         runtime.content_pin().server_artifact_digest(),
                         selected.boss_entries.contains(&(identity.wave, identity.entry)),
-                    ).map_err(|_| DurabilityError::Unavailable)?;
+                    ).and_then(|spec| {
+                        if raid_key.starts_with("oteryn:raid.") {
+                            spec.with_raid_key(&raid_key)
+                        } else {
+                            Ok(spec)
+                        }
+                    }).map_err(|_| DurabilityError::Unavailable)?;
                     // A retry returns the original success/failure before map
                     // lookup. A dead actor never becomes a second spawn.
                     let at = if retained.contains(&identity) { None }

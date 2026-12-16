@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'crates/gameplay/durability/src/durability/item_mint_audit.rs'
 REVIEWED = (
-    ('quest_state/npc_program/fathers_burden.rs', 'reward_claim_mint/boss_reward/delivery.rs', False),
+    ('item_craft/carried_debit.rs', 'item_craft/elemental_energy.rs', False),
     ('tutorial_viola.rs', 'reward_claim_mint.rs', True),
 )
 PREFIX = 'crates/gameplay/durability/src/durability/'
