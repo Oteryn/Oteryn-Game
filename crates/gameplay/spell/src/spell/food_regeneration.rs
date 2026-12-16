@@ -10,17 +10,45 @@ pub use oteryn_gameplay_progression::regeneration::{
 
 /// Every condition consumer advances the same clock before consuming due conditions.
 pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zone: bool) {
-    let due = state.regeneration_next_tick_us.unwrap_or(now);
-    if due > now {
+    use oteryn_gameplay_domain::domain::condition::ConflictKey;
+    let period = u64::from(FOOD_TICK_MS) * 1_000;
+    let first_due = state.regeneration_next_tick_us.unwrap_or(now);
+    if first_due > now || first_due == u64::MAX {
         return;
     }
-    let fed = state
-        .conditions
-        .active_at(
-            oteryn_gameplay_domain::domain::condition::ConflictKey::FoodRegeneration,
-            now.saturating_sub(1),
-        )
-        .is_some();
+    let due_ticks = (now - first_due) / period + 1;
+    let key = ConflictKey::FoodRegeneration;
+    let first_fed_tick = state.conditions.get(key).map_or(due_ticks, |food| {
+        food.started_at()
+            .saturating_sub(first_due.saturating_sub(1))
+            .div_ceil(period)
+    });
+    let mut last_tick_was_fed = false;
+    for tick in first_fed_tick..due_ticks {
+        let due = first_due + tick * period;
+        if state
+            .conditions
+            .active_at(key, due.saturating_sub(1))
+            .is_none()
+        {
+            break;
+        }
+        credit_native_second(state, in_protection_zone, true);
+        last_tick_was_fed = tick == due_ticks - 1;
+    }
+    if !last_tick_was_fed {
+        credit_native_second(state, in_protection_zone, false);
+    }
+    credit_equipment(state, in_protection_zone);
+    let on_phase = now.saturating_add(period - (now - first_due) % period);
+    state.regeneration_next_tick_us = Some(if last_tick_was_fed {
+        on_phase
+    } else {
+        on_phase.max(now.saturating_add(period / 2))
+    });
+}
+
+fn credit_native_second(state: &mut PlayerSpellState, in_protection_zone: bool, fed: bool) {
     if in_protection_zone && state.resting_streak >= 2 {
         for _ in 0..state.seasonal_regeneration_multiplier {
             credit_resting_second(state, state.resting_streak, fed);
@@ -32,13 +60,6 @@ pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zon
             credit_second(state, fed);
         }
     }
-    credit_equipment(state, in_protection_zone);
-    // Keep the tick phase after late polls, while crediting only one second per turn. Two
-    // credits are never less than half a tick apart, so a poll that missed almost a whole
-    // tick re-anchors instead of crediting the next second a moment later (no catch-up burst).
-    let period = u64::from(FOOD_TICK_MS) * 1_000;
-    let on_phase = now.saturating_add(period - (now - due) % period);
-    state.regeneration_next_tick_us = Some(on_phase.max(now.saturating_add(period / 2)));
 }
 
 fn credit_equipment(state: &mut PlayerSpellState, in_protection_zone: bool) {
@@ -448,7 +469,7 @@ mod tests {
         eat_food(&mut druid, 12, 0).expect("eat");
         run(&mut druid, 0, 12, TickFacts::default());
         run(&mut unfed, 0, 12, TickFacts::default());
-        assert_eq!((druid.health, druid.mana), (103, 104));
+        assert_eq!((druid.health, druid.mana), (104, 104));
         assert_eq!((unfed.health, unfed.mana), (102, 104));
     }
 
@@ -647,9 +668,17 @@ mod tests {
                 for now in [1_000_000, 60_000_000] {
                     let _ = state.source_take_due(now, facts);
                     assert_eq!(state.regeneration_next_tick_us, Some(now + 1_000_000));
-                    let expected_progress = if now == 1_000_000 { 1_000 } else { 2_000 };
-                    assert_eq!(state.regen_health_ms, expected_progress);
-                    assert_eq!(state.regen_mana_ms, expected_progress);
+                    let (health_ms, mana_ms, health, mana) = match (now, fed, in_protection_zone) {
+                        (1_000_000, _, _) => (1_000, 1_000, 100, 100),
+                        (_, true, false) => (0, 0, 120, 112),
+                        (_, true, true) => (2_000, 4_000, 100, 100),
+                        _ => (2_000, 2_000, 100, 100),
+                    };
+                    assert_eq!(
+                        (state.regen_health_ms, state.regen_mana_ms),
+                        (health_ms, mana_ms)
+                    );
+                    assert_eq!((state.health, state.mana), (health, mana));
                     let before = state.clone();
                     assert!(state.source_take_due(now, facts).is_empty());
                     assert_eq!(state, before);
@@ -667,6 +696,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn delayed_pass_credits_the_fed_deadlines_through_expiry() -> Result<(), SpellCastDisposition> {
+        let mut state = actor(Vocation::Knight);
+        eat_food(&mut state, 6, 0)?;
+        tick(&mut state, 1_000, TickFacts::default())?;
+        tick(&mut state, 10_000, TickFacts::default())?;
+        assert_eq!((state.health, state.mana), (102, 101));
+        assert!(state.conditions.instances().is_empty());
+        Ok(())
     }
 
     #[test]

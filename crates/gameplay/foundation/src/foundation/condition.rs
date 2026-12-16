@@ -1340,6 +1340,9 @@ impl<S: Clone> ConditionStore<S> {
                 interval_ms,
             } => {
                 let remaining = existing.map_or(0, |existing| existing.remaining_at(now));
+                if let Some(existing) = existing.filter(|_| remaining > 0) {
+                    instance.started_at = existing.started_at;
+                }
                 let total = remaining
                     .checked_add(ms(added_ms))
                     .ok_or(ConditionRefusal::TimeOverflow)?;
