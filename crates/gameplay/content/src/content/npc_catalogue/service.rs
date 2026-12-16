@@ -370,7 +370,7 @@ pub fn build(
         .collect();
     let records = records.as_slice();
     let mut overlays = super::grizzly_shop::declarations(records);
-    overlays.extend(super::quest_access::declarations(records));
+    overlays.extend(super::quest_access::declarations(records, facts));
     overlays.extend(super::rotem_valos::declarations(records));
     let records: Vec<_> = records
         .iter()

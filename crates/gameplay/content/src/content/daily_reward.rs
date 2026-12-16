@@ -130,6 +130,36 @@ impl DailyRewardContent {
     }
 }
 
+#[test]
+fn premium_day_seven_boost_respects_reset_boundaries() {
+    let content = DailyRewardContent::catalogue();
+    assert!(content.is_some(), "daily reward catalogue failed to load");
+    let Some(content) = content else {
+        return;
+    };
+    for (date, minutes) in [
+        (20250228, 30),
+        (20250301, 60),
+        (20250331, 60),
+        (20250401, 30),
+    ] {
+        assert_eq!(
+            content
+                .reward_on_reset(7, true, date)
+                .map(|tier| tier.xp_boost_minutes),
+            Some(minutes)
+        );
+        assert_eq!(
+            content.reward_on_reset(7, false, date),
+            content.reward(7, false)
+        );
+        assert_eq!(
+            content.reward_on_reset(4, true, date),
+            content.reward(4, true)
+        );
+    }
+}
+
 #[cfg(test)]
 mod promotion_tests {
     use super::DailyRewardContent;

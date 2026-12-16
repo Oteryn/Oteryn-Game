@@ -1,16 +1,26 @@
 use super::*;
 
 pub(super) const MODE: u8 = 7;
+pub(super) const LEGACY_MODE: u8 = 8;
 
 #[test]
 fn daily_reward_promotion_dispatch_grants_sixty_minutes_once() -> TestResult {
+    run(MODE)
+}
+
+#[test]
+fn daily_reward_promotion_dispatch_preserves_the_legacy_reset_date() -> TestResult {
+    run(LEGACY_MODE)
+}
+
+fn run(mode: u8) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     drop(admin);
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario_mode(true, MODE).map_err(|error| error.to_string()))?
+        .spawn(move || scenario_mode(true, mode).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "daily reward promotion PostgreSQL scenario panicked")?
         .map_err(Into::into)
@@ -18,8 +28,10 @@ fn daily_reward_promotion_dispatch_grants_sixty_minutes_once() -> TestResult {
 
 pub(super) async fn claim_promoted_day_seven(
     h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    legacy_six_am: bool,
 ) -> TestResult {
     let shrine = oteryn_protocol_oteryn::world_object::encode_use_intent(
         &oteryn_protocol_oteryn::world_object::WorldObjectTarget {
@@ -29,7 +41,7 @@ pub(super) async fn claim_promoted_day_seven(
     )
     .map_err(debug)?;
     for epoch in 1..=7 {
-        reset(h, epoch, "2025-02-23").await?;
+        reset(h, epoch, "2025-02-23", legacy_six_am).await?;
         let (_, output) = serve(
             owner,
             admitted,
@@ -69,7 +81,7 @@ pub(super) async fn claim_promoted_day_seven(
 
     assert_eq!(displayed_minutes(owner, admitted).await?, 60);
 
-    reset(h, 8, "2025-03-25").await?; // April 1, after the archived March window.
+    reset(h, 8, "2025-03-25", legacy_six_am).await?; // April 1, after the archived March window.
     assert_eq!(displayed_minutes(owner, admitted).await?, 30);
     let grants: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_daily_reward_lines WHERE kind='XP_BOOST'",
@@ -78,19 +90,25 @@ pub(super) async fn claim_promoted_day_seven(
     .await?;
     assert_eq!(grants, 2);
 
-    Ok(())
+    // Only the fixture clock moves. Keep the Store line active at 31 minutes
+    // so the existing real-kill check proves the daily line still adds 50%.
+    sqlx::query("INSERT INTO game_character_store_xp_boosts(operation_id,character_id,world_id,starts_at,expires_at,percent) SELECT game_character_uuid_v7(),encode($1,'hex')::uuid,encode($2,'hex')::uuid,at,at+interval '45 minutes',50 FROM (SELECT max(effect_started_at) AS at FROM game_character_daily_reward_lines WHERE kind='XP_BOOST') starts")
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).execute(&h.pool).await?;
+    let fence = admitted.item_fence.ok_or("current item fence")?;
+    super::effects::kills_before_and_at_expiry(h, authority, true, Some(fence)).await
 }
 
-async fn reset(h: &Harness, epoch: i32, first_date: &str) -> TestResult {
+async fn reset(h: &Harness, epoch: i32, first_date: &str, legacy_six_am: bool) -> TestResult {
     sqlx::query(
-        "INSERT INTO game_world_reset_history(world_id,reset_epoch,reset_day,reset_at_unix_ms,committed_at_unix_ms) \
-         SELECT encode($1,'hex')::uuid,$2,d-DATE '1970-01-01',at_ms,at_ms \
-         FROM (SELECT d,extract(epoch FROM game_server_save_at(d))::bigint*1000 AS at_ms \
+        "INSERT INTO game_world_reset_history(world_id,reset_epoch,reset_day,reset_at_unix_ms,committed_at_unix_ms,legacy_six_am) \
+         SELECT encode($1,'hex')::uuid,$2,d-DATE '1970-01-01',at_ms,at_ms,$4 \
+         FROM (SELECT d,extract(epoch FROM game_server_save_at(d,$4))::bigint*1000 AS at_ms \
          FROM (SELECT $3::text::date+($2::integer-1) AS d) dates) instants",
     )
     .bind(id(42).as_slice())
     .bind(epoch)
     .bind(first_date)
+    .bind(legacy_six_am)
     .execute(&h.pool)
     .await?;
     Ok(())

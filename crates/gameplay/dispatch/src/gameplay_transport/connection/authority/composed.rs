@@ -593,6 +593,36 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.session_premium_gate(session).await.premium_current()
     }
 
+    async fn load_quest_tracker(
+        &self,
+        admitted: connection::AdmittedSession,
+        mission_tracking: bool,
+    ) -> Option<Vec<crate::durability::quest_tracker::QuestTrackerEntry>> {
+        let mut entries = self
+            .quest_tracker_preference(admitted, mission_tracking, None)
+            .await?;
+        if mission_tracking
+            && entries.len() > oteryn_protocol_oteryn::quest_log::MAX_FREE_TRACKED_MISSIONS
+            && !self
+                .quest_tracker_is_premium(admitted.game_session_id)
+                .await
+        {
+            entries.truncate(oteryn_protocol_oteryn::quest_log::MAX_FREE_TRACKED_MISSIONS);
+        }
+        Some(entries)
+    }
+
+    async fn save_quest_tracker(
+        &self,
+        admitted: connection::AdmittedSession,
+        mission_tracking: bool,
+        selection: Vec<crate::durability::quest_tracker::QuestTrackerEntry>,
+    ) -> bool {
+        self.quest_tracker_preference(admitted, mission_tracking, Some(selection))
+            .await
+            .is_some()
+    }
+
     async fn observe_quest_log(
         &self,
         actor: ExactActorRef,
@@ -858,6 +888,27 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<oteryn_protocol_oteryn::chat::ChatLine> {
         self.emit_mount_voice(admitted).await;
         self.guild_chat_next(admitted, remaining).await
+    }
+
+    async fn chat_next_delivery(
+        &self,
+        admitted: AdmittedSession,
+        remaining: &mut usize,
+    ) -> Option<(oteryn_protocol_oteryn::chat::ChatLine, Option<i64>)> {
+        if let Some(line) = self.chat_next_bound(admitted, remaining).await {
+            return Some((line, None));
+        }
+        if *remaining == 0 {
+            return None;
+        }
+        *remaining -= 1;
+        self.guild_war_chat_notice(admitted)
+            .await
+            .map(|(line, id)| (line, Some(id)))
+    }
+
+    async fn guild_war_notice_written(&self, admitted: AdmittedSession, notice: i64) {
+        self.ack_guild_war_chat_notice(admitted, notice).await;
     }
 
     async fn chat_delivered(&self, session: GameSessionId) {

@@ -134,7 +134,7 @@ pub(super) async fn dispatch(
     let Ok(query) = wire::decode_house_query(body) else {
         return Some(wire::encode_house_result(D::Rejected, 0));
     };
-    if auction_order && query.acl.is_some() {
+    if (auction_order && query.acl.is_some()) || (query.acl_rules && !include_guild_selectors) {
         return Some(wire::encode_house_result(D::Rejected, 0));
     }
     authority
@@ -202,6 +202,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     content_digest,
                     include_kind,
                     include_guild_selectors,
+                    query.acl_rules,
                 )
                 .await;
         }

@@ -109,7 +109,7 @@ impl DurabilityRoot {
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let purchased = super::store::reward_access::available(&mut tx,fence.character_id.as_bytes(),fence.runtime_scope.world_id().as_bytes()).await?;
             let instant_access_tokens = u32::try_from(tokens.unwrap_or(0).saturating_add(purchased).min(i64::from(u32::MAX))).map_err(|_| DurabilityError::InvalidStoredState)?;
-            Ok(Ok(DailyRewardView { epoch, next_reset_at, reset_date, double_rewards: oteryn_gameplay_foundation::scheduled_events::rates_at(reset_at.div_euclid(1000)).double_daily_rewards, instant_access_tokens, lane_day, streak, jokers, receipt, settled, history }))
+            Ok(Ok(DailyRewardView { epoch, next_reset_at, double_rewards: oteryn_gameplay_foundation::scheduled_events::rates_at(reset_at.div_euclid(1000)).double_daily_rewards, reset_date, instant_access_tokens, lane_day, streak, jokers, receipt, settled, history }))
         })).await?
     }
 

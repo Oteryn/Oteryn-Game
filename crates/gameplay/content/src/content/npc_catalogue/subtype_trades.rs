@@ -69,7 +69,7 @@ pub fn fluid_name(subtype: u16) -> Option<&'static str> {
     .copied()
 }
 
-fn normalize(offer: &mut ProjectV2ServiceOffer, facts: &dyn NpcItemFacts) {
+pub(super) fn normalize(offer: &mut ProjectV2ServiceOffer, facts: &dyn NpcItemFacts) {
     if fluid_container(&offer.item.key) {
         offer.sub_type = offer
             .sub_type

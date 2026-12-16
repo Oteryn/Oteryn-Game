@@ -616,6 +616,7 @@ where
             {
                 view.remember_plain_use(command.command_id, handle);
             }
+            session.commands.track_reply_receipt(command);
             let route = route::execute(stream, authority, session, command, outcome);
             let dispatch = if let Some(deadline) = holder_deadline {
                 crate::durability::with_pass_issuance_deadline(

@@ -296,3 +296,39 @@ fn house_metadata_encoder_rejects_invalid_geometry() {
     }
     assert!(encode_house_page(std::slice::from_ref(&row), None, true).is_err());
 }
+
+#[test]
+fn ordered_acl_preserves_rule_precedence_and_rejects_duplicate_mode() {
+    let mut body = acl(0);
+    bytes(&mut body, 3, b"!Bad*");
+    bytes(&mut body, 3, b"*");
+    scalar(&mut body, 4, 1);
+    assert!(matches!(
+        decode_house_guild_acl(&intent(4, &body)),
+        Ok(HouseIntent {action: HouseAction::GuildAcl {rules, ..}, ..}) if rules == ["!Bad*", "*"]
+    ));
+    scalar(&mut body, 4, 1);
+    assert!(decode_house_guild_acl(&intent(4, &body)).is_err());
+}
+
+#[test]
+fn ordered_acl_snapshot_round_trips_blank_lines_and_denials() -> Result<()> {
+    let snapshot = HouseAclSnapshot {
+        revision: 8,
+        members: vec![id(3)],
+        guild_selectors: None,
+    };
+    let rules = HouseAclRules {
+        ordered: true,
+        lines: vec![
+            "# Visitors".into(),
+            String::new(),
+            "!Bad*".into(),
+            "*".into(),
+        ],
+    };
+    let body = encode_house_acl_rules_snapshot(&snapshot, &rules)?;
+    assert_eq!(decode_house_acl_rules_snapshot(&body)?, (snapshot, rules));
+    assert!(decode_house_acl_snapshot(&body).is_err());
+    Ok(())
+}

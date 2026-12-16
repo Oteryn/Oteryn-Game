@@ -33,12 +33,14 @@ fn catalogue() -> io::Result<&'static Catalogue> {
             "oteryn:item.tibia.i48401",
             "oteryn:item.tibia.i49120",
         ];
-        // Keys minted after every numeric-file catalogue (q115 train 2); no bare index names them.
-        const LATER: [&str; 5] = [
+        // Keys minted after every numeric-file catalogue (q115 train 2, cr1 rewards); no bare index names them.
+        const LATER: [&str; 7] = [
             "oteryn:item.tibia.i44525",
             "oteryn:item.tibia.i44527",
             "oteryn:item.tibia.i44528",
             "oteryn:item.tibia.i44832",
+            "oteryn:item.tibia.i48397",
+            "oteryn:item.tibia.i48402",
             "oteryn:item.tibia.i54610",
         ];
         let original: Vec<_> = active

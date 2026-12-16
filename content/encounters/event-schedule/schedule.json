@@ -11,6 +11,14 @@
       }
     },
     {
+      "name": "Double Loot (Crystal 201189f8 data/json/eventscheduler/events.json:130–135)",
+      "startdate": "11/12/2024",
+      "enddate": "11/17/2024",
+      "ingame": {
+        "lootrate": 200
+      }
+    },
+    {
       "name": "Rapid Respawn",
       "startdate": "02/06/2026",
       "starthour": "09:00:00",
@@ -21,11 +29,14 @@
       }
     },
     {
-      "name": "Double Loot (Crystal 201189f8 data/json/eventscheduler/events.json:130–135)",
-      "startdate": "11/12/2024",
-      "enddate": "11/17/2024",
+      "name": "Double Experience and Skill",
+      "startdate": "03/06/2026",
+      "starthour": "05:00",
+      "enddate": "03/09/2026",
+      "endhour": "04:59:59",
       "ingame": {
-        "lootrate": 200
+        "exprate": 200,
+        "skillrate": 200
       }
     },
     {
@@ -36,13 +47,44 @@
       "endhour": "07:59:59"
     },
     {
-      "name": "Rapid Respawn and Double Skill Weekend (news 8801)",
+      "name": "Double Experience and Skill",
+      "startdate": "05/01/2026",
+      "starthour": "04:00",
+      "enddate": "05/04/2026",
+      "endhour": "03:59:59",
+      "ingame": {
+        "exprate": 200,
+        "skillrate": 200
+      }
+    },
+    {
+      "name": "Rapid Respawn",
       "startdate": "06/05/2026",
-      "enddate": "06/08/2026",
       "starthour": "08:00:00",
+      "enddate": "06/08/2026",
       "endhour": "07:59:59",
       "ingame": {
-        "spawnrate": 500,
+        "spawnrate": 500
+      }
+    },
+    {
+      "name": "Double Skill",
+      "startdate": "06/05/2026",
+      "starthour": "08:00:00",
+      "enddate": "06/08/2026",
+      "endhour": "07:59:59",
+      "ingame": {
+        "skillrate": 200
+      }
+    },
+    {
+      "name": "Double Experience and Skill",
+      "startdate": "07/03/2026",
+      "starthour": "04:00",
+      "enddate": "07/06/2026",
+      "endhour": "03:59:59",
+      "ingame": {
+        "exprate": 200,
         "skillrate": 200
       }
     },
@@ -76,6 +118,16 @@
       "ingame": {
         "exprate": 200,
         "skillrate": 200
+      }
+    },
+    {
+      "name": "Rapid Respawn Weekend (news 9068)",
+      "startdate": "12/04/2026",
+      "enddate": "12/07/2026",
+      "starthour": "05:00",
+      "endhour": "04:59:59",
+      "ingame": {
+        "spawnrate": 500
       }
     },
     {

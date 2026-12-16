@@ -1,5 +1,5 @@
 //! Explicit native quest predicates qualify retained source trade tuples without rewriting them.
-use super::service::Record;
+use super::service::{NpcItemFacts, Record};
 use crate::content::{
     ProjectV2CandidateValue, ProjectV2Declaration, ProjectV2DefinitionRef, ProjectV2Family,
     ProjectV2ServiceOffer, ProjectV2ServiceOfferDirection,
@@ -301,7 +301,7 @@ pub fn visible(npc: &str, tracks: &BTreeMap<String, i64>) -> bool {
 
 pub fn book_digest(source_tree_digest: &str) -> String {
     Sha256::new()
-        .chain_update(b"oteryn:native-service-access:v1\0")
+        .chain_update(b"oteryn:native-service-access:v2\0")
         .chain_update(source_tree_digest.as_bytes())
         .chain_update(SOURCE.as_bytes())
         .finalize()
@@ -314,6 +314,7 @@ pub fn book_digest(source_tree_digest: &str) -> String {
 /// currency and arbitrage classifiers; all canonical held metadata remains intact.
 pub(super) fn declarations(
     records: &[Record<'_>],
+    facts: &dyn NpcItemFacts,
 ) -> Vec<(ProjectV2DefinitionRef, ProjectV2Declaration)> {
     let Ok(catalogue) = catalogue() else {
         return Vec::new();
@@ -338,11 +339,16 @@ pub(super) fn declarations(
         }) else {
             continue;
         };
-        let Ok(admitted) = retained_offers(declaration, rule) else {
+        let Ok(mut admitted) = retained_offers(declaration, rule) else {
             continue;
         };
         if bound.get(&rule.npc) != Some(&admitted) {
             continue;
+        }
+        // Retained quest offers enter after the regular subtype pass. Apply
+        // the same full-charge defaults once their original tuples are verified.
+        for offer in &mut admitted {
+            super::subtype_trades::normalize(offer, facts);
         }
         let mut declaration = (**declaration).clone();
         let ProjectV2Declaration::Service { offers, .. } = &mut declaration else {

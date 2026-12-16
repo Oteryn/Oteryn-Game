@@ -45,7 +45,10 @@ impl Panel {
         if info.coin_worth != 0 {
             Some(info.coin_worth)
         } else {
-            self.supply_prices.get(&item).copied()
+            self.supply_prices
+                .get(&item)
+                .copied()
+                .or_else(|| self.supply_quotes.get(&item).copied().flatten())
         }
     }
     pub fn supply_cost(&self) -> u64 {

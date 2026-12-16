@@ -20,6 +20,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::CommandRef;
 #[cfg(test)]
 use crate::foundation::RuntimeScopeRefV1;
+use oteryn_gameplay_content::content::daily_reward::DailyRewardContent;
 use oteryn_gameplay_foundation::scheduled_events::rates_at;
 use oteryn_gameplay_progression::daily_reward::{
     DailyRewardSet, advance_daily_reward, daily_reward_reset_day,
@@ -191,7 +192,7 @@ pub(super) async fn write_claim(
                 .bind(i16::from(advance.next.lane_day)).bind(i32::try_from(advance.next.streak).map_err(|_| DurabilityError::InvalidStoredState)?)
                 .bind(epoch.to_string()).bind(day).execute(&mut **tx).await?;
     let reset_date: i32 = reset.try_get("reset_date")?;
-    let reward = crate::content::daily_reward::DailyRewardContent::catalogue()
+    let reward = DailyRewardContent::catalogue()
         .and_then(|content| content.reward_on_reset(receipt.lane_day, premium, reset_date))
         .ok_or(DurabilityError::InvalidStoredState)?
         .with_promotion(

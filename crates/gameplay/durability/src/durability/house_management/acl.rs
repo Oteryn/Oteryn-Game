@@ -65,6 +65,27 @@ pub(super) async fn next_revision(
     if expected != revision {
         return Err(HouseManagementError::Conflict);
     }
+    let ordered = matches!(
+        request.action,
+        HouseManagementAction::ReplaceAcl { ordered: true, .. }
+            | HouseManagementAction::ReplaceGuildAcl { ordered: true, .. }
+    );
+    if !ordered {
+        let key = list.key().ok_or(HouseManagementError::Rejected)?;
+        // The caller holds the property lock through the ACL write.
+        let stored_ordered: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_house_acl_guild_ranks
+             WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key=$3 AND ordered_rules)",
+        )
+        .bind(request.house.world_id().as_bytes().as_slice())
+        .bind(request.house.house_key())
+        .bind(key)
+        .fetch_one(&mut **tx)
+        .await?;
+        if stored_ordered {
+            return Err(HouseManagementError::Conflict);
+        }
+    }
     revision
         .checked_add(1)
         .ok_or(HouseManagementError::Conflict)
@@ -74,37 +95,84 @@ pub(super) async fn qualify_guild_selectors(
     tx: &mut Tx<'_>,
     request: &HouseManagementRequest,
     rules: &[String],
+    ordered: bool,
 ) -> Result<serde_json::Value> {
-    if rules.len() > 100 {
+    const MAX_LINES: usize = 100;
+    const MAX_CHARACTERS: usize = 1999;
+    if rules.len() > MAX_LINES
+        || ordered
+            && rules.iter().map(|line| line.chars().count()).sum::<usize>()
+                + rules.len().saturating_sub(1)
+                > MAX_CHARACTERS
+    {
         return Err(HouseManagementError::Rejected);
     }
-    let mut guilds = Vec::with_capacity(rules.len());
-    let mut ranks = Vec::with_capacity(rules.len());
+
+    let mut selectors = Vec::with_capacity(rules.len());
     for line in rules {
-        let (rank, guild) = line
-            .trim()
-            .split_once('@')
-            .ok_or(HouseManagementError::Rejected)?;
-        let (rank, guild) = (rank.trim(), guild.trim());
-        if line.len() > 100 || line.contains('\0') || guild.is_empty() || guild.contains('@') {
+        if line.contains('\0') || (ordered && line.contains(['\n', '\r'])) {
             return Err(HouseManagementError::Rejected);
         }
-        guilds.push(guild);
-        ranks.push((!rank.is_empty()).then_some(rank));
+        if !ordered && (line.is_empty() || line.len() > 100) {
+            return Err(HouseManagementError::Rejected);
+        }
+        let line = line.trim();
+        if ordered && (line.is_empty() || line.starts_with('#')) {
+            continue;
+        }
+        let (pattern, deny) = if ordered {
+            (
+                line.strip_prefix('!').unwrap_or(line).trim(),
+                line.starts_with('!'),
+            )
+        } else {
+            (line, false)
+        };
+        if pattern.is_empty() {
+            return Err(HouseManagementError::Rejected);
+        }
+        if let Some((rank, guild)) = pattern.split_once('@') {
+            let (rank, guild) = (rank.trim(), guild.trim());
+            if guild.is_empty() || guild.contains('@') {
+                return Err(HouseManagementError::Rejected);
+            }
+            selectors.push(serde_json::json!({
+                "guild": guild, "rank": (!(rank.is_empty() || (ordered && rank == "*"))).then_some(rank),
+                "deny": deny,
+            }));
+        } else if ordered {
+            selectors.push(serde_json::json!({ "name": pattern, "deny": deny }));
+        } else {
+            return Err(HouseManagementError::Rejected);
+        }
     }
+    let expected = selectors.len();
     let world = request.house.world_id();
     let qualified: serde_json::Value = sqlx::query_scalar(
-        "SELECT COALESCE(jsonb_agg(DISTINCT jsonb_build_object('guild', g.guild_id, 'rank', r.level, 'identity', r.house_acl_identity)), '[]'::jsonb)
-         FROM unnest($2::text[], $3::text[]) AS rule(guild, rank)
-         JOIN game_guilds g ON g.world_id=encode($1,'hex')::uuid
-           AND g.name_key=game_character_name_key(rule.guild) AND g.state IN(1,2)
-         LEFT JOIN game_guild_ranks r ON r.guild_id=g.guild_id AND r.name_key=game_character_name_key(rule.rank)
-         WHERE rule.rank IS NULL OR r.level IS NOT NULL",
+        "WITH qualified AS (
+         SELECT rule.position,
+            CASE WHEN rule.selector ? 'name' THEN rule.selector ELSE
+                jsonb_build_object('guild', g.guild_id, 'rank', r.level,
+                    'identity', r.house_acl_identity, 'deny', rule.selector->'deny')
+            END AS rule
+         FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS rule(selector, position)
+         LEFT JOIN game_guilds g ON g.world_id=encode($1,'hex')::uuid
+           AND g.name_key=game_character_name_key(rule.selector->>'guild') AND g.state IN(1,2)
+         LEFT JOIN game_guild_ranks r ON r.guild_id=g.guild_id AND r.name_key=game_character_name_key(rule.selector->>'rank')
+         WHERE rule.selector ? 'name'
+            OR (g.guild_id IS NOT NULL AND (rule.selector->>'rank' IS NULL OR r.level IS NOT NULL))
+         )
+         SELECT CASE WHEN $3 OR count(*) = count(DISTINCT rule)
+                 THEN COALESCE(jsonb_agg(rule ORDER BY position), '[]'::jsonb)
+                 ELSE '[]'::jsonb END FROM qualified",
     )
-    .bind(world.as_bytes().as_slice()).bind(&guilds).bind(&ranks)
-    .fetch_one(&mut **tx).await?;
-    if qualified.as_array().map(Vec::len) != Some(rules.len()) {
+    .bind(world.as_bytes().as_slice())
+    .bind(serde_json::Value::Array(selectors))
+    .bind(ordered)
+    .fetch_one(&mut **tx)
+    .await?;
+    if qualified.as_array().map(Vec::len) != Some(expected) {
         return Err(HouseManagementError::Rejected);
     }
-    Ok(qualified)
+    Ok(serde_json::json!({ "rules": qualified, "lines": rules, "ordered": ordered }))
 }
