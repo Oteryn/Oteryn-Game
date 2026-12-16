@@ -322,10 +322,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         phase.set("authority_guard");
         let key = AdmissionAuthorityGuardKeyV1::Character(current.commit().character_id());
-        let character = match AdmissionGuardStore::from_root(self.root.clone())
-            .load(&[key])
-            .await
-        {
+        let keys = [key];
+        let guards = AdmissionGuardStore::from_root(self.root.clone());
+        // A refused checkout need not replay earlier entry reads. Only a pre-pass
+        // holder refusal is retried, within the existing admission deadline.
+        let loaded = crate::durability::with_pass_issuance_deadline(
+            budget.deadline,
+            budget.retry_durability("entry_authority_guard", || guards.load(&keys)),
+        )
+        .await;
+        let character = match loaded {
             Ok(rows) => rows.into_iter().next().flatten().map(|row| row.state),
             Err(error) => return phase.unavailable(format_args!("{error:?}")),
         };

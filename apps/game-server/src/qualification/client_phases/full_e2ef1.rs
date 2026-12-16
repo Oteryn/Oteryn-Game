@@ -481,10 +481,21 @@ mod e2ef1 {
             goal = destination(world, goal, direction).ok_or("autowalk prediction")?;
         }
         autowalk(client, goal).await?;
-        until_with_peer(client, peer, |c| {
-            c.world_spatial().actor_position == position(goal, basis)
+        let wanted = position(goal, basis);
+        if let Err(error) = until_with_peer(client, peer, |c| {
+            c.world_spatial().actor_position == wanted
         })
-        .await?;
+        .await
+        {
+            evidence(&format!(
+                "E2EF1_AUTOWALK_GAP expected={wanted:?} actual={:?} peer={:?} actor_sequence={} peer_sequence={}",
+                client.world_spatial().actor_position,
+                peer.world_spatial().actor_position,
+                client.last_server_sequence(),
+                peer.last_server_sequence(),
+            ));
+            return Err(error);
+        }
         checks.pass("autowalk", goal);
         autowalk(client, start).await?;
         target_command(client, &[16, 1]).await?;

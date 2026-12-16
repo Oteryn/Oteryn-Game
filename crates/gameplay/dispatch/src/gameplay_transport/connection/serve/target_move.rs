@@ -165,12 +165,18 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         return Ok(());
     };
     if walk.route.is_none() {
+        crate::gameplay_transport::operator_event(
+            "event=target_move_route_end cause=initial_no_route",
+        );
         return no_way(stream, session).await;
     }
     let Some(input) = authority
         .enter_input(session.admitted.game_session_id)
         .await
     else {
+        crate::gameplay_transport::operator_event(
+            "event=target_move_route_end cause=input_unavailable",
+        );
         return Ok(());
     };
     let actor = session.actor;
@@ -179,6 +185,9 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     let result = tokio::time::timeout(Duration::from_secs(10), async {
         let route = walk.route.as_mut()?;
         if !authority.item_walk_valid(actor, id, route.expected).await {
+            crate::gameplay_transport::operator_event(
+                "event=target_move_route_end cause=invalid_snapshot",
+            );
             return None;
         }
         if matches!(walk.target, AutoWalkTarget::Follow(_)) || route.deferred {
@@ -188,6 +197,11 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             {
                 Ok(Some(current)) => *route = current,
                 result => {
+                    crate::gameplay_transport::operator_event(if result.is_err() {
+                        "event=target_move_route_end cause=refresh_refused"
+                    } else {
+                        "event=target_move_route_end cause=refresh_no_authority"
+                    });
                     stopped = result.is_err() && matches!(walk.target, AutoWalkTarget::Cell(_));
                     return None;
                 }
@@ -198,6 +212,10 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             if matches!(walk.target, AutoWalkTarget::Follow(_)) || route.deferred {
                 walk.due = now + Duration::from_millis(100);
                 session.target_walk = Some(walk);
+            } else if matches!(walk.target, AutoWalkTarget::Cell(_)) {
+                crate::gameplay_transport::operator_event(
+                    "event=target_move_route_end cause=steps_exhausted",
+                );
             }
             return None;
         }
@@ -267,6 +285,9 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             && matches!(walk.target, AutoWalkTarget::Cell(_))
         {
             if walk.retried {
+                crate::gameplay_transport::operator_event(
+                    "event=target_move_route_end cause=second_step_refused",
+                );
                 stopped = true;
             } else {
                 walk.retried = true;
@@ -282,9 +303,22 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
                         walk.schedule(session.pacer.wait_until(now).unwrap_or(now));
                         session.target_walk = Some(walk);
                     }
-                    result => stopped = result.is_err(),
+                    result => {
+                        crate::gameplay_transport::operator_event(if result.is_err() {
+                            "event=target_move_route_end cause=repath_refused"
+                        } else {
+                            "event=target_move_route_end cause=repath_no_authority"
+                        });
+                        stopped = result.is_err();
+                    }
                 }
             }
+        } else if outcome.disposition == StepDisposition::Moved
+            && matches!(walk.target, AutoWalkTarget::Cell(_))
+        {
+            crate::gameplay_transport::operator_event(
+                "event=target_move_route_end cause=moved_without_successor",
+            );
         }
         Some(outcome)
     })

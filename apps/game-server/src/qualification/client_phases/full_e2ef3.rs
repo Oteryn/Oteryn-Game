@@ -334,7 +334,7 @@ pub(super) async fn run(
         },
         |client| tile(client.world_spatial().actor_position),
         |from, start| core_return_route(world, from, start),
-        async |client, path| town_actions::walk_town_actions(client, world, path).await,
+        async |client, path| walk_core_return(client, world, start, path).await,
     )
     .await
 }
@@ -416,6 +416,92 @@ fn core_return_route(
         route_available,
         |at| core_return_search_contains(from, start, at),
     )
+}
+
+fn core_return_edge_allowed(
+    blocked: &std::collections::BTreeSet<(TilePos, TilePos)>,
+    from: TilePos,
+    next: TilePos,
+    action: TownAction,
+) -> bool {
+    matches!(action, TownAction::ChangeFloor { .. }) || !blocked.contains(&(from, next))
+}
+
+async fn walk_core_return(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    start: TilePos,
+    path: &[TownAction],
+) -> TestResult {
+    // A live refusal can invalidate a static STEP edge without making the
+    // destination intrinsically impassable. Only return cleanup replans.
+    const MAX_BLOCKED_EDGES: usize = 8;
+    let origin = tile(client.world_spatial().actor_position)?;
+    let mut actions = path.to_vec();
+    let mut blocked = std::collections::BTreeSet::new();
+    loop {
+        let error = match town_actions::walk_town_actions(client, world, &actions).await {
+            Ok(()) => {
+                if tile(client.world_spatial().actor_position)? != start {
+                    return Err("E2EF3 return did not reach the original core tile".into());
+                }
+                return Ok(());
+            }
+            Err(error) => error,
+        };
+        let Some(refusal) = error.downcast_ref::<BlockedTownStep>() else {
+            return Err(error);
+        };
+        if tile(client.world_spatial().actor_position)? != refusal.from
+            || blocked.len() >= MAX_BLOCKED_EDGES
+            || !blocked.insert((refusal.from, refusal.expected))
+        {
+            return Err(error);
+        }
+        let Some(route) = town_actions::town_action_route_in_with_edges(
+            world,
+            refusal.from,
+            |at| at == start,
+            true,
+            route_available,
+            |at| core_return_search_contains(origin, start, at),
+            |from, next, action| core_return_edge_allowed(&blocked, from, next, action),
+        ) else {
+            return Err(error);
+        };
+        actions = route;
+    }
+}
+
+#[test]
+fn qualification_e2ef3_return_replans_only_the_confirmed_directed_edge() {
+    let a = TOWN;
+    let b = TilePos { x: a.x + 1, ..a };
+    let c = TilePos { y: a.y + 1, ..a };
+    let d = TilePos { x: b.x, y: c.y, ..a };
+    let edges = [
+        (a, b, StepDirection::East),
+        (a, c, StepDirection::South),
+        (c, d, StepDirection::East),
+        (d, b, StepDirection::North),
+        (b, a, StepDirection::West),
+    ];
+    let mut blocked = std::collections::BTreeSet::from([(a, b)]);
+    let plan = |from, goal, blocked: &std::collections::BTreeSet<_>| {
+        find_route_with_edges(from, |at| at == goal, |at| {
+            edges.into_iter().filter_map(|(src, dst, dir)| {
+                (src == at && core_return_edge_allowed(blocked, src, dst, TownAction::Step(dir)))
+                    .then_some((dst, dir))
+            }).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(
+        plan(a, b, &blocked).expect("alternate path"),
+        vec![StepDirection::South, StepDirection::East, StepDirection::North],
+    );
+    assert_eq!(plan(b, a, &blocked).expect("reverse edge"), vec![StepDirection::West]);
+    blocked.insert((a, c));
+    assert!(plan(a, b, &blocked).is_err());
 }
 
 fn core_return_search_contains(from: TilePos, start: TilePos, at: TilePos) -> bool {

@@ -831,6 +831,21 @@ fn check_route_deadline(deadline: Option<tokio::time::Instant>) -> TestResult {
     Ok(())
 }
 
+#[derive(Debug)]
+struct BlockedTownStep {
+    from: TilePos,
+    expected: TilePos,
+    message: String,
+}
+
+impl std::fmt::Display for BlockedTownStep {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for BlockedTownStep {}
+
 async fn walk_with_landing_budget(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
@@ -902,12 +917,21 @@ async fn walk_with_landing_budget(
             }
         }
         if outcome.disposition != StepDisposition::Moved || outcome.world_spatial_delta.is_none() {
-            return Err(format!(
-                "town route step {direction:?} from={before:?} expected={:?} actual={:?}: {outcome:?}",
-                expected,
-                client.world_spatial().actor_position,
-            )
-            .into());
+            let actual = client.world_spatial().actor_position;
+            let message = format!(
+                "town route step {direction:?} from={before:?} expected={expected:?} actual={actual:?}: {outcome:?}",
+            );
+            if outcome.status == oteryn_protocol_oteryn::CommandStatus::Accepted
+                && outcome.disposition == StepDisposition::Blocked
+                && outcome.gate_message_id.is_none()
+                && outcome.world_spatial_delta.is_none()
+                && outcome.world_object_overlay_delta.is_none()
+                && actual == before
+                && let Some(expected) = expected
+            {
+                return Err(Box::new(BlockedTownStep { from, expected, message }));
+            }
+            return Err(message.into());
         }
         verdict::Harness::global().progress("walk");
         let after = client.world_spatial().actor_position;
