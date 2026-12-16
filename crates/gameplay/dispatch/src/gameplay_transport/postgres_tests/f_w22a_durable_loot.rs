@@ -225,7 +225,117 @@ fn f_w22a_handoff_fences_loot_frozen_by_the_previous_runtime_generation() -> Tes
             matches!(result, Err(ItemMintError::AuthorityRejected)),
             "{result:?}"
         );
+        assert_eq!(corpse.work_units_used(), 0);
+        assert!(children.iter().all(|item| item.work_units_used() == 0));
+        let work_units: i64 = sqlx::query_scalar(
+            "SELECT coalesce(sum(work_units_used), 0) FROM game_item_mint_reservations",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(work_units, 0);
         assert_empty(h).await
+    })
+}
+
+#[test]
+fn f_w22a_atomic_loot_receipts_replay_at_the_work_limit() -> TestResult {
+    postgres("w22a_work_limit", async |h, authority| {
+        use crate::durability::item_mint_audit::RL08_RETRY_WORK_UNITS_MAX;
+        let (mut corpse, mut children) = freeze_tree(h, authority, false).await?;
+        let permit = corpse.fresh_death_lane_permit().await;
+        sqlx::raw_sql(
+            "CREATE FUNCTION w22a_fail_final_child() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE lock_not_available; END $$;
+             CREATE TRIGGER w22a_fail_final_child BEFORE INSERT ON game_item_fluid_states
+             FOR EACH ROW EXECUTE FUNCTION w22a_fail_final_child();",
+        )
+        .execute(&h.pool)
+        .await?;
+        let limit = RL08_RETRY_WORK_UNITS_MAX;
+        for used in 1..limit {
+            let result = h
+                .root
+                .commit_kill_loot_mints(
+                    &permit,
+                    authority,
+                    &h.node,
+                    &mut corpse,
+                    &mut children,
+                    id(pg::CHARACTER),
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .await;
+            assert!(
+                matches!(
+                    result,
+                    Err(ItemMintError::Unavailable(DurabilityError::Database(
+                        SqlxFailureClass::RetryableStatement
+                    )))
+                ),
+                "{result:?}"
+            );
+            assert_eq!(corpse.work_units_used(), used);
+            assert!(children.iter().all(|item| item.work_units_used() == used));
+            assert_empty(h).await?;
+            h.root.maintain_ready_once().await.map_err(debug)?;
+        }
+        sqlx::query("DROP TRIGGER w22a_fail_final_child ON game_item_fluid_states")
+            .execute(&h.pool)
+            .await?;
+        let committed = h
+            .root
+            .commit_kill_loot_mints(
+                &permit,
+                authority,
+                &h.node,
+                &mut corpse,
+                &mut children,
+                id(pg::CHARACTER),
+                None,
+                None,
+                None,
+                None,
+            )
+            .await?;
+        assert_eq!(committed.len(), children.len() + 1);
+        assert_eq!(corpse.work_units_used(), limit);
+        assert!(children.iter().all(|item| item.work_units_used() == limit));
+        let replay = h
+            .root
+            .commit_kill_loot_mints(
+                &permit,
+                authority,
+                &h.node,
+                &mut corpse,
+                &mut children,
+                id(pg::CHARACTER),
+                None,
+                None,
+                None,
+                None,
+            )
+            .await?;
+        let expected: Vec<_> = committed
+            .into_iter()
+            .map(|item| match item {
+                ItemMintOutcome::Committed(receipt)
+                | ItemMintOutcome::AlreadyCommitted(receipt) => {
+                    ItemMintOutcome::AlreadyCommitted(receipt)
+                }
+            })
+            .collect();
+        assert_eq!(replay, expected);
+        assert_eq!(
+            h.count("game_item_mint_receipts").await?,
+            i64::try_from(expected.len())?
+        );
+        assert_eq!(corpse.work_units_used(), limit);
+        assert!(children.iter().all(|item| item.work_units_used() == limit));
+        eprintln!("POSTGRES_CASE_COMPLETED f_w22a_atomic_loot_receipts_replay_at_the_work_limit");
+        Ok(())
     })
 }
 
