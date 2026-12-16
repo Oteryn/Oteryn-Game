@@ -139,6 +139,19 @@ class NativeEntries(unittest.TestCase):
             [{"item": "oteryn:item.tibia.i2969", "count": 1, "key_number": 5010}],
         )
 
+    def test_black_knight_villa_lock_records_progress_with_the_same_key(self):
+        binding = source.build_black_knight()
+        retained = json.loads(
+            (source.ROOT / "content/quests/authored-bindings/qmech-m01c-black-knight.json").read_text()
+        )
+        self.assertEqual(binding, retained)
+        quest = binding["quests"][0]
+        door = quest["stages"][1]["trigger"]["usage"]
+        self.assertEqual(door["key_number"], 5010)
+        self.assertEqual(door["storage"], [
+            {"track": quest["tracks"][0]["key"], "minimum": 1, "maximum": 1, "set": 2}
+        ])
+
     def test_grimvale_requires_five_harvested_blossoms_and_premium(self):
         quest = source.build_grimvale()["quests"][0]
         self.assertEqual(quest["quest"], "oteryn:quest.grimvale_quest")

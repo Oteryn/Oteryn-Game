@@ -23,6 +23,9 @@ pub struct CompletionSet {
     /// Optional final interaction and personal progress to settle alongside the claims.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     finish: Option<Finish>,
+    /// Progress required independently of the order in which rewards were claimed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    minimum_tracks: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -57,9 +60,13 @@ impl QuestStateCatalogue {
                             .iter()
                             .all(|(key, minimum)| value(key) >= *minimum)
                 }) && rule
-                    .groups
+                    .minimum_tracks
                     .iter()
-                    .all(|group| group.iter().any(|key| value(key) >= 1))
+                    .all(|(key, minimum)| value(key) >= *minimum)
+                    && rule
+                        .groups
+                        .iter()
+                        .all(|group| group.iter().any(|key| value(key) >= 1))
             },
         )
     }
@@ -125,6 +132,14 @@ fn parse_entries(
     for (quest, rule) in &rules {
         if !super::valid_quest_key(quest) || rule.groups.is_empty() || rule.groups.len() > 32 {
             return Err("completion set bounds".into());
+        }
+        if rule.minimum_tracks.len() > 16
+            || rule
+                .minimum_tracks
+                .iter()
+                .any(|(key, minimum)| !super::valid_quest_key(key) || *minimum <= 0)
+        {
+            return Err("completion progress bounds".into());
         }
         if rule.finish.as_ref().is_some_and(|finish| {
             !super::valid_quest_key(&finish.transition)
@@ -284,6 +299,13 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                 );
             }
         }
+        if declaration.minimum_tracks.iter().any(|(key, minimum)| {
+            base.track(key).is_none_or(|track| {
+                track.quest != *quest || !(track.min..=track.max).contains(minimum)
+            })
+        }) {
+            return Err("completion progress requires its exact quest tracks".into());
+        }
         let mut seen = BTreeSet::new();
         let mut groups = Vec::new();
         for group in &declaration.groups {
@@ -314,6 +336,7 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                 groups,
                 mint_only: declaration.mint_only,
                 finish: declaration.finish.clone(),
+                minimum_tracks: declaration.minimum_tracks.clone(),
             },
         );
     }
@@ -339,6 +362,7 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
     catalogue.native_recipe_evidence = base.native_recipe_evidence;
     retain_alawar_predecessor(&mut catalogue, &rules)?;
     retain_draconia_predecessor(&mut catalogue, &rules)?;
+    retain_classic_predecessors(&mut catalogue, &rules)?;
     catalogue.completion_sets = rules;
     Ok(catalogue)
 }
@@ -403,6 +427,86 @@ fn retain_draconia_predecessor(
             hash,
             defaults: BTreeMap::new(),
         });
+    Ok(())
+}
+
+// Preserve receipts from the source approaches and the previous Crown claim set.
+fn retain_classic_predecessors(
+    catalogue: &mut QuestStateCatalogue,
+    rules: &BTreeMap<String, CompletionSet>,
+) -> Result<(), String> {
+    for (quest, objective, new_tracks, new_transitions, had_claim_set) in [
+        (
+            "oteryn:quest.berserker_treasure_quest",
+            "oteryn:quest-death/berserker-treasure",
+            &[
+                "oteryn:quest-progress/berserker-treasure/kills",
+                "oteryn:quest-progress/quest/u6_4/berserker_treasure/rewards/white_pearls/claimed",
+            ][..],
+            &["oteryn:quest-transition/quest/u6_4/berserker_treasure/rewards/white_pearls/chest"][..],
+            false,
+        ),
+        (
+            "oteryn:quest.black_knight_quest",
+            "oteryn:quest-death/black-knight",
+            &[
+                "oteryn:quest-progress/black-knight/chamber",
+                "oteryn:quest-progress/black-knight/kills",
+            ][..],
+            &[
+                "oteryn:quest-callback/black-knight-chamber",
+                "oteryn:quest-door-use/m01c-black-knight-villa",
+            ][..],
+            true,
+        ),
+    ] {
+        let objective = super::death_objectives::load()?
+            .iter()
+            .find(|row| row.key == objective)
+            .ok_or("classic death objective")?;
+        let plan = super::death_objectives::plan_key(objective)?;
+        let tracks: BTreeMap<_, _> = catalogue
+            .tracks
+            .iter()
+            .filter(|(key, track)| track.quest == quest && !new_tracks.contains(&key.as_str()))
+            .map(|(key, track)| (key.clone(), track.clone()))
+            .collect();
+        let transitions: BTreeMap<_, _> = catalogue
+            .transitions
+            .iter()
+            .filter(|(key, transition)| {
+                transition.quest == quest
+                    && key.as_str() != objective.key
+                    && key.as_str() != plan
+                    && !new_transitions.contains(&key.as_str())
+                    && !transition
+                        .effects
+                        .iter()
+                        .any(|effect| new_tracks.contains(&effect.track.as_str()))
+            })
+            .map(|(key, transition)| (key.clone(), transition.clone()))
+            .collect();
+        let mut hash = super::definition_hash(quest, &tracks, &transitions);
+        if had_claim_set {
+            let rule = rules.get(quest).ok_or("classic claim set")?;
+            hash = Sha256::new()
+                .chain_update(hash)
+                .chain_update(serde_json::to_vec(rule).map_err(|error| error.to_string())?)
+                .finalize()
+                .into();
+        }
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash: super::published_quest_pins::published_hash(quest, hash),
+                defaults: tracks
+                    .into_iter()
+                    .map(|(key, track)| (key, track.initial))
+                    .collect(),
+            });
+    }
     Ok(())
 }
 
@@ -541,6 +645,7 @@ impl QuestStateCatalogue {
                 rule.groups
                     .iter()
                     .flatten()
+                    .chain(rule.minimum_tracks.keys())
                     .chain(
                         rule.finish
                             .iter()
@@ -573,6 +678,7 @@ mod tests {
             CompletionSet {
                 mint_only: false,
                 finish: None,
+                minimum_tracks: BTreeMap::new(),
                 groups: vec![
                     vec![keys[0].clone(), keys[1].clone()],
                     vec![keys[2].clone()],
@@ -634,6 +740,19 @@ mod tests {
                     rule.groups,
                     vec![vec!["oteryn:quest-progress/kv/panpipe/claimed".to_owned()]]
                 );
+            } else if quest == "oteryn:quest.berserker_treasure_quest" {
+                assert!(rule.mint_only);
+                assert_eq!(
+                    rule.groups,
+                    vec![vec!["oteryn:quest-progress/quest/u6_4/berserker_treasure/rewards/white_pearls/claimed".to_owned()]]
+                );
+                let death = catalogue
+                    .transition("oteryn:quest-death/berserker-treasure")
+                    .ok_or("death")?;
+                let mut stored = BTreeMap::from([(rule.groups[0][0].clone(), 1)]);
+                assert!(!catalogue.completes_after_claim_sets(death, &stored, &[]));
+                stored.extend(rule.minimum_tracks.clone());
+                assert!(catalogue.completes_after_claim_sets(death, &stored, &[]));
             } else {
                 assert!(
                     rule.groups.len() >= 2,
@@ -644,7 +763,7 @@ mod tests {
             // independently necessary.
             for shift in 0..rule.groups.len() {
                 for reverse in [false, true] {
-                    let mut stored = BTreeMap::new();
+                    let mut stored = rule.minimum_tracks.clone();
                     for index in 0..rule.groups.len() {
                         let position = if reverse {
                             (shift + rule.groups.len() - index) % rule.groups.len()
@@ -906,6 +1025,7 @@ mod mint_authority_tests {
             groups: vec![vec!["kv/a".into()], vec!["kv/b".into()]],
             mint_only: false,
             finish: None,
+            minimum_tracks: BTreeMap::new(),
         };
         assert_eq!(
             serde_json::to_string(&rule).map_err(|e| e.to_string())?,
