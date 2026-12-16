@@ -41,6 +41,19 @@ pub(in crate::play) fn open_locked(
     true
 }
 
+fn motd_command_text(input: &str) -> Option<&str> {
+    if input.eq_ignore_ascii_case("!setmotd") {
+        return Some("");
+    }
+    let boundary = input.find(|ch: char| ch.is_whitespace() || ch.is_control())?;
+    let (name, suffix) = input.split_at(boundary);
+    let text = suffix
+        .strip_prefix(' ')
+        .filter(|text| !text.is_empty())
+        .unwrap_or(suffix);
+    name.eq_ignore_ascii_case("!setmotd").then_some(text)
+}
+
 /// Consume the Guild composer's MOTD command without broadcasting it as speech.
 pub(in crate::play) fn setmotd(
     mailbox: &mut Mailbox,
@@ -50,11 +63,7 @@ pub(in crate::play) fn setmotd(
     if mailbox.chat.console.current != Some(oteryn_client_ui::chat::ChannelTab::Guild) {
         return None;
     }
-    let input = &mailbox.chat.text;
-    let (name, text) = input.split_once(' ').unwrap_or((input, ""));
-    if !name.eq_ignore_ascii_case("!setmotd") {
-        return None;
-    }
+    let text = motd_command_text(&mailbox.chat.text)?;
     let own = mailbox.guild.own.as_ref().filter(|own| {
         mailbox.guild.text_selected && !mailbox.chat.pending && own.own_rank == 1
             && matches!(mailbox.chat.guild, oteryn_session::GuildRoomState::Member { guild_id, .. } if guild_id == own.guild)
@@ -86,4 +95,22 @@ pub(in crate::play) fn setmotd(
     mailbox.chat.text.clear();
     crate::play::feature_0233_player_typing::input::composer(mailbox, commands, false);
     Some(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::motd_command_text;
+
+    #[test]
+    fn guild_motd_composer_requires_an_explicit_clear_command() {
+        for (input, result) in [
+            ("!SETMOTD", Some("")),
+            ("!setmotd ", Some(" ")),
+            ("!setmotd Guild hunt tonight", Some("Guild hunt tonight")),
+            ("!setmotd\tGuild hunt", Some("\tGuild hunt")),
+            ("!setmotd-more", None),
+        ] {
+            assert_eq!(motd_command_text(input), result);
+        }
+    }
 }
