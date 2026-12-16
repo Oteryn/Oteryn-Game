@@ -1052,7 +1052,7 @@ async fn native_map_rotation(
     };
     let local = crate::map::overlay::TilePos { x: 7, y: 0, floor: -7 };
     let key = crate::map::view::placement_key(local, ordinal).ok_or("I09 chair placement")?;
-    let mut placement = map.base().digest().to_vec();
+    let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::WorldObject(WorldObjectTarget {
@@ -1084,7 +1084,7 @@ async fn native_map_rotation(
     .await?;
     assert_eq!(persisted, vec![(1, 2359)], "I09 durable projection row");
 
-    let facts = map.facts().pinned();
+    let facts = map.facts.pinned();
     assert_eq!(facts.object_revision(key), 1, "I09 live map revision");
     let live_tile = crate::map::view::compose_tile(&map.overlay, &facts, local)
         .map_err(debug)?.ok_or("I09 live map tile")?;
