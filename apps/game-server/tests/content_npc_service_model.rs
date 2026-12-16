@@ -262,3 +262,30 @@ fn regional_variant_names_come_from_the_donor_npc_configuration()
     }
     Ok(())
 }
+
+#[test]
+fn firewater_suppliers_sell_the_empty_pot_and_the_exact_beer_subtype() -> Result<(), Box<dyn std::error::Error>> {
+    let model = build().service_model_for_project()?;
+    for (seller, item, subtype, price) in [
+        ("chephan", "oteryn:item.tibia.i3465", 0, 30),
+        ("boozer", "oteryn:item.tibia.i2880", 3, 2),
+    ] {
+        let key = format!("oteryn:service.trade.{seller}");
+        let (_, service) = model
+            .services()
+            .iter()
+            .find(|(definition, _)| definition.key == key)
+            .ok_or("supplier trade service")?;
+        assert!(
+            service.offers.iter().any(|offer| {
+                offer.direction == ProjectV2ServiceOfferDirection::SellToPlayer
+                    && offer.item.key == item
+                    && offer.count == Some(1)
+                    && offer.sub_type == Some(subtype)
+                    && offer.unit_price == price
+            }),
+            "{seller} must offer {item} with fluid subtype {subtype}"
+        );
+    }
+    Ok(())
+}
