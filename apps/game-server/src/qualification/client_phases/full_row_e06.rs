@@ -22,6 +22,9 @@ use std::collections::BTreeSet;
 
 const GAP: &str = "step=scheduled-expiry need=uncancelled-offer-reaching-natural-expiry-and-observed-refund source:crates/gameplay/durability/src/durability/market/settlement.rs:236";
 
+#[path = "market_scheduled_expiry.rs"]
+mod market_scheduled_expiry;
+
 pub(super) async fn command(
     client: &mut DevClientSession,
     request: MarketRequest,
@@ -86,6 +89,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0xe6, 1).await?;
+    character_prep::grant_premium(&client).await?;
+    market_scheduled_expiry::seed_gold(clients).await?;
     at_market(&mut client, world).await?;
 
     let mut definitions = Vec::new();
