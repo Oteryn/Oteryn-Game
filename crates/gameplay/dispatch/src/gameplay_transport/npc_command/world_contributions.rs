@@ -105,8 +105,13 @@ async fn committed_reply(
         intent,
     ) == Some(context.clone());
     let line = if let Some(binding) = contribution_for_npc(&context.2) {
+        let funding = result
+            .effects
+            .get("funding")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(after);
         format!(
-            "Thank you! You delivered {accepted} {}. ({after}/{} total delivered)",
+            "Thank you! You delivered {accepted} {}. ({funding}/{} total delivered)",
             binding.keyword, binding.goal
         )
     } else {

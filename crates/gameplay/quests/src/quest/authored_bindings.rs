@@ -167,7 +167,11 @@ impl Bindings {
             if !super::valid_quest_key(&quest.quest)
                 || !quest.quest.starts_with("oteryn:quest.")
                 || !quests.insert(&quest.quest)
-                || quest.tracks.is_empty()
+                || (quest.tracks.is_empty()
+                    && !quest
+                        .stages
+                        .iter()
+                        .all(super::world_contributions::is_stateless_contribution))
                 || quest.tracks.len() > 128
                 || quest.stages.is_empty()
                 || quest.stages.len() > 128
@@ -233,7 +237,8 @@ impl Bindings {
                                 .state_ops
                                 .iter()
                                 .any(|op| !state_operations::valid(quest, op))
-                            || callback.storage.is_empty()
+                            || (callback.storage.is_empty()
+                                && super::world_contributions::ship_coal(callback).is_none())
                             || callback.storage.iter().any(|s| {
                                 s.increment
                                     || s.at_least
@@ -345,6 +350,7 @@ impl Bindings {
                     || !transitions.insert(key)
                     || (storage.is_empty()
                         && !stage.is_native_encounter()
+                        && !super::world_contributions::is_stateless_contribution(stage)
                         && !matches!(&stage.trigger,
                             Trigger::MapUse { callback } | Trigger::StepIn { callback }
                             if callback.operation_count() > 0))
