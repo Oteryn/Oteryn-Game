@@ -169,7 +169,6 @@ journey-uncovered	oteryn:quest.liquid_black_quest	content/quests/definitions/que
 journey-uncovered	oteryn:quest.longsword_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.machinery_of_war_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.mad_mage_room_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.makeshift_warrior_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.marlin_trophy_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.minotaur_hell_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.mintwallin_cyclops_quest	content/quests/definitions/quests-00000-00099.json:1	C6
@@ -229,7 +228,6 @@ journey-uncovered	oteryn:quest.steal_from_thieves_quest	content/quests/definitio
 journey-uncovered	oteryn:quest.steamship_world_change	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.swamp_fever_world_change	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.targuna_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-journey-uncovered	oteryn:quest.thawing_mini_world_change	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.the_ancient_tombs_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.the_annihilator_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.the_beginning_quest	content/quests/definitions/quests-00200-00299.json:1	C6

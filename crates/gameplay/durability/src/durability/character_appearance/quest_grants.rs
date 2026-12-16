@@ -10,6 +10,13 @@ use oteryn_gameplay_quests::quest::reward_callbacks::PROVENANCE;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 
+/// Zero denotes the base look. Validation and delivery must enumerate the
+/// same targets, including when an NPC grants just one addon.
+fn outfit_targets(addons: u8, include_base: bool) -> impl Iterator<Item = u8> {
+    (u8::from(!include_base)..=2)
+        .filter(move |&addon| addon == 0 || addons & (1 << (addon - 1)) != 0)
+}
+
 /// Both NPC and world rewards use the admitted generation's explicit mappings.
 pub(crate) fn outfit_compatible(
     native: &NativeGameplayState,
@@ -27,10 +34,8 @@ pub(crate) fn outfit_targets_compatible(
         return false;
     };
     reward.addons <= 3
-        && (u8::from(!include_base)..=2).all(|addon| {
-            if addon != 0 && reward.addons & (1 << (addon - 1)) == 0 {
-                return true;
-            }
+        && (include_base || reward.addons != 0)
+        && outfit_targets(reward.addons, include_base).all(|addon| {
             let key = reward.grant_key(addon);
             let target = if addon == 0 {
                 EarnedCosmetic::Outfit(&reward.outfit)
@@ -91,7 +96,11 @@ pub(crate) async fn grant_qualified_outfit_targets(
     reward: &oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward,
     include_base: bool,
 ) -> Result<Vec<String>, DurabilityError> {
-    if occurrence.is_empty() || occurrence.len() > 4096 {
+    if occurrence.is_empty()
+        || occurrence.len() > 4096
+        || reward.addons > 3
+        || (!include_base && reward.addons == 0)
+    {
         return Err(DurabilityError::InvalidStoredState);
     }
     let account: sqlx::types::Uuid = sqlx::query_scalar(
@@ -102,10 +111,7 @@ pub(crate) async fn grant_qualified_outfit_targets(
     .await?;
     super::lock_account_grants(tx, account).await?;
     let mut granted = Vec::new();
-    for addon in u8::from(!include_base)..=2 {
-        if addon != 0 && reward.addons & (1 << (addon - 1)) == 0 {
-            continue;
-        }
+    for addon in outfit_targets(reward.addons, include_base) {
         let key = reward.grant_key(addon);
         let owned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_account_appearance_unlocks WHERE account_id=$1 AND unlock_key=$2)").bind(account).bind(&key).fetch_one(&mut **tx).await?;
         if owned {
@@ -335,6 +341,16 @@ pub(crate) async fn grant_quest_outfit_mapping(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base_and_addon_only_grants_select_exactly_the_earned_targets() {
+        for (bits, expected) in [(0, vec![]), (1, vec![1]), (2, vec![2]), (3, vec![1, 2])] {
+            assert_eq!(outfit_targets(bits, false).collect::<Vec<_>>(), expected);
+            let mut with_base = vec![0];
+            with_base.extend(expected);
+            assert_eq!(outfit_targets(bits, true).collect::<Vec<_>>(), with_base);
+        }
+    }
 
     fn character(n: u8) -> Result<CharacterId, DurabilityError> {
         let mut bytes = [n; 16];

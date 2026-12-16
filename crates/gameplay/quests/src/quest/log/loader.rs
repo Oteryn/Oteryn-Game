@@ -1513,6 +1513,21 @@ fn native_single_mission(lowered: &LoweredQuestState, quest: &str) -> Option<Que
                 (3, "You reported the orcs' plans to Baxter."),
             ],
         ),
+        "oteryn:quest.makeshift_warrior_outfits_quest" => (
+            "Makeshift Warrior Outfit",
+            "oteryn:quest-progress/quest/makeshift_warrior/qualification",
+            &[
+                (1, "Confirm your salvage apprenticeship with Gnomadness."),
+                (
+                    2,
+                    "Use the Crude Wood Planks and Tinged Pot to assemble the addons.",
+                ),
+                (
+                    3,
+                    "You assembled the Makeshift Warrior outfit and both addons.",
+                ),
+            ],
+        ),
         _ => return None,
     };
     native_mission(lowered, quest, name, track, stages)

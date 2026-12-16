@@ -1541,6 +1541,23 @@ impl DurabilityRoot {
                     let Some(transition) = catalogue.transition(&request.transition_key) else {
                         return Ok(Err(CharacterProgressionError::InvalidInput));
                     };
+                    if let Some(expected) = oteryn_gameplay_quests::quest::reward_callbacks::makeshift_item_transition(&transition.key) {
+                        let QuestCause::Use(command) = request.cause else {
+                            return Ok(Err(CharacterProgressionError::InvalidInput));
+                        };
+                        if expected != *transition {
+                            return Ok(Err(CharacterProgressionError::InvalidInput));
+                        }
+                        let proven: bool = sqlx::query_scalar(
+                            "SELECT game_makeshift_item_quest_proven(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4)"
+                        ).bind(character.as_bytes().as_slice())
+                         .bind(command.game_session_id().as_bytes().as_slice())
+                         .bind(command.command_id().get().to_string())
+                         .bind(&transition.key).fetch_one(&mut *tx).await?;
+                        if !proven {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                    }
                     let personal_event_dialogue = reward_callback.as_ref().is_some_and(|row| {
                         matches!(request.cause, QuestCause::Command(_))
                             && (oteryn_gameplay_quests::quest::world_change_journals::lumberjack_dialogue(row)

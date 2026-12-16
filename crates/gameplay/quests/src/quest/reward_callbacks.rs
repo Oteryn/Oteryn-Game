@@ -3031,8 +3031,32 @@ const SAMS_BACKPACK_BEFORE_KROOX_ALIAS: [u8; 32] = super::published_quest_pins::
     b"e618fcebed1f65d871a0228c3f508c8fa74abae80f6c162585dda4dcff2e0364",
 );
 
-const MAKESHIFT_QUEST: &str = "oteryn:quest.makeshift_warrior_outfits_quest";
-const MAKESHIFT_QUALIFICATION: &str = "oteryn:quest-progress/quest/makeshift_warrior/qualification";
+pub const MAKESHIFT_QUEST: &str = "oteryn:quest.makeshift_warrior_outfits_quest";
+pub const MAKESHIFT_QUALIFICATION: &str =
+    "oteryn:quest-progress/quest/makeshift_warrior/qualification";
+pub const MAKESHIFT_BASE_USE: &str = "oteryn:quest-transition/makeshift-base-use";
+pub const MAKESHIFT_FINAL_USE: &str = "oteryn:quest-transition/makeshift-final-use";
+
+pub fn makeshift_item_transition(key: &str) -> Option<QuestTransition> {
+    let (maximum, stage, completes) = match key {
+        MAKESHIFT_BASE_USE => (1, 2, false),
+        MAKESHIFT_FINAL_USE => (2, 3, true),
+        _ => return None,
+    };
+    Some(QuestTransition {
+        key: key.into(),
+        quest: MAKESHIFT_QUEST.into(),
+        world_change: None,
+        effects: vec![QuestEffect {
+            track: MAKESHIFT_QUALIFICATION.into(),
+            from: QuestComparison::Between(0, maximum),
+            effect: QuestEffectKind::Set(stage),
+        }],
+        completes,
+        experience: None,
+    })
+}
+
 // Active Makeshift definition captured from main e2750951e before native token ownership.
 const MAKESHIFT_NPC_PREDECESSOR: [u8; 32] = super::published_quest_pins::hash(
     b"67836840fef082524a7d0518889d28a0e482940995475f4094004da869c5b15a",
@@ -3109,7 +3133,7 @@ const BEFORE_FULL_OUTFIT_REWARDS: [(&str, [u8; 32]); 5] = [
 ];
 
 pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
-    // Retain saved qualification values while item actions own every new grant.
+    // Item actions own the grants. Quest transitions record the apprenticeship.
     let mut catalogue = catalogue
         .with_quest(
             vec![QuestTrack {
@@ -3117,9 +3141,12 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
                 quest: MAKESHIFT_QUEST.into(),
                 initial: 0,
                 min: 0,
-                max: 2,
+                max: 3,
             }],
-            Vec::new(),
+            [MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE]
+                .into_iter()
+                .filter_map(makeshift_item_transition)
+                .collect(),
         )
         .map_err(|error| format!("{error:?}"))?;
     catalogue
@@ -4577,8 +4604,19 @@ mod tests {
         let loaded = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         let catalogue = loaded.catalogue();
-        assert!(load_for(catalogue)?.iter().all(|callback| {
-            callback.quest != MAKESHIFT_QUEST
+        let callbacks = load_for(catalogue)?;
+        assert!(callbacks.iter().all(|callback| {
+            (callback.quest != MAKESHIFT_QUEST
+                || (callback.key == "oteryn:quest-reward/l11-makeshift-reconcile"
+                    && callback.take.is_empty()
+                    && callback.outfit.is_none()
+                    && callback.achievement.is_none()
+                    && callback.requires_addons
+                        == vec![OutfitReward {
+                            outfit: "oteryn:outfit.makeshift_warrior".into(),
+                            addons: 3,
+                            sex: None,
+                        }]))
                 && !matches!(
                     callback.carried_item.as_deref(),
                     Some(
@@ -4588,19 +4626,22 @@ mod tests {
                     )
                 )
         }));
-        assert!(
-            catalogue
-                .transitions
-                .values()
-                .all(|transition| transition.quest != MAKESHIFT_QUEST)
-        );
+        assert!(callbacks.iter().any(|callback| {
+            callback.key == "oteryn:quest-reward/l11-makeshift-reconcile" && callback.completes
+        }));
+        for key in [MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE] {
+            assert_eq!(
+                catalogue.transition(key),
+                makeshift_item_transition(key).as_ref()
+            );
+        }
         let qualification = catalogue
             .track(MAKESHIFT_QUALIFICATION)
             .ok_or("historical Makeshift qualification")?;
         assert_eq!(qualification.quest, MAKESHIFT_QUEST);
         assert_eq!(
             (qualification.initial, qualification.min, qualification.max),
-            (0, 0, 2)
+            (0, 0, 3)
         );
         assert_eq!(
             super::super::npc_rules::legacy_defaults(

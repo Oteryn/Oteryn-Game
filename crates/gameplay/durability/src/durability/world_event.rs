@@ -1,14 +1,17 @@
 //! Immutable reset decision and session-fenced durable announcement observations.
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::{CharacterProgressionError, assert_item_only_fence, observe_item_only_fence};
+use super::character_progression::{
+    CharacterProgressionError, assert_item_only_fence, assert_runtime_scope_fence,
+    observe_item_only_fence,
+};
 use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
-use crate::foundation::WorldId;
+use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId};
 use oteryn_gameplay_encounter_rules::raid::RaidCatalogue;
 use oteryn_gameplay_world_change::owner::SeasonalWindow;
 use oteryn_gameplay_world_change::scheduled::announcement_for_epoch;
@@ -750,4 +753,55 @@ async fn capture_calendar(
 pub(crate) enum Handover {
     Benevola(changes::counters::benevola::BenevolaHandover),
     Vintage(vintage::Handover),
+}
+
+/// A Thawing clue spoken by the Towncryer on active reset days.
+pub const THAWING_TOWNCRYER_LINE: &str = "News from Svargrond! The retreating snow has uncovered ice flowers. Look for them before the thaw ends, and save any seeds you find for planting.";
+
+impl DurabilityRoot {
+    /// Observe announcements under the live Channel owner and active reset locks.
+    pub async fn towncryer_announcements(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+        epoch: u64,
+    ) -> Result<Vec<&'static str>, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
+                        return Ok(Vec::new());
+                    }
+                    let world = scope.world_id();
+                    let current: Option<String> = sqlx::query_scalar(
+                "SELECT reset_epoch::text FROM game_world_reset_read_locked(encode($1,'hex')::uuid)"
+            ).bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+                    if current.as_deref().unwrap_or("0") != epoch.to_string() {
+                        return Ok(Vec::new());
+                    }
+                    let mut lines = Vec::new();
+                    if bank_robbery::announced(&mut tx, world, epoch).await? {
+                        lines.push(bank_robbery::TOWNCRYER_LINE);
+                    }
+                    if epoch != 0
+                        && let Some(day) = changes::load(&mut tx, world, epoch).await?
+                        && oteryn_gameplay_world_change::owner::is_active(&day, "thawing")
+                    {
+                        lines.push(THAWING_TOWNCRYER_LINE);
+                    }
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(lines)
+                })
+            })
+            .await
+    }
 }

@@ -4347,7 +4347,20 @@ def build():
             callbacks[-1]["sources"].append(
                 "owner:chosen-Issavi-attire-keeper-role:Eshaya:Wanted-report-s21"
             )
-    # Makeshift Warrior grants are owned by native item actions.
+    # Reconcile the journal for players who already own both native addons.
+    add(
+        "l11-makeshift-reconcile", "makeshift_warrior_outfits_quest", "gnomadness",
+        ["document"],
+        [storage(prefix + "makeshift_warrior/qualification", 0, 3, maximum=2)],
+        source="owner:preserve-previously-earned-makeshift-addons",
+    )
+    callbacks[-1].update(
+        completes=True,
+        minimum_level=100,
+        requires_premium=True,
+        requires_addons=[{"outfit": "oteryn:outfit.makeshift_warrior", "addons": 3}],
+        reply=["Your Makeshift Warrior outfit and both addons are complete."],
+    )
     for stage, bit, item in [("first", 1, 37003), ("second", 2, 37002)]:
         add(
             f"l11-issavi-{stage}",

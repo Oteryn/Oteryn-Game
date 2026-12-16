@@ -327,6 +327,7 @@ pub(super) fn plan_key(objective: &DeathObjective) -> Result<String, String> {
     if let Some(guardian) = &mut durable_plan.guardian {
         guardian.phase = None;
     }
+    super::published_quest_pins::preserve_plan_citations(&mut durable_plan.sources);
     let digest: String =
         Sha256::digest(serde_json::to_vec(&durable_plan).map_err(|e| e.to_string())?)
             .iter()

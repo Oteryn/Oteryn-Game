@@ -311,6 +311,12 @@ pub(crate) fn retain_quest_binding_predecessors(
             ][..],
         ),
         (
+            reward_callbacks::MAKESHIFT_QUEST,
+            None,
+            None,
+            &["l11-makeshift-reconcile"][..],
+        ),
+        (
             "oteryn:quest.no_rest_for_the_wicked_quest",
             Some(
                 "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
@@ -346,16 +352,13 @@ pub(crate) fn retain_quest_binding_predecessors(
             transitions.remove(&key);
             transitions.remove(&reward_callbacks::reward_rule_key(callback)?);
         }
-        if quest == "oteryn:quest.makeshift_warrior_outfits_quest" {
-            let track = tracks
-                .get_mut("oteryn:quest-progress/quest/makeshift_warrior/qualification")
-                .ok_or("makeshift qualification")?;
-            track.max = 2;
-            let second = transitions
-                .get_mut("oteryn:quest-reward/l11-makeshift-second")
-                .ok_or("makeshift second addon")?;
-            second.completes = false;
-            second.effects.clear();
+        if quest == reward_callbacks::MAKESHIFT_QUEST {
+            tracks
+                .get_mut(reward_callbacks::MAKESHIFT_QUALIFICATION)
+                .ok_or("Makeshift qualification")?
+                .max = 2;
+            transitions.remove(reward_callbacks::MAKESHIFT_BASE_USE);
+            transitions.remove(reward_callbacks::MAKESHIFT_FINAL_USE);
         }
         let hash = definition_hash(quest, &tracks, &transitions);
         catalogue
