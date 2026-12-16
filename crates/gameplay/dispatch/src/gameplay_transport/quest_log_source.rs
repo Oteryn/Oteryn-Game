@@ -53,7 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             fence.game_session_id == admitted.game_session_id
                 && fence.connection_generation.get() == admitted.continuity.connection_generation
         })?;
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.spell_lane_permit().await.ok()?;
         self.root
             .quest_tracker(
                 self.character,
