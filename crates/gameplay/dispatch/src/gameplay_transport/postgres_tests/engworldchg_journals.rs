@@ -63,7 +63,8 @@ fn insectoid_outfits_earned_war_experience_unlocks_native_claims_once() -> TestR
     )
 }
 
-pub(super) fn fire_spell_batch_scenario() -> TestResult {
+#[test]
+fn fire_from_the_earth_spell_batch_deaths_notify_once_across_replay() -> TestResult {
     scenario("fire_spell_batch", "volcano", "volcano", "dragon", 2)
 }
 
@@ -291,8 +292,12 @@ fn scenario(
                 .map_err(debug)?;
             if spell_batch {
                 let result = super::engworldchg_fire::spell_batch_notices(
-                    &owner, &mut admitted, &h, &entry_callback,
-                ).await;
+                    &owner,
+                    &mut admitted,
+                    &h,
+                    &entry_callback,
+                )
+                .await;
                 drop(owner);
                 drop(authority);
                 drop(seal);
@@ -768,7 +773,9 @@ async fn hive_journey(
     let world_changes = |epoch| async move {
         tokio::time::timeout(DB_PASS_DEADLINE, async {
             let mut tx = h.pool.begin().await?;
-            let day = changes::load(&mut tx, world, epoch).await?.ok_or("world changes")?;
+            let day = changes::load(&mut tx, world, epoch)
+                .await?
+                .ok_or("world changes")?;
             tx.commit().await?;
             Ok::<_, Box<dyn std::error::Error>>(day)
         })
@@ -785,10 +792,7 @@ async fn hive_journey(
         .bind(world.as_bytes().as_slice())
         .execute(&h.pool)
         .await?;
-    assert_eq!(
-        world_changes(1).await?.counter_stages[kind.index()],
-        1
-    );
+    assert_eq!(world_changes(1).await?.counter_stages[kind.index()], 1);
     // The rest of the World has earned enough first-stage actions to open the east.
     sqlx::query("UPDATE game_world_change_counters SET state=jsonb_set(state,'{counts,0}','200') WHERE change_key='hive_born'")
         .execute(&h.pool).await?;
@@ -850,10 +854,19 @@ async fn hive_journey(
         let mut corpses = Vec::with_capacity(9);
         for _ in 0..9 {
             let target = super::qengine_kill_stories_fixtures::queue_death(
-                owner, admitted, "oteryn:creature.kollos", serial,
-            ).await?;
+                owner,
+                admitted,
+                "oteryn:creature.kollos",
+                serial,
+            )
+            .await?;
             super::qengine_kill_stories_fixtures::drain_deaths(owner, admitted, &[target]).await?;
-            let corpse = owner.runtime.lock().await.visible_corpses().into_iter()
+            let corpse = owner
+                .runtime
+                .lock()
+                .await
+                .visible_corpses()
+                .into_iter()
                 .find(|corpse| corpse.identity == target.corpse_identity())
                 .ok_or("Kollos corpse after its native death")?;
             corpses.push(corpse.item.item_instance_id);
@@ -889,7 +902,11 @@ async fn hive_journey(
         (binding.track.into(), binding.required)
     });
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-        h, owner, admitted, &objectives, 91,
+        h,
+        owner,
+        admitted,
+        &objectives,
+        91,
     )
     .await?;
     for task in [4, 5] {
@@ -900,7 +917,9 @@ async fn hive_journey(
     }
     assert_eq!(value(h, hive_access::FAVOUR).await?, 50);
     assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
-    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     // Each sequence stays on one wire connection and within the NPC talk rate limit.
     let earned = hive_access::favour_reward(4) + hive_access::favour_reward(5);
     let set_hive_stage = |stage: i32| async move {

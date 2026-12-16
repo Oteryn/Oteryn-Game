@@ -5,11 +5,6 @@ use super::party_xp_fixtures::{Case, run};
 use crate::bestiary_postgres_harness::TestResult;
 
 #[test]
-fn fire_from_the_earth_spell_batch_deaths_notify_once_across_replay() -> TestResult {
-    super::engworldchg_journals::fire_spell_batch_scenario()
-}
-
-#[test]
 fn party_xp_real_dispatch_equal_split() -> TestResult {
     run(Case::Shared)
 }
