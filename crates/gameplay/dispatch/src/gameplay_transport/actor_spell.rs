@@ -3479,6 +3479,64 @@ impl ChannelSpellStates {
 impl ChannelSpellStates {
     /// Same locked Channel turn reads the canonical live attacker owner and
     /// commits Creature HP+store together. No player slot condition fallback.
+    fn periodic_player_source(
+        &self,
+        r: &ChannelRuntimeV1,
+        source: ExactActorRef,
+        target: ExactActorRef,
+        at: u64,
+    ) -> Result<Option<u32>, oteryn_gameplay_domain::domain::carrier_values::CarrierError> {
+        if !r.borrow_exact_actor_lookup().contains(source) {
+            return Ok(None);
+        }
+        let position = r.read_actor_position(source)?;
+        if position.context() != r.pinned_movement_context() {
+            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch);
+        }
+        let Some((_, session, state)) = self.actors.iter().find(|(a, _, _)| *a == source)
+        else {
+            // An extant live actor with no canonical state is UNKNOWN, not
+            // a positive no-attacker fact. A retired exact generation is absent.
+            return Err(
+                oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+            );
+        };
+        let current = r.player_control_facts(source, *session)?;
+        if current.control_loss.is_some()
+            || self.is_dead(source)
+            || state.vitals().health == 0
+        {
+            return Ok(None);
+        }
+        if !state.owned_conditions().accepts_time(at) {
+            return Err(
+                oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+            );
+        }
+        if self.has_pending_spell_commit(source, *session) {
+            return Err(
+                oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+            );
+        }
+        r.assert_actor_spell_unreserved(source)?;
+        use oteryn_gameplay_domain::domain::condition::ConditionValues;
+        let percent = match state.owned_conditions().attributes_at(at) {
+            Some(ConditionValues::Attributes {
+                damage_dealt_percent,
+                ..
+            }) => damage_dealt_percent,
+            _ => 100,
+        };
+        let elite = r.companion_snapshot(target).is_ok_and(|victim| {
+            self.elite_bounty(r, source, *session, &victim.state.policy.definition_key)
+        });
+        Ok(Some(if elite {
+            elite_bounty::outgoing(percent)
+        } else {
+            percent
+        }))
+    }
+
     pub fn tick_source_creature_conditions(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -3489,17 +3547,14 @@ impl ChannelSpellStates {
         crate::foundation::CreaturePeriodicReceipt,
         oteryn_gameplay_domain::domain::carrier_values::CarrierError,
     > {
-        self.tick_source_creature_conditions_with_health_observations(
-            runtime,
-            target,
-            facts,
-            now,
-            &[],
+        runtime.apply_creature_periodic_turn_with_sources(
+            target, now.get(), facts,
+            &mut |runtime, source, at| self.periodic_player_source(runtime, source, target, at),
         )
     }
 
     pub fn tick_source_creature_conditions_with_health_observations(
-        &self,
+        &mut self,
         runtime: &mut ChannelRuntimeV1,
         target: ExactActorRef,
         facts: crate::foundation::TickFacts,
@@ -3519,56 +3574,8 @@ impl ChannelSpellStates {
         };
         loop {
             let cause = native_public_death_cause(runtime, target);
-            let mut lookup = |r: &ChannelRuntimeV1, source: ExactActorRef, at: u64| {
-                if !r.borrow_exact_actor_lookup().contains(source) {
-                    return Ok(None);
-                }
-                let position = r.read_actor_position(source)?;
-                if position.context() != r.pinned_movement_context() {
-                    return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch);
-                }
-                let Some((_, session, state)) = self.actors.iter().find(|(a, _, _)| *a == source)
-                else {
-                    // An extant live actor with no canonical state is UNKNOWN, not
-                    // a positive no-attacker fact. A retired exact generation is absent.
-                    return Err(
-                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                    );
-                };
-                let current = r.player_control_facts(source, *session)?;
-                if current.control_loss.is_some()
-                    || self.is_dead(source)
-                    || state.vitals().health == 0
-                {
-                    return Ok(None);
-                }
-                if !state.owned_conditions().accepts_time(at) {
-                    return Err(
-                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                    );
-                }
-                if self.has_pending_spell_commit(source, *session) {
-                    return Err(
-                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                    );
-                }
-                r.assert_actor_spell_unreserved(source)?;
-                use oteryn_gameplay_domain::domain::condition::ConditionValues;
-                let percent = match state.owned_conditions().attributes_at(at) {
-                    Some(ConditionValues::Attributes {
-                        damage_dealt_percent,
-                        ..
-                    }) => damage_dealt_percent,
-                    _ => 100,
-                };
-                let elite = r.companion_snapshot(target).is_ok_and(|victim| {
-                    self.elite_bounty(r, source, *session, &victim.state.policy.definition_key)
-                });
-                Ok(Some(if elite {
-                    elite_bounty::outgoing(percent)
-                } else {
-                    percent
-                }))
+            let mut lookup = |runtime: &ChannelRuntimeV1, source, at| {
+                self.periodic_player_source(runtime, source, target, at)
             };
             let tick = match runtime.apply_next_creature_periodic_tick(
                 target,
