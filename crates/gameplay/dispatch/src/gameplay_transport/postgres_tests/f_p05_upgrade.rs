@@ -196,7 +196,6 @@ fn f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade() -> Test
                                 )),
                                 action: TaskBoardAction::UpgradeTalisman { path: 0 },
                                 payload_binding: request(18, 0)?,
-                                fee_change: None,
                             },
                             owner
                                 .shared_task_board_catalogue()

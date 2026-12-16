@@ -28,7 +28,7 @@ mod cyclopedia;
 mod drain;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use drain::CLEAR_RANGED_TARGET_AFTER_PAYMENT;
-mod equipped_offence;
+pub(super) mod equipped_offence;
 pub(super) use equipped_offence::HitModifiers;
 #[path = "attack/house_transfer.rs"]
 mod house_transfer;

@@ -649,3 +649,21 @@ fn security_revocation_evidence_pins_committed_progress_and_refusal_classes()
     assert_eq!(actual, expected);
     Ok(())
 }
+
+#[test]
+fn security_revocation_request_encoding_has_its_own_diagnostic() {
+    use oteryn_error_codes::FieldValue;
+
+    assert!(
+        request_body(
+            PlatformStream::SecurityRevocations,
+            Some("invalid"),
+            PAGE_LIMIT
+        )
+        .is_none()
+    );
+    let line = revocation_failure_line(Failure::RequestEncode);
+    assert!(line.fields.iter().any(|(key, value)| {
+        *key == "result" && matches!(value, FieldValue::Token("request_encode"))
+    }));
+}

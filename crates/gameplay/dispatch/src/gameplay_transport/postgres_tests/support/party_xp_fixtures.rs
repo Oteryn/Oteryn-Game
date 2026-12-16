@@ -100,6 +100,7 @@ pub(super) enum Case {
     PartyLootModeChanged,
     PartyLootReceiptWait,
     PartyLootRetry,
+    ExaltationOverload,
 }
 
 impl Case {
@@ -124,6 +125,7 @@ impl Case {
                 | Self::ForgeFar
                 | Self::ForgeSliver
                 | Self::ForgeForeign
+                | Self::ExaltationOverload
         )
     }
     /// Cases that settle a shared kill need the second member's committed activity. Its
@@ -144,8 +146,18 @@ impl Case {
                 | Self::PzContention
                 | Self::ForgeReplay
                 | Self::ForgeRollback
+                | Self::ExaltationOverload
         )
     }
+}
+
+pub(super) const OVERLOAD_START: i64 = 1_893_456_000;
+
+pub(super) fn overload_schedule() -> TestResult<Schedule> {
+    Ok(Schedule::parse(
+        r#"{"events":[{"name":"Exaltation Overload","startdate":"01/01/2030",
+            "enddate":"01/01/2030","ingame":{"exaltation_overload":"october_2026"}}]}"#,
+    ).map_err(debug)?)
 }
 
 pub(super) fn run(case: Case) -> TestResult {
@@ -241,6 +253,9 @@ async fn scenario(
     );
     let event_modifiers = matches!(case, Case::EventModifiers);
     let double_experience = matches!(case, Case::DoubleExperience);
+    let _overload_clock = matches!(case, Case::ExaltationOverload)
+        .then(|| overload_schedule().map(|schedule| test_clock::set(schedule, OVERLOAD_START)))
+        .transpose()?;
     let event_rate = match case {
         Case::DoubleExperience | Case::EventModifiers => Some(("exprate", 200)),
         Case::ForgeDoubleLoot | Case::ForgeBoostedExhaustedDoubleLoot => Some(("lootrate", 200)),

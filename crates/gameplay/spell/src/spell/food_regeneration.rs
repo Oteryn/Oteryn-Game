@@ -9,6 +9,34 @@ pub use oteryn_gameplay_progression::regeneration::{
     FOOD_TICK_MS, RegenerationRate, RegenerationState, effective, rate,
 };
 
+impl PlayerSpellState {
+    /// Advance the local regeneration clock without processing durable conditions.
+    pub fn advance_native_regeneration(&mut self, now: u64, in_protection_zone: bool) -> bool {
+        let sampled = now - now % 1_000;
+        if self
+            .regeneration_next_tick_us
+            .is_some_and(|due| due > sampled)
+            || !self.conditions.accepts_time(now)
+        {
+            return false;
+        }
+        let mut next = self.clone();
+        if next.expire_owner_premium(now).is_err() {
+            return false;
+        }
+        step_due(&mut next, sampled, in_protection_zone);
+        let changed = next.vitals() != self.vitals();
+        if changed {
+            let Some(revision) = self.revision.checked_add(1) else {
+                return false;
+            };
+            next.revision = revision;
+        }
+        *self = next;
+        changed
+    }
+}
+
 /// Every condition consumer advances the same clock before consuming due conditions.
 pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zone: bool) {
     let tick_us = u64::from(FOOD_TICK_MS) * 1_000;
@@ -227,6 +255,25 @@ mod tests {
         state.health = 100;
         state.mana = 100;
         state
+    }
+
+    #[test]
+    fn native_regeneration_keeps_phase_without_processing_conditions()
+    -> Result<(), SpellCastDisposition> {
+        let mut state = actor(Vocation::Sorcerer);
+        eat_food(&mut state, 30, 0)?;
+        let conditions = state.conditions.clone();
+        let initial_mana = state.mana;
+        state.advance_native_regeneration(1_000_000, false);
+        state.advance_native_regeneration(2_400_000, false);
+        assert_eq!(state.regeneration_next_tick_us, Some(3_000_000));
+        assert!(!state.advance_native_regeneration(2_900_000, false));
+        for second in 3..=6 {
+            state.advance_native_regeneration(second * 1_000_000, false);
+        }
+        assert!(state.mana > initial_mana);
+        assert_eq!(state.conditions, conditions);
+        Ok(())
     }
 
     #[test]

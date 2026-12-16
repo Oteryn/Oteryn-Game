@@ -57,16 +57,18 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    if session.selected_capabilities.contains(290) {
-        authority.cast_refresh(session.admitted).await;
-    }
-    let changed = authority
-        .tick_vitals(
-            session.actor,
-            session.admitted.game_session_id,
-            &session.admitted.continuity,
-        )
-        .await;
+    let actor = session.actor;
+    let admitted = session.admitted;
+    let cast_refresh = session.selected_capabilities.contains(290);
+    let changed = with_regeneration(stream, authority, session, async {
+        if cast_refresh {
+            authority.cast_refresh(admitted).await;
+        }
+        authority
+            .tick_vitals(actor, admitted.game_session_id, &admitted.continuity)
+            .await
+    })
+    .await?;
     if let Some(catalog) = &mut session.spell_catalog {
         catalog
             .refresh(
@@ -79,9 +81,13 @@ where
             .await?;
     }
     sounds(stream, authority, session).await?;
-    let current = authority
-        .observe_vitals(session.actor, session.admitted.game_session_id)
-        .await;
+    let current = with_regeneration(
+        stream,
+        authority,
+        session,
+        authority.observe_vitals(actor, admitted.game_session_id),
+    )
+    .await?;
     cooldowns::refresh(stream, authority, session).await?;
     let selected = session.death_occurrence_selected();
     let newer = |(revision, _): &(u64, ActorVitals)| {
@@ -110,6 +116,49 @@ where
     let Some((to, value)) = unsent else {
         return Ok(());
     };
+    publish_vitals(stream, session, to, value).await
+}
+
+async fn with_regeneration<S, A, T>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    work: impl Future<Output = T>,
+) -> Result<T, ServeEnd>
+where
+    S: AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    if session.admitted.continuity.vitals_revision == 0 || session.serene.is_none() {
+        return Ok(work.await);
+    }
+    let mut work = std::pin::pin!(work);
+    loop {
+        if let Some((to, value)) =
+            authority.tick_native_regeneration(session.actor, session.admitted)
+            && to > session.admitted.continuity.vitals_revision
+            && vitals_delta_publishable(&value, session.death_occurrence_selected())
+        {
+            publish_vitals(stream, session, to, value).await?;
+        }
+        let Some(timer) = session.serene.as_mut() else {
+            return Ok(work.await);
+        };
+        tokio::select! {
+            biased;
+            _ = timer.tick() => {}
+            result = &mut work => return Ok(result),
+        }
+    }
+}
+
+async fn publish_vitals<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+    to: u64,
+    value: ActorVitals,
+) -> Result<(), ServeEnd> {
+    let selected = session.death_occurrence_selected();
     let Some((delta_sequence, delta)) = vitals_delta(
         session.generation,
         session.sequence,

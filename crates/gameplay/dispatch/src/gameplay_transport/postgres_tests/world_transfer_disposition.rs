@@ -640,7 +640,6 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                         )),
                         action: TaskBoardAction::Query,
                         payload_binding: vec![0],
-                        fee_change: None,
                     },
                     std::sync::Arc::new(TaskBoardCatalogue {
                         content_generation: None,

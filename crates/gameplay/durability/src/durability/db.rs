@@ -2267,6 +2267,16 @@ impl DurabilityRoot {
         }
     }
 
+    pub(super) fn premium_checkout_attempt(&self, attempt: u32, waited: Duration, ready: bool) {
+        use oteryn_error_codes::{FieldValue, Level, Line};
+        let line = Line::new(Level::Debug, "durability", "premium_checkout_attempt")
+            .field("attempt", FieldValue::U64(u64::from(attempt)))
+            .field("checkout_owner", FieldValue::Owned(self.holder_owner_description().unwrap_or_else(|| "none".to_owned())))
+            .field("waited_ms", millis(waited))
+            .field("ready", FieldValue::Token(if ready { "true" } else { "false" }));
+        oteryn_error_codes::emit(DIAGNOSTIC_PROCESS, &line);
+    }
+
     /// Reserve the holder only through this operation's remaining budget.
     pub fn holder_waiter_by(&self, deadline: TokioInstant) -> Option<HolderWaiter> {
         if holder_wait_forbidden() || holder_queue::is_background() {

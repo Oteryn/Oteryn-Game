@@ -59,6 +59,16 @@ impl Outbox {
         }
         let panel = &mut mailbox.quest;
         if panel.pending_missions.is_some() {
+            use oteryn_client_runtime::quest_log::{QuestMissionTrackRefusal, QuestRefusal};
+            if result.status == oteryn_client_runtime::CommandStatus::Rejected
+                && let Ok(QuestMissionTrackRefusal::TrackingCapReached { cap }) =
+                    QuestMissionTrackRefusal::decode(&result.payload)
+            {
+                panel.state.refusal = Some(QuestRefusal::TrackingCapReached { cap });
+                panel.pending_missions = None;
+                panel.tracker.command_failed();
+                return;
+            }
             if let Err(refusal) = panel.state.record_result(result.status, &result.payload) {
                 panel.state.refusal = Some(refusal);
             }

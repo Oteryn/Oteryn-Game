@@ -341,6 +341,19 @@
       "note": "Publication of a sparse spell or group cooldown with its originating command and authoritative deadline in microseconds."
     },
     {
+      "event": "corpse_use_observation_stale",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "actor_scope_generation",
+        "scope_generation",
+        "corpse_revision"
+      ],
+      "codes": [],
+      "note": "Corpse target observation refusal. Records the command actor scope generation, the current scope generation and the corpse projection revision when available. Correlate with item_use_view_stale using the connection trace."
+    },
+    {
       "event": "daily_reward_refused",
       "level": "info",
       "span": false,

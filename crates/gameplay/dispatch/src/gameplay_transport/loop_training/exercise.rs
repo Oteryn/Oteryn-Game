@@ -574,7 +574,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The revision and build reads are historical evidence. Read the
         // current session before renewing the reservation or publishing.
         let fresh = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session(run.fence.game_session_id)
+            .try_current_session(run.fence.game_session_id)
             .await
             .ok()?;
         if fresh.session_state() == crate::foundation::GameSessionState::Terminal

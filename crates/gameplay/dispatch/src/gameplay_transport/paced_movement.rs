@@ -4,6 +4,7 @@ use super::*;
 use crate::foundation::MovementLocalPosition;
 
 mod autowalk;
+mod cave_rope;
 pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
 pub(super) mod monster_trap;
@@ -418,6 +419,22 @@ impl PendingStepPublication {
             self.session,
             self.now / 1000,
         );
+        if let Some(map) = owner.bundle_map() {
+            let doors = player_bundle_doors(&map.facts, states, runtime, self.actor, self.session);
+            let blocking = PlayerDoorAccess {
+                level: states
+                    .get(runtime, self.actor, self.session)
+                    .map(|state| state.character_facts().level),
+                inner: &doors,
+                states: &owner.states,
+                session: self.session,
+            };
+            if let Some(arrival) =
+                owner.man_in_the_cave_step(runtime, self.actor, self.session, self.at, &blocking)
+            {
+                self.at = arrival;
+            }
+        }
         if let Some(map) = owner.bundle_map() {
             states.stage_special_movement_step(
                 runtime,
@@ -984,7 +1001,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states: &self.states,
             session,
         };
-        let blocking: &dyn crate::map::floor::CellBlocker = &door_access;
+        let raid_access = super::raid_live_world::PaleCountBlocker {
+            inner: &door_access,
+            closed_lair: self.bundle_map().and_then(|_| {
+                super::raid_live_world::PaleCountBlocker::closed_lair(
+                    states.pale_count_access,
+                    runtime.binding().scope_generation(),
+                )
+            }),
+        };
+        let blocking: &dyn crate::map::floor::CellBlocker = &raid_access;
         let equipped_speed_delta = equipment
             .as_ref()
             .and_then(|read| read.current_delta(&runtime, &states, actor, session));

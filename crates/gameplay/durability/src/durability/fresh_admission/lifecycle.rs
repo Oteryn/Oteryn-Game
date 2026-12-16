@@ -281,8 +281,10 @@ impl FreshAdmissionStore {
             self.maximum_operation_bytes,
         )?;
         let mirrors: Option<serde_json::Value> = row.try_get("mirrors")?;
-        let receipt =
-            Self::restore_receipt(original, mirrors.ok_or(DurabilityError::InvalidStoredState)?)?;
+        let receipt = Self::restore_receipt(
+            original,
+            mirrors.ok_or(DurabilityError::InvalidStoredState)?,
+        )?;
         Ok(self
             .read_reconciled_session(tx, receipt, session)
             .await?
@@ -293,10 +295,35 @@ impl FreshAdmissionStore {
         &self,
         session: GameSessionId,
     ) -> Result<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>> {
+        use super::admission_journal::JournalBackend;
+        let issued = match &self.guards.backend {
+            JournalBackend::Root(root) => {
+                let deadline = tokio::time::Instant::now() + super::db::ROOT_RECOVERY_WINDOW;
+                Some(root.issue_ready_semantic_pass_by(deadline).await?)
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            JournalBackend::Legacy(_) => None,
+        };
+        self.read_current_session(session, issued).await
+    }
+
+    /// Read with a single checkout attempt when the caller owns the retry budget.
+    pub async fn try_current_session(
+        &self,
+        session: GameSessionId,
+    ) -> Result<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>> {
+        let issued = self.guards.backend.try_issue_root()?;
+        self.read_current_session(session, issued).await
+    }
+
+    async fn read_current_session(
+        &self,
+        session: GameSessionId,
+        issued: Option<super::db::IssuedSemanticPass>,
+    ) -> Result<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>> {
         let store = self.clone();
-        let backend = self.guards.backend.clone();
-        let issued = backend.try_issue_root()?;
-        backend
+        self.guards
+            .backend
             .run_pass(issued, move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -461,9 +488,10 @@ async fn write_final_position(
     if let Some(occurrence) = pending_vocation_refill {
         let character = crate::domain::CharacterId::from_bytes(*lease.character_id().as_bytes())
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        if super::character_last_position::committed_vocation_refill(tx, character, occurrence).await?
+        if super::character_last_position::committed_vocation_refill(tx, character, occurrence)
+            .await?
             && let Some(stored) =
-            super::character_last_position::load_last_position(tx, character).await?
+                super::character_last_position::load_last_position(tx, character).await?
         {
             if stored.record.cell == record.cell && stored.record.rest == record.rest {
                 return Ok(());

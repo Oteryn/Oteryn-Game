@@ -470,7 +470,6 @@ async fn recover_paid_command(
                 cause: QuestCause::Command(reference),
                 action,
                 payload_binding: payload.to_vec(),
-                fee_change: None,
             },
         )
         .await
@@ -888,7 +887,7 @@ fn task_board_rejects_when_the_ingress_cannot_bind_the_receipt_owner() -> TestRe
         let fee_read = Arc::new(tokio::sync::Notify::new());
         let bind = Arc::new(tokio::sync::Notify::new());
         let serving = async {
-            let end = crate::gameplay_transport::task_board::TASK_BOARD_FEE_READ
+            let end = crate::gameplay_transport::task_board::TASK_BOARD_BEFORE_BIND
                 .scope(
                     (Arc::clone(&fee_read), Arc::clone(&bind)),
                     serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
@@ -907,7 +906,7 @@ fn task_board_rejects_when_the_ingress_cannot_bind_the_receipt_owner() -> TestRe
                 }
             }
             write_frame(&mut client, &frame).await?;
-            // Drop the remembered command after a successful fee read and before binding.
+            // Drop the remembered command before the dispatch binds the receipt owner.
             fee_read.notified().await;
             owner
                 .states

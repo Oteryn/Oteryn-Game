@@ -66,7 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> UnendedSettle {
         let Ok(current) = AdmissionRetryBudget::for_command(self.root)
             .retry_durability("logout_settle", async || {
-                store.current_session(hold.session).await
+                store.try_current_session(hold.session).await
             })
             .await
         else {
