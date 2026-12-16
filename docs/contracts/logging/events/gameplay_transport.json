@@ -18,7 +18,10 @@
         "outcome",
         "attempts",
         "elapsed_ms",
-        "phase"
+        "phase",
+        "waiter",
+        "caller",
+        "held_ms"
       ],
       "codes": [],
       "note": "First-entry retry decision and pre-snapshot callback phase completion. Outcome is phase-local playable, unplayable or retries_exhausted; attempts counts actual first-entry calls (one for each callback phase); elapsed_ms covers the retry loop or named callback phase. Phase identifies the last first-entry participant or callback phase. Connection trace when available; no player identity or raw errors."
@@ -319,6 +322,23 @@
       ],
       "codes": [],
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "cooldown_publication",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "session",
+        "generation",
+        "command_id",
+        "commit_clock_us",
+        "publication_clock_us",
+        "cooldown_id",
+        "spell_deadline_us",
+        "group_deadline_us"
+      ],
+      "codes": [],
+      "note": "Publication of a sparse spell or group cooldown with its originating command and authoritative deadline in microseconds."
     },
     {
       "event": "daily_reward_refused",
@@ -967,6 +987,19 @@
       ],
       "codes": [],
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Legacy rune use refused by a condition gate; gate is the closed gate key."
+    },
+    {
+      "event": "serve_command_close",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind",
+        "command",
+        "next_command_id"
+      ],
+      "codes": [],
+      "note": "The server ended a command stream. Stage names the failure origin and kind is the error classification."
     },
     {
       "event": "serve_command_end",
