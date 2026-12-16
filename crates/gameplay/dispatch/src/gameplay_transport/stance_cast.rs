@@ -372,7 +372,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &before,
             &after,
             None,
-            Some(super::spell_cooldowns::CooldownCommit {
+            Some(crate::gameplay_transport::spell_cooldowns::CooldownCommit {
                 command_id: prepared.command_id,
                 clock_us: now.get(),
             }),
