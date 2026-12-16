@@ -436,7 +436,7 @@ fn open_channel_entry(
     entry: &ChannelEntry,
 ) -> bool {
     if *entry == ChannelEntry::Local(oteryn_client_ui::chat::ChannelTab::Guild) {
-        return super::super::feature_0036_chat_guild_room::input::open_locked(mailbox, commands);
+        return crate::play::feature_0036_chat_guild_room::input::open_locked(mailbox, commands);
     }
     if *entry == ChannelEntry::Party {
         if !mailbox.chat_party_room.selected {
