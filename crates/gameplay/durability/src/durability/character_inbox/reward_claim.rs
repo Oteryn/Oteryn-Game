@@ -264,7 +264,7 @@ impl<'connection> RewardClaimInboxTransaction<'connection> {
             return Ok(position);
         }
         let position = deliver_fresh_in_transaction(
-            &mut *self.transaction,
+            &mut self.transaction,
             &self.plan,
             &self.binding,
             item_instance_id,

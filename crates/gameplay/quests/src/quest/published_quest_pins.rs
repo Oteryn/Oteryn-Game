@@ -2247,14 +2247,13 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     // q115 train 3 adds the lighthouse route to origin/staging 1ba2acf1cc's ship-deck
     // route; measured with quest_definition_hashes. origin/staging's pin 0f91145ddd22 is
     // the definition before the lighthouse NPC stages and stays admitted with its NPC
-    // snapshot defaults.
+    // snapshot defaults, as does b6c4cb0d769 (its s1 stage default comes from the NPC rules).
     (
         "oteryn:quest.authored.a_pirate_s_death_to_me",
         hash(b"e1cc2a31796d57a6d1d4b5baabbff4061ada08f148d300673efbc860849cd035"),
-        &[
-            hash(b"0e60513c7da6d4871fa3cb3776c8247680d105af5074201593c349e2dbacd15a"),
-            hash(b"b6c4cb0d76991d6d3521a1327d32ae3390f7eeb028aeb6095857fdd9604a53f3"),
-        ],
+        &[hash(
+            b"0e60513c7da6d4871fa3cb3776c8247680d105af5074201593c349e2dbacd15a",
+        )],
     ),
     (
         "oteryn:quest.authored.annual_autumn_vintage",
@@ -2458,20 +2457,8 @@ const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, Defini
     // it is unchanged under Arito's task (q115 train 2).
     (
         "oteryn:quest.tibia_tales",
-        TIBIA_TALES_WITH_ARITOS_TASK,
-        hash(b"26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde"),
-        hash(b"634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6"),
-    ),
-    (
-        "oteryn:quest.tibia_tales",
         TIBIA_TALES_WITH_ARITO_ENTRANCE,
         hash(b"26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde"),
-        hash(b"634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6"),
-    ),
-    (
-        "oteryn:quest.tibia_tales",
-        TIBIA_TALES_WITH_ARITOS_TASK,
-        hash(b"52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c"),
         hash(b"634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6"),
     ),
     (

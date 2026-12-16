@@ -575,7 +575,8 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 (policy.definition_key.as_str(), corpse.key.as_str()),
                 ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589")
                     | ("oteryn:creature.heoni", "oteryn:item.tibia.i11590")
-            )
+            ) || crate::content::creature_reward::ISLE_PLAIN_CORPSES
+                .contains(&(policy.definition_key.as_str(), corpse.key.as_str()))
         });
         if let Some(corpse) = plain_body {
             let body = source

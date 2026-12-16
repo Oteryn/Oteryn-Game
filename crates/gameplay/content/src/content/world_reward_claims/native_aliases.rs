@@ -128,20 +128,6 @@ fn parse_entries(
                 return Err(ClaimsError("invalid or ambiguous native placement alias"));
             }
         }
-        for display in document
-            .aliases
-            .iter()
-            .filter_map(|alias| alias.display.as_ref())
-        {
-            let p = display.position;
-            if display.appearance == 0
-                || display.ordinal > 63
-                || p.z > 15
-                || !targets.insert((p.x, p.y, p.z, display.ordinal))
-            {
-                return Err(ClaimsError("invalid or ambiguous native reward display"));
-            }
-        }
         claims.extend(document.aliases.iter().map(|alias| alias.claim.clone()));
         aliases.extend(document.aliases);
     }

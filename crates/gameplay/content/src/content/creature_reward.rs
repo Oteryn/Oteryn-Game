@@ -921,7 +921,7 @@ const SOURCE_PLAIN_CORPSES: &[(&str, &str)] = &[
 ];
 
 // Crystal keeps rewardBoss enabled, with a plain physical corpse and no private loot table.
-const ISLE_PLAIN_CORPSES: &[(&str, &str)] = &[
+pub(crate) const ISLE_PLAIN_CORPSES: &[(&str, &str)] = &[
     ("oteryn:creature.boogey", "oteryn:item.tibia.i9407"),
     ("oteryn:creature.dirtbeard", "oteryn:item.tibia.i9403"),
     ("oteryn:creature.doctor_perhaps", "oteryn:item.tibia.i9402"),
@@ -2125,6 +2125,14 @@ mod protected_loot_tests {
         let mut refused = Vec::new();
         let mut settled = 0;
         for creature in selected {
+            // Isle of Evil reward bosses keep a plain body and no corpse loot binding.
+            if bindings[creature].is_none()
+                && ISLE_PLAIN_CORPSES
+                    .iter()
+                    .any(|(owner, _)| *owner == creature)
+            {
+                continue;
+            }
             let reference =
                 bindings[creature].ok_or_else(|| format!("{creature}: missing loot"))?;
             let entries = &tables[reference].entries;
@@ -2982,7 +2990,15 @@ mod crystal_corpse_tests {
         let mut failures = Vec::new();
         for (name, item) in expected {
             let creature = format!("oteryn:creature.{name}");
-            let body = format!("oteryn:item.tibia.i{item}");
+            // The Isle of Evil quest binds its plain quest body in place of the source
+            // corpse (isle_of_evil_item_profiles.py CORPSES).
+            let body = super::ISLE_PLAIN_CORPSES
+                .iter()
+                .find(|(owner, _)| *owner == creature)
+                .map_or_else(
+                    || format!("oteryn:item.tibia.i{item}"),
+                    |(_, body)| (*body).to_owned(),
+                );
             let row = native.reward_table().row(&creature).or_else(|reason| {
                 native
                     .reward_table()

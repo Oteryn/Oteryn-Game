@@ -205,8 +205,13 @@ mod tests {
     fn corpse_quest_routing_keeps_target_arms_exclusive() -> Result<(), String> {
         let mut callback = oteryn_gameplay_quests::quest::reward_callbacks::load()?
             .into_iter()
-            .find(|c| c.creature_target.is_some())
-            .ok_or("creature callback")?;
+            .find(|c| {
+                c.creature_target.is_some()
+                    && !c.fresh_corpse
+                    && c.corpse_target.is_none()
+                    && c.carried_target.is_none()
+            })
+            .ok_or("live creature callback")?;
         let mut intent = UseIntent {
             target: UseTarget::ItemByDefinition(std::num::NonZeroU32::MIN),
             use_with: Some(EntityRef {
