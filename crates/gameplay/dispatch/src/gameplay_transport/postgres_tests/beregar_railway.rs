@@ -290,7 +290,6 @@ impl Journey<'_, '_, '_, '_> {
             .await?;
         decode_use_result(&result)
             .map_err(debug)
-            .map_err(Into::into)
     }
 
     async fn log(&mut self, completed: bool) -> TestResult {
