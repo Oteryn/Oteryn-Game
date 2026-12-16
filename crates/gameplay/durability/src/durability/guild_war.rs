@@ -27,6 +27,28 @@ macro_rules! active_war_predicate {
 }
 pub(super) use active_war_predicate;
 
+/// A connection-local delivery candidate. Only the fenced recipient may mark it written.
+pub struct GuildWarNotice {
+    pub id: i64,
+    pub guild: [u8; 16],
+    pub message: String,
+    pub guild_room_visible: bool,
+}
+
+const NOTICE_RECIPIENTS: &str = "WITH memberships AS (
+    SELECT guild_id, joined_at, true AS current_member FROM game_guild_members WHERE character_id=encode($1,'hex')::uuid
+    UNION ALL
+    SELECT guild_id, joined_at, false FROM game_guild_war_disband_members WHERE character_id=encode($1,'hex')::uuid
+), eligible AS (
+    SELECT n.notice_id,n.guild_id,n.message,m.current_member AND g.state IN (1,2) AS guild_room_visible FROM memberships m
+    JOIN game_guilds g USING(guild_id)
+    JOIN game_guild_war_notices n ON n.guild_id=g.guild_id AND n.occurred_at>=m.joined_at
+    LEFT JOIN game_guild_war_notice_cursors c ON c.guild_id=g.guild_id AND c.character_id=encode($1,'hex')::uuid
+    WHERE g.world_id=encode($2,'hex')::uuid AND n.notice_id>coalesce(c.notice_id,0)
+    ORDER BY n.notice_id LIMIT 1
+) ";
+
+
 impl DurabilityRoot {
     #[allow(
         clippy::too_many_arguments,
@@ -156,6 +178,52 @@ impl DurabilityRoot {
             Ok(result)
         })).await?
     }
+
+    /// Read the next notice or acknowledge that exact notice after a successful frame write.
+    pub async fn guild_war_notice(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        written: Option<i64>,
+    ) -> Result<Option<GuildWarNotice>, GuildError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| GuildError::NotCurrent)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+                return Ok(Err(GuildError::NotCurrent));
+            }
+            let character = fence.character_id.as_bytes();
+            let world = fence.runtime_scope.world_id();
+            let world = world.as_bytes();
+            if let Some(notice) = written {
+                let query = format!("{NOTICE_RECIPIENTS}
+                    INSERT INTO game_guild_war_notice_cursors(character_id,guild_id,notice_id)
+                    SELECT encode($1,'hex')::uuid,guild_id,notice_id FROM eligible WHERE notice_id=$3
+                    ON CONFLICT (character_id,guild_id) DO UPDATE SET notice_id=excluded.notice_id
+                    WHERE game_guild_war_notice_cursors.notice_id<excluded.notice_id");
+                sqlx::query(sqlx::AssertSqlSafe(query))
+                    .bind(character.as_slice()).bind(world.as_slice()).bind(notice)
+                    .execute(&mut *tx).await?;
+                commit_semantic_transaction(tx, deadline).await?;
+                return Ok(Ok(None));
+            }
+            let query = format!("{NOTICE_RECIPIENTS} SELECT notice_id,guild_id::text,message,guild_room_visible FROM eligible");
+            let row: Option<(i64, String, String, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+                .bind(character.as_slice()).bind(world.as_slice())
+                .fetch_optional(&mut *tx).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(row.map(|(id, guild, message, guild_room_visible)| {
+                Ok::<_, DurabilityError>(GuildWarNotice { id, guild: uuid_text(&guild)?, message, guild_room_visible })
+            }).transpose()?))
+        })).await?
+    }
+
 
     /// Process bounded pages of pending and due wars under current recovery and World assignment.
     /// Return the number of wars settled at their frag or duration limit.

@@ -257,8 +257,8 @@ where
     // At most one full queue per turn, whether woken by the relay or the refresh cadence.
     let mut owner_reads = EGRESS_MAX_LINES;
     for _ in 0..EGRESS_MAX_LINES {
-        let Some(line) = authority
-            .chat_next_bound(session.admitted, &mut owner_reads)
+        let Some((line, war_notice)) = authority
+            .chat_next_delivery(session.admitted, &mut owner_reads)
             .await
         else {
             break;
@@ -294,7 +294,9 @@ where
             authority.cast_heard(session.admitted, &line).await;
         }
         // A marker takes no slot, so only a real line frees one.
-        if !matches!(line, ChatLine::Dropped) {
+        if let Some(notice) = war_notice {
+            authority.guild_war_notice_written(session.admitted, notice).await;
+        } else if !matches!(line, ChatLine::Dropped) {
             authority
                 .chat_delivered(session.admitted.game_session_id)
                 .await;

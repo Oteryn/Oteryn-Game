@@ -12,6 +12,8 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
+use std::time::{Duration, Instant};
+
 mod admission;
 mod dequeue;
 mod guests;
@@ -29,6 +31,7 @@ struct GuildChatBinding {
     fence: CurrentCharacterItemFence,
     actor: crate::foundation::ExactActorRef,
     accepts_guests: bool,
+    last_war_poll: Option<Instant>,
 }
 
 impl GuildChatRuntime {
@@ -46,6 +49,7 @@ impl GuildChatRuntime {
                 GuildChatBinding {
                     fence,
                     actor,
+                    last_war_poll: None,
                     accepts_guests: admitted
                         .continuity
                         .selected_capabilities
@@ -77,6 +81,25 @@ impl GuildChatRuntime {
                     .is_some_and(|binding| binding.fence == fence && binding.actor == actor)
             })
     }
+    fn poll_war_notices(&self, admitted: &AdmittedSession) -> bool {
+        let Ok(mut bindings) = self.bindings.lock() else {
+            return false;
+        };
+        let Some(binding) = bindings.get_mut(&admitted.game_session_id) else {
+            return false;
+        };
+        if admitted.item_fence != Some(binding.fence)
+            || admitted.runtime_actor != Some(binding.actor)
+            || binding
+                .last_war_poll
+                .is_some_and(|last| last.elapsed() < Duration::from_secs(1))
+        {
+            return false;
+        }
+        binding.last_war_poll = Some(Instant::now());
+        true
+    }
+
     pub(super) fn take_drops(&self) -> u64 {
         self.drops.swap(0, Ordering::Relaxed)
     }
