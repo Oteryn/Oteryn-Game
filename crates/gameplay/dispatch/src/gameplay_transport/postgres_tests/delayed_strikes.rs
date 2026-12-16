@@ -53,6 +53,7 @@ enum Case {
     MonkBond { cue: &'static str, targeted: bool },
     Logout,
     DepartedTarget,
+    Lethal { retire_slot_before_mint: bool },
     QueuedOrder,
 }
 
@@ -234,6 +235,36 @@ fn delayed_strikes_postgres_departed_target_does_not_block_timer_lane() -> TestR
 }
 
 #[test]
+fn delayed_strikes_postgres_lethal_damage_precedes_removal_and_corpse() -> TestResult {
+    scenario(Plan {
+        tag: "delayed_lethal",
+        vocation: "sorcerer",
+        experience: 30_000_000,
+        weapon: "oteryn:item.tibia.i3277",
+        spells: &[("candidate:spell/death_echo", 120, 150)],
+        case: Case::Lethal { retire_slot_before_mint: false },
+    })
+}
+
+#[test]
+fn delayed_strikes_postgres_lethal_keeps_retired_actor_visible_until_corpse_mint() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario_inner(admin, Plan {
+            tag: "delayed_lethal_retired",
+            vocation: "sorcerer",
+            experience: 30_000_000,
+            weapon: "oteryn:item.tibia.i3277",
+            spells: &[("candidate:spell/death_echo", 120, 150)],
+            case: Case::Lethal { retire_slot_before_mint: true },
+        }).await
+    })
+}
+
+#[test]
 fn delayed_strikes_postgres_overlapping_callbacks_follow_lane_order() -> TestResult {
     scenario(Plan {
         tag: "delayed_order",
@@ -249,9 +280,9 @@ fn delayed_strikes_postgres_overlapping_callbacks_follow_lane_order() -> TestRes
 }
 
 fn scenario(plan: Plan) -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
-    }
+    };
     let started = std::time::Instant::now();
     let result = std::thread::Builder::new()
         .stack_size(128 << 20)
@@ -328,12 +359,21 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 },
             )
             .ok_or("PZ room")?
+    } else if matches!(plan.case, Case::Lethal { .. }) {
+        let map = crate::map::spell_tiles::tests::movement_arena::world();
+        let cells = map.movement_cells(entry.movement_cells()).map_err(debug)?;
+        entry.bundle_view(
+            cells,
+            map.frame_binding_digest(world),
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart { x: 100, y: 100, floor: 7 },
+        ).ok_or("lethal strike visibility room")?
     } else {
         entry
     };
     // Reuse crosshair_spells' open combat tile; the imported entry is a PZ.
     let start = match plan.case {
-        Case::Pz => room.entry_start(),
+        Case::Pz | Case::Lethal { .. } => room.entry_start(),
         Case::EchoCorners => crate::content::NativeEntryStart {
             x: 1,
             y: 13,
@@ -399,6 +439,11 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         room.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
+    let frame_digest = if matches!(plan.case, Case::Lethal { .. }) {
+        room.frame_binding().digest()
+    } else {
+        pin.frame_binding().digest()
+    };
     // Live spawns reserve half of these small fixtures' slots for players.
     let capacity = match plan.case {
         Case::EchoCorners => 12,
@@ -713,7 +758,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         tx.commit().await?;
     }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
-    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&h.pool).await?;
     h.root
         .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
         .await
@@ -750,6 +795,10 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             owner.select_attack_target(actor, session, 9, Some(entity)).await,
             oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
         );
+    }
+    if matches!(plan.case, Case::Lethal { .. }) {
+        super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
+        owner.states.test_owner_time.store(owner.owner_now().get() + 1, std::sync::atomic::Ordering::Relaxed);
     }
     for (index, (key, _, mana)) in plan.spells.iter().enumerate() {
         let spell = (1..=deps.spells.source_len())
@@ -1384,6 +1433,26 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 )
                 .map_err(debug)?;
         }
+        if let Case::Lethal { retire_slot_before_mint } = plan.case {
+            deps.runtime
+                .lock()
+                .await
+                .set_test_creature_health(target, 1)
+                .map_err(debug)?;
+            lethal_wire(&owner, admitted, target, position, retire_slot_before_mint).await?;
+            if retire_slot_before_mint {
+                let item = owner.runtime.lock().await
+                    .bound_corpse(target.corpse_identity()).ok_or("published corpse")?
+                    .item.item_instance_id;
+                let mints: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_item_mint_receipts
+                      WHERE item_instance_id=encode($1,'hex')::uuid
+                        AND loot_purpose_key='CORPSE_MATERIALIZATION' AND materialized_at IS NOT NULL",
+                ).bind(item.as_slice()).fetch_one(&h.pool).await?;
+                assert_eq!(mints, 1, "the wire corpse is backed by exactly one durable mint");
+            }
+            continue;
+        }
         let expected_echo = if plan.case == Case::Echo {
             let runtime = deps.runtime.lock().await;
             let creature = runtime.companion_snapshot(target).map_err(debug)?;
@@ -1559,4 +1628,184 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn lethal_wire(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    target: crate::foundation::ExactActorRef,
+    position: crate::foundation::MovementLocalPosition,
+    retire_slot_before_mint: bool,
+) -> TestResult {
+    use super::fixture::join_two;
+    use super::item_look_fixtures::read_frame;
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::{
+        decode_state_delta, presentation, world_spatial_entities as spatial,
+    };
+
+    let offers = crate::gameplay_transport::native_cue_offer::offered(
+        owner.offered_capabilities(),
+        owner.native_map_cue_source_frame().await.is_some(),
+    );
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &offers,
+        &[4, 6, 7, 18, presentation::CAPABILITY_PRESENTATION_V1],
+    )
+    .ok_or("death observation capabilities")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(presentation::CAPABILITY_PRESENTATION_V1)
+    );
+    let corpse_identity = target.corpse_identity();
+    let target_ref = spatial::EntityRef {
+        identity: target.placement_identity(),
+        generation: target.actor_local_generation(),
+    };
+    let at = {
+        let runtime = owner.runtime.lock().await;
+        owner
+            .wire_position_frame(&runtime)
+            .and_then(|frame| frame.project(position))
+            .ok_or("death position")?
+    };
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let _ = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+    };
+    let observer = async {
+        loop {
+            let bytes = read_frame(&mut client).await?;
+            if decode_wire_envelope(&bytes).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        owner.states.test_owner_time.store(
+            owner.owner_now().get() + 1_100_001,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        let report = owner.drain_native_ai_timers().await.map_err(debug)?;
+        assert_eq!(report.receipts.len(), 1, "pending strike must commit");
+        assert!(report.receipts[0].batch.effects.iter().any(|effect| {
+            effect.target == target
+                && effect
+                    .health
+                    .is_some_and(|health| health.health_before == 1 && health.health_after == 0)
+        }));
+        if retire_slot_before_mint {
+            {
+                let mut runtime = owner.runtime.lock().await;
+                assert!(runtime.bound_corpse(corpse_identity).is_none());
+                runtime.remove_test_actor(target).map_err(debug)?;
+                assert!(runtime.read_actor_position(target).is_err());
+            }
+            let frame = owner.observe_channel_entities(admitted.runtime_actor.ok_or("caster")?)
+                .await.ok_or("pending death frame")?;
+            assert!(frame.entities.iter().any(|entity| {
+                entity.identity == target_ref.identity && entity.position == at
+                    && entity.kind == crate::gameplay_transport::world_spatial::VisibleKind::PendingDeath
+            }), "the exact Rat must stay in the frame while its corpse is unminted");
+        }
+        assert_eq!(
+            owner.drain_kill_rewards(admitted.game_session_id).await,
+            crate::gameplay_transport::kill_reward::DrainOutcome::Drained
+        );
+        let selected = admitted.continuity.selected_capabilities;
+        // The production presentation outbox drains in order. A later sound
+        // marks that the reader has passed any duplicate in that outbox.
+        const END_CUE: u16 = 1;
+        {
+            let runtime = owner.runtime.lock().await;
+            owner.states.spell_states.lock().await.sounds.record(
+                &runtime,
+                admitted.runtime_actor.ok_or("caster")?,
+                position,
+                END_CUE,
+                0,
+            );
+        }
+        let mut damage_sequence = None;
+        let mut removed = false;
+        let mut passed_outbox = false;
+        loop {
+            let bytes = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+            if envelope.message_type() != MessageType::StateDelta {
+                continue;
+            }
+            let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+            if delta.domain_id == presentation::STATE_DOMAIN_WORLD_PRESENTATION {
+                for event in
+                    presentation::decode_presentation_batch(delta.payload).map_err(debug)?
+                {
+                    if matches!(event.kind, presentation::PresentationEventKind::Sound { cue_id, .. } if cue_id == u32::from(END_CUE))
+                    {
+                        passed_outbox = true;
+                    }
+                    if let presentation::PresentationEventKind::ValueText {
+                        target,
+                        position,
+                        primary,
+                        ..
+                    } = event.kind
+                        && target == target_ref
+                    {
+                        assert!(
+                            damage_sequence.is_none(),
+                            "the lethal strike must publish once"
+                        );
+                        assert_eq!(
+                            (position, primary.value, primary.color),
+                            (at, 1, presentation::PresentationColor::DarkRed)
+                        );
+                        damage_sequence = Some(envelope.server_sequence());
+                    }
+                }
+            }
+            if delta.domain_id
+                == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+            {
+                let spatial = spatial::decode_world_spatial_delta_view(
+                    selected.as_slice(),
+                    delta.delta_type,
+                    delta.payload,
+                )
+                .map_err(debug)?;
+                if let spatial::WorldSpatialDeltaView::Entities(change) = spatial
+                    && change.leave.contains(&target_ref)
+                {
+                    assert_eq!(
+                        damage_sequence.and_then(|sequence| sequence.checked_add(1)),
+                        Some(envelope.server_sequence()),
+                        "the exact final damage must immediately precede the removal"
+                    );
+                    assert!(
+                        change
+                            .enter
+                            .iter()
+                            .any(|entry| entry.kind == spatial::EntityKind::Corpse
+                                && entry.entity.identity == corpse_identity
+                                && entry.position == at),
+                        "the corpse must enter in the removal delta"
+                    );
+                    removed = true;
+                }
+            }
+            if removed && passed_outbox {
+                break;
+            }
+        }
+        drop(client);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    tokio::time::timeout(IDLE_LIVENESS.interval, async {
+        join_two(serving, observer).await.1
+    })
+    .await?
 }
