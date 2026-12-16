@@ -48,6 +48,7 @@ impl BundleFacts {
                 position,
                 facts,
                 passable: !solid,
+                destination: None,
                 payment: None,
                 reuse_existing: true,
             }
