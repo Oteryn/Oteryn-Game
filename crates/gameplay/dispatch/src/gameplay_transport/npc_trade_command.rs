@@ -101,7 +101,8 @@ const fn side_of(side: NpcTradeSide) -> npc_trade::NpcTradeSide {
 /// (the occurrence already binds the NPC actor). A sell-all's stored quantity is the units it sold.
 pub(super) fn answers(receipt: &NpcTradeReceipt, intent: &NpcTradeIntent, mode: Mode) -> bool {
     let sell_all = matches!(mode, Mode::SellAll { .. });
-    receipt.sell_all == sell_all
+    !receipt.item_currency
+        && receipt.sell_all == sell_all
         && receipt.packed == matches!(mode, Mode::Packed)
         && receipt.include_equipped
             == matches!(
