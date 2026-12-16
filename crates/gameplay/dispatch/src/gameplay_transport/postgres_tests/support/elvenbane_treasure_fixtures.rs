@@ -1,5 +1,5 @@
-use oteryn_gameplay_world::map::view::MapFacts;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult, fixture::debug};
+use oteryn_gameplay_world::map::view::MapFacts;
 
 use oteryn_gameplay_quests::quest::{kill_objectives as rules, world_callbacks::Position};
 
@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::world_object::*;
 
 pub(super) const PREFIX: &str = "oteryn:reward-claim.quest.u8_1.to_blind_the_enemy.";
 
-fn target(
+pub(super) fn target(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     x: u16,
     y: u16,
@@ -36,6 +36,7 @@ pub(super) async fn complete(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     member: &mut AdmittedSession,
     pool: &sqlx::PgPool,
+    check_journal: bool,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let version: i32 = sqlx::query_scalar("SELECT current_setting('server_version_num')::int")
@@ -146,6 +147,9 @@ pub(super) async fn complete(
         children, expected,
         "both filled source bags own all five source children in each root's physical transaction"
     );
+    if check_journal {
+        super::elvenbane_journey_fixtures::journal(owner, member, 3, 4).await?;
+    }
     exit(owner, member).await?;
     let phase: Option<i64> = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
         .bind(fence.character_id.as_bytes().as_slice()).bind(rules::PHASE).fetch_optional(pool).await?;
@@ -182,7 +186,7 @@ pub(super) async fn complete(
 
 async fn journal_via_wire(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    member: &AdmittedSession,
+    member: &mut AdmittedSession,
 ) -> TestResult {
     use oteryn_protocol_oteryn::quest_log::{
         QuestLogQuery, QuestLogView, decode_quest_log, encode_quest_log_query,
@@ -192,27 +196,44 @@ async fn journal_via_wire(
         .map_err(debug)?;
     let loaded = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
     let quest_index = u32::try_from(
-        loaded.content.active().quests().iter()
-            .position(|quest| quest.key == rules::QUEST).ok_or("Elvenbane journal entry")?,
+        loaded
+            .content
+            .active()
+            .quests()
+            .iter()
+            .position(|quest| quest.key == rules::QUEST)
+            .ok_or("Elvenbane journal entry")?,
     )?;
     let mut framed = Vec::new();
     for (offset, query) in [QuestLogQuery::List, QuestLogQuery::Quest { quest_index }]
-        .into_iter().enumerate()
+        .into_iter()
+        .enumerate()
     {
         let payload = encode_quest_log_query(&query).map_err(debug)?;
         let command = oteryn_protocol_oteryn::encode_client_command(
             1,
             &oteryn_protocol_oteryn::ClientCommandValue {
-                command_id: member.continuity.next_command_id
-                    .checked_add(u64::try_from(offset)?).ok_or("journal command overflow")?,
+                command_id: member
+                    .continuity
+                    .next_command_id
+                    .checked_add(u64::try_from(offset)?)
+                    .ok_or("journal command overflow")?,
                 command_type: 22,
                 payload: &payload,
             },
-        ).map_err(debug)?;
+        )
+        .map_err(debug)?;
         framed.extend(u32::try_from(command.len())?.to_be_bytes());
         framed.extend(command);
     }
-    let (_, output) = super::weather_wire_fixtures::fixture_access::serve_input(owner, *member, &framed).await?;
+    let (end, output) =
+        super::weather_wire_fixtures::fixture_access::serve_input_session(owner, *member, &framed)
+            .await?;
+    let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(next) = end
+    else {
+        return Err(format!("Elvenbane log transport ended with {end:?}").into());
+    };
+    *member = next;
     let mut reader = output.as_slice();
     let mut views = Vec::new();
     let mut accepted = 0;
@@ -220,8 +241,12 @@ async fn journal_via_wire(
         let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         if envelope.message_type() == MessageType::CommandResult {
-            let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
-            assert_eq!(result.status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+            let result =
+                oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+            assert_eq!(
+                result.status,
+                oteryn_protocol_oteryn::CommandStatus::Accepted
+            );
             accepted += 1;
         } else if envelope.message_type() == MessageType::StateDelta {
             let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
@@ -230,9 +255,16 @@ async fn journal_via_wire(
             }
         }
     }
-    assert_eq!(accepted, 2, "actual list and quest-line wire queries must be accepted");
-    assert!(views.iter().any(|view| matches!(view, Some(QuestLogView::List(quests))
-        if quests.iter().any(|quest| quest.quest_index == quest_index && quest.completed))));
+    assert_eq!(
+        accepted, 2,
+        "actual list and quest-line wire queries must be accepted"
+    );
+    assert!(
+        views
+            .iter()
+            .any(|view| matches!(view, Some(QuestLogView::List(quests))
+        if quests.iter().any(|quest| quest.quest_index == quest_index && quest.completed)))
+    );
     assert!(views.iter().any(|view| matches!(view, Some(QuestLogView::Line(line))
         if line.quest_index == quest_index && line.completed && line.missions.len() == 5
             && line.missions.iter().all(|mission| mission.done)
@@ -316,7 +348,7 @@ async fn assert_incomplete(
     Ok(())
 }
 
-async fn return_to_chests(
+pub(super) async fn return_to_chests(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     member: &mut AdmittedSession,
 ) -> TestResult {

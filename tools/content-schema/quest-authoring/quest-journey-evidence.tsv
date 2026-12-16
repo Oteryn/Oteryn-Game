@@ -20,9 +20,9 @@ authored.child_of_destiny_quest	Slice	engenc_ordinary_hits::engenc_postgres_fram
 authored.citizen_of_issavi_outfits_quest	Slice	qengine_level_stories::qengine_l11_issavi_complete_level_story	Staging covers the level-qualified outfit and addon exchange.
 authored.demon_wars_world_change	Journey	worldchg_demon_trial::demon_wars_priestess_report_requires_ordered_native_deaths	Chosen Priestess route with ordered native deaths and report.
 authored.drift_watch	Journey	drift_watch_journey::drift_watch_native_journey_and_replay_postgres	Journal, survey briefing, live Rat observation, final report and replay over the wire.
-authored.elvenbane_quest	Journey	elvenbane_treasure::elvenbane_source_treasure_exit_and_journal_via_wire	Source exploration, defenders, four claims, exit and journal.
-authored.fire_from_the_earth_mini_world_change	Journey	engworldchg_journals::engworldchg_fire_goal_achievement_atomic_postgres	Staging covers the volcano challenge, 50 credited native deaths and the atomic achievement on the selected route.
-authored.hive_born_world_change	Slice	engworldchg_journals::hive_born_earned_scent_and_western_checkpoint_through_dispatch	Staging covers Orockle’s earned favour, permit, two checkpoints and the native journal. The rest of the World’s initial contributions are prepared.
+authored.elvenbane_quest	Journey	elvenbane_journey::elvenbane_full_journey	Source exploration, six native defenders, four exact claims and exit. A fresh lease restores the journal, position and reward custody and refuses duplicate claims.
+authored.fire_from_the_earth_mini_world_change	Journey	fire_from_the_earth_journey::fire_from_the_earth_full_journey	Hellgore admission, wire combat and location-qualified deaths, one achievement, and completed journal and replay refusal after fresh admission.
+authored.hive_born_world_change	Journey	hive_born_world_change_journey::hive_born_world_change_full_journey	Seeded World contributions, Orockle’s earned favour and scent purchase, both checkpoints, native death credit, then completion and retained access on a fresh lease.
 authored.hive_outpost_mini_world_change	Slice	engworldchg_journals::engworldchg_outpost_personal_native_journal_postgres	Staging covers the native entry, survey and single completion. Death events are prepared for the survey.
 authored.insectoid_invasion_world_change	Journey	engworldchg_journals::engworldchg_insectoid_counter_completion_postgres	Staging covers the selected personal incursion from entry through native scout waves and one completion.
 authored.kingdom_of_kormarak_quest	Slice	questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs	Native cache guardian and four outputs.
@@ -105,6 +105,7 @@ forgotten_knowledge_quest	Journey	questpc7_forgotten_story::questpc7_forgotten_r
 formogar_mine_hoist	Journey	questpc7_hoist_story::questpc7_hoist_full_knowledge_control_completion_and_native_binding	Knowledge programme and position-bound transport.
 friends_and_traders	Journey	questpc7_friends::questpc7_friends_full_route_and_repeatable_unlocked_services	Selected friendships, priests and unlocked services.
 frost_dragon_quest	Slice	r4_c03_frost_dragon_quest::r4_c03_frost_dragon_quest_claim_use_refusal_and_replay	Staging covers the native claim and repeat handling from the reward area.
+fury_gates_mini_world_change	Journey	fury_gates_mini_world_change_journey::fury_gates_mini_world_change_full_journey	Source gates, level and Premium checks, native Fury deaths, one seal, then journal persistence and reusable access after fresh admission.
 geomancer_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_07_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 ghoul_room_quest	Slice	questpc6_access::ghoul_room_well_descends_to_the_key_door_landing	Native well access to the key-door landing.
 giant_smithhammer_quest	Slice	r4_d09_giant_smithhammer_quest::r4_d09_giant_smithhammer_quest_reloads_completed_cache	Staging covers the completed cache and reload. The asymmetric lever has separate coverage.
