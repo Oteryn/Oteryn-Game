@@ -7,6 +7,10 @@ on:
         description: Run only the compact PostgreSQL map-rotation diagnostic
         type: boolean
         default: false
+      focused_atelier:
+        description: Run only the PostgreSQL Atelier balance and fence case
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       revision:
@@ -23,12 +27,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: gameplay-server-seam-${{ inputs.revision != '' && github.run_id || github.ref }}${{ inputs.focused_i09 == true && '-i09' || '' }}
+  group: gameplay-server-seam-${{ inputs.revision != '' && github.run_id || github.ref }}${{ inputs.focused_i09 == true && '-i09' || '' }}${{ inputs.focused_atelier == true && '-atelier' || '' }}
   cancel-in-progress: true
 
 jobs:
   composed-qualification:
-    if: ${{ inputs.focused_i09 != true }}
+    if: ${{ inputs.focused_i09 != true && inputs.focused_atelier != true }}
     name: Server Seam / real owners over TCP+TLS
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -129,8 +133,8 @@ jobs:
           grep -E '^(S3B_EVIDENCE |SEAM_EVIDENCE |S3B_RESULT=)' "$evidence" >> "$GITHUB_STEP_SUMMARY" || true
 
   focused-i09:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.focused_i09 == true }}
-    name: I09 diagnostic / PostgreSQL to live map to native client
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.focused_i09 == true || inputs.focused_atelier == true) }}
+    name: Focused PostgreSQL / ${{ inputs.focused_atelier == true && 'Atelier balances' || 'I09 map rotation' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -183,23 +187,36 @@ jobs:
           "$mold_dir/bin/mold" --version
           echo "MOLD_PATH=$mold_dir/bin/mold" >> "$GITHUB_ENV"
           echo "MOLD_PRELOAD=$mold_dir/lib/mold/mold-wrapper.so" >> "$GITHUB_ENV"
-      - name: Run the single real PostgreSQL map-rotation case
+      - name: Run the selected real PostgreSQL case
         env:
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
+          FOCUSED_I09: ${{ inputs.focused_i09 }}
+          FOCUSED_ATELIER: ${{ inputs.focused_atelier }}
           OTERYN_TEST_POSTGRES_ADMIN_URL: postgresql://oteryn_test_admin:ci-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
         run: |
           set -euo pipefail
           test -n "$OTERYN_TEST_POSTGRES_ADMIN_URL"
-          case_name=i09_native_map_rotation_persists_installs_and_sends_delta
-          test_path="gameplay_transport::monk_save::postgres_tests::f_m08_terrain::$case_name"
+          prefix=gameplay_transport::monk_save::postgres_tests
+          if [[ "$FOCUSED_I09" == true && "$FOCUSED_ATELIER" != true ]]; then
+            case_name=i09_native_map_rotation_persists_installs_and_sends_delta
+            test_path="$prefix::f_m08_terrain::$case_name"
+            receipt="POSTGRES_CASE_COMPLETED $case_name"
+          elif [[ "$FOCUSED_ATELIER" == true && "$FOCUSED_I09" != true ]]; then
+            case_name=atelier_wire_resource_balances_are_negotiated_live_and_read_only
+            test_path="$prefix::atelier::wire_paid::$case_name"
+            receipt="ATELIER_Resources POSTGRES_CASE_COMPLETED"
+          else
+            echo "Select exactly one focused PostgreSQL case" >&2
+            exit 1
+          fi
           rustc_path=$(rustup which --toolchain 1.100.1 rustc)
           shard=$(RUSTC="$rustc_path" python3 tools/repository/check_dispatch_pg_shards.py 6 --units-separate --test "$test_path")
           [[ "$shard" =~ ^[2-6]/6$ ]]
-          echo "Focused I09: dispatch PostgreSQL shard $shard"
+          echo "Focused $case_name: dispatch PostgreSQL shard $shard"
           export OTERYN_DISPATCH_TEST_ARCHIVE=dedicated OTERYN_DISPATCH_PG_UNITS=separate
           export OTERYN_DISPATCH_PG_SHARD="$shard"
           cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --features test-support \
             --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 \
             --test oteryn-gameplay-dispatch "$test_path" -- --exact --nocapture \
-            | tee "$RUNNER_TEMP/i09-postgres.log"
-          grep -Fx 'POSTGRES_CASE_COMPLETED i09_native_map_rotation_persists_installs_and_sends_delta' "$RUNNER_TEMP/i09-postgres.log"
+            | tee "$RUNNER_TEMP/focused-postgres.log"
+          grep -Fx "$receipt" "$RUNNER_TEMP/focused-postgres.log"
