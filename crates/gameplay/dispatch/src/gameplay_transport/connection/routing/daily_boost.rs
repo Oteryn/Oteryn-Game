@@ -26,7 +26,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
             ),
             DailyBoostReply::Rejected => Dispatch::Unregistered,
-            DailyBoostReply::Unavailable => return None,
+            DailyBoostReply::Unavailable => {
+                Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new())
+            }
         },
     )
 }
