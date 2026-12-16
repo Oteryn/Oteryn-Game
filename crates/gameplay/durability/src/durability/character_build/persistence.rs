@@ -368,6 +368,35 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// After offline training settles, load the two runtime projections with a
+    /// single holder pass. Keep the recovery fence and stamina row lock used by
+    /// the separate readers; neither projection is installed on a failed read.
+    pub async fn read_training_admission_projection(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> Result<(DurableBuildState, u16)> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let build = read_current_build_state(&mut tx, character_id).await?;
+                    let offline = crate::durability::offline_training_state::load(
+                        &mut tx,
+                        character_id.as_bytes(),
+                    )
+                    .await?;
+                    crate::durability::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok((build, offline.stamina_minutes)))
+                })
+            })
+            .await?
+    }
+
     /// Keep the Character revision bracket and its owned reads in one holder pass.
     pub async fn read_character_cast_inputs(
         &self,

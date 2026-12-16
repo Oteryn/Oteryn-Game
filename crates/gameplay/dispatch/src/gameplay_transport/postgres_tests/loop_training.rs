@@ -76,6 +76,20 @@ fn scenario(check_release: bool) -> TestResult {
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
         let first:(String,i32,i32,i16)=sqlx::query_as("SELECT committed_character_revision::text,stamina_minutes,offline_pool_s,offline_skill FROM game_character_build_state").fetch_one(&h.pool).await?;
         assert_eq!(first, ("2".into(), 2520, 43200, -1));
+        let character = admitted.item_fence.ok_or("training item fence")?.character_id;
+        let (build, stamina) = h
+            .root
+            .read_training_admission_projection(&authority, character)
+            .await
+            .map_err(debug)?;
+        assert_eq!(
+            build,
+            h.root
+                .read_character_build_state(&authority, character)
+                .await
+                .map_err(debug)?
+        );
+        assert_eq!(i32::from(stamina), first.1);
         owner.admit_loop_training(&mut admitted).await;
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_training_markers")
             .fetch_one(&h.pool)
