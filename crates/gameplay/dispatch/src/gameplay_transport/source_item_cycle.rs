@@ -27,6 +27,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
+        let _ = super::first(
+            Box::pin(self.run_source_owner_sweeps(shutdown)),
+            crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
+                self.run_condition_damage_cycle(shutdown),
+            )),
+        )
+        .await;
+    }
+
+    async fn run_source_owner_sweeps(&self, shutdown: &oteryn_foundation::CancellationToken) {
         let wake = self.states.spell_states.lock().await.owner_wake.clone();
         let (mut npc_voices, primary_channel) = {
             let runtime = self.runtime.lock().await;

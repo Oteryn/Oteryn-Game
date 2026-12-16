@@ -332,6 +332,57 @@ impl ChannelSpellStates {
     }
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn run_condition_damage_cycle(
+        &self,
+        stop: &oteryn_foundation::CancellationToken,
+    ) {
+        use std::time::Duration;
+        use tokio::time::Instant;
+
+        const DISCOVERY: Duration = Duration::from_millis(20);
+        loop {
+            let mut wake = Instant::now() + DISCOVERY;
+            let mut ready = Vec::new();
+            if let (Ok(runtime), Ok(states)) =
+                (self.runtime.try_lock(), self.states.spell_states.try_lock())
+            {
+                if runtime.owner_fence().is_err() {
+                    return;
+                }
+                let now = self.owner_now().get();
+                for (actor, session, state) in &states.actors {
+                    let Some(due) = state.owned_conditions().next_damage_tick_at() else {
+                        continue;
+                    };
+                    if states.is_dead(*actor)
+                        || states.has_pending_spell_commit(*actor, *session)
+                        || runtime.house_actor_state(*actor, *session).is_ok()
+                        || !runtime.player_control_facts(*actor, *session)
+                            .is_ok_and(|facts| facts.control_loss.is_none())
+                    {
+                        continue;
+                    }
+                    if due <= now {
+                        ready.push((due, *actor, *session));
+                    } else {
+                        wake = wake.min(Instant::now() + Duration::from_micros(due - now));
+                    }
+                }
+            }
+            ready.sort_unstable_by_key(|(due, _, _)| *due);
+            for (_, actor, session) in ready {
+                tokio::select! {
+                    () = stop.cancelled() => return,
+                    _ = self.tick_spell_periodic(actor, session) => {}
+                }
+            }
+            tokio::select! {
+                () = stop.cancelled() => return,
+                () = tokio::time::sleep_until(wake.max(Instant::now() + Duration::from_millis(1))) => {}
+            }
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn tick_spell_periodic(
         &self,
         actor: ExactActorRef,
