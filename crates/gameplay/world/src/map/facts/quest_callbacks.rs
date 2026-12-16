@@ -1867,6 +1867,7 @@ impl BundleFacts {
                 passable: !solid,
                 payment: None,
                 reuse_existing: true,
+                destination: None,
             }
         };
         let mut staged = Arc::clone(&current);
