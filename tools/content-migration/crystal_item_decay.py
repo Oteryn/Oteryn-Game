@@ -26,6 +26,7 @@ ABSOLUTE = 'DURABLE_ABSOLUTE_DEADLINE'
 ACTIVE = 'AUTHORITATIVE_ACTIVE_TIME_BUDGET'
 BLOCKERS = ('blocks_movement', 'blocks_projectile', 'immovable_block_solid')
 BOUND = 32
+APPEARANCE_ONLY_TARGET = 2916
 
 
 def value(fact, default=None):
@@ -212,6 +213,41 @@ def captured(root):
     return {r['id']: r for r in packet['records']}
 
 
+def equipment_patterns(semantics):
+    return value(value(semantics.get('equipment', U), {}).get('patterns', U), [])
+
+
+def complete_stage_eligibility(semantics, identifier, predecessors, source_semantics):
+    """Fill missing eligibility from matching predecessor slots in the Crystal chain."""
+    for pattern in equipment_patterns(semantics):
+        inherited = {'level': set(), 'vocations': set()}
+        pending = list(predecessors[identifier])
+        seen = {identifier}
+        while pending and any(not facts for facts in inherited.values()):
+            donors = set(pending) - seen
+            seen.update(donors)
+            pending = [parent for donor in donors for parent in predecessors[donor]]
+            # Prefer the nearest stage that supplies each fact. A shared stage
+            # can only inherit a requirement when its predecessors agree.
+            missing = [field for field, facts in inherited.items() if not facts]
+            for donor in donors:
+                for candidate in equipment_patterns(source_semantics(donor)):
+                    if candidate['primary_slot'] != pattern['primary_slot']:
+                        continue
+                    for field in missing:
+                        if candidate[field]['state'] == 'KNOWN':
+                            inherited[field].add(json.dumps(candidate[field]))
+        for field, default in [('level', 0), ('vocations', [])]:
+            if pattern[field]['state'] != 'UNKNOWN':
+                continue
+            facts = inherited[field]
+            if len(facts) > 1:
+                raise ValueError(f'conflicting Crystal decay eligibility: {identifier}:{field}')
+            # Crystal uses level zero and unrestricted vocations when the item
+            # and its predecessors have no corresponding wear requirement.
+            pattern[field] = json.loads(next(iter(facts))) if facts else K(default)
+
+
 def project(root, document):
     rows = captured(root)
     canonical = definitions(root)
@@ -220,6 +256,7 @@ def project(root, document):
                 if b['disposition'] == 'EXACT' and b['external_id'].isdecimal()}
     holds = load_admissions(root)
     before = index_profiles(document)
+    projected = before.copy()
     field_conditions = {r['source']['server_item_id']: r for r in read(root / FIELDS)['profiles']
                         if r['source']['server'] == 'canary'}
     admitted = {}
@@ -231,6 +268,10 @@ def project(root, document):
         d = canonical.get(key)
         b = bindings.get(identifier)
         if not d or not b or b['target'] != d['identity'] or d.get('client_projection') != 'ClientSafe':
+            return False
+        # The used lamp is qualified for appearance transforms. Its appearance
+        # membership does not qualify a new native custody record for xdecay.
+        if identifier == APPEARANCE_ONLY_TARGET and key not in before:
             return False
         if any(a.get('holds') for a in holds.get(key, ())):
             return False
@@ -262,7 +303,8 @@ def project(root, document):
             if duration(row) == 0:
                 if current == start or row['field'] or row['decayTo'] is not None:
                     return {}
-                result[current] = NA
+                if not existing:
+                    result[current] = NA
                 return result
             if (row['decayTo'] is None or int(row['decayTo']) < 0
                     or row['stopduration'] in ('1', 'true') or len(result) == BOUND):
@@ -319,32 +361,46 @@ def project(root, document):
             if target and name_key(target) not in before:
                 admitted[target] = NA
 
+    predecessors = defaultdict(list)
+    for i, row in rows.items():
+        if row['decayTo'] and int(row['decayTo']) > 0:
+            predecessors[int(row['decayTo'])].append(i)
+        if row.get('de_equip'):
+            predecessors[i].append(row['de_equip'])
+
+    def source_semantics(identifier):
+        key = name_key(identifier)
+        return (before.get(key) or canonical.get(key, {})).get('semantics', {})
+
     for i, temporal_fact in sorted(admitted.items()):
         key = name_key(i)
-        record = copy.deepcopy(before.get(key))
+        if key in before:
+            record = copy.deepcopy(before[key])
+            record['semantics']['temporal'] = temporal_fact
+            projected[key] = record
+            continue
         row = rows[i]
         physical = row['physical']
         d = canonical[key]
-        if record is None:
-            identity = d['identity']
-            record = {
-                'authoring': {'item': identity},
-                'semantics': copy.deepcopy(d.get('semantics', {})),
-                'attributes': {'speed_bonus': None, 'field_replaceable': None},
-                'admission': {'materializable': True,
-                              'stack_class': 'StackCapable' if row['stack'] else 'NonStackable',
-                              'legal_destinations': ['CharacterInventory', 'Ground']
-                              if physical['movable'] and physical['pickupable'] else ['Ground']},
-                'production_definition': {'family': 'Item', 'production_key': key,
-                                          'revision_ref': identity['revision']},
-                'production_binding': bindings[i],
-                'production_binding_qualification': None,
-            }
+        identity = d['identity']
+        record = {
+            'authoring': {'item': identity},
+            'semantics': copy.deepcopy(d.get('semantics', {})),
+            'attributes': {'speed_bonus': None, 'field_replaceable': None},
+            'admission': {'materializable': True,
+                          'stack_class': 'StackCapable' if row['stack'] else 'NonStackable',
+                          'legal_destinations': ['CharacterInventory', 'Ground']
+                          if physical['movable'] and physical['pickupable'] else ['Ground']},
+            'production_definition': {'family': 'Item', 'production_key': key,
+                                      'revision_ref': identity['revision']},
+            'production_binding': bindings[i],
+            'production_binding_qualification': None,
+        }
         semantics = record['semantics']
         semantics['temporal'] = temporal_fact
         if i in worn:
             equipment, transform_kind, target = worn[i]
-            semantics['equipment'] = equipment
+            semantics['equipment'] = copy.deepcopy(equipment)
             # Preserve the ten canonical slots in the native validator's order.
             transforms = value(semantics.get('use_transform', U))
             if not transforms or len(transforms['targets']) != 10:
@@ -352,6 +408,7 @@ def project(root, document):
             edge = next(e for e in transforms['targets'] if e['kind'] == transform_kind)
             edge['target'] = K(item_ref(canonical, target))
             semantics['use_transform'] = K(transforms)
+        complete_stage_eligibility(semantics, i, predecessors, source_semantics)
         stack = semantics.get('stack', U)
         if not row['stack']:
             semantics['stack'] = K({'stackable': K(False), 'stack_max': NA})
@@ -385,8 +442,10 @@ def project(root, document):
         for flag, observed in flags.items():
             if record['attributes'].get(flag) is None:
                 record['attributes'][flag] = observed
-        before[key] = record
-    return list(before.values()), admitted
+        projected[key] = record
+    return list(projected.values()), {
+        i: fact for i, fact in admitted.items() if projected[name_key(i)] != before.get(name_key(i))
+    }
 
 
 def gap(row, rows):
@@ -396,6 +455,8 @@ def gap(row, rows):
         return 'Crystal has no runnable ItemType deadline'
     if row.get('container'):
         return 'decaying container requires atomic descendant retirement or successor custody'
+    if row['decayTo'] == str(APPEARANCE_ONLY_TARGET):
+        return 'successor has appearance qualification only'
     if row['kind'] in ('rings and amulets with duration', 'other worn items'):
         return 'worn-duration pair or equipment effect is unqualified'
     if row.get('tile'):
@@ -447,9 +508,18 @@ def inventory(root, before, after, projected):
             'records': sorted(results, key=lambda r: (r['kind'], r['id']))}
 
 
-def apply(root, items, order):
-    items['records'], admitted = project(root, items)
-    items['records'].sort(key=order)
+def apply_to_providers(root, primary, updates, order):
+    base = index_profiles(primary)
+    overlay = index_profiles({'records': updates})
+    records, admitted = project(root, {'records': list((base | overlay).values())})
+    for record in records:
+        key = record['production_definition']['production_key']
+        if key in overlay:
+            overlay[key] = record
+        else:
+            base[key] = record
+    primary['records'] = sorted(base.values(), key=order)
+    updates[:] = sorted(overlay.values(), key=order)
     return admitted
 
 
@@ -472,8 +542,8 @@ def main():
     )
     before = base_profiles | base_updates
     if args.project:
-        records, _ = project(ROOT, {'records': list(base_profiles.values())})
-        after = index_profiles({'records': records}) | base_updates
+        records, _ = project(ROOT, {'records': list(before.values())})
+        after = index_profiles({'records': records})
     else:
         after = index_profiles(read(ROOT / PROFILES)) | index_profiles(read(ROOT / UPDATES))
     projected = {r['id'] for r in captured(ROOT).values()

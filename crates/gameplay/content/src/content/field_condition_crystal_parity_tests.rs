@@ -380,14 +380,15 @@ fn c08_production_field_damage_equals_crystal_except_the_recorded_items() {
     let canary = profiles("canary");
     assert!(recipes.len() >= 15, "{}", recipes.len());
     let mut divergent = Vec::new();
-    // Campfires and PKG1R7 donor-chain fields are qualified but absent from the
-    // current production Item export.
-    // Check their runtime lowering too, without broadening content admission.
-    for recipe in recipes.iter().chain(
-        canary
-            .iter()
-            .filter(|r| matches!(r.source.server_item_id, 1998..=2000 | 2131 | 10069..=10071)),
-    ) {
+    // xdecay admits 2131 as a decay stage. Check the remaining Canary-only
+    // campfires and PKG1R7 donor-chain fields through the same runtime lowering.
+    for recipe in recipes.iter().chain(canary.iter().filter(|r| {
+        matches!(r.source.server_item_id, 1998..=2000 | 2131 | 10069..=10071)
+            && !recipes.iter().any(|recipe| {
+                recipe.source.server == r.source.server
+                    && recipe.source.server_item_id == r.source.server_item_id
+            })
+    })) {
         let item = recipe.source.server_item_id;
         if recipe.source.server == "crystal" {
             assert_eq!(item, 43297);
