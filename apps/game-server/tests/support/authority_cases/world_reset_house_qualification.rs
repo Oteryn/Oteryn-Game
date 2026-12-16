@@ -150,6 +150,13 @@ async fn seed(harness: &Harness, bundle_digest: Option<&str>) -> TestResult<Valu
         .bind(world.as_slice()).bind(channel.as_slice()).bind(&map).bind(bundle_digest)
         .fetch_one(&mut *tx).await?;
     assert!(initialized);
+    if let Some(digest) = bundle_digest {
+        let tiles = json!([[-7, 1, 2, 1]]);
+        sqlx::query("INSERT INTO game_world_reset_bundle_house_catalogues VALUES(decode($1,'hex'),$2)")
+            .bind(digest).bind(&tiles).execute(&mut *tx).await?;
+        tx.commit().await?;
+        return Ok(tiles);
+    }
     tx.commit().await?;
     Ok(sqlx::query_scalar("SELECT jsonb_agg(jsonb_build_object('house_key',house_key,'spatial_position',encode(spatial_position,'hex')) ORDER BY spatial_position)
                            FROM game_house_tiles WHERE world_id=encode($1,'hex')::uuid")

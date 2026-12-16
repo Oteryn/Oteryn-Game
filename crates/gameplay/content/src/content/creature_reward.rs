@@ -920,6 +920,16 @@ const SOURCE_PLAIN_CORPSES: &[(&str, &str)] = &[
     ("oteryn:creature.weeping_soul", "oteryn:item.tibia.i33876"),
 ];
 
+// Crystal keeps rewardBoss enabled, with a plain physical corpse and no private loot table.
+pub(crate) const ISLE_PLAIN_CORPSES: &[(&str, &str)] = &[
+    ("oteryn:creature.boogey", "oteryn:item.tibia.i9407"),
+    ("oteryn:creature.dirtbeard", "oteryn:item.tibia.i9403"),
+    ("oteryn:creature.doctor_perhaps", "oteryn:item.tibia.i9402"),
+    ("oteryn:creature.evil_mastermind", "oteryn:item.tibia.i9404"),
+    ("oteryn:creature.mephiles", "oteryn:item.tibia.i9406"),
+    ("oteryn:creature.monstor", "oteryn:item.tibia.i9405"),
+];
+
 fn crystal_plain_body_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
 }
@@ -927,6 +937,7 @@ fn crystal_plain_body_id(key: &str) -> Option<u32> {
 // These reward bosses mint a verified plain Ground body. Their loot is separate.
 const PRIVATE_REWARD_PLAIN_CORPSES: &[(&str, &str)] = &[
     ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589"),
+    ("oteryn:creature.heoni", "oteryn:item.tibia.i11590"),
     ("oteryn:creature.the_collector", "oteryn:item.tibia.i9695"),
 ];
 
@@ -935,6 +946,7 @@ fn source_plain_corpse_pair(creature: &str, corpse: &SectionRef, private_reward:
         && corpse.revision == "definition-r1"
         && if private_reward {
             PRIVATE_REWARD_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
+                || ISLE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
         } else {
             SOURCE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
                 || FOURTH_QUARTER_PLAIN_CORPSES.get(creature) == Some(&corpse.key)
@@ -983,8 +995,9 @@ fn verified_source_corpses(
             && matches!(&record.semantics.container, F::Known(value) if value.capacity == F::Known(48));
         let ordinary_plain = crystal_plain_body_id(&definition.production_key)
             .is_some_and(|id| crystal_plain_corpses().iter().any(|(_, body)| *body == id));
-        let source_plain = (ordinary_plain || SOURCE_PLAIN_CORPSES.iter().chain(PRIVATE_REWARD_PLAIN_CORPSES)
-            .any(|(_, key)| *key == definition.production_key))
+        let source_plain = (ordinary_plain
+            || SOURCE_PLAIN_CORPSES.iter().chain(PRIVATE_REWARD_PLAIN_CORPSES).chain(ISLE_PLAIN_CORPSES)
+                .any(|(_, key)| *key == definition.production_key))
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::NotApplicable)
             && record.semantics.container == F::NotApplicable;
         let source_quarter_plain = FOURTH_QUARTER_PLAIN_CORPSES.values().any(|key| key == &definition.production_key)
@@ -2112,6 +2125,14 @@ mod protected_loot_tests {
         let mut refused = Vec::new();
         let mut settled = 0;
         for creature in selected {
+            // Isle of Evil reward bosses keep a plain body and no corpse loot binding.
+            if bindings[creature].is_none()
+                && ISLE_PLAIN_CORPSES
+                    .iter()
+                    .any(|(owner, _)| *owner == creature)
+            {
+                continue;
+            }
             let reference =
                 bindings[creature].ok_or_else(|| format!("{creature}: missing loot"))?;
             let entries = &tables[reference].entries;
@@ -2337,6 +2358,49 @@ mod protected_loot_tests {
             count += 1;
         }
         assert_eq!(count, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn isle_bosses_mint_their_crystal_corpses_without_ordinary_loot()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (creatures, _) = documents()?;
+        let loot = LootTablesSection::decode(
+            include_bytes!("../../../../../tools/content-schema/native-gameplay/loot-tables.json"),
+            &creatures,
+        )?;
+        let items = serde_json::from_str(include_str!(
+            "../../../../../content/items/definitions/spell-native-profiles.json"
+        ))?;
+        let table = CreatureRewardTable::from_pin_with_native_corpses(
+            &creatures,
+            Some(&loot),
+            Some(&items),
+        );
+        let authored: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/quests/npc-callbacks/isle-of-evil.json"
+        ))?;
+        let claims = authored["callbacks"].as_array().ok_or("corpse claims")?;
+        let races: std::collections::BTreeSet<_> = claims
+            .iter()
+            .filter_map(|callback| callback["creature_target"].as_str())
+            .collect();
+        assert_eq!(races.len(), 6);
+        for race in races {
+            let row = table.row(race).map_err(NoSettlementReason::as_str)?;
+            let (_, expected) = ISLE_PLAIN_CORPSES
+                .iter()
+                .find(|(key, _)| *key == race)
+                .ok_or("Crystal corpse definition")?;
+            assert_eq!(
+                row.corpse_item
+                    .as_ref()
+                    .map(|corpse| corpse.production_key.as_str()),
+                Some(*expected)
+            );
+            assert!(row.loot_table.entries.is_empty());
+            assert!(table.reward_boss_corpse(race).is_some());
+        }
         Ok(())
     }
 
@@ -2769,6 +2833,26 @@ mod ordinary_corpse_slice2_tests {
         let source: SourceAdmission = serde_json::from_slice(SOURCE)?;
         assert_eq!(source.admissions.len(), 283);
         for (creature, id) in source.admissions {
+            if let Some(&(_, body)) = ISLE_PLAIN_CORPSES
+                .iter()
+                .find(|(owner, _)| *owner == creature)
+            {
+                // The Isle of Evil quest binds its plain quest body in place of the source
+                // corpse (isle_of_evil_item_profiles.py CORPSES); the row keeps no loot.
+                let reward = rewards
+                    .row(&creature)
+                    .map_err(|reason| format!("{creature}: {reason:?}"))?;
+                assert_eq!(
+                    reward
+                        .corpse_item
+                        .as_ref()
+                        .map(|item| item.production_key.as_str()),
+                    Some(body),
+                    "{creature}"
+                );
+                assert!(reward.loot_table.entries.is_empty(), "{creature}");
+                continue;
+            }
             let captured_key = format!("oteryn:item.tibia.i{id}");
             let record = source
                 .records
@@ -2906,7 +2990,15 @@ mod crystal_corpse_tests {
         let mut failures = Vec::new();
         for (name, item) in expected {
             let creature = format!("oteryn:creature.{name}");
-            let body = format!("oteryn:item.tibia.i{item}");
+            // The Isle of Evil quest binds its plain quest body in place of the source
+            // corpse (isle_of_evil_item_profiles.py CORPSES).
+            let body = super::ISLE_PLAIN_CORPSES
+                .iter()
+                .find(|(owner, _)| *owner == creature)
+                .map_or_else(
+                    || format!("oteryn:item.tibia.i{item}"),
+                    |(_, body)| (*body).to_owned(),
+                );
             let row = native.reward_table().row(&creature).or_else(|reason| {
                 native
                     .reward_table()

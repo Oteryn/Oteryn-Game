@@ -5,7 +5,9 @@ mod support;
 use oteryn_client_runtime::world_interaction::{self, Action, Command, Selection, Target};
 use oteryn_session::{Session, container_tree, item_view, read_frame, world_map, write_frame};
 use std::time::Duration;
-use support::{BoxError, ORIGIN, envelope, field, handle, joined, message, run, scalar};
+use support::{
+    BoxError, GAME_SESSION, ORIGIN, envelope, field, handle, joined, message, run, scalar,
+};
 use tokio::io::DuplexStream;
 
 fn delta(domain: u64, sequence: u64, base: u64, payload: &[u8]) -> Vec<u8> {
@@ -40,7 +42,12 @@ async fn replay(
                 7,
                 1,
                 0,
-                &message(&[scalar(1, 7), scalar(2, 2), field(4, &payload)])
+                &message(&[
+                    scalar(1, 7),
+                    scalar(2, 2),
+                    field(4, &payload),
+                    field(16, &GAME_SESSION),
+                ])
             ),
         );
         // Command 7, Accepted, USE disposition Committed.

@@ -13,7 +13,7 @@
     },
     "item_facts": {
       "path": "imports/tibiawiki/facts/items-stats.json",
-      "sha256": "2f1ab4dc56b5ad26ba89e8da69b544fc8606b49e3d86e3047ae3cb9032840eee"
+      "sha256": "7d49f94e6834c9fb958f3606a700e80cc103385b4497c6ddacbf8d3c8d029c38"
     },
     "recipe_facts": {
       "digest_scope": "sources.wiki_br.records canonical compact JSON",
@@ -921,7 +921,7 @@
     "Goosebump Leather": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "29eb95c9f757b3ab34280d21e9b034cd622bae4c068f630e501301a8fe82d40e",
+          "definition_sha256": "2d35d1a24355ffcb555cbafdfd2c9c597695a2fa64de65fb8f8679fe95ae660e",
           "name": "goosebump leather",
           "path": "content/items/definitions/items-09000-09499.json"
         },
@@ -1785,7 +1785,7 @@
     "Silencer Claws": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "74778d04c42bdd46bcde805779b1e31bfc5a55981013e674f73265e17d542040",
+          "definition_sha256": "c4eb6dbb04027234c9e21efbe1bc6e09f8359664bcde9db3b994d513aa8209fa",
           "name": "silencer claws",
           "path": "content/items/definitions/items-09000-09499.json"
         },

@@ -1,5 +1,9 @@
 //! Pure map-authored item pickup eligibility.
 
+// Crystal 201189f8, parchment_room/parchment.lua. The retained B3 seal is ordinal 2.
+pub const PARCHMENT_SEAL_PLACEMENT: u64 = (33063 << 32) | (31624 << 16) | (15 << 8) | 2;
+pub const PARCHMENT_SEAL_ITEM: &str = "oteryn:item.tibia.i2819";
+
 /// Why an entry stays in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ineligible {
@@ -67,13 +71,15 @@ pub fn eligibility(facts: PickupFacts) -> Result<(), Ineligible> {
     Ok(())
 }
 
-/// The native empty large amphora uses count zero for its empty fluid state.
-/// Its ground push reuses every ordinary source-binding refusal.
-pub fn empty_amphora_push_quantity(key: &str, facts: PickupFacts) -> Result<u32, Ineligible> {
-    if key != "oteryn:item.tibia.i2904" {
-        return Err(Ineligible::NotPickupable);
-    }
-    if facts.quantity != 0 {
+/// Empty Ground-only props use the ordinary source-binding refusals.
+/// The amphora encodes an empty fluid subtype as zero. The barrel is one unit.
+pub fn flat_ground_push_quantity(key: &str, facts: PickupFacts) -> Result<u32, Ineligible> {
+    let source_count = match key {
+        "oteryn:item.tibia.i2904" => 0,
+        "oteryn:item.tibia.i2523" => 1,
+        _ => return Err(Ineligible::NotPickupable),
+    };
+    if facts.quantity != source_count {
         return Err(Ineligible::Quantity);
     }
     eligibility(PickupFacts {
@@ -112,13 +118,23 @@ mod amphora_tests {
         };
         let key = "oteryn:item.tibia.i2904";
         assert_eq!(eligibility(empty), Err(Ineligible::NotPickupable));
-        assert_eq!(empty_amphora_push_quantity(key, empty), Ok(1));
+        assert_eq!(flat_ground_push_quantity(key, empty), Ok(1));
         assert_eq!(
-            empty_amphora_push_quantity("oteryn:item.tibia.i2471", empty),
+            flat_ground_push_quantity(
+                "oteryn:item.tibia.i2523",
+                PickupFacts {
+                    quantity: 1,
+                    ..empty
+                }
+            ),
+            Ok(1),
+        );
+        assert_eq!(
+            flat_ground_push_quantity("oteryn:item.tibia.i2471", empty),
             Err(Ineligible::NotPickupable)
         );
         assert_eq!(
-            empty_amphora_push_quantity(
+            flat_ground_push_quantity(
                 key,
                 PickupFacts {
                     quantity: 1,
@@ -128,7 +144,7 @@ mod amphora_tests {
             Err(Ineligible::Quantity)
         );
         assert_eq!(
-            empty_amphora_push_quantity(
+            flat_ground_push_quantity(
                 key,
                 PickupFacts {
                     house: true,
@@ -138,7 +154,7 @@ mod amphora_tests {
             Err(Ineligible::House)
         );
         assert_eq!(
-            empty_amphora_push_quantity(
+            flat_ground_push_quantity(
                 key,
                 PickupFacts {
                     action: true,
@@ -148,7 +164,7 @@ mod amphora_tests {
             Err(Ineligible::Action)
         );
         assert_eq!(
-            empty_amphora_push_quantity(
+            flat_ground_push_quantity(
                 key,
                 PickupFacts {
                     contents: true,

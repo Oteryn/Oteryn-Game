@@ -111,6 +111,9 @@ async fn exchange(selected: bool) -> Result<(), Error> {
         let mut command = vec![8, 7, 16];
         varint(&mut command, task_board::COMMAND_TYPE_TASK_BOARD as usize);
         bytes(&mut command, 4, &request);
+        // Field 16 (two-byte tag) is the admitted GameSession id from accepted field 1.
+        command.extend_from_slice(&[130, 1, 16]);
+        command.extend_from_slice(&identity(1));
         assert_eq!(read_frame(&mut server).await?, frame(7, 1, 0, &command));
         let mut result = vec![8, 7, 16, CommandStatus::Accepted as u8];
         bytes(&mut result, 5, &payload);

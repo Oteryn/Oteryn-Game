@@ -69,7 +69,7 @@ async fn scenario(admin: String) -> TestResult {
     sqlx::query("INSERT INTO game_world_reset_epochs
         (world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
         VALUES(encode($1,'hex')::uuid,1,$2,'messenger-fixture-map',$2,$2,$2,
-               'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2025-12-12 06:00 Europe/Berlin','2025-12')")
+               'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2025-12-12 10:00 Europe/Berlin','2025-12')")
         .bind(world.as_bytes().as_slice())
         .bind(digest.as_slice())
         .execute(&h.pool).await?;

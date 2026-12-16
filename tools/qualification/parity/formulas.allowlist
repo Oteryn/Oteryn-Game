@@ -38,3 +38,4 @@ sql-formula-35 C1-STATIC apps/game-server/migrations/2501_personal_quest_map_mar
 sql-formula-36 C1-STATIC apps/game-server/migrations/2604_house_sale_authority.sql:244 game_house_sale_finish | House sale completion agrees with the recorded payment.
 sql-formula-37 C1-STATIC apps/game-server/migrations/2853_feroxa_semantic_batch_bound.sql:4 game_feroxa_clear_ground_batch | Each ground clear processes a bounded batch.
 sql-formula-38 C1-STATIC apps/game-server/migrations/3705_market_scoped_custody_proof.sql:3 game_market_complete | A settlement conserves its fee and escrow movements.
+sql-formula-39 C1-STATIC apps/game-server/migrations/4135_adm_g12_durable_owners.sql:617 game_house_staff_disposition_snapshot | A staff House disposition respects the native census limit.

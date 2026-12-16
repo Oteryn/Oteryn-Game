@@ -313,8 +313,12 @@ mod tests {
                 ..wand
             }))
         );
-        assert_eq!(all.len(), 162);
-        assert!(!all.contains_key("oteryn:item.tibia.i49522"));
+        // q115 train 2 adds 13 Crystal 201189f8 ranged items from
+        // content/items/ranged-crystal-source.xml, the Inferniarch arbalest
+        // 49522 among them, and the Canary missile-only throwing weapon 25759;
+        // 162 before.
+        assert_eq!(all.len(), 176);
+        assert!(all.contains_key("oteryn:item.tibia.i49522"));
         assert!(!all.contains_key("oteryn:item.tibia.i15792"));
     }
 

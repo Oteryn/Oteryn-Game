@@ -36,7 +36,50 @@ use std::num::NonZeroU32;
 // payment/installation implementation exists in the fixture.
 #[cfg(test)]
 pub(super) mod test_faults {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(in crate::gameplay_transport) enum Read {
+        Group,
+        Corpse,
+        Reconnect,
+        Tile,
+        Rune,
+        Expert,
+        ItemsBusy,
+    }
+
+    #[derive(Default)]
+    pub(in crate::gameplay_transport) struct ReadPause {
+        pub reached: Notify,
+        pub resume: Notify,
+    }
+
+    thread_local! {
+        static READ_PAUSE: RefCell<Option<(Read, Arc<ReadPause>)>> = const { RefCell::new(None) };
+    }
+
+    pub(in crate::gameplay_transport) fn pause_after(read: Read) -> Arc<ReadPause> {
+        let pause = Arc::new(ReadPause::default());
+        READ_PAUSE.set(Some((read, Arc::clone(&pause))));
+        pause
+    }
+
+    pub(in crate::gameplay_transport) async fn after_read(read: Read) {
+        let pause = READ_PAUSE.with_borrow_mut(|slot| {
+            if slot.as_ref().is_some_and(|(wanted, _)| *wanted == read) {
+                slot.take().map(|(_, pause)| pause)
+            } else {
+                None
+            }
+        });
+        if let Some(pause) = pause {
+            pause.reached.notify_one();
+            pause.resume.notified().await;
+        }
+    }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(in crate::gameplay_transport) enum Point {
@@ -81,6 +124,25 @@ impl LegacyRuneUse {
                         && player.generation == resolved.generation
                 })
         })
+    }
+
+    pub(super) fn targets_protected_actor(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        selected: u64,
+    ) -> bool {
+        self.original
+            .use_with
+            .zip(self.creature)
+            .is_some_and(|(wanted, resolved)| {
+                wanted == resolved
+                    && runtime.visible_entities().creatures.iter().any(|creature| {
+                        u64::from(creature.actor.actor_local_id()) == selected
+                            && creature.actor.placement_identity() == resolved.identity
+                            && creature.generation == resolved.generation
+                            && runtime.is_protected_boss_actor(creature.actor)
+                    })
+            })
     }
 
     pub(super) fn binding(

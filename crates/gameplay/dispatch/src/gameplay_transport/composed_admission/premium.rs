@@ -121,7 +121,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .unwrap_or(false)
     }
 
-    fn register_pending_premium(
+    pub(super) fn register_pending_premium(
         &self,
         account: [u8; 16],
         session: GameSessionId,

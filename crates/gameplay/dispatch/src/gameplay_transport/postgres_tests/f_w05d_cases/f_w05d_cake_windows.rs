@@ -124,7 +124,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_epochs
         (world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
-        VALUES(encode($1,'hex')::uuid,1,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-02-21 05:00:00+00','2026-02')")
+        VALUES(encode($1,'hex')::uuid,1,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-02-21 09:00:00+00','2026-02')")
         .bind(world_id).bind(bundle.as_slice()).bind(terrain.map_revision())
         .bind(pin.identity().server_artifact_digest().as_slice())
         .bind(pin.identity().client_artifact_digest().as_slice()).bind(room.frame_binding().digest().as_slice())

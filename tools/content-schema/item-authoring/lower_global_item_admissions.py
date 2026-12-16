@@ -330,7 +330,11 @@ def apply_admissions(definitions, root, *, native_outputs=None):
     profiles = source_facts[0]
     for key in admissions.keys() & portable_custody_keys(root):
         for group in PORTABLE_CUSTODY_GROUPS:
-            admissions[key]["semantics"][group] = profiles[key]["semantics"][group]
+            # A compacted native update (srx1 compact_item_record, e.g. the timed
+            # Star Ring pair) omits an Unknown fact; the native decoder reads it as Unknown.
+            admissions[key]["semantics"][group] = profiles[key]["semantics"].get(
+                group, {"state": "UNKNOWN"}
+            )
     for definition in definitions:
         if lowered := admissions.get(definition["identity"]["key"]):
             definition.update(lowered)

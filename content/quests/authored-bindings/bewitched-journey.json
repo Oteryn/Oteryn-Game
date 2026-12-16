@@ -1,0 +1,242 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.bewitched",
+      "recipe_sha256": "6c70955c2dd66409cc3f18f874f0b33abe39e71e2fe3441c601543e7d182dac3",
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/s1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/defense",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/bane-bringer",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "s5-encounter",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-bewitched/ward",
+              "quest": "oteryn:quest.authored.bewitched",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32731,
+                  "y": 31937,
+                  "floor": -12
+                },
+                "appearance": 7272,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32731,
+                    "y": 31937,
+                    "floor": -12
+                  },
+                  "ordinal": 0,
+                  "appearance": 7272
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/defense",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/bane-bringer",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "content/quests/definitions/quests-00200-00299.json: Bewitched chosen recipe",
+                "content/world/placements/region-z12-x127-y124.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/plants/bane_bringer.lua",
+                "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948"
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+                  "from": {
+                    "kind": "elapsed_less_than",
+                    "seconds": 86400
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 0
+                  }
+                }
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 1,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 32731,
+                        "y": 31937,
+                        "floor": -12
+                      },
+                      "to": {
+                        "x": 32731,
+                        "y": 31936,
+                        "floor": -12
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "position": {
+                        "x": 32729,
+                        "y": 31936,
+                        "floor": -12
+                      },
+                      "creature": "oteryn:creature.bane_bringer"
+                    }
+                  ],
+                  "room_min": {
+                    "x": 32727,
+                    "y": 31935,
+                    "floor": -12
+                  },
+                  "room_max": {
+                    "x": 32735,
+                    "y": 31938,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "s5-bane-bringer",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/authored-bewitched-bane-bringer",
+              "creature": "oteryn:creature.bane_bringer",
+              "track": "oteryn:quest-progress/authored/bewitched/bane-bringer",
+              "gate": "oteryn:quest-progress/authored/bewitched/defense",
+              "gate_value": 1,
+              "minimum": 0,
+              "maximum": 1,
+              "advance_gate_to": 2,
+              "encounter_source": "oteryn:quest-callback/authored-bewitched/ward"
+            }
+          }
+        },
+        {
+          "key": "s6",
+          "completes": true,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-bewitched/finish",
+              "quest": "oteryn:quest.authored.bewitched",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32732,
+                  "y": 31935,
+                  "floor": -12
+                },
+                "appearance": 12023,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32732,
+                    "y": 31935,
+                    "floor": -12
+                  },
+                  "ordinal": 1,
+                  "appearance": 12023
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/defense",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/bane-bringer",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "content/quests/definitions/quests-00200-00299.json: Bewitched chosen recipe",
+                "content/world/placements/region-z12-x127-y124.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/plants/bane_bringer.lua",
+                "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948"
+              ],
+              "experience": 1000,
+              "completes": true,
+              "success_message": "Your cauldron contribution is secure.",
+              "failure_message": "Complete the contribution and repel its attacker first."
+            }
+          }
+        }
+      ],
+      "sources": [
+        "content/quests/definitions/quests-00200-00299.json: Bewitched chosen recipe",
+        "content/world/placements/region-z12-x127-y124.b3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/plants/bane_bringer.lua",
+        "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948"
+      ]
+    }
+  ]
+}

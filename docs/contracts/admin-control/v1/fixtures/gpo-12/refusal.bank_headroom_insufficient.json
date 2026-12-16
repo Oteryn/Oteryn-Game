@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "BANK_HEADROOM_INSUFFICIENT",
+    "retryable": false
+  },
+  "result": null
+}

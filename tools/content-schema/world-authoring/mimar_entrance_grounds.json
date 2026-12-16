@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/Thalassara_34010_32470_7_1530.otbm",
+  "points": [
+    { "cell": [34144, 32672, 6], "ground": 52068 },
+    { "cell": [34144, 32673, 6], "ground": 52067 },
+    { "cell": [34144, 32674, 6], "ground": 52078 },
+    { "cell": [34144, 32675, 6], "ground": 52071 }
+  ]
+}

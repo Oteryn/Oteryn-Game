@@ -63,7 +63,7 @@ fn scenario(status_error: bool) -> TestResult {
             );
             // Break only the enrichment query in this isolated database. Session
             // and Character reads still succeed, so refresh reaches the failed read.
-            sqlx::query("ALTER TABLE game_staff_bans RENAME COLUMN starts_at_ms TO unavailable_starts_at_ms")
+            sqlx::query("ALTER TABLE game_platform_enforcement_streams RENAME COLUMN effective_at_ms TO unavailable_effective_at_ms")
                 .execute(&h.pool).await?;
             assert!(
                 crate::gameplay_transport::character_gameplay_fence::current(
@@ -103,7 +103,7 @@ fn scenario(status_error: bool) -> TestResult {
         assert_eq!(owner.states.staff_world.group(deps.actor), 0);
         assert!(!owner.states.staff_world.invisible(deps.actor));
         if status_error {
-            sqlx::query("ALTER TABLE game_staff_bans RENAME COLUMN unavailable_starts_at_ms TO starts_at_ms")
+            sqlx::query("ALTER TABLE game_platform_enforcement_streams RENAME COLUMN unavailable_effective_at_ms TO effective_at_ms")
                 .execute(&h.pool).await?;
             super::super::maintain_ready(&h.root).await?;
             assert!(

@@ -101,6 +101,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/l13-outfits.json"),
     include_str!("../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../content/quests/npc-callbacks/l6-stories.json"),
+    include_str!("../../../../content/quests/npc-callbacks/last-creep.json"),
     include_str!("../../../../content/quests/npc-callbacks/m09-rookie.json"),
     include_str!("../../../../content/quests/npc-callbacks/m13-goblin-capture.json"),
     include_str!("../../../../content/quests/npc-callbacks/m16-targuna-marker.json"),
@@ -123,6 +124,7 @@ const REWARD_GREETINGS: &[&str] = &[
     include_str!("../../../../content/dialogues/quests/shared-reward-greetings.json"),
     include_str!("../../../../content/dialogues/quests/classic-mission-greetings.json"),
     include_str!("../../../../content/dialogues/quests/l6-story-greetings.json"),
+    include_str!("../../../../content/dialogues/quests/last-creep-greetings.json"),
     include_str!("../../../../content/dialogues/quests/m09-rookie-greetings.json"),
     include_str!("../../../../content/dialogues/quests/nomads-land-greetings.json"),
     include_str!("../../../../content/dialogues/quests/questpc5-targuna-map-greetings.json"),
@@ -536,6 +538,68 @@ fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
         .collect()
 }
 
+// Crystal 201189f8 NPC scripts with literal or default focus and ordinary shop handling.
+const LITERAL_SHOP_FOCUS: &[&str] = &[
+    "oteryn:npc.alexander",
+    "oteryn:npc.arito",
+    "oteryn:npc.ashtamor",
+    "oteryn:npc.asima",
+    "oteryn:npc.augustin",
+    "oteryn:npc.aurelia",
+    "oteryn:npc.avriel",
+    "oteryn:npc.battlemart",
+    "oteryn:npc.beatrice",
+    "oteryn:npc.bertha",
+    "oteryn:npc.billy",
+    "oteryn:npc.carlos",
+    "oteryn:npc.dal_the_huntress_day",
+    "oteryn:npc.dal_the_huntress_night",
+    "oteryn:npc.dixi",
+    "oteryn:npc.eddy",
+    "oteryn:npc.edvard",
+    "oteryn:npc.feizuhl",
+    "oteryn:npc.fiona",
+    "oteryn:npc.fral_the_butcher_day",
+    "oteryn:npc.fral_the_butcher_night",
+    "oteryn:npc.frodo",
+    "oteryn:npc.hamish",
+    "oteryn:npc.harog",
+    "oteryn:npc.hyacinth",
+    "oteryn:npc.iwan",
+    "oteryn:npc.jakahr",
+    "oteryn:npc.jehan_the_baker_day",
+    "oteryn:npc.jehan_the_baker_night",
+    "oteryn:npc.jezzara",
+    "oteryn:npc.lailene",
+    "oteryn:npc.leonora",
+    "oteryn:npc.lily",
+    "oteryn:npc.luna",
+    "oteryn:npc.mehkesh",
+    "oteryn:npc.memech",
+    "oteryn:npc.mirabell",
+    MORDECAI,
+    "oteryn:npc.obi",
+    "oteryn:npc.onfroi_night",
+    "oteryn:npc.perod",
+    "oteryn:npc.quero",
+    "oteryn:npc.red_lilly",
+    "oteryn:npc.richard",
+    "oteryn:npc.rudolph",
+    "oteryn:npc.scott",
+    "oteryn:npc.sinatuki",
+    "oteryn:npc.talila",
+    "oteryn:npc.timur",
+    "oteryn:npc.the_lootmonger",
+    "oteryn:npc.tokel",
+    "oteryn:npc.vera",
+    "oteryn:npc.wes_the_blacksmith_day",
+    "oteryn:npc.wes_the_blacksmith_night",
+    "oteryn:npc.willie",
+    "oteryn:npc.yoem",
+    "oteryn:npc.zethra",
+    "oteryn:npc.zora",
+];
+
 impl NpcTalkBook {
     pub fn bind_source_voices(
         &mut self,
@@ -615,9 +679,10 @@ impl NpcTalkBook {
                 REWARD_GREETINGS.join("\0"),
                 crate::content::npc_catalogue::healing::DATA,
                 format_args!(
-                    "{}\0{}",
+                    "{}\0{}\0{}",
                     crate::content::npc_catalogue::travel::revision_material(),
                     crate::content::npc_catalogue::travel::CRYSTAL_HELPERS,
+                    crate::content::npc_catalogue::travel::NIMMERSATT_PASSAGE,
                 ),
                 YASIR_SOURCE,
                 YASIR_GREET,
@@ -626,7 +691,7 @@ impl NpcTalkBook {
                 YASIR_NAME,
                 YASIR_PASSAGE,
                 format_args!(
-                    "{}\0{}\0{}\0{}\0{}\0{}\0{}",
+                    "{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
                     literal_contacts::REVISION_MATERIAL,
                     source_dialogue::SOURCE,
                     source_dialogue::TRAVEL_DECLINES,
@@ -634,6 +699,7 @@ impl NpcTalkBook {
                     regional_contacts::DATA,
                     crate::content::npc_catalogue::subtype_trades::REGIONAL_DATA,
                     EVENT_TRADE,
+                    LITERAL_SHOP_FOCUS.join("\0"),
                 ),
             )),
             ..Self::default()
@@ -754,23 +820,7 @@ impl NpcTalkBook {
             };
             let mut merged_regional_keywords = false;
             let valentina = reference.key == "oteryn:npc.valentina";
-            let literal_shop_focus = matches!(
-                reference.key.as_str(),
-                "oteryn:npc.alexander"
-                    | "oteryn:npc.asima"
-                    | "oteryn:npc.aurelia"
-                    | "oteryn:npc.billy"
-                    | "oteryn:npc.carlos"
-                    | "oteryn:npc.dixi"
-                    | "oteryn:npc.frodo"
-                    | "oteryn:npc.hyacinth"
-                    | "oteryn:npc.lily"
-                    | MORDECAI
-                    | "oteryn:npc.obi"
-                    | "oteryn:npc.sinatuki"
-                    | "oteryn:npc.willie"
-                    | "oteryn:npc.zethra"
-            );
+            let literal_shop_focus = LITERAL_SHOP_FOCUS.contains(&reference.key.as_str());
             let mut journal_fallback = false;
             let mut merchant_dialogue = None;
             let mut regional_source = false;
@@ -967,6 +1017,13 @@ impl NpcTalkBook {
                     None,
                     Vec::new(),
                 )
+            } else if reference.key == "oteryn:npc.arito" {
+                (
+                    crate::quest_greetings::ARITO_GREETING.into(),
+                    crate::quest_greetings::ARITO_FAREWELL.into(),
+                    None,
+                    Vec::new(),
+                )
             } else if rune_shop || literal_shop_focus {
                 // Use source focus messages and Crystal's handler defaults.
                 // Only literal, single-line keywords are supported here.
@@ -1101,7 +1158,7 @@ impl NpcTalkBook {
                     (!lines.is_empty()).then(|| lines.join(" ")),
                     Vec::new(),
                 )
-            } else if !travel_routes.is_empty() {
+            } else if !travel_routes.is_empty() && reference.key != "oteryn:npc.rascalio" {
                 let mut greeting = format!("Greetings, I am {}.", npc.name);
                 let mut farewell = "Farewell.".to_owned();
                 if matches!(
@@ -1331,7 +1388,8 @@ impl NpcTalkBook {
                         && !matches!(reference.key.as_str(), YASIR | OROCKLE)
                         && (npc.dialogue.is_some() || regional.is_some())
                         && (premium_services.is_empty() || rotem_valos)
-                        && travel_routes.is_empty(),
+                        // Rascalio keeps his literal topics beside the event passage.
+                        && (travel_routes.is_empty() || reference.key == "oteryn:npc.rascalio"),
                     travel_declines,
                     travel_routes,
                     premium_services,
@@ -2257,8 +2315,8 @@ mod tests {
         for (item, price, tome_count) in [
             (2965, 5000, 6),
             (2966, 1000, 6),
-            (10216, 2500, 11),
-            (10288, 5000, 12),
+            (10212, 2500, 11),
+            (10286, 5000, 12),
         ] {
             let item = format!("oteryn:item.tibia.i{item}");
             let Some(offer) = cael

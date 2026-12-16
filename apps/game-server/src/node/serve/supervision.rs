@@ -79,11 +79,13 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         }
         _ => None,
     };
+    let npc_talk = owners.npc_talk.clone();
     let raids = super::super::raid_scheduler::RaidScheduler {
         root,
         character: authority,
         node: proof,
         runtime,
+        npc_talk: npc_talk.as_deref(),
         map,
         movement_cells: owners.movement_cells,
         world: material.world,
@@ -97,6 +99,15 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             .as_ref()
             .and_then(|bundle| bundle.digest_bytes()),
     };
+    let outfit_correction = config
+        .admin
+        .as_ref()
+        .filter(|admin| admin.outfit_correction_enabled)
+        .and_then(|_| {
+            super::super::admin_outfit_correction::OutfitCorrectionExecutor::from_channel_owners(
+                &owners,
+            )
+        });
     let loops_stop = CancellationToken::new();
     let reset_watch = world_reset::ResetWatch::default();
     // Box each long-lived family before the supervisor retains it. Inline loop
@@ -161,6 +172,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         )
         .into_scope(value_changes),
         rescue_map,
+        outfit_correction.as_ref(),
         &loops_stop,
     )));
     let mut expiry = holder_family(Box::pin(both(
@@ -345,13 +357,16 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                         (brutus, contacts)
                     },
                 ),
-                account_closure_offline_loop(
-                    root,
-                    authority,
-                    proof,
-                    runtime,
-                    (material.world, material.channel),
-                    &loops_stop,
+                both(
+                    light_period_loop(runtime, map, &loops_stop),
+                    account_closure_offline_loop(
+                        root,
+                        authority,
+                        proof,
+                        runtime,
+                        (material.world, material.channel),
+                        &loops_stop,
+                    ),
                 ),
             ),
         ),
@@ -501,6 +516,40 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let _ = std::fs::remove_file(&config.control.socket_path);
     event("event=shutdown state=complete");
     world_reset::classify_exit(&reset_watch, serve_error)
+}
+
+async fn light_period_loop(
+    runtime: &Mutex<ChannelRuntimeV1>,
+    map: Option<&crate::map::boot::BundleMap>,
+    stop: &CancellationToken,
+) {
+    let Some(map) = map else {
+        return;
+    };
+    let clock = crate::world_clock::WorldClockSource::new(
+        crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
+    );
+    let mut tick =
+        tokio::time::interval(Duration::from_millis(crate::world_clock::TIBIAN_MINUTE_MS));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => return,
+            _ = tick.tick() => {}
+        }
+        let runtime = runtime.lock().await;
+        if runtime.owner_fence().is_err() {
+            return;
+        }
+        if let Some(now) = crate::world_clock::now_utc_ms()
+            && let Err(error) = clock.project_light_period(map.overlay.base(), &map.facts, now)
+        {
+            event(&format!(
+                "event=light_period_projection state=retry reason={error}"
+            ));
+        }
+    }
 }
 
 pub(super) async fn timed_npc_loop(

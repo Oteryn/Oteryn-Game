@@ -1,7 +1,9 @@
+#[cfg(test)]
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 
+#[cfg(test)]
 use super::TravelOccurrence;
 
 // Crystal 201189f8, data-global/npc/captain_fearless.lua:85–98.
@@ -9,6 +11,7 @@ pub(super) const WARNING: &str =
     "I warn you! This route is haunted by a ghostship. Do you really want to go there?";
 pub(super) const DECLINE: &str = "We would like to serve you some time.";
 
+#[cfg(test)]
 pub(super) fn diverts_to_ghostship(seed: [u8; 32], occurrence: TravelOccurrence) -> Option<bool> {
     const OUTCOMES: u64 = 10;
     let root = GameplayDecisionRoot::from_bytes(seed);

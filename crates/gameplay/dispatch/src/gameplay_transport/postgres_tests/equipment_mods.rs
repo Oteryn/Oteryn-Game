@@ -29,6 +29,7 @@ fn eqmod2_content_forge_tiers_and_modifiers_are_projected() -> TestResult {
         items: [(6, "3264", 10), (4, "6529", 10)]
             .into_iter()
             .map(|(slot, key, tier)| EquippedItem {
+                wear: None,
                 slot,
                 tier,
                 item_instance_id: id(slot),

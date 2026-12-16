@@ -480,6 +480,8 @@ pub struct ChatRelayConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdminConfig {
+    #[serde(default)]
+    pub outfit_correction_enabled: bool,
     pub socket_path: PathBuf,
     pub agent_uid: u32,
     pub(crate) value_changes: Option<super::admin_socket::adm_g10::Config>,

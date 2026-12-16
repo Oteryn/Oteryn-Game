@@ -73,6 +73,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
     let all = DailyWorldChanges::roll(7, 6, 13, |_| 0);
     let mut ready = 0;
     let mut qualified = 0;
+    let mut contribution_services = 0;
     for entry in entries {
         let key = entry["key"].as_str().ok_or("key")?;
         assert!(keys.insert(key));
@@ -84,6 +85,16 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
         } else if entry["status"] == "QUALIFIED" {
             qualified += 1;
             assert!(entry["binding"].is_object(), "{key}");
+            if entry["trigger"]["kind"] == "shared_item_contribution" {
+                assert!(
+                    oteryn_gameplay_world_change::owner::contribution_bindings()
+                        .iter()
+                        .any(|(change, _)| change == key)
+                );
+                assert!(!is_active(&all, key));
+                contribution_services += 1;
+                continue;
+            }
             let mut active = all;
             if let Some(kind) = oteryn_gameplay_world_change::counter::CounterKind::from_key(key) {
                 use oteryn_gameplay_world_change::counter::CounterKind as K;
@@ -104,6 +115,10 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                 assert!(!is_active(&active, key), "{key} outside season");
                 active = DailyWorldChanges::roll(7, month, day, |_| 0);
             }
+            if key == "swamp_fever" {
+                active.swamp_fever =
+                    Some(oteryn_gameplay_world_change::owner::ContributionPhase::BelowThreshold);
+            }
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
             }
@@ -121,11 +136,11 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    // READY stays 2 (nomads, the mummy's curse), unchanged by q115. QUALIFIED is 18: the 12
-    // on staging plus one each from the q115 wagons poacher_caves, roshamuul, spirit_grounds,
-    // spring_into_life, thornfire and twisted_waters.
-    assert_eq!((ready, qualified), (2, 18));
-    assert_eq!(entries.len(), 44);
+    // READY: train 3's world change plus nomads and the mummy's curse. QUALIFIED: the
+    // staging 12, train 3's additions and one each from the q115 wagons poacher_caves,
+    // roshamuul, spirit_grounds, spring_into_life, thornfire and twisted_waters.
+    assert_eq!((ready, qualified, contribution_services), (3, 24, 1));
+    assert_eq!(entries.len(), 45);
     for key in [
         "river_runs_deep",
         "spider_nest",
@@ -203,8 +218,11 @@ fn worldchg_authored_candidate_probabilities_control_selection() {
                 trader_percent: percent,
                 fire_earth_permille: 199,
                 fury_gate_permille: 0,
+                river_permille: 0,
                 nomads_permille: 0,
                 stampede_permille: u16::from(percent) * 10,
+                noodles_permille: 92,
+                down_the_drain_permille: 307,
             },
             |_| u64::MAX,
         )
@@ -234,8 +252,11 @@ fn worldchg_stampede_uses_accepted_daily_gate_and_preserves_legacy_snapshots()
                 trader_percent: 0,
                 fire_earth_permille: 199,
                 fury_gate_permille: 0,
+                river_permille: 0,
                 nomads_permille: 0,
                 stampede_permille: 125,
+                noodles_permille: 92,
+                down_the_drain_permille: 307,
             },
             |purpose| {
                 if purpose == "stampede" {

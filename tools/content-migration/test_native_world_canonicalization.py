@@ -328,6 +328,10 @@ class NativeWorldCompletion(unittest.TestCase):
             patch("questpc7_world_seal.refresh"),
             patch("regional_npc_prices.install") as prices,
             patch("regional_npc_dialogue.install") as dialogue,
+            # The W4 donor facts and walk repairs read real captures; this
+            # fixture proves only the installer order around the writer.
+            patch("w4_content.install"),
+            patch("npc_walk_source_repairs.install"),
             patch.object(canonical.subprocess, "run", side_effect=native),
         ):
             canonical.main()
@@ -410,6 +414,10 @@ class NativeWorldCompletion(unittest.TestCase):
             patch("travel_route_corrections.project_routes") as project_routes,
             patch("regional_npc_prices.install") as prices,
             patch("regional_npc_dialogue.install") as dialogue,
+            # The W4 donor facts and walk repairs read real captures; this
+            # fixture proves only the installer order around the writer.
+            patch("w4_content.install"),
+            patch("npc_walk_source_repairs.install"),
             patch(
                 "import_cyclopedia_global.load_capture",
                 return_value={3361: {"npc_buy_from": [{"npc": "Dixi", "price": 25}]}},
@@ -452,6 +460,10 @@ class NativeWorldCompletion(unittest.TestCase):
             patch("questpc7_world_seal.refresh"),
             patch("regional_npc_prices.install") as prices,
             patch("regional_npc_dialogue.install") as dialogue,
+            # The W4 donor facts and walk repairs read real captures; this
+            # fixture proves only the installer order around the writer.
+            patch("w4_content.install"),
+            patch("npc_walk_source_repairs.install"),
             patch.object(parity, "install_documents") as install_parity,
             patch.object(canonical.subprocess, "run", side_effect=native),
         ):
@@ -524,6 +536,10 @@ class NativeWorldCompletion(unittest.TestCase):
             patch.object(regenerate, "materialize_world", side_effect=materialize),
             patch("regional_npc_prices.install") as prices,
             patch("regional_npc_dialogue.install") as dialogue,
+            # The W4 donor facts and walk repairs read real captures; this
+            # fixture proves only the installer order around the writer.
+            patch("w4_content.install"),
+            patch("npc_walk_source_repairs.install"),
             patch("buddel_travel.install_buddel") as install_buddel,
             patch("travel_route_corrections.project_routes") as project_routes,
             patch("import_cyclopedia_global.apply_trade_source"),

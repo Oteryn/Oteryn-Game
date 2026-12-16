@@ -16,21 +16,9 @@ const SHRINE_UNLIT: u16 = 50242;
 const SHRINE_LIT: u16 = 50244;
 
 impl QuestMapItemMove {
-    fn arrival_appearance(&self) -> u16 {
-        // Crystal 201189f8, the_way_of_the_monk/monk_shrine_reset.lua:3-10.
-        if self.from != self.to
-            && self.entry.facts.appearance_id == SHRINE_LIT
-            && self.appearance == SHRINE_LIT
-        {
-            SHRINE_UNLIT
-        } else {
-            self.appearance
-        }
-    }
-
     fn carries_shrine_action(&self) -> bool {
         matches!(self.entry.facts.appearance_id, SHRINE_LIT | SHRINE_UNLIT)
-            && matches!(self.arrival_appearance(), SHRINE_LIT | SHRINE_UNLIT)
+            && matches!(self.arrival_appearance(), Some(SHRINE_LIT | SHRINE_UNLIT))
             && self.from != self.to
     }
 }
@@ -40,6 +28,36 @@ fn source_key(source: view::EntrySource) -> Option<u64> {
         view::EntrySource::Base { placement_key, .. } => Some(placement_key),
         view::EntrySource::Added(id) if id.get() >> 62 == 2 => Some(id.get()),
         _ => None,
+    }
+}
+
+impl QuestMapItemMove {
+    fn arrival_appearance(&self) -> Option<u16> {
+        use oteryn_gameplay_quests::quest::world_callbacks::{Position, remove_item_transform};
+
+        // Crystal 201189f8, the_way_of_the_monk/monk_shrine_reset.lua:3-10.
+        if self.from != self.to
+            && self.entry.facts.appearance_id == SHRINE_LIT
+            && self.appearance == SHRINE_LIT
+        {
+            return Some(SHRINE_UNLIT);
+        }
+        // An explicit script transform runs after the departure callback.
+        if self.appearance != self.entry.facts.appearance_id {
+            return Some(self.appearance);
+        }
+        let position = |pos: TilePos| Position {
+            x: pos.x,
+            y: pos.y,
+            floor: pos.floor,
+        };
+        remove_item_transform(
+            position(self.from),
+            position(self.to),
+            self.entry.facts.appearance_id,
+        )
+        .ok()
+        .map(|replacement| replacement.unwrap_or(self.appearance))
     }
 }
 
@@ -124,14 +142,16 @@ impl BundleFacts {
                 }
             } else if let Some(m) = batch
                 .iter_mut()
-                .find(|m| m.to == pos && m.appearance == before)
+                .find(|m| m.to == pos && m.arrival_appearance() == Some(before))
             {
                 m.appearance = after;
             }
         }
         // Qualification here lets the caller reject before moving any occupants.
         for movement in &batch {
-            let after = self.movement_item_facts(movement.arrival_appearance())?;
+            let after = movement
+                .arrival_appearance()
+                .and_then(|appearance| self.movement_item_facts(appearance))?;
             if movement.entry.facts.pickupable
                 || after.pickupable
                 || self.override_blocks(after).is_none()
@@ -180,8 +200,9 @@ impl BundleFacts {
                     .is_none()
                 || view::compose_into(base, None, &pinned, movement.from, &mut observed).is_err()
                 || !observed.contains(&movement.entry)
-                || !self
-                    .movement_item_facts(movement.arrival_appearance())
+                || !movement
+                    .arrival_appearance()
+                    .and_then(|appearance| self.movement_item_facts(appearance))
                     .is_some_and(|f| !f.pickupable && self.override_blocks(f).is_some())
             {
                 return false;
@@ -193,7 +214,10 @@ impl BundleFacts {
         }
         observed.retain(|entry| !moves.iter().any(|m| m.entry.source == entry.source));
         for movement in moves.iter().filter(|m| m.to == destination) {
-            let Some(after) = self.movement_item_facts(movement.arrival_appearance()) else {
+            let Some(after) = movement
+                .arrival_appearance()
+                .and_then(|appearance| self.movement_item_facts(appearance))
+            else {
                 return false;
             };
             observed.push(view::ComposedEntry {
@@ -226,11 +250,16 @@ impl BundleFacts {
         let Ok(mut states) = self.callbacks.lock() else {
             return false;
         };
-        let shrine_actions = moves
+        let moved_actions = moves
             .iter()
-            .filter(|movement| movement.carries_shrine_action())
+            .filter(|movement| {
+                movement.carries_shrine_action()
+                    || (movement.from != movement.to
+                        && matches!(movement.entry.source, view::EntrySource::Base { placement_key, .. }
+                            if self.scenery_action(&states, placement_key).is_some()))
+            })
             .count();
-        if !states.has_capacity(moves.len() * 4 + shrine_actions) {
+        if !states.has_capacity(moves.len() * 4 + moved_actions) {
             return false;
         }
         let pinned = PinnedFacts {
@@ -265,7 +294,10 @@ impl BundleFacts {
             {
                 return false;
             }
-            let Some(mut after) = self.movement_item_facts(movement.arrival_appearance()) else {
+            let Some(mut after) = movement
+                .arrival_appearance()
+                .and_then(|appearance| self.movement_item_facts(appearance))
+            else {
                 return false;
             };
             if after.pickupable || self.override_blocks(after).is_none() {
@@ -337,16 +369,10 @@ impl BundleFacts {
             let Some(new_key) = source_key(source) else {
                 return false;
             };
-            if movement.carries_shrine_action() {
-                let action = states.actions.get(&key).copied().unwrap_or_else(|| {
-                    self.placements
-                        .binary_search_by_key(&key, |(key, _)| *key)
-                        .ok()
-                        .and_then(|index| self.placements[index].1.attrs.action)
-                });
-                if let Some(action) = action {
-                    staged.actions.insert(new_key, Some(action));
-                }
+            if new_key != key
+                && let Some(action) = self.scenery_action(&staged, key)
+            {
+                staged.actions.insert(new_key, Some(action));
             }
             staged
                 .changed
@@ -380,6 +406,86 @@ impl BundleFacts {
 mod tests {
     use super::*;
     use crate::map::boot::tests as fixture;
+
+    #[test]
+    fn remove_item_resets_relocated_scenery_and_keeps_its_action() -> Result<(), String> {
+        let (bytes, mut pins) = fixture::bundle_with_item_states(
+            ("oteryn:item.tibia.i50244", 3),
+            ("oteryn:item.tibia.i50242", 4),
+            &[],
+        );
+        let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(|e| e.to_string())?;
+        let from = TilePos {
+            x: 6,
+            y: 0,
+            floor: -7,
+        };
+        let action = 7105;
+        bundle.sectors[0]
+            .tiles
+            .iter_mut()
+            .find(|tile| (tile.x, tile.y) == (from.x, from.y))
+            .ok_or("lit shrine tile")?
+            .items[1]
+            .attrs
+            .action = Some(action);
+        let bytes = oteryn_world_bundle::writer::write(
+            &bundle.manifest,
+            &bundle.sectors,
+            &Default::default(),
+        )
+        .map_err(|e| e.to_string())?;
+        pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+            .map_err(|e| e.to_string())?
+            .digest;
+        let base = crate::map::load(&bytes, &pins).map_err(|e| e.to_string())?;
+        let mut facts = BundleFacts::palette(&bundle.manifest, |key| {
+            let reference = match key {
+                "oteryn:item.tibia.i50244" => 4,
+                "oteryn:item.tibia.i50242" => 5,
+                _ => return None,
+            };
+            Some(ItemDefinition {
+                reference: NonZeroU32::new(reference)?,
+                solid: Some(true),
+                blocks_projectile: true,
+                pickupable: false,
+                door: false,
+            })
+        })
+        .map_err(|e| format!("{e:?}"))?;
+        facts.push(&bundle.manifest, &bundle.sectors[0], &mut BTreeSet::new());
+        facts.finish();
+
+        let to = TilePos { x: 3, ..from };
+        let batch = facts
+            .prepare_quest_platform_batch(&base, from, to, &[50244], &[])
+            .ok_or("qualified shrine")?;
+        let movement = batch[0];
+        assert!(facts.apply_quest_map_item_batch(
+            &base,
+            &[QuestMapItemMove {
+                to: from,
+                ..movement
+            }]
+        ));
+        assert!(!facts.apply_quest_map_item_batch(&base, &batch));
+        let batch = facts
+            .prepare_quest_platform_batch(&base, from, to, &[50244], &[])
+            .ok_or("stationary update leaves shrine lit")?;
+        assert!(facts.apply_quest_map_item_batch(&base, &batch));
+        let arrivals = facts.movement_items(to);
+        let [arrival] = arrivals.as_slice() else {
+            return Err("one shrine arrival".into());
+        };
+        assert_eq!(arrival.facts.appearance_id, 50242);
+        assert!(arrival.facts.bound);
+        assert_eq!(
+            facts.action_at(source_key(arrival.source).ok_or("relocated identity")?),
+            Some(action)
+        );
+        Ok(())
+    }
 
     #[test]
     fn qm50_platform_plan_transforms_arrivals_and_round_trips_exact_identities()

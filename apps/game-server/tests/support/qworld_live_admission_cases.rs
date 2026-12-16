@@ -285,6 +285,7 @@ async fn buy_blessing(
         npc_key: npc.into(),
         npc_identity: f::id(110 + index),
         npc_generation: 1,
+        quest_stage: None,
         service: PurchaseService::Blessing(service.into()),
         coins: crate::durability::item_fee_burn::test_support::request(10 + index, price)?.change,
         expected_backpack: Some(f::id(210)),

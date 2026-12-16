@@ -10,7 +10,7 @@ use oteryn_session::{
 };
 use std::num::NonZeroU32;
 use std::time::Duration;
-use support::{BoxError, ORIGIN, envelope, field, joined, message, run, scalar};
+use support::{BoxError, GAME_SESSION, ORIGIN, envelope, field, joined, message, run, scalar};
 
 const RAT: EntityRef = EntityRef {
     identity: [8; 16],
@@ -45,7 +45,12 @@ fn challenge_hotkey_reports_cast_and_refusal_while_monster_movement_stays_author
                     7,
                     1,
                     0,
-                    &message(&[scalar(1, id), scalar(2, 3), field(4, &cast)]),
+                    &message(&[
+                        scalar(1, id),
+                        scalar(2, 3),
+                        field(4, &cast),
+                        field(16, &GAME_SESSION),
+                    ]),
                 )
             };
             let reply = |id, sequence, result: &[u8]| {

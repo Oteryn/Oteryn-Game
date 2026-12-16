@@ -48,6 +48,7 @@ mod tests {
                     SemanticTimeMicros::from_micros(0),
                     Some((100, 10)),
                     Some([5, 0, 0, 0]),
+                    None,
                 )
                 .ok_or("admitted actor")?;
             states
@@ -120,7 +121,8 @@ mod tests {
                     (0, 0),
                     now,
                     None,
-                    Some([5, 1_200_001, 0, 0])
+                    Some([5, 1_200_001, 0, 0]),
+                    None,
                 )
                 .is_none()
         );
@@ -135,7 +137,8 @@ mod tests {
                     (0, 0),
                     now,
                     None,
-                    Some([5, 30_000, 1234, 567])
+                    Some([5, 30_000, 1234, 567]),
+                    None,
                 )
                 .is_some()
         );
@@ -149,7 +152,8 @@ mod tests {
                     (0, 0),
                     now,
                     None,
-                    Some([100, 0, 0, 0])
+                    Some([100, 0, 0, 0]),
+                    None,
                 )
                 .is_some()
         );

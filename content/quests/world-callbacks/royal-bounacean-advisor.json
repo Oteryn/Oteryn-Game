@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/royal-bounacean-advisor/forest-entry",
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32424,
+          "y": 32500,
+          "floor": -10
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "teleport": {
+        "x": 32405,
+        "y": 32497,
+        "floor": -10
+      },
+      "minimum_level": 250,
+      "return_on_failure": true,
+      "failure_message": "You need at least level 250 to enter.",
+      "effects": {
+        "teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua:1-30"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/royal-bounacean-advisor/forest-return",
+      "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32405,
+          "y": 32498,
+          "floor": -10
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "teleport": {
+        "x": 32424,
+        "y": 32498,
+        "floor": -10
+      },
+      "minimum_level": 250,
+      "return_on_failure": true,
+      "failure_message": "You need at least level 250 to enter.",
+      "effects": {
+        "teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua:1-30"
+      ]
+    }
+  ]
+}

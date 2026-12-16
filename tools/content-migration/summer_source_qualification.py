@@ -47,6 +47,35 @@ def attack_definitions(root, record):
             "profiles": [profiles[key] for key in sorted(selected)]}
 
 
+def apply_damage_conversion(record, conversion):
+    source = conversion["source"]
+    if (conversion["damage_type"] != "death" or conversion["healing_percent"] != 100
+            or source["lines"] != [6, 23]
+            or len(bytes.fromhex(source["sha256"])) != 32
+            or len(bytes.fromhex(source["crystal_revision"])) != 20):
+        raise ValueError("Magnolia Death-to-heal source or conversion")
+    profile = record["profile"]
+    data = profile["data"]["profile"]
+    response = {"damage_type": conversion["damage_type"],
+                "percent": {"numerator": conversion["healing_percent"], "denominator": 1}}
+    damage_type = response["damage_type"]
+    immunities = data.get("immunities", [])
+    if (data["details"].get("healing_from_damage") or damage_type in immunities
+            or any(row["damage_type"] == damage_type for row in data["resistances"])):
+        raise ValueError("Magnolia has a competing Death-damage policy")
+    # The runtime heals from the raw component before checking immunity, so
+    # each incoming Death component heals once and deals zero damage.
+    data["details"]["healing_from_damage"] = [response]
+    data["immunities"] = sorted([damage_type, *immunities])
+    [attack_profile] = [bound for bound in record["attack_definitions"]["profiles"]
+                        if bound["target"] == profile["target"]]
+    attack_profile["data"] = copy.deepcopy(profile["data"])
+    record["source_qualification"] += (
+        f" Death component conversion: Crystal {source['crystal_revision']} "
+        f"{source['path']}:{source['lines'][0]}-{source['lines'][1]}."
+    )
+
+
 def apply_native(root, generated, encode):
     document = json.loads((root / INPUT).read_bytes())
     if document["schema"] != "OTERYN_SUMMER_SOURCE_QUALIFICATION/v1":
@@ -121,6 +150,10 @@ def apply_native(root, generated, encode):
                     for profile in record["attack_definitions"]["profiles"]:
                         if profile["target"] == record["profile"]["target"]:
                             profile["data"] = copy.deepcopy(record["profile"]["data"])
+            if "damage_conversion" in row:
+                if key != "oteryn:creature.the_moonsnow_magnolia":
+                    raise ValueError("Unexpected Summer damage conversion target")
+                apply_damage_conversion(record, row["damage_conversion"])
             seen.add(key)
     if seen != set(by_key):
         raise ValueError("Summer source qualification names a missing runtime Creature")

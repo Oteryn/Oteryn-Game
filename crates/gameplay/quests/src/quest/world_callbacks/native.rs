@@ -11,6 +11,8 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
         NativeRule::IceSealPaint { seal } => {
             return crate::quest::ice_islands_seals::callbacks::admitted(callback, seal);
         }
+        NativeRule::CitadelCrystals { interaction } => return interaction.accepts(callback),
+        NativeRule::MakeBelieveGong { interaction } => return interaction.accepts(callback),
         NativeRule::LionTrial { .. } => return false,
         NativeRule::BarbarianMead => (
             Trigger::Use,
@@ -148,6 +150,11 @@ impl Callback {
     /// Presentation follows a newly committed receipt. Replayed receipts do not
     /// repeat success text; the dispatch owner supplies that distinction.
     pub fn committed_message<'a>(&'a self, changes: &[QuestTrackChange]) -> Option<&'a str> {
+        if let Some(clock) = &self.effects.item_reward_cooldown
+            && !self.world_reward_due(changes)
+        {
+            return Some(&clock.empty_message);
+        }
         if self
             .key
             .starts_with("oteryn:quest-callback/qc-twenty-miles-statue-")
@@ -198,7 +205,8 @@ impl Callback {
                     None
                 }
             }
-            Some(NativeRule::IceSealPaint { .. }) => None,
+            Some(NativeRule::IceSealPaint { .. } | NativeRule::CitadelCrystals { .. }) => None,
+            Some(NativeRule::MakeBelieveGong { interaction }) => interaction.message(changes),
             Some(NativeRule::SoulWarRemorse | NativeRule::SoulWarEnergy) => None,
             None if self.key.starts_with("oteryn:quest-callback/spike/nest-")
                 && changes.iter().any(|change| {

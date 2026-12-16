@@ -530,62 +530,86 @@ def build_illuminator(root=ROOT):
     }
 
 
+def build_inkwing(root=ROOT):
+    quest = 'oteryn:quest.between_the_lines_quest'
+    _, recipe = chosen(root, quest, ('s1', 'talk', 1, ['Phillip']),
+                       minimum_level=200, premium=True, prerequisites=['Summon Familiar spell'])
+    stage = next(row for row in recipe['stages'] if row['key'] == 's2')
+    if (stage['kind'], stage['count'], stage['targets']) != ('kill', 1, ['ink traces', 'Inkwing']):
+        raise ValueError('BETWEEN_THE_LINES_INKWING_RECIPE')
+    prefix = 'oteryn:quest-progress/quest/between_the_lines/'
+    phase, trace, kill = (prefix + name for name in ('phase', 'ink_trace', 'inkwing'))
+    sources = [row for row in recipe['source_refs'] if row['provider'] == 'tibia_fandom']
+    return {
+        'schema': 1, 'runtime_enabled': True, 'quest': quest,
+        'tracks': [{'key': kill, 'initial': 0, 'min': 0, 'max': 1}],
+        'rules': [{
+            'creature': 'oteryn:creature.inkwing',
+            'transition': 'oteryn:quest-transition/between-the-lines/inkwing-defeat',
+            'define_transition': True, 'room': None, 'epoch_tracks': [phase, trace],
+            'effects': [
+                {'track': phase, 'default': -1, 'from': {'kind': 'eq', 'value': 1}, 'set': 1},
+                {'track': trace, 'default': -1, 'from': {'kind': 'eq', 'value': 1}, 'set': 1},
+                {'track': kill, 'default': 0, 'from': {'kind': 'eq', 'value': 0}, 'set': 1},
+            ],
+            'chosen_stage': stage, 'sources': sources,
+        }],
+    }
+
+
+def build_nightmare_beast():
+    quest = 'oteryn:quest.the_dream_courts_quest'
+    ward = 'oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline'
+    return {
+        'schema': 1, 'runtime_enabled': True, 'quest': quest, 'tracks': [],
+        'rules': [{
+            'creature': 'oteryn:creature.the_nightmare_beast',
+            'transition': 'oteryn:quest-transition/dream-courts/nightmare-beast-defeat',
+            'define_transition': True, 'room': None, 'epoch_tracks': [ward],
+            'effects': [{'track': ward, 'default': 0, 'from': {'kind': 'eq', 'value': 2}, 'set': 3}],
+            'sources': [
+                'https://tibia.fandom.com/index.php?curid=86674&oldid=1197565',
+                'Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:50-55,88-99',
+            ],
+        }],
+    }
+
+
 def build_task_board(slug, root=ROOT):
     quest, level = {
         "falconer": ("oteryn:quest.falconer_outfits_quest", 100),
         "feral-trappers": ("oteryn:quest.feral_trappers_quest", 0),
     }[slug]
-    path, recipe = chosen(root, quest, ("s1", "use", 1, ["Task Board"]), level)
-    raw = json.dumps(
-        recipe, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    ).encode()
-    track = f"oteryn:quest-progress/m01c-{slug}-route"
-    evidence = [
-        path + ":s1",
-        "crates/gameplay/quests/src/quest/task_board_full.rs:StartWeekly",
-        "crates/gameplay/durability/src/durability/task_board/state.rs:native receipt",
-    ]
-    return {
-        "schema": 1,
-        "quests": [
-            {
-                "quest": quest,
-                "recipe_sha256": hashlib.sha256(raw).hexdigest(),
-                "admission": {"minimum_level": level},
-                "tracks": [
-                    {
-                        "key": track,
-                        "initial": 0,
-                        "minimum": 0,
-                        "maximum": len(recipe["stages"]),
-                    }
-                ],
-                "stages": [
-                    {
-                        "key": "s1-programme",
-                        "completes": False,
-                        "trigger": {
-                            "kind": "task_board_use",
-                            "usage": {
-                                "key": f"oteryn:quest-task-board-use/m01c-{slug}",
-                                "programme": "weekly",
-                                "storage": [
-                                    {
-                                        "track": track,
-                                        "minimum": 0,
-                                        "maximum": 0,
-                                        "set": 1,
-                                    }
-                                ],
-                                "sources": evidence,
-                            },
-                        },
-                    }
-                ],
-                "sources": evidence,
-            }
-        ],
-    }
+    path, recipe = chosen(root, quest, ('s1', 'use', 1, ['Task Board']), level)
+    raw = json.dumps(recipe, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
+    track = f'oteryn:quest-progress/m01c-{slug}-route'
+    evidence = [path+':s1', 'crates/gameplay/quests/src/quest/task_board_full.rs:StartWeekly',
+        'crates/gameplay/durability/src/durability/task_board/state.rs:native receipt']
+    document = {'schema':1, 'quests':[{'quest':quest, 'recipe_sha256':hashlib.sha256(raw).hexdigest(),
+        'admission':{'minimum_level':level},
+        'tracks':[{'key':track,'initial':0,'minimum':0,'maximum':len(recipe['stages'])}],
+        'stages':[{'key':'s1-programme','completes':False,'trigger':{'kind':'task_board_use','usage':{
+            'key':f'oteryn:quest-task-board-use/m01c-{slug}', 'programme':'weekly',
+            'storage':[{'track':track,'minimum':0,'maximum':0,'set':1}], 'sources':evidence}}}],
+        'sources':evidence}]}
+    if slug == 'feral-trappers':
+        stage = next(row for row in recipe['stages'] if row['key'] == 's2')
+        if (stage['kind'], stage['count'], stage['targets']) != ('kill', 25, ['Crocodile']):
+            raise ValueError('M01C_FERAL_TRAPPERS_CROCODILE_RECIPE')
+        binding = document['quests'][0]
+        kills = 'oteryn:quest-progress/m01c-feral-trappers-crocodiles'
+        binding['tracks'].insert(0, {'key': kills, 'initial': 0, 'minimum': 0, 'maximum': stage['count']})
+        binding['stages'].append({'key': 's2-crocodile', 'completes': False, 'trigger': {
+            'kind': 'kill', 'counter': {
+                'key': 'oteryn:quest-transition/native-kills/m01c-feral-trappers-crocodile',
+                'creature': 'oteryn:creature.crocodile', 'track': kills, 'gate': track,
+                'gate_value': 1, 'maximum': stage['count'], 'advance_gate_to': 2,
+            },
+        }})
+        binding['sources'] = [*evidence, path + ':s2',
+            'https://tibia.fandom.com/index.php?curid=110525&oldid=1187331']
+    return document
+
 
 
 def build_ancient_aucar(root=ROOT):
@@ -627,8 +651,77 @@ def build_ancient_aucar(root=ROOT):
     raw = json.dumps(
         recipe, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode()
-    route = "oteryn:quest-progress/m01c-ancient-aucar-route"
-    kills = "oteryn:quest-progress/m01c-ancient-aucar-kills"
+    prefix = "oteryn:quest-progress/m01c-ancient-aucar-"
+    transition = "oteryn:quest-transition/native-kills/m01c-ancient-aucar-"
+    # Source-room bounds from the pinned Crystal lever captures. The parent
+    # report is still inactive, so the encounter itself supplies chapter credit.
+    ahau = {"minimum": [33999, 31692, 10], "maximum": [34018, 31705, 10]}
+    mitmah = {"minimum": [34054, 31400, 11], "maximum": [34081, 31419, 11]}
+    body = [(1, 40532), (2, 40533), (3, 40531), (4, 40534)]
+    tracks = [
+        {
+            "key": prefix + "route",
+            "initial": 0,
+            "minimum": 0,
+            "maximum": len(recipe["stages"]),
+        }
+    ]
+    tracks.extend(
+        {"key": prefix + key, "initial": 0, "minimum": 0, "maximum": 1}
+        for key in ("kills", "addons", "addon1", "addon2")
+    )
+    stages = [
+        {
+            "key": "s1-ahau",
+            "completes": False,
+            "trigger": {
+                "kind": "kill",
+                "counter": {
+                    "key": transition + "ahau",
+                    "creature": bosses[0][1],
+                    "track": prefix + "kills",
+                    "gate": prefix + "route",
+                    "gate_value": 0,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "advance_gate_to": 1,
+                    "death_area": ahau,
+                    "prerequisite_checkpoint": True,
+                },
+            },
+        }
+    ]
+    for addon, creature, area, equipped in (
+        (1, bosses[0][1], ahau, body),
+        (2, "oteryn:creature.mitmah_vanguard", mitmah, ()),
+    ):
+        counter = {
+            "key": transition + f"addon{addon}",
+            "creature": creature,
+            "track": prefix + f"addon{addon}",
+            "gate": prefix + "addons",
+            "gate_value": 0,
+            "minimum": 0,
+            "maximum": 1,
+            "death_area": area,
+            "prerequisite_checkpoint": True,
+            "outfit_reward": {
+                "outfit": {"outfit": "oteryn:outfit.ancient_aucar", "addons": addon},
+                "consume_equipped": [
+                    {"slot": slot, "item": f"oteryn:item.tibia.i{item}"}
+                    for slot, item in equipped
+                ],
+            },
+        }
+        if not equipped:
+            del counter["outfit_reward"]["consume_equipped"]
+        stages.append(
+            {
+                "key": f"addon{addon}",
+                "completes": False,
+                "trigger": {"kind": "kill", "counter": counter},
+            }
+        )
     return {
         "schema": 1,
         "quests": [
@@ -640,39 +733,15 @@ def build_ancient_aucar(root=ROOT):
                     "premium": True,
                     "prerequisites": [{"requirement": requirement, "quest": parent}],
                 },
-                "tracks": [
-                    {
-                        "key": route,
-                        "initial": 0,
-                        "minimum": 0,
-                        "maximum": len(recipe["stages"]),
-                    },
-                    {"key": kills, "initial": 0, "minimum": 0, "maximum": 1},
-                ],
-                "stages": [
-                    {
-                        "key": "s1-ahau",
-                        "completes": False,
-                        "trigger": {
-                            "kind": "kill",
-                            "counter": {
-                                "key": "oteryn:quest-transition/native-kills/m01c-ancient-aucar-ahau",
-                                "creature": bosses[0][1],
-                                "track": kills,
-                                "gate": route,
-                                "gate_value": 0,
-                                "minimum": 0,
-                                "maximum": 1,
-                                "advance_gate_to": 1,
-                            },
-                        },
-                    }
-                ],
+                "tracks": tracks,
+                "stages": stages,
                 "sources": [
                     path + ":s1",
                     bosses[0][0] + ":Ahau",
                     parents[0] + ":City of Gold",
-                    "docs/reference/content-prep/questpc3-m01c/CONTRACT-NOTES.md:Ancient Aucar parent gate",
+                    "docs/reference/content-prep/M25-boss2-sources.md:Crystal arena bounds",
+                    "https://www.tibiawiki.com.br/index.php?curid=58011&oldid=409735",
+                    "https://tibia.fandom.com/index.php?curid=101462&oldid=1045730",
                 ],
             }
         ],
@@ -973,57 +1042,13 @@ def build_demon_wars(root=ROOT):
 
 
 def content(check=False):
-    documents = [
-        (OUTPUT, build()),
-        (
-            Path("content/quests/authored-bindings/qmech-m01c-fanfare.json"),
-            build_fanfare(),
-        ),
-        (
-            Path("content/quests/authored-bindings/qmech-m01c-black-knight.json"),
-            build_black_knight(),
-        ),
-        (
-            Path("content/quests/authored-bindings/qmech-m01c-grimvale.json"),
-            build_grimvale(),
-        ),
-        (
-            Path("content/quests/authored-bindings/qmech-m01c-decaying-defender.json"),
-            build_decaying_defender(),
-        ),
-        (
-            Path("content/quests/authored-bindings/qmech-m01c-illuminator.json"),
-            build_illuminator(),
-        ),
-    ]
-    documents.extend(
-        (
-            Path(f"content/quests/authored-bindings/qmech-m01c-{slug}.json"),
-            build_task_board(slug),
-        )
-        for slug in ("falconer", "feral-trappers")
-    )
-    documents.append(
-        (
-            Path("content/quests/authored-bindings/qmech-m01c-draconia.json"),
-            build_draconia(),
-        )
-    )
-    documents.append(
-        (
-            Path("content/quests/authored-bindings/dragon-corpse-tools.json"),
-            build_dragon_corpse(),
-        )
-    )
-    documents.append(
-        (
-            Path("content/quests/authored-bindings/qmech-m01c-ancient-aucar.json"),
-            build_ancient_aucar(),
-        )
-    )
-    documents.append(
-        (Path("content/quests/authored-bindings/demon-wars.json"), build_demon_wars())
-    )
+    documents = [(OUTPUT, build()), (Path('content/quests/authored-bindings/qmech-m01c-fanfare.json'), build_fanfare()), (Path('content/quests/authored-bindings/qmech-m01c-black-knight.json'), build_black_knight()), (Path('content/quests/authored-bindings/qmech-m01c-grimvale.json'), build_grimvale()), (Path('content/quests/authored-bindings/qmech-m01c-decaying-defender.json'), build_decaying_defender()), (Path('content/quests/authored-bindings/qmech-m01c-illuminator.json'), build_illuminator())]
+    documents.extend((Path(f'content/quests/authored-bindings/qmech-m01c-{slug}.json'), build_task_board(slug)) for slug in ('falconer', 'feral-trappers'))
+    documents.append((Path('content/quests/authored-bindings/qmech-m01c-draconia.json'), build_draconia()))
+    documents.append((Path('content/quests/authored-bindings/qmech-m01c-ancient-aucar.json'), build_ancient_aucar()))
+    documents.append((Path('content/quests/native-death-bindings/between-the-lines.json'), build_inkwing()))
+    documents.append((Path('content/quests/native-death-bindings/dream-courts.json'), build_nightmare_beast()))
+    documents.append((Path('content/quests/authored-bindings/demon-wars.json'), build_demon_wars()))
     for output, value in documents:
         path = ROOT / output
         if check:
