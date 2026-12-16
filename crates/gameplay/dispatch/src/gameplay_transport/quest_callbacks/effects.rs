@@ -33,11 +33,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .facts
                 .movement_item_facts(presence.appearance)
                 .ok_or(UseDisposition::Rejected)?;
-            // Initially admit known walkable ladders; projections cannot mint portable value
-            // or introduce collision without an owning collision catalogue.
+            // Only fixed legitimate overlays may project through this owner.
+            let source_projection = crate::map::floor::is_ladder_appearance(facts.appearance_id)
+                || oteryn_gameplay_quests::quest::shards_laboratory::is_seal_rune(
+                    callback, presence,
+                );
             if map.facts.house_tile(pos)
                 || facts.pickupable
-                || !crate::map::floor::is_ladder_appearance(facts.appearance_id)
+                || !source_projection
                 || map.overlay.base().tile(pos.x, pos.y, pos.floor).is_none()
             {
                 return Err(UseDisposition::Rejected);
@@ -288,6 +291,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         snapshot
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one portal step binds the exact actor, session, entry and arrival effect"
+    )]
     pub(super) async fn commit_callback_portal(
         &self,
         permit: &SpellLanePermit,
@@ -295,6 +302,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         entered: MovementPositionSnapshot,
         (pos, to): (TilePos, TilePos),
+        arrival_effect: Option<u16>,
         still_admitted: impl FnOnce() -> bool + Send,
     ) -> MovementPositionSnapshot {
         let Some(map) = self.bundle_map() else {
@@ -330,6 +338,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return entered;
         }
+        // The policy lookup awaited outside the owner. A lever/expiry may have
+        // removed the pair while it was in flight; never teleport through that stale read.
         if !still_admitted() {
             return entered;
         }
@@ -354,7 +364,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(snapshot) = runtime.commit_source_step(proof) else {
             return entered;
         };
-        if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
+        if let Some(effect) = arrival_effect {
+            map.facts.emit_movement_effect(to, effect);
+        } else if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
             && to == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::DESTINATION)
         {
             map.facts.emit_movement_effect(to, 11);

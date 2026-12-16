@@ -11,6 +11,10 @@ use sqlx::types::Uuid;
 pub(super) mod elemental;
 #[path = "world_respawns/night_cycle.rs"]
 pub(super) mod night_cycle;
+#[path = "world_respawns/raven_herb.rs"]
+pub(super) mod raven_herb;
+pub(super) mod secret_chamber_blooms;
+pub(super) mod timira_water;
 
 pub(super) trait RespawnWake: OwnerClock {
     fn sleep_until(&self, due: SemanticTimeMicros) -> impl Future<Output = ()> + Send;
@@ -89,6 +93,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &MonotonicRespawnWake::from_origin(self.clock_origin),
                 shutdown,
                 |runtime, utc_ms| night_cycle.tick_stag(self, runtime, utc_ms),
+                self.bundle_map(),
             )
             .await
         };
@@ -179,6 +184,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(channel) = binding.channel_id() else {
             return Ok(true);
         };
+        self.drain_released_boss_clocks().await;
         let count = spawns.len() + 2;
         let start = self.background_start("boss-turn", count);
         for index in (start..count).chain(0..start) {
@@ -381,6 +387,7 @@ pub(super) async fn drive(
         &mut crate::foundation::ChannelRuntimeV1,
         Option<u64>,
     ) -> Result<(), RespawnExit>,
+    map: Option<&crate::map::boot::BundleMap>,
 ) -> RespawnExit {
     let mut installed: Option<(ScopeRuntimeAssignmentBinding, MonsterRespawnJob)> = None;
     loop {
@@ -416,11 +423,25 @@ pub(super) async fn drive(
                 *previous = binding;
             }
             let now = wake.now().get();
-            let utc_ms = wake.world_clock_utc_ms();
-            job.pass(&mut runtime, now, utc_ms)?;
-            drive_world_population(&mut runtime, utc_ms)?;
-            job.next_owner_window(now)
-                .ok_or(RespawnExit::ClockExhausted)
+            let world_time = wake.world_clock_utc_ms();
+            job.pass(&mut runtime, now, world_time)?;
+            drive_world_population(&mut runtime, world_time)?;
+            let mut next = job
+                .next_owner_window(now)
+                .ok_or(RespawnExit::ClockExhausted)?;
+            if let Some(map) = map.filter(|_| binding.channel_id().is_some()) {
+                raven_herb::sync(map, world_time);
+                for delay_ms in [
+                    secret_chamber_blooms::sync(map, world_time),
+                    timira_water::sync(&runtime, map, world_time),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    next = next.min(now.saturating_add(delay_ms.saturating_mul(1_000)));
+                }
+            }
+            Ok(next)
         };
         let Some(result) = stopping_first(pass, shutdown).await else {
             return RespawnExit::Shutdown;

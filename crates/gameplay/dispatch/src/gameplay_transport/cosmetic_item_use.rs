@@ -602,6 +602,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
             {
+                if matches {
+                    self.resume_carried_quest_creature(command_ref, actor)
+                        .await?;
+                }
                 if matches && intent.use_with_map_item.is_some() {
                     self.states.loop_ground.invalidate();
                     self.refresh_quest_session(command.game_session_id, false)
@@ -1051,6 +1055,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(catalogue) = self.quest_catalogue.as_ref() else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
+        let survey_position = self.carried_survey_position(actor, &bound).await?;
         let callback = {
             let sessions = self.states.quest_sessions.lock().map_err(|_| ())?;
             let tracks = sessions
@@ -1070,6 +1075,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
             let mut selected = bound.into_iter().filter(|c| {
                 quest_targets::accepts(c, intent)
+                    && super::quest_tool_use::matches_carried_site(c, survey_position)
                     && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
                     && eligible(&c.storage)
                     && c.requires.iter().all(|r| r.holds(catalogue, tracks))

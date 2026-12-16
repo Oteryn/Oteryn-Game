@@ -21,8 +21,11 @@ fn managed_destinations_replace_only_after_server_confirmation()
         command_id: 1,
         server_sequence: 1,
         status: CommandStatus::Accepted,
-        payload: encode_quick_loot_result(&QuickLootResult { items: vec![] })
-            .map_err(|e| format!("{e:?}"))?,
+        payload: encode_quick_loot_result(&QuickLootResult {
+            items: vec![],
+            committed_corpse_count: None,
+        })
+        .map_err(|e| format!("{e:?}"))?,
     };
     assert!(request(&mut panel, destination(1)).is_some());
     assert!(panel.destinations.is_empty());

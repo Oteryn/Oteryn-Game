@@ -140,7 +140,59 @@ pub(super) async fn lethal_creature(
     command: u64,
     creature: &str,
 ) -> TestResult {
-    assert!(publish_creature_death(owner, admitted, target, command, creature).await?);
+    lethal_creature_in_channel(owner, admitted, target, command, creature, DeathSettlement::Rewarded)
+        .await
+}
+
+pub(super) async fn lethal_creature_with_quest_reactions(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: ExactActorRef,
+    command: u64,
+    creature: &str,
+) -> TestResult {
+    lethal_creature_in_channel(
+        owner,
+        admitted,
+        target,
+        command,
+        creature,
+        DeathSettlement::RewardedWithQuestReactions,
+    )
+    .await
+}
+
+pub(super) async fn lethal_creature_without_corpse(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: ExactActorRef,
+    command: u64,
+    creature: &str,
+) -> TestResult {
+    lethal_creature_in_channel(owner, admitted, target, command, creature, DeathSettlement::NoCorpse)
+        .await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeathSettlement {
+    Rewarded,
+    RewardedWithQuestReactions,
+    NoCorpse,
+}
+
+async fn lethal_creature_in_channel(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: ExactActorRef,
+    command: u64,
+    creature: &str,
+    settlement: DeathSettlement,
+) -> TestResult {
+    assert_eq!(
+        publish_creature_death_with_settlement(owner, admitted, target, command, creature, settlement).await?,
+        settlement != DeathSettlement::NoCorpse,
+        "native death settlement for {creature}",
+    );
     Ok(())
 }
 
@@ -150,6 +202,17 @@ pub(super) async fn publish_creature_death(
     target: ExactActorRef,
     command: u64,
     creature: &str,
+) -> TestResult<bool> {
+    publish_creature_death_with_settlement(owner, admitted, target, command, creature, DeathSettlement::Rewarded).await
+}
+
+async fn publish_creature_death_with_settlement(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: ExactActorRef,
+    command: u64,
+    creature: &str,
+    settlement: DeathSettlement,
 ) -> TestResult<bool> {
     let actor = admitted.runtime_actor.ok_or("hunter")?;
     owner
@@ -172,7 +235,11 @@ pub(super) async fn publish_creature_death(
         let lease = runtime
             .bound_attacker_lease(actor, admitted.game_session_id)
             .map_err(debug)?;
-        let health = runtime.companion_snapshot(target).map_err(debug)?.health;
+        let health = i64::try_from(
+            runtime
+                .live_creature_health(target)
+                .ok_or_else(|| format!("no live creature for {creature}"))?,
+        )?;
         runtime
             .borrow_exact_actor_commit_at(now)
             .commit_swing_damage_for_bound_attacker(
@@ -191,7 +258,7 @@ pub(super) async fn publish_creature_death(
                 },
             )
             .map_err(debug)?;
-        let phase_states = if creature == "oteryn:creature.king_zelos" {
+        let states = if settlement == DeathSettlement::RewardedWithQuestReactions || creature == "oteryn:creature.king_zelos" {
             Some(owner.states.spell_states.lock().await)
         } else {
             None
@@ -201,7 +268,7 @@ pub(super) async fn publish_creature_death(
             crate::gameplay_transport::kill_reward::record_creature_kill(
                 &mut runtime,
                 KillSink {
-                    prey: phase_states.as_deref(),
+                    prey: states.as_deref(),
                     activity: &[],
                     queue: &queue,
                     rewards: native.reward_table(),
@@ -218,12 +285,14 @@ pub(super) async fn publish_creature_death(
                 Some(observed),
             );
         }
+        if settlement == DeathSettlement::NoCorpse {
+            assert!(!runtime.contains_live_creature(target));
+            assert!(
+                !runtime.visible_corpses().iter().any(|corpse| corpse.identity == target.corpse_identity())
+            );
+        }
     }
     let queued = queue.has_session(admitted.game_session_id);
-    assert_eq!(
-        owner.drain_kill_rewards(admitted.game_session_id).await,
-        DrainOutcome::Drained
-    );
     assert_eq!(
         owner.drain_kill_rewards(admitted.game_session_id).await,
         DrainOutcome::Drained

@@ -9,13 +9,11 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yana.lua:185-187:sha256:3101fdaea3ef33df501762a2e85417ad8b6ae06e685f9c7caf2aa8b41da4b324",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:37:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:253:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:271:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -26,7 +24,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:145:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -37,7 +35,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:163:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -48,7 +46,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:181:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -59,7 +57,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:199:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -70,7 +68,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:217:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -81,7 +79,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:235:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -92,7 +90,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:415:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -104,13 +102,11 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yana.lua:185-187:sha256:3101fdaea3ef33df501762a2e85417ad8b6ae06e685f9c7caf2aa8b41da4b324",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:37:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:253:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:271:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -122,13 +118,11 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yana.lua:185-187:sha256:3101fdaea3ef33df501762a2e85417ad8b6ae06e685f9c7caf2aa8b41da4b324",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:37:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:253:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:271:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -139,7 +133,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:289:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -150,7 +144,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:307:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -161,7 +155,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:325:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -172,7 +166,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:343:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -183,7 +177,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:361:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -194,7 +188,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:379:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     },
@@ -205,7 +199,7 @@
         "oteryn:quest.forgotten_knowledge_quest"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:1211067b0c51c8f0bc49ea43cdd1f95b919edccd58232b92f22ee726bb2b3c0a",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/XML/imbuements.xml:397:sha256:7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd"
       ]
     }

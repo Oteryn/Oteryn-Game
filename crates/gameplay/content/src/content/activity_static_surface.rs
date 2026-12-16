@@ -51,7 +51,7 @@ fn parse_records(bytes: &[u8]) -> Option<BTreeMap<String, StaticSurfaceFacts>> {
     }
     let registry: Registry = serde_json::from_slice(bytes).ok()?;
     if registry.source_revision != "201189f871d23597b82caf88fd611454a2ddefb8"
-        || registry.records.len() != 244
+        || registry.records.len() != pin::REGISTRY_RECORDS
     {
         return None;
     }
@@ -156,7 +156,7 @@ mod tests {
     fn m25_static_cohort_requires_exact_source_packet_without_item_aliases() -> Result<(), String> {
         let bytes = include_bytes!("../../../../../content/world/source-static-definitions.json");
         let facts = parse_records(bytes).ok_or("qualified complete static source packet")?;
-        assert_eq!(facts.len(), 244);
+        assert_eq!(facts.len(), 298);
         let cohort: Vec<_> = facts
             .values()
             .filter(|fact| pin::M25_SOURCE_IDS.contains(&fact.source_id))
@@ -195,10 +195,93 @@ mod tests {
                 1 => rows[index]["identity"]["family"] = "Item".into(),
                 _ => rows[index] = rows[(index + 1) % rows.len()].clone(),
             }
-            assert_eq!(rows.len(), 244);
+            assert_eq!(rows.len(), 298);
             let altered = serde_json::to_vec(&altered).map_err(|e| e.to_string())?;
             assert!(parse_records(&altered).is_none());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn thalassara_trial_floor_retains_its_native_walkable_ground_speed() -> Result<(), &'static str>
+    {
+        let floor = qualified_static_surface("oteryn:terrain.tibia.i53910")
+            .ok_or("published Thalassara trial floor")?;
+        assert_eq!(floor.source_id, 53910);
+        assert_eq!(floor.ground, Some((true, 100)));
+        assert!(!floor.block_solid);
+        Ok(())
+    }
+
+    #[test]
+    fn kusumas_native_energy_vein_and_chamber_ornaments_remain_walkable() -> Result<(), &'static str>
+    {
+        for id in [28952, 28966, 28967, 38078, 38085, 39547] {
+            let key = format!("oteryn:world-object.tibia.i{id}");
+            let facts = qualified_static_surface(&key).ok_or("published Kusuma chamber object")?;
+            assert_eq!(facts.source_id, id);
+            assert!(facts.ground.is_none());
+            assert!(!facts.block_solid);
+            assert!(qualified_static_surface(&format!("oteryn:item.tibia.i{id}")).is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn marapur_research_plants_receive_native_map_definitions_without_item_aliases()
+    -> Result<(), &'static str> {
+        for id in [53532, 53542] {
+            let key = format!("oteryn:world-object.tibia.i{id}");
+            let facts = qualified_static_surface(&key).ok_or("published Marapur plant")?;
+            assert_eq!(facts.source_id, id);
+            assert_eq!(facts.ground, None);
+            assert!(qualified_static_binding(
+                "WorldObject",
+                &key,
+                "definition-r1",
+                u32::from(id)
+            ));
+            assert!(static_surface_definition_id(&key).is_some());
+            assert_eq!(
+                qualified_static_surface(&format!("oteryn:item.tibia.i{id}")),
+                None
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_citadel_stone_door_has_the_native_solid_appearance() -> Result<(), &'static str> {
+        const KEY: &str = "oteryn:world-object.tibia.i53380";
+        let door = qualified_static_surface(KEY).ok_or("published Asura Citadel stone door")?;
+        assert_eq!(door.source_id, 53380);
+        assert_eq!(door.ground, None);
+        assert!(door.block_solid);
+        assert!(door.blocks_projectile);
+        assert!(qualified_static_binding(
+            "WorldObject",
+            KEY,
+            "definition-r1",
+            53380
+        ));
+        assert_eq!(qualified_static_surface("oteryn:item.tibia.i53380"), None);
+        Ok(())
+    }
+
+    #[test]
+    fn the_storehouse_web_admits_a_native_step() -> Result<(), &'static str> {
+        const KEY: &str = "oteryn:world-object.tibia.i12747";
+        let web = qualified_static_surface(KEY).ok_or("published walkable storehouse web")?;
+        assert_eq!(web.source_id, 12747);
+        assert_eq!(web.ground, None);
+        assert!(!web.block_solid);
+        assert!(qualified_static_binding(
+            "WorldObject",
+            KEY,
+            "definition-r1",
+            12747
+        ));
+        assert_eq!(qualified_static_surface("oteryn:item.tibia.i12747"), None);
         Ok(())
     }
 

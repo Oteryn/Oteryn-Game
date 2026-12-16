@@ -28,6 +28,8 @@ pub enum CreatureVisualKind {
         attacker: ExactActorRef,
         target: ExactActorRef,
         applied: std::num::NonZeroU64,
+        /// Direct ranged damage that received a Perfect Shot bonus.
+        perfect_shot: bool,
     },
 }
 
@@ -188,6 +190,7 @@ impl CreatureVisualCue {
         attacker: ExactActorRef,
         target: ExactActorRef,
         applied: std::num::NonZeroU64,
+        perfect_shot: bool,
     ) -> Option<Self> {
         let position = Self::damage_position(runtime, target)?;
         Self::capture_binding(
@@ -199,7 +202,29 @@ impl CreatureVisualCue {
                 attacker,
                 target,
                 applied,
+                perfect_shot,
             },
+        )
+    }
+
+    /// Record the critical or fatal hit effect of a player's committed swing at
+    /// its target, including the final hit before the creature generation retires.
+    pub fn player_hit_effect(
+        runtime: &ChannelRuntimeV1,
+        stamp: RuntimeWorkStamp,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        effect: u16,
+    ) -> Option<Self> {
+        if effect == 0 {
+            return None;
+        }
+        let position = Self::damage_position(runtime, target)?;
+        Self::capture_binding(
+            runtime,
+            stamp,
+            attacker,
+            CreatureVisualKind::Effect { position, effect },
         )
     }
 

@@ -19,7 +19,7 @@ fn client_e2e_c07_fire_field_appears_and_protection_zone_refuses() -> TestResult
                     admin.clone(),
                     3188,
                     1,
-                    21465,
+                    2118,
                     true,
                     protected,
                     false,

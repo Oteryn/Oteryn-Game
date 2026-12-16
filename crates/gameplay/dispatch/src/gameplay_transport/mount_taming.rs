@@ -1,4 +1,5 @@
 //! MOUNTTAME: carried item USE on a current creature or map machine.
+mod music_box_cues;
 pub(super) mod quest_objects;
 
 use super::{
@@ -303,7 +304,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<UseOutcome>, ()> {
         if intent.use_with_position.is_some() {
             return self
-                .use_quest_tool_object(actor, command, &intent, source)
+                .use_quest_tool_object(actor, command, &intent, source, item_target)
                 .await;
         }
         let world_object = matches!(intent.use_with_map_item, Some(MapUseTarget::Object(_)));
@@ -319,7 +320,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(result));
             }
             if let Some(result) = self
-                .use_quest_tool_object(actor, command, &intent, source)
+                .use_quest_tool_object(actor, command, &intent, source, item_target)
                 .await?
             {
                 return Ok(Some(result));
@@ -354,6 +355,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         intent: &UseIntent,
         source: Option<ItemKey>,
+        item_target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
         let source = match (&intent.target, source) {
             (UseTarget::Item(_), Some(ItemKey::Instance(item))) => Some(item),
@@ -369,18 +371,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
         let callbacks = self.callback_content();
         let authored_target;
-        let target = match (&intent.use_with_map_item, intent.use_with_position) {
-            (Some(MapUseTarget::Object(target)), _) => Some(target),
-            (None, Some(position)) if source.is_some() => {
+        let (target, added_key) = match (
+            &intent.use_with_map_item,
+            intent.use_with_position,
+            item_target,
+        ) {
+            (Some(MapUseTarget::Object(target)), _, _) => (Some(target), None),
+            (Some(MapUseTarget::Item(_)), None, Some(ItemKey::MapAdded(key))) => (None, Some(key)),
+            (None, Some(position), _) if source.is_some() => {
                 let Some(target) = fluid_pour_target(map, callbacks, position) else {
                     return Ok(None);
                 };
                 authored_target = target;
-                Some(&authored_target)
+                (Some(&authored_target), None)
             }
-            (None, None) if intent.use_with.is_none() => None,
+            (None, None, _) if intent.use_with.is_none() => (None, None),
             _ => return Ok(None),
         };
+        let direct = target.is_none() && added_key.is_none();
         let mut tools = Vec::new();
         if let Some(target) = target {
             let view = super::world_map::MapViewSource {
@@ -405,6 +413,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .then_some((
                     callback.item_on_target.as_ref()?,
                     resolved.placement_key,
+                    callback.effects.pour_fluid,
+                    callback.effects.weapon_destruction.is_some(),
+                ))
+            }));
+        } else if let Some(key) = added_key {
+            tools.extend(callbacks.iter().filter_map(|callback| {
+                (quest_objects::accepts(callback) && matches(map, callback, key)).then_some((
+                    callback.item_on_target.as_ref()?,
+                    key,
                     callback.effects.pour_fluid,
                     callback.effects.weapon_destruction.is_some(),
                 ))
@@ -486,6 +503,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .then_some((item, required, key, roll))
             });
         let Some((selected, required, key, roll)) = selected else {
+            if tools
+                .iter()
+                .all(|(tool, _, _, _)| super::world_respawns::timira_water::is_dump_tool(tool))
+            {
+                return Ok(None);
+            }
             // A different liquid retains the ordinary map-fluid route.
             return Ok(
                 (target.is_some() && tools.iter().any(|(_, _, fluid, _)| fluid.is_none()))
@@ -518,7 +541,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let direct = target.is_none();
         let derived_target;
         let target = if let Some(target) = target {
             target
@@ -1009,6 +1031,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let attempted = result.as_ref().ok().and_then(|receipt| receipt.as_ref());
         if let Some(subject) = &retained.subject {
             let mut runtime = self.runtime.lock().await;
+            // Crystal music_box.lua: the tamed creature's cue, captured before its removal.
+            let cues = if attempted.map(|receipt| receipt.outcome) == Some(0) {
+                self.bundle_map().and_then(|map| {
+                    music_box_cues::capture(&runtime, subject.actor, rule)
+                        .map(|speech| (&map.facts, speech))
+                })
+            } else {
+                None
+            };
             if subject
                 .settle(&mut runtime, attempted.map(|receipt| receipt.outcome))
                 .is_none()
@@ -1018,6 +1049,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(None);
                 }
                 return Err(reject);
+            }
+            if let Some((facts, speech)) = cues {
+                music_box_cues::publish(facts, speech);
             }
         }
         match result {

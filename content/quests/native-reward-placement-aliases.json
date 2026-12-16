@@ -365,7 +365,11 @@
       "appearance": 2473,
       "ordinal": 1,
       "display": {
-        "position": { "x": 33078, "y": 31169, "z": 8 },
+        "position": {
+          "x": 33078,
+          "y": 31169,
+          "z": 8
+        },
         "appearance": 11686,
         "ordinal": 3
       },
@@ -386,7 +390,11 @@
       "appearance": 2473,
       "ordinal": 1,
       "display": {
-        "position": { "x": 33080, "y": 31169, "z": 8 },
+        "position": {
+          "x": 33080,
+          "y": 31169,
+          "z": 8
+        },
         "appearance": 11689,
         "ordinal": 3
       },
@@ -407,7 +415,11 @@
       "appearance": 2473,
       "ordinal": 1,
       "display": {
-        "position": { "x": 33076, "y": 31169, "z": 8 },
+        "position": {
+          "x": 33076,
+          "y": 31169,
+          "z": 8
+        },
         "appearance": 11687,
         "ordinal": 4
       },
@@ -428,7 +440,11 @@
       "appearance": 2473,
       "ordinal": 1,
       "display": {
-        "position": { "x": 33080, "y": 31173, "z": 8 },
+        "position": {
+          "x": 33080,
+          "y": 31173,
+          "z": 8
+        },
         "appearance": 50263,
         "ordinal": 2
       },

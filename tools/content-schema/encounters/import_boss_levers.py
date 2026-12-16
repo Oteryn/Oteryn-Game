@@ -10,9 +10,9 @@ import argparse
 import ast
 import hashlib
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPOSITORY_ROOT / "tools/content-migration"))
@@ -167,7 +167,7 @@ def capture_primal_hooks(root):
         actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
         if actual != expected:
             return [], False
-        clean = re.sub(r"--\[\[.*?\]\]", "", raw.decode(), flags=re.S)
+        clean = re.sub(r"--\[\[.*?\]\]", "", raw.decode(), flags=re.DOTALL)
         sources.append(re.sub(r"--[^\n]*", "", clean))
     monsters = [text for text in sources if table(text, r"\bmonster\.events") is not None]
     if len(monsters) != 1:
@@ -195,11 +195,29 @@ def lord_retro_callbacks(root):
     return [], False
 
 
+HERALD_LEVER = "data-global/scripts/quests/targuna/actions_herald_lever.lua"
+HERALD_LEVER_SHA256 = "8fef4f405b5b497c9c1dbc50326e5169f876545107108beee324005f370412db"
+HERALD_CALLBACK_SOURCES = {
+    "data-global/monster/targuna/bosses/herald_of_fire.lua":
+        "38bf20dc215b1711707694b2a099120bd0e39ab79fbf073fa17e0cbeded51162",
+    "data-global/scripts/quests/targuna/creaturescripts_herald_of_fire.lua":
+        "901ad3192582e0a4237d321b774dfbf8bf8fca4892a262a4fb23684a8d43e534",
+}
+
+
+def herald_callback_facts(root):
+    for name, digest in HERALD_CALLBACK_SOURCES.items():
+        file = root / name
+        if not file.is_file() or sha(file.read_bytes()) != digest:
+            return [], False
+    return ["TargunaHeraldDeath", "TargunaHeraldImmunity"], True
+
+
 def capture(root, path, profiles, defaults, *, configuration=None):
     raw = path.read_bytes()
     text = raw.decode()
     # Comments carry examples and cannot define gameplay candidates.
-    clean = re.sub(r"--\[\[.*?\]\]", "", text, flags=re.S)
+    clean = re.sub(r"--\[\[.*?\]\]", "", text, flags=re.DOTALL)
     clean = re.sub(r"--[^\n]*", "", clean)
     if not re.search(r"\bBossLever\s*\(", clean):
         return None
@@ -250,12 +268,20 @@ def capture(root, path, profiles, defaults, *, configuration=None):
         hooks, callbacks_known = capture_primal_hooks(root)
     if key == "oteryn:creature.goshnar_s_spite" and configuration is not None:
         hooks, callbacks_known = m26_endgame_capture.spite_hooks(root, table)
+    boss_position = position(boss, r"\bposition")
+    herald = path.relative_to(root).as_posix() == HERALD_LEVER and sha(raw) == HERALD_LEVER_SHA256
+    if herald:
+        # The pinned createFunction only returns Game.createMonster with this
+        # literal local, using the same extended and force flags as BossLever.
+        boss_position = position(clean, r"\blocal\s+HERALD_SPAWN")
+        blockers.remove("config.createFunction")
+        hooks, callbacks_known = herald_callback_facts(root)
     row = {
         "path":path.relative_to(root).as_posix(),"sha256":sha(raw),
         "line":text.count("\n",0,text.find("local config") if configuration is None else
             re.search(r"\b"+re.escape(configuration[0])+r"\s*=\s*\{",text).start())+1,
         "boss_name":name.group(1) if name else None,"creature_key":key,
-        "boss_position":position(boss,r"\bposition"),"lever_positions":lever,"entry_positions":entry,
+        "boss_position":boss_position,"lever_positions":lever,"entry_positions":entry,
         "zone_from":position(area,r"\bfrom"),"zone_to":position(area,r"\bto"),
         "exit_position":position(config,r"\bexit"),"blockers":blockers,
         "required_callbacks":hooks,"callbacks_known":callbacks_known,
@@ -264,6 +290,15 @@ def capture(root, path, profiles, defaults, *, configuration=None):
     if galthen is not None:
         row["source_callback_closure"] = galthen[0]
         row["source_exit_teleporter"] = galthen[1]
+    if herald and callbacks_known:
+        # creaturescripts_herald_of_fire.lua:5-7,51-58. The exit exists only
+        # after the actual source boss dies.
+        monster_path = "data-global/monster/targuna/bosses/herald_of_fire.lua"
+        row["source_callback_closure"] = {
+            "monster_path": monster_path,
+            "monster_sha256": HERALD_CALLBACK_SOURCES[monster_path],
+        }
+        row["source_exit_teleporter"] = [32496, 32661, 15]
     for target, source, default in [
         ("minimum_players","minPlayers",1),("minimum_level","requiredLevel",0),
         ("cooldown_seconds","timeToFightAgain",defaults["cooldown"]),
@@ -271,6 +306,9 @@ def capture(root, path, profiles, defaults, *, configuration=None):
     ]:
         try: row[target] = policy(config or "",source,default)
         except (ValueError,SyntaxError): row[target]=None;blockers.append("nonliteral."+source)
+    if herald:
+        # The custom createFunction bypasses BossLeverOnDeath registration.
+        row["after_kill_seconds"] = 0
     row["complete_literal_layout"] = bool(name and row["boss_position"] and lever and row["zone_from"] and row["zone_to"] and row["exit_position"])
     return row
 
@@ -295,16 +333,18 @@ def main():
                         help="replace only the two pinned Galthen source files in an existing capture")
     parser.add_argument("--update-lord-retro", action="store_true",
                         help="replace only the pinned Lord Retro candidate")
+    parser.add_argument("--update-herald",action="store_true",
+                        help="replace only the pinned Herald lever capture")
     parser.add_argument("--update-pale-worm",action="store_true",
                         help="regenerate the exact pinned Poltergeist encounter candidate")
     args=parser.parse_args()
     config=(args.source_root/"config.lua.dist").read_text()
-    defaults={key:number(re.search(r"^"+name+r"\s*=\s*([^\n-]+)",config,re.M).group(1))
+    defaults={key:number(re.search(r"^"+name+r"\s*=\s*([^\n-]+)",config,re.MULTILINE).group(1))
         for key,name in [("cooldown","bossDefaultTimeToFightAgain"),("timeout","bossDefaultTimeToDefeat")]}
     profiles={r["profile"]["target"]["key"]:r for r in json.loads(args.native_profiles.read_bytes())["records"]}
     records=[]
     paths=sorted(args.source_root.rglob("*.lua"))
-    if args.update_endgame or args.update_galthen or args.update_lord_retro or args.update_pale_worm:
+    if args.update_endgame or args.update_galthen or args.update_lord_retro or args.update_herald or args.update_pale_worm:
         existing=json.loads(args.output.read_bytes())
         if (existing["schema"] != "OTERYN_CRYSTAL_BOSS_LEVER_CANDIDATES/v1"
                 or existing["source_repository"] != "zimbadev/crystalserver"
@@ -318,6 +358,10 @@ def main():
                     or not lord_retro_callbacks(args.source_root)[1]):
                 raise ValueError("LORD_RETRO_CALLBACK_SOURCE_MISMATCH")
             selected.add(LORD_RETRO_LEVER)
+        if args.update_herald:
+            if not herald_callback_facts(args.source_root)[1]:
+                raise ValueError("HERALD_CALLBACK_SOURCE_MISMATCH")
+            selected.add(HERALD_LEVER)
         if args.update_pale_worm:
             selected.add(PALE_WORM_LEVER)
             if not pale_worm_callback_closure(args.source_root, args.source_root / PALE_WORM_LEVER,

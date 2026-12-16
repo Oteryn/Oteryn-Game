@@ -186,6 +186,11 @@ pub fn light_level(minute: u32) -> u8 {
     u8::try_from(level).unwrap_or(DAY_LIGHT_LEVEL)
 }
 
+/// The light period after sunset has reached night and before sunrise begins.
+pub fn is_night(minute: u32) -> bool {
+    in_world_time(minute, NIGHT_START, SUNRISE_START)
+}
+
 /// §11.5: `is_day`, 06:00 to 18:00.
 pub fn is_day(minute: u32) -> bool {
     (SUNRISE_START..SUNSET_START + 30).contains(&(minute % TIBIAN_MINUTES_PER_DAY))
@@ -282,7 +287,7 @@ impl WorldClockSource {
                 floor: item.position.floor,
             };
             if base.tile(pos.x, pos.y, pos.floor).is_some()
-                && !facts.project_light_period_item(pos, item.appearance, period == item.period)
+                && !facts.project_light_period_item(pos, item.appearance, period == item.period, 0)
             {
                 result = Err(format!(
                     "light-period projection refused for {}",

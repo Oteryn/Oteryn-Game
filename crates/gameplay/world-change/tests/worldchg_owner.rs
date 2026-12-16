@@ -115,6 +115,10 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                 assert!(!is_active(&active, key), "{key} outside season");
                 active = DailyWorldChanges::roll(7, month, day, |_| 0);
             }
+            if key == "swamp_fever" {
+                active.swamp_fever =
+                    Some(oteryn_gameplay_world_change::owner::ContributionPhase::BelowThreshold);
+            }
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
             }
@@ -135,7 +139,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
     // READY: train 3's world change plus nomads and the mummy's curse. QUALIFIED: the
     // staging 12, train 3's additions and one each from the q115 wagons poacher_caves,
     // roshamuul, spirit_grounds, spring_into_life, thornfire and twisted_waters.
-    assert_eq!((ready, qualified, contribution_services), (3, 22, 1));
+    assert_eq!((ready, qualified, contribution_services), (3, 24, 1));
     assert_eq!(entries.len(), 45);
     for key in [
         "river_runs_deep",

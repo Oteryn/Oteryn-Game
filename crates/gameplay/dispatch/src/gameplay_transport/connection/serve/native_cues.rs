@@ -322,7 +322,10 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     let visual_cursor = visuals.last().map(|entry| entry.0);
     visuals.retain(|(_, kind)| match kind {
         CreatureVisualKind::MeleeDamage { target, .. } => *target == session.actor,
-        CreatureVisualKind::PlayerSwingDamage { attacker, .. } => *attacker == session.actor,
+        // A PvP swing also shows the struck player what they received.
+        CreatureVisualKind::PlayerSwingDamage {
+            attacker, target, ..
+        } => *attacker == session.actor || *target == session.actor,
         _ => true,
     });
     let effects = if selected {
@@ -376,44 +379,52 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
 
     let effect_cursor = effects.last().map(|entry| entry.0);
     {
-        let damage_text =
-            |position: crate::map::overlay::TilePos, attacker, target, kind, value| {
-                if !super::outbound::movement_effect_visible(observer, position) {
-                    return None;
-                }
-                let entity_ref = |actor: ExactActorRef| {
-                    oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
-                        identity: actor.placement_identity(),
-                        generation: actor.actor_local_generation(),
-                    }
+        // ValueText field 7 is emitted only to a session that selected it.
+        let perfect_shot_selected = session.selected_capabilities.contains(
+            oteryn_protocol_oteryn::presentation::CAPABILITY_PERFECT_SHOT_PRESENTATION_V1,
+        );
+        let damage_text = |position: crate::map::overlay::TilePos,
+                           attacker,
+                           target,
+                           kind,
+                           value,
+                           perfect_shot: bool| {
+            if !super::outbound::movement_effect_visible(observer, position) {
+                return None;
+            }
+            let entity_ref =
+                |actor: ExactActorRef| oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                    identity: actor.placement_identity(),
+                    generation: actor.actor_local_generation(),
                 };
-                let live_attacker = entity_ref(attacker);
-                let attacker = (attacker == session.actor
-                    || channel.entities.iter().any(|entry| {
-                        entry.identity == live_attacker.identity
-                            && entry.generation == live_attacker.generation
-                    }))
-                .then_some(live_attacker);
-                Some(wire::PresentationEvent {
-                    decision_ordinal: 1,
-                    emission_ordinal: 1,
-                    kind: wire::PresentationEventKind::ValueText {
-                        kind,
-                        position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
-                            x: i32::from(position.x),
-                            y: i32::from(position.y),
-                            floor: cue_floor(position.floor)?,
-                        },
-                        target: entity_ref(target),
-                        attacker,
-                        primary: wire::PresentationValue {
-                            value,
-                            color: wire::PresentationColor::Red,
-                        },
-                        secondary: None,
+            let live_attacker = entity_ref(attacker);
+            let attacker = (attacker == session.actor
+                || channel.entities.iter().any(|entry| {
+                    entry.identity == live_attacker.identity
+                        && entry.generation == live_attacker.generation
+                }))
+            .then_some(live_attacker);
+            Some(wire::PresentationEvent {
+                decision_ordinal: 1,
+                emission_ordinal: 1,
+                kind: wire::PresentationEventKind::ValueText {
+                    kind,
+                    position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                        x: i32::from(position.x),
+                        y: i32::from(position.y),
+                        floor: cue_floor(position.floor)?,
                     },
-                })
-            };
+                    target: entity_ref(target),
+                    attacker,
+                    primary: wire::PresentationValue {
+                        value,
+                        color: wire::PresentationColor::Red,
+                    },
+                    secondary: None,
+                    perfect_shot: perfect_shot && perfect_shot_selected,
+                },
+            })
+        };
         let mut pending: Vec<_> = effects
             .into_iter()
             .map(|(seq, position, effect)| {
@@ -478,18 +489,25 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         target,
                         wire::PresentationValueKind::DamageReceived,
                         u64::from(damage.applied),
+                        false,
                     ),
                     CreatureVisualKind::PlayerSwingDamage {
                         position,
                         attacker,
                         target,
                         applied,
+                        perfect_shot,
                     } => damage_text(
                         position,
                         attacker,
                         target,
-                        wire::PresentationValueKind::DamageDealt,
+                        if attacker == session.actor {
+                            wire::PresentationValueKind::DamageDealt
+                        } else {
+                            wire::PresentationValueKind::DamageReceived
+                        },
                         applied.get(),
+                        perfect_shot,
                     ),
                     _ => None,
                 }

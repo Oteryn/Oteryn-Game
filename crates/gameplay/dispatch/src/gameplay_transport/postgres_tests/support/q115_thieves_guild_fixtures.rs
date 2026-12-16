@@ -132,13 +132,15 @@ pub(super) async fn exercise(
     })
     .map_err(debug)?;
     let before_use = owner.owner_now().get();
+    // The backpack view lists its newest entry first. Select the second note,
+    // not the lowest instance id that an unselected debit would take.
     let (_, result, _) = super::item_craft_fixtures::exchange_selected(
         owner,
         admitted,
         admitted.continuity.next_command_id,
         &payload,
         Some(reference),
-        1,
+        0,
     )
     .await?;
     let value: i64 =

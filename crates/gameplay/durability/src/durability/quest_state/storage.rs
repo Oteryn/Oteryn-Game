@@ -181,6 +181,10 @@ impl DurabilityRoot {
                           AND p.body #>> '{callback,effects,survey,role}'='probe')
                       )
                     UNION ALL
+                   SELECT NULL::bytea,p.item_instance_id,p.ingress FROM game_quest_carried_presence p
+                    WHERE p.character_id=encode($1,'hex')::uuid AND p.cause_id=encode($2,'hex')::uuid
+                      AND p.cause_ordinal=$3::text::numeric
+                   UNION ALL
                     SELECT r.proof,r.item_instance_id,NULL::bytea FROM game_quest_world_tool_reads r
                     WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid
                       AND r.cause_ordinal=$3::text::numeric
@@ -261,6 +265,18 @@ impl DurabilityRoot {
         if callback.key != oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        self.reconcile_world_callback_use(authority, character, command, callback, context).await
+    }
+
+    /// Recover only a receipt with the exact original World use proof.
+    pub async fn reconcile_world_callback_use(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        command: CommandRef,
+        callback: &oteryn_gameplay_quests::quest::world_callbacks::Callback,
+        context: &super::super::quest_world_callback::QuestWorldToolContext,
+    ) -> Result<Option<CommittedQuestTransition>> {
         let request = QuestTransitionRequest {
             transition_key: callback.key.clone(),
             cause: QuestCause::Use(command),

@@ -25,8 +25,8 @@
 
 mod source_handles;
 
-use super::WorldBase;
 use super::overlay::{AddedItem, ChannelOverlay, EntryId, TileOverlayView, TilePos};
+use super::{TileView, WorldBase};
 use oteryn_protocol_oteryn::world_map::{
     MAX_BASE_ORDINAL, MAX_TILE_ITEMS, MapDefinition, VIEW_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WIDTH,
     first_visible_floor_start, floors_in_view,
@@ -59,6 +59,11 @@ pub struct EntryFacts {
 /// The bundle and content facts of a map view, held by the owner of the bundle palette and the
 /// content generation.
 pub trait MapFacts {
+    /// The pacing speed of this base tile after scoped entry replacements.
+    fn base_ground_speed(&self, _pos: TilePos, tile: TileView<'_>) -> u16 {
+        effective_ground_speed(tile.walkable(), tile.stored_ground_speed())
+    }
+
     /// A current scoped map phase replaces the complete base stack of this cell.
     fn phase_tile(&self, _pos: TilePos) -> Result<Option<ComposedTile>, ViewError> {
         Ok(None)
@@ -233,8 +238,39 @@ pub fn appearance_id(key: &str, donor_source_item_id: Option<u32>) -> u16 {
     id.and_then(|id| u16::try_from(id).ok()).unwrap_or(0)
 }
 
-/// Appends the composed stack of `pos` (contract §2) to `out`, bottom first, and returns the base
-/// ground speed (0 without a base tile). `overlay` is the Channel overlay of `pos`. On an error
+pub(super) fn effective_ground_speed(walkable: bool, stored: u16) -> u16 {
+    if walkable && stored == 0 {
+        crate::movement::speed::DEFAULT_GROUND_SPEED
+    } else {
+        stored
+    }
+}
+
+/// Select the same live ground that the stack composition exposes.
+pub(super) fn ground_speed(
+    base: &WorldBase,
+    facts: &impl MapFacts,
+    pos: TilePos,
+) -> Result<u16, ViewError> {
+    let phase = facts.phase_tile(pos)?;
+    let tile = base.tile(pos.x, pos.y, pos.floor);
+    Ok(tile_ground_speed(facts, pos, phase.as_ref(), tile))
+}
+
+fn tile_ground_speed(
+    facts: &impl MapFacts,
+    pos: TilePos,
+    phase: Option<&ComposedTile>,
+    tile: Option<TileView<'_>>,
+) -> u16 {
+    match phase {
+        Some(phase) => phase.ground_speed,
+        None => tile.map_or(0, |tile| facts.base_ground_speed(pos, tile)),
+    }
+}
+
+/// Appends the composed stack of `pos` (contract §2) to `out`, bottom first, and returns its live
+/// ground speed. `overlay` is the Channel overlay of `pos`. On an error
 /// `out` may hold part of the stack.
 pub fn compose_into(
     base: &WorldBase,
@@ -243,12 +279,12 @@ pub fn compose_into(
     pos: TilePos,
     out: &mut Vec<ComposedEntry>,
 ) -> Result<u16, ViewError> {
-    let mut ground_speed = 0;
-    if let Some(tile) = facts.phase_tile(pos)? {
-        ground_speed = tile.ground_speed;
+    let phase = facts.phase_tile(pos)?;
+    let base_tile = base.tile(pos.x, pos.y, pos.floor);
+    let ground_speed = tile_ground_speed(facts, pos, phase.as_ref(), base_tile);
+    if let Some(tile) = phase {
         out.extend(tile.entries);
-    } else if let Some(tile) = base.tile(pos.x, pos.y, pos.floor) {
-        ground_speed = tile.stored_ground_speed();
+    } else if let Some(tile) = base_tile {
         let (ids, depths) = (tile.ids(), tile.depths());
         let mut ordinal: u16 = 0;
         for (at, (id, depth)) in ids.iter().zip(depths).enumerate() {

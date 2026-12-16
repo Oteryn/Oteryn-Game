@@ -361,7 +361,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         (FrameReader::default(), Liveness::new(policy), cadence)
     });
-    let mut queue = house_hireling::step::Queue::with_frames(frames);
+    let mut queue = house_hireling::step::Queue::with_frames(frames)
+        .bound_to(admitted, require_session_binding);
     let run = async {
         let mut service_cadence = tokio::time::interval_at(
             tokio::time::Instant::now() + std::time::Duration::from_secs(1),
@@ -389,9 +390,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 if !settling_podium {
                     let mut sequence = admitted.continuity.server_sequence;
-                    zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
-                        .await
-                        .ok_or(ServeEnd::Disconnected)?;
+                    tokio::time::timeout(policy.interval,
+                        zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence),
+                    ).await.map_err(|_| {
+                        crate::gameplay_transport::tcp_tls::record_write_timeout();
+                        ServeEnd::ControlLost("server_message_timeout")
+                    })?
+                    .ok_or(ServeEnd::Disconnected)?;
                 }
                 let mut input = std::pin::pin!(queue.next(
                     stream,
@@ -700,6 +705,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     )).await?;
                     continue;
                 }
+                crate::gameplay_transport::session_ingress::CommandAction::ReplayControl(frame) => {
+                    write_frame(stream, &frame)
+                        .await
+                        .map_err(|_| ServeEnd::Disconnected)?;
+                    continue;
+                }
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
             }
             let replayed = match replayed {
@@ -937,6 +948,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             // An original that entered its route keeps the recovery binding (the
             // unissued Move receipt below) instead of a discardable guard.
             let mut dispatch_entered = false;
+            #[cfg(feature = "qualification-clock")]
+            let mut logout_release = None;
             let mut effects = None;
             let mut replayed_stash = None;
             let mut second_logout = false;
@@ -1093,6 +1106,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         )
                         .await;
                         write = logout_write;
+                        #[cfg(feature = "qualification-clock")]
+                        {
+                            logout_release = outcome.release;
+                        }
                         second_logout = outcome.second;
                         lost_while_logging_out = outcome.lost;
                         outcome.dispatch
@@ -1377,6 +1394,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 admission.record_activity(&mut admitted.continuity);
             }
             authority.observe_gameplay_idle(admitted);
+            #[cfg(feature = "qualification-clock")]
+            if matches!(effects, Some(Dispatch::Logout(LogoutResult::Accepted))) {
+                step_clock_trace::logout_released(admitted, command.command_id, logout_release, sequence);
+            }
             if matches!(
                 effects,
                 Some(

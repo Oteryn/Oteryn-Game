@@ -1,7 +1,7 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
 use oteryn_gameplay_quests::quest::{
-    rottin_walls, targuna_ram,
-    world_callbacks::{Callback, ItemOnTarget},
+    rottin_walls, shards_laboratory, targuna_ram, threatened_dreams,
+    world_callbacks::{Callback, ItemOnTarget, timira_water},
 };
 
 /// Authored Top of the City pick-on-dirt step; the pick is the fenced selected tool.
@@ -29,6 +29,15 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     || callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
                     || (callback.requires_world_admission
                         && callback.quest == "oteryn:quest.the_explorer_society_quest")
+                    || callback.effects.timed_item_placement.is_some()
+                    || threatened_dreams::is_light_use(callback)
+                    || timira_water::accepts_tool(callback)
+                    || oteryn_gameplay_quests::quest::world_callbacks::personal_trial::damselfly_lure(callback)
+                    || callback
+                        .effects
+                        .item_presence
+                        .as_ref()
+                        .is_some_and(|presence| shards_laboratory::is_seal_rune(callback, presence))
                     || callback.effects.wave.is_some()
                     || callback.effects.timed_item_placement.is_some()
                     || matches!(
@@ -57,6 +66,20 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/authored-venore-machine-7"
                             | "oteryn:quest-callback/authored-venore-machine-8"
                             | "oteryn:quest-callback/authored-venore-machine-9"
+                            | "oteryn:quest-callback/authored-within-the-tides/coastal-cure"
+                            | "oteryn:quest-callback/authored-within-the-tides/coastal-moon-mint-distillate"
+                            | "oteryn:quest-callback/authored-within-the-tides/coastal-mortar"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-grow-coral-flower"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-light-splint"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39123"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39124"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39125"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39126"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-feather"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-fur"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-lotus-brooch"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-sculpture"
+                            | "oteryn:quest-callback/authored-within-the-tides/observatory-repair-wheel"
                             | "oteryn:quest-callback/qc-lizard-sanctuary-altar-1"
                             | "oteryn:quest-callback/qc-lizard-sanctuary-altar-2"
                             | "oteryn:quest-callback/alawars-vault-folda-shaft"
@@ -64,22 +87,49 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/an-interest-in-botany/s2"
                             | "oteryn:quest-callback/an-interest-in-botany/s3"
                             | "oteryn:quest-callback/an-interest-in-botany/s3-web"
+                            | "oteryn:quest-callback/authored-annual-vintage/mould-1"
+                            | "oteryn:quest-callback/authored-annual-vintage/mould-2"
+                            | "oteryn:quest-callback/authored-annual-vintage/mould-3"
                             | "oteryn:quest-callback/authored-ape-city-amphora-1"
                             | "oteryn:quest-callback/authored-ape-city-amphora-2"
                             | "oteryn:quest-callback/authored-ape-city-amphora-3"
                             | "oteryn:quest-callback/authored-ape-city-amphora-4"
                             | "oteryn:quest-callback/authored-ape-city-snake-destroyer"
+                            | "oteryn:quest-callback/authored-cook/fill-ratha-container"
+                            | "oteryn:quest-callback/authored-cook/fire-catapult"
+                            | "oteryn:quest-callback/authored-cook/lure-ratha"
+                            | "oteryn:quest-callback/authored-cook/transfer-essence"
                             | "oteryn:quest-callback/authored-new-frontier/bait-tree-1"
                             | "oteryn:quest-callback/authored-new-frontier/bait-tree-2"
                             | "oteryn:quest-callback/authored-new-frontier/bait-tree-3"
+                            | "oteryn:quest-callback/authored-shards/cut-tide-veil"
+                            | "oteryn:quest-callback/authored-shards/cut-whisper-reed"
+                            | "oteryn:quest-callback/authored-shards/examine-tide-veil"
+                            | "oteryn:quest-callback/authored-shards/examine-whisper-reed"
+                            | "oteryn:quest-callback/authored-shards/magnolia-break-wall"
+                            | "oteryn:quest-callback/authored-shards/magnolia-rope"
+                            | "oteryn:quest-callback/authored-shards/magnolia-warm-wall"
+                            | "oteryn:quest-callback/authored-shards/tide-lagoon"
+                            | "oteryn:quest-callback/authored-shards/tide-north-garden"
+                            | "oteryn:quest-callback/authored-shards/tide-south-garden"
+                            | "oteryn:quest-callback/authored-shards/unlock-citadel-door"
+                            | "oteryn:quest-callback/authored-shards/volcano-blue-lava"
                             | "oteryn:quest-callback/authored-shattered-isles-ring"
                             | "oteryn:quest-callback/authored-shattered-isles-s4"
                             | "oteryn:quest-callback/authored-threatened-dreams/book-table-1"
                             | "oteryn:quest-callback/authored-threatened-dreams/book-table-2"
+                            | "oteryn:quest-callback/authored-threatened-dreams/deliver-present-carlin"
+                            | "oteryn:quest-callback/authored-threatened-dreams/deliver-present-thais"
+                            | "oteryn:quest-callback/authored-threatened-dreams/deliver-present-venore"
                             | "oteryn:quest-callback/authored-threatened-dreams/feyrist-earth"
                             | "oteryn:quest-callback/authored-threatened-dreams/feyrist-energy"
                             | "oteryn:quest-callback/authored-threatened-dreams/feyrist-fire"
                             | "oteryn:quest-callback/authored-threatened-dreams/feyrist-ice"
+                            | "oteryn:quest-callback/authored-threatened-dreams/scratch-stone1"
+                            | "oteryn:quest-callback/authored-threatened-dreams/scratch-stone2"
+                            | "oteryn:quest-callback/authored-threatened-dreams/scratch-stone3"
+                            | "oteryn:quest-callback/authored-threatened-dreams/scratch-stone4"
+                            | "oteryn:quest-callback/authored-threatened-dreams/scratch-stone5"
                             | "oteryn:quest-callback/authored-threatened-dreams/weeping-stone"
                             | "oteryn:quest-callback/barbarian-test/fill-horn"
                             | "oteryn:quest-callback/barbarian-test/stun-bear"

@@ -448,10 +448,16 @@ pub(super) fn prepare(
     } else {
         None
     };
-    let teleport =
-        npc_program::teleport::preview_teleport(&request, &tracks, catalogue, now, &eligibility)
-            .ok()
-            .flatten();
+    let teleport = npc_program::teleport::preview_teleport_with_inventory(
+        &request,
+        &tracks,
+        catalogue,
+        now,
+        &eligibility,
+        inventory,
+    )
+    .ok()
+    .flatten();
     if teleport.as_ref().is_some_and(|p| {
         !matches!(
             p.source.quest.as_str(),
@@ -461,6 +467,7 @@ pub(super) fn prepare(
                 | "oteryn:quest.the_hunt_for_the_sea_serpent"
                 | "oteryn:quest.the_paradox_tower_quest"
                 | "oteryn:quest.wrath_of_the_emperor_quest"
+                | oteryn_gameplay_quests::quest::npc_rules::teleport::ANNUAL_AUTUMN_VINTAGE
         )
     }) {
         return Some(Step::Refused);
@@ -944,7 +951,9 @@ pub(super) async fn apply(
             install(admission, command.game_session_id, None);
             return rejected();
         }
-        return resume(admission, command).await.unwrap_or_else(unknown);
+        return resume(admission, command, None)
+            .await
+            .unwrap_or_else(unknown);
     }
     let moves_items = (request.npc == "oteryn:npc.pemaret"
         && request.transition_key.ends_with("/deliver"))
@@ -988,6 +997,10 @@ pub(super) async fn apply(
                         | QuestTransitionOutcome::AlreadyCommitted(_)
                 ) =>
         {
+            #[cfg(test)]
+            if super::drops_quest_npc_ack(command) {
+                return unknown();
+            }
             if !commit.magic_effects.is_empty() {
                 let runtime = admission.runtime.lock().await;
                 if runtime
@@ -1065,6 +1078,7 @@ pub(super) async fn apply(
 pub(in crate::gameplay_transport) async fn resume(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
+    lost_actor: Option<ExactActorRef>,
 ) -> Option<NpcTalkOutcome> {
     let pending = admission
         .states
@@ -1089,7 +1103,8 @@ pub(in crate::gameplay_transport) async fn resume(
         return None;
     };
     let next = *next;
-    if request.command
+    let original = request.command;
+    if original
         != CommandRef::new(
             command.game_session_id,
             CommandId::new(command.command_id).ok()?,
@@ -1104,23 +1119,25 @@ pub(in crate::gameplay_transport) async fn resume(
         .lock()
         .ok()?
         .get(&command.game_session_id)
-        .is_some_and(|h| matches!(h.route, super::super::newhaven_travel::Departure::Quest(_)));
+        .is_some_and(|held| {
+            held.slot.is_held()
+                && held.frozen.command == original
+                && matches!(
+                    held.route,
+                    super::super::newhaven_travel::Departure::Quest(_)
+                )
+        });
     if quest_hold {
-        match admission
+        if lost_actor.is_some() {
+            // Control-loss reconciliation owns any outstanding placement.
+            return Some(super::held_quest_npc());
+        }
+        if admission
             .reconcile_newhaven_travel(next.actor, command.game_session_id)
             .await
+            .is_none()
         {
-            None => {
-                return Some(NpcTalkOutcome {
-                    unknown: true,
-                    ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-                });
-            }
-            Some(false) => admission
-                .states
-                .newhaven_travel
-                .forget(command.game_session_id),
-            Some(true) => {}
+            return Some(super::held_quest_npc());
         }
     }
     let moves_items = (request.npc == "oteryn:npc.pemaret"
@@ -1128,69 +1145,93 @@ pub(in crate::gameplay_transport) async fn resume(
         || request.npc == "oteryn:npc.tereban"
             && (request.transition_key.ends_with("-deliver")
                 || request.transition_key.ends_with("/mission-complete"));
-    Some(
-        match admission
-            .root
-            .reconcile_npc_program(admission.character, character, request)
+    let result = admission
+        .root
+        .reconcile_npc_program(admission.character, character, request)
+        .await;
+    if let Some(actor) = lost_actor {
+        let Ok(commit) = result else {
+            return Some(super::held_quest_npc());
+        };
+        let runtime = super::lock_lost_quest_npc_after_read(admission).await;
+        if !super::complete_lost_quest_npc(
+            admission,
+            &runtime,
+            actor,
+            command,
+            original,
+            super::QuestNpcRecovery::Catalogue,
+            commit.is_some(),
+        ) {
+            return Some(super::held_quest_npc());
+        }
+        return Some(if let Some(commit) = commit {
+            if let QuestTransitionOutcome::Committed(receipt)
+            | QuestTransitionOutcome::AlreadyCommitted(receipt) = commit.transition
+            {
+                admission.recover_quest_progress_notice(command.game_session_id, &receipt);
+            }
+            NpcTalkOutcome::only(NpcIntentDisposition::Ok)
+        } else {
+            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+        });
+    }
+    Some(match result {
+        Ok(Some(commit)) => {
+            let engaged = !teleport
+                || admission.states.chat.engaged(command.game_session_id) == Some(next.npc_actor);
+            if !publish_success(
+                admission,
+                command,
+                &next,
+                (!commit.end_conversation && engaged).then_some(Conversation {
+                    topic: commit.next_topic,
+                    ..next.clone()
+                }),
+                supersedes_topic,
+                damage.filter(|_| !commit.read_only),
+            )
             .await
-        {
-            Ok(Some(commit)) => {
-                let engaged = !teleport
-                    || admission.states.chat.engaged(command.game_session_id)
-                        == Some(next.npc_actor);
-                if !publish_success(
-                    admission,
-                    command,
-                    &next,
-                    (!commit.end_conversation && engaged).then_some(Conversation {
-                        topic: commit.next_topic,
-                        ..next.clone()
-                    }),
-                    supersedes_topic,
-                    damage.filter(|_| !commit.read_only),
-                )
-                .await
-                {
-                    return Some(NpcTalkOutcome {
-                        unknown: true,
-                        ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-                    });
-                }
-                admission
-                    .refresh_quest_session(command.game_session_id, false)
-                    .await;
-                let mut response = response(
+            {
+                return Some(NpcTalkOutcome {
+                    unknown: true,
+                    ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+                });
+            }
+            admission
+                .refresh_quest_session(command.game_session_id, false)
+                .await;
+            let mut response = response(
+                admission,
+                command.game_session_id,
+                &intent,
+                if commit.reply.is_empty() {
+                    fallback_lines
+                } else {
+                    commit.reply
+                },
+            );
+            response.inventory_changed = commit.inventory_changed || moves_items;
+            if commit.end_conversation || !engaged {
+                end_response(
                     admission,
                     command.game_session_id,
-                    &intent,
-                    if commit.reply.is_empty() {
-                        fallback_lines
-                    } else {
-                        commit.reply
-                    },
+                    next.npc_actor,
+                    commit.end_delay_ms,
+                    &mut response,
                 );
-                response.inventory_changed = commit.inventory_changed || moves_items;
-                if commit.end_conversation || !engaged {
-                    end_response(
-                        admission,
-                        command.game_session_id,
-                        next.npc_actor,
-                        commit.end_delay_ms,
-                        &mut response,
-                    );
-                }
-                response
             }
-            Ok(None) => {
-                install(admission, command.game_session_id, None);
-                NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-            }
-            Err(_) => NpcTalkOutcome {
-                unknown: true,
-                ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-            },
+            response
+        }
+        Ok(None) => {
+            install(admission, command.game_session_id, None);
+            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+        }
+        Err(_) => NpcTalkOutcome {
+            unknown: true,
+            ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
         },
-    )
+    })
 }
 
 pub(super) struct DelayedEnd {

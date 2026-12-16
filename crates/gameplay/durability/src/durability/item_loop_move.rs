@@ -258,8 +258,25 @@ pub struct LoopContainer {
     pub container: InventoryItem,
     pub parent: Option<[u8; 16]>,
     pub entries: Vec<BackpackEntry>,
+    /// Capacity retained by a House drawer after its in-place native rotation.
+    pub capacity_override: Option<u16>,
     /// I10a: the fluid sub-type of each filled fluid container among the entries (0560).
     pub fluids: std::collections::BTreeMap<[u8; 16], u8>,
+}
+
+pub(super) async fn rotated_drawer_capacity(
+    connection: &mut sqlx::PgConnection,
+    item: [u8; 16],
+    definition: &TypedDefinitionRef,
+) -> Result<Option<u16>, DurabilityError> {
+    if !matches!(definition.production_key.as_str(), "oteryn:item.tibia.i17355" | "oteryn:item.tibia.i17356") {
+        return Ok(None);
+    }
+    let capacity: Option<i16> = sqlx::query_scalar("SELECT game_house_drawer_capacity(encode($1,'hex')::uuid)")
+        .bind(item.as_slice())
+        .fetch_one(connection)
+        .await?;
+    capacity.map(u16::try_from).transpose().map_err(|_| DurabilityError::InvalidStoredState)
 }
 
 /// One live loop drop or map-MINT Ground item with its persisted append ordinal, for the overlay.
@@ -1104,6 +1121,9 @@ async fn plan_loop_destination<C: ItemLoopContent>(
             } else {
                 None
             };
+            if house_limit.is_some() && let Some(retained) = rotated_drawer_capacity(tx, parent, &parent_definition).await? {
+                capacity = u32::from(retained);
+            }
             if house_limit.is_some_and(|limit| capacity > limit) {
                 return refuse(LoopMoveRefusal::NotSupported);
             }
@@ -2965,7 +2985,7 @@ impl DurabilityRoot {
             .await
             .checkout_outcome()
         {
-            super::CheckoutOutcome::Acquired((replay, _, _)) => Ok(replay),
+            super::CheckoutOutcome::Acquired((replay, ..)) => Ok(replay),
             super::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
             super::CheckoutOutcome::Failed(error) => Err(error),
         }
@@ -2980,7 +3000,7 @@ impl DurabilityRoot {
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
         command: CommandRef,
-    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>, Option<String>)> {
+    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>, Option<String>, bool)> {
         let Ok(record) = recovery.record_for(self) else {
             return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(
                 DurabilityError::Unavailable,
@@ -3004,6 +3024,9 @@ impl DurabilityRoot {
                     lock_loop_command(&mut tx, command).await?;
                     let row = sqlx::query(
                         "SELECT r.character_id::text,
+                            (EXISTS(SELECT 1 FROM game_parchment_removals p
+                                    WHERE p.move_transaction_id=r.transaction_id AND p.reset_at>statement_timestamp())
+                            ) AS map_trigger,
                             CASE WHEN r.scope_kind=2
                                 THEN convert_from(r.intent, 'UTF8')::jsonb ? 'house'
                                 ELSE false
@@ -3034,7 +3057,7 @@ impl DurabilityRoot {
                     let row = match row {
                         Some(row) => Some(row),
                         None => sqlx::query(
-                            "SELECT character_id::text, false AS named_house, NULL::text AS corpse_item_instance_id
+                            "SELECT character_id::text, false AS named_house, false AS map_trigger, NULL::text AS corpse_item_instance_id
                                FROM game_depot_search_retrieve_receipts
                               WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
                                 AND found AND retrieved>0 AND CASE WHEN octet_length(request)=16
@@ -3055,12 +3078,12 @@ impl DurabilityRoot {
                     .fetch_all(&mut *tx)
                     .await?;
                     let replay = match (row, captures.as_slice()) {
-                        (None, []) => (LoopMoveReplay::Absent, None, None),
+                        (None, []) => (LoopMoveReplay::Absent, None, None, false),
                         (None, [(owner, claim)]) => {
                             if owner.as_bytes() == character_id.as_bytes() {
-                                (LoopMoveReplay::Moved, None, Some(claim.clone()))
+                                (LoopMoveReplay::Moved, None, Some(claim.clone()), false)
                             } else {
-                                (LoopMoveReplay::Conflicting, None, None)
+                                (LoopMoveReplay::Conflicting, None, None, false)
                             }
                         }
                         (Some(row), []) => {
@@ -3068,12 +3091,12 @@ impl DurabilityRoot {
                                 && uuid_text(row.try_get("character_id")?)? == *character_id.as_bytes()
                             {
                                 let corpse = row.try_get::<Option<String>, _>("corpse_item_instance_id")?;
-                                (LoopMoveReplay::Moved, corpse.as_deref().map(uuid_text).transpose()?, None)
+                                (LoopMoveReplay::Moved, corpse.as_deref().map(uuid_text).transpose()?, None, row.try_get("map_trigger")?)
                             } else {
-                                (LoopMoveReplay::Conflicting, None, None)
+                                (LoopMoveReplay::Conflicting, None, None, false)
                             }
                         }
-                        _ => (LoopMoveReplay::Conflicting, None, None),
+                        _ => (LoopMoveReplay::Conflicting, None, None, false),
                     };
                     super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(replay)
@@ -3162,6 +3185,7 @@ impl DurabilityRoot {
                             },
                             entries,
                             fluids,
+                            capacity_override: None,
                         }))
                     }
                     .await;
@@ -3311,6 +3335,7 @@ impl DurabilityRoot {
                             parent: path.get(1).copied(),
                             entries,
                             fluids,
+                            capacity_override: None,
                         })
                     }
                 };

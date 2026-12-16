@@ -74,6 +74,7 @@ pub mod loader;
 pub mod log;
 #[cfg(test)]
 mod m07_offering_counter_tests;
+pub mod make_believe;
 pub mod map_marks;
 pub mod monk_shrines;
 pub mod native_kill_goals;
@@ -93,6 +94,7 @@ pub mod rotten_blood;
 pub mod rottin_walls;
 pub mod schrodinger_island;
 pub mod sea_serpent;
+pub mod shards_laboratory;
 pub mod shared_switches;
 pub mod shared_world_progress;
 pub mod soul_war;
@@ -984,7 +986,7 @@ impl QuestStateCatalogue {
                 .iter()
                 .map(|(track, value)| (track.key.clone(), *value))
                 .collect();
-            Some(rule.evaluate_with_roll(&snapshot, roll)?)
+            Some(rule.evaluate_at(&snapshot, now, roll)?)
         } else {
             None
         };

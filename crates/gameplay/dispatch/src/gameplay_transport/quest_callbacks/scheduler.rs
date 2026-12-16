@@ -36,6 +36,10 @@ impl<T> QuestScheduler<T> {
         self.pending.iter().map(|entry| &entry.event)
     }
 
+    pub(super) fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.pending.iter_mut().map(|entry| &mut entry.event)
+    }
+
     /// Reserve before committing the source interaction.
     pub(super) fn try_reserve_one(&mut self) -> Result<(), std::collections::TryReserveError> {
         self.pending.try_reserve(1)
@@ -43,6 +47,14 @@ impl<T> QuestScheduler<T> {
 
     pub(super) fn enqueue(&mut self, due_us: u64, event: T) {
         self.pending.push(Scheduled { due_us, event });
+    }
+
+    pub(super) fn expedite(&mut self, due_us: u64, mut matches: impl FnMut(&T) -> bool) {
+        for entry in &mut self.pending {
+            if matches(&entry.event) {
+                entry.due_us = entry.due_us.min(due_us);
+            }
+        }
     }
 
     /// Hold an event without a deadline until [`Self::reschedule_first`] arms it.

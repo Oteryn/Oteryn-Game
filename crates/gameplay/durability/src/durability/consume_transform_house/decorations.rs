@@ -141,6 +141,38 @@ fn item_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
 }
 
+fn placed_transform(rules: &Catalogue, id: u32, rotate: bool) -> Option<&NativeTransform> {
+    static DORMANT_DRACOYLE_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
+    static DRAWER_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
+    static VERDANT_HEAD_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
+    let special = match (rotate, id) {
+        // Global requires an enchanted emerald to charge either dormant form.
+        // The inverse dormant pair is explicit in Crystal XML.
+        (true, 9040) => Some((&DORMANT_DRACOYLE_ROTATION, 9035, "data/items/items.xml:24109-24129")),
+        (true, 17358) => Some((&DRAWER_ROTATION, 17356, "data/items/items.xml:35424-35427")),
+        (true, 26096) => Some((&VERDANT_HEAD_ROTATION, 23398, "data/items/items.xml:51333-51342")),
+        _ => None,
+    };
+    if let Some((rule, target, donor)) = special {
+        return Some(rule.get_or_init(|| NativeTransform {
+            item_id: id,
+            target,
+            kind: "ROTATE".into(),
+            donor: donor.into(),
+            noop: false,
+            requires_progress: None,
+        }));
+    }
+    let kind = if rotate { "ROTATE" } else { "USE" };
+    rules.native_transforms.iter().find(|rule| rule.item_id == id && rule.kind == kind)
+}
+
+pub fn is_placed_house_rotatable(key: &str) -> bool {
+    catalogue().ok().zip(item_id(key)).is_some_and(|(rules, id)| {
+        placed_transform(rules, id, true).is_some()
+    })
+}
+
 pub(in crate::durability) fn native_rotation_key(key: &str) -> Option<String> {
     let id = item_id(key)?;
     let rule = catalogue().ok()?.native_transforms.iter()
@@ -454,15 +486,7 @@ pub(super) async fn plan(
         family = "window";
         donor = &rule.donor;
         target = rule.target;
-    } else if let Some(rule) = rules.native_transforms.iter().find(|rule| {
-        rule.item_id == id
-            && rule.kind
-                == if context.rotation.is_some() {
-                    "ROTATE"
-                } else {
-                    "USE"
-                }
-    }) {
+    } else if let Some(rule) = placed_transform(rules, id, context.rotation.is_some()) {
         if context.rotation.is_none()
             && !transform_allowed(tx, context.fence.character_id, &definition.production_key).await?
         {
@@ -500,11 +524,16 @@ pub(super) async fn plan(
         else {
             return Ok(Some(Err(UseDisposition::NotPossible)));
         };
-        house_container_capacity = before.container_capacity;
-        // Native rotations retain their existing container graph and metadata.
-        if before.container_capacity != after.container_capacity {
+        // Crystal game.cpp:3084-3148 updates the container in place, keeping the
+        // maxSize assigned by Container::Container (containers/container.cpp:25-45).
+        let drawer = (id, target, before.container_capacity, after.container_capacity)
+            == (17358, 17356, Some(8), Some(10));
+        if before.container_capacity != after.container_capacity && !drawer {
             return Ok(Some(Err(UseDisposition::NotPossible)));
         }
+        house_container_capacity = crate::durability::item_loop_move::rotated_drawer_capacity(
+            tx, request.source, definition,
+        ).await?.or(before.container_capacity);
         if before.decay.is_some() || after.decay.is_some() {
             let after_ref = TypedDefinitionRef {
                 family: definition.family.clone(),

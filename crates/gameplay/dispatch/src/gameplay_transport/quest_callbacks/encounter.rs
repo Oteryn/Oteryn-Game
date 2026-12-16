@@ -16,12 +16,27 @@ use oteryn_gameplay_quests::quest::world_callbacks::ActorRelativeSpawn;
 use oteryn_gameplay_quests::quest::world_callbacks::{ClearedEncounterWave, EncounterDeployment};
 use std::sync::Arc;
 
+mod cannon_window;
+pub(in crate::gameplay_transport) mod escape_sources;
+mod mimar;
+mod mimar_souls;
+mod moonsnow;
+pub(super) mod thalassara_access;
+mod timira_waves;
+
 const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
+const PIRATE_LOWER_DECK: &str = "oteryn:quest-callback/authored-pirate-voyage/lower-deck";
 
 pub(super) struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
     actors: Vec<ExactActorRef>,
     roster: Option<EncounterDefenders>,
+    moonsnow: Option<moonsnow::Attempt>,
+    mimar: Option<mimar::Attempt>,
+    maior: Option<super::maior::Attempt>,
+    timira: Option<super::timira::Ending>,
+    access: Option<thalassara_access::Access>,
+    phosphorus: Option<super::phosphorus::Trial>,
 }
 
 type EncounterPlayer = (ExactActorRef, GameSessionId, MovementPositionSnapshot);
@@ -115,6 +130,7 @@ type EncounterScope = (
 struct RoomReturn {
     exit: MovementLocalPosition,
     entrant: (ExactActorRef, GameSessionId),
+    party: Vec<(ExactActorRef, GameSessionId, u64)>,
     lease_generation: u64,
     scope: EncounterScope,
 }
@@ -125,6 +141,11 @@ struct EncounterVisit {
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
     native_claim: Option<Arc<KosheiVisitClaim>>,
+    moonsnow: Option<moonsnow::Attempt>,
+    mimar: Option<mimar::Attempt>,
+    timira_wave: Option<timira_waves::Wave>,
+    access: Option<thalassara_access::Access>,
+    phosphorus: bool,
     lease: Option<RoomLease>,
     recovery: Option<VisitRecovery>,
     follow_up: Option<ClearedEncounterWave>,
@@ -276,7 +297,27 @@ impl EncounterVisits {
     }
 
     pub(super) fn next_due_us(&self) -> Option<u64> {
-        self.returns.next_due_us()
+        self.returns
+            .next_due_us()
+            .into_iter()
+            .chain(
+                self.returns
+                    .iter()
+                    .filter_map(|entry| entry.visit.mimar.as_ref()?.next_due_us()),
+            )
+            .chain(self.returns.iter().filter_map(|entry| {
+                entry
+                    .visit
+                    .timira_wave
+                    .as_ref()
+                    .map(timira_waves::Wave::next_due)
+            }))
+            .chain(
+                self.returns
+                    .iter()
+                    .filter_map(|entry| entry.visit.access.as_ref()?.next_due()),
+            )
+            .min()
     }
 
     pub(super) fn next_recovery_due_us(&self) -> Option<u64> {
@@ -327,6 +368,16 @@ impl EncounterVisit {
                 .any(|actor| runtime.contains_live_creature(*actor))
     }
 
+    fn contains_position(&self, at: MovementLocalPosition) -> bool {
+        room_contains(&self.room, at)
+            || (self.mimar.is_some() && mimar::upper_floor(at))
+            || (self.phosphorus && super::phosphorus::admits_arena(at))
+            || self
+                .moonsnow
+                .as_ref()
+                .is_some_and(|attempt| attempt.contains_escape_corridor(at))
+    }
+
     fn same_room(&self, encounter: &world_callbacks::Encounter) -> bool {
         self.room.room_min == encounter.room_min && self.room.room_max == encounter.room_max
     }
@@ -356,7 +407,7 @@ impl EncounterVisit {
                 !states.is_dead(*actor)
                     && runtime
                         .read_actor_position(*actor)
-                        .is_ok_and(|at| room_contains(&self.room, at.position()))
+                        .is_ok_and(|at| self.contains_position(at.position()))
             })
         {
             return true;
@@ -377,20 +428,30 @@ impl ReturningVisit {
             return true;
         };
         let mut needs_retry = !self.visit.creatures.is_empty();
-        let (actor, session) = self.timer.entrant;
-        if let Some((_, before, _)) = census.into_iter().find(|(who, before, occupant)| {
-            *who == actor
-                && *occupant == Some(session)
-                && room_contains(&self.visit.room, before.position())
-        }) {
-            match runtime.present_player_lease(actor) {
-                Ok((current, lease))
-                    if current == session && lease.generation() == self.timer.lease_generation =>
-                {
-                    needs_retry |= !eject(runtime, (actor, session, before), self.timer.exit);
+        let entrants = if self.timer.party.is_empty() {
+            vec![(
+                self.timer.entrant.0,
+                self.timer.entrant.1,
+                self.timer.lease_generation,
+            )]
+        } else {
+            self.timer.party.clone()
+        };
+        for (actor, session, lease_generation) in entrants {
+            if let Some((_, before, _)) = census.iter().find(|(who, before, occupant)| {
+                *who == actor
+                    && *occupant == Some(session)
+                    && self.visit.contains_position(before.position())
+            }) {
+                match runtime.present_player_lease(actor) {
+                    Ok((current, lease))
+                        if current == session && lease.generation() == lease_generation =>
+                    {
+                        needs_retry |= !eject(runtime, (actor, session, *before), self.timer.exit);
+                    }
+                    Ok(_) => {}
+                    Err(_) => needs_retry = true,
                 }
-                Ok(_) => {}
-                Err(_) => needs_retry = true,
             }
         }
         needs_retry
@@ -398,6 +459,27 @@ impl ReturningVisit {
 }
 
 impl PendingCallbacks {
+    pub(super) fn permits_thalassara_gate(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        callback: &str,
+    ) -> bool {
+        callback != thalassara_access::PORTAL
+            || self.encounters.lock().is_ok_and(|visits| {
+                visits.returns.iter().any(|pending| {
+                    pending.timer.scope == runtime.encounter_owner_scope()
+                        && pending.visit.participants.contains(&(actor, session))
+                        && pending
+                            .visit
+                            .access
+                            .as_ref()
+                            .is_some_and(thalassara_access::Access::opened)
+                })
+            })
+    }
+
     fn boss_room_occupied(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -752,7 +834,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callbacks.encounters.lock().map_or(true, |visits| {
             visits.iter().any(|visit| {
                 visit.participants.contains(&(actor, session))
-                    && room_contains(&visit.room, position)
+                    && visit.contains_position(position)
                     && visit.active_at(runtime, self.owner_now().get())
             })
         }) {
@@ -1312,7 +1394,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         // A source visit timeout names its own exit; the generic return uses the STEP origin.
-        let room_return = if let Some((delay, exit)) = encounter
+        let mut room_return = if let Some((delay, exit)) = encounter
             .visit_timeout
             .map(|timeout| {
                 (
@@ -1324,7 +1406,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 encounter.return_after_ms.map(|delay| {
                     (
                         delay,
-                        STEP_ORIGIN.try_with(|position| *position).ok().flatten(),
+                        encounter
+                            .return_position
+                            .map(local)
+                            .or_else(|| STEP_ORIGIN.try_with(|position| *position).ok().flatten()),
                     )
                 })
             }) {
@@ -1345,6 +1430,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 RoomReturn {
                     exit,
                     entrant: (actor, session),
+                    party: Vec::new(),
                     lease_generation: lease.generation(),
                     scope: runtime.encounter_owner_scope(),
                 },
@@ -1353,7 +1439,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let cradle = callback.key == CRADLE_BATTLE_LEVER;
-        if preflight && cradle {
+        let mimar_room = oteryn_gameplay_quests::quest::make_believe::mimar_encounter(callback);
+        let maior_room = oteryn_gameplay_quests::quest::make_believe::maior_encounter(callback);
+        let phosphorus_room =
+            oteryn_gameplay_quests::quest::make_believe::phosphorus_encounter(callback);
+        let timira_lever = world_callbacks::timira_group::native_lever(callback);
+        if timira_lever
+            && super::timira_bonus::holds_trial(
+                &self.states.quest_callbacks.timira_bonus,
+                runtime,
+                states,
+                self.owner_now().get(),
+            )
+        {
+            return UseDisposition::Occupied;
+        }
+        let native_party_lever = mimar_room || maior_room || phosphorus_room || timira_lever;
+        let timira_wave = timira_waves::Wave::for_callback(&callback.key, self.owner_now().get());
+        let retire_abandoned_visit = cradle
+            || native_party_lever
+            || callback.key == moonsnow::ENTRY
+            || callback.key == PIRATE_LOWER_DECK
+            || super::cook_quest::recycles_visit(&callback.key);
+        if preflight && retire_abandoned_visit {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
@@ -1389,6 +1497,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || !room_contains(encounter, at.position())
                     || !states.is_dead(*actor)
             });
+        }
+        if preflight
+            && callback.key == oteryn_gameplay_quests::quest::threatened_dreams::KROAZUR_ENTRY
+            && !census.iter().any(|(_, at, session)| {
+                session.is_some() && room_contains(encounter, at.position())
+            })
+        {
+            let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
+                return UseDisposition::Rejected;
+            };
+            let scope = runtime.encounter_owner_scope();
+            // Crystal movement_kroazur_room.lua:53–64 clears the empty room
+            // before the next admitted encounter, including after an early exit.
+            let mut retired_defender = false;
+            visits.returns.cancel_where(|pending| {
+                pending.timer.scope == scope
+                    && pending.visit.same_room(encounter)
+                    && pending.visit.creatures.iter().copied().all(|creature| {
+                        if !runtime.contains_live_creature(creature) {
+                            return true;
+                        }
+                        let removed = runtime.remove_encounter_actor(creature).is_ok();
+                        retired_defender |= removed;
+                        removed
+                    })
+            });
+            drop(visits);
+            if retired_defender {
+                let Ok(current) = runtime.positioned_melee_census() else {
+                    return UseDisposition::Rejected;
+                };
+                census = current;
+            }
         }
         let entry = if in_place {
             census
@@ -1463,7 +1604,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
                 let Some(&(who, expected, Some(member_session))) = occupants.next() else {
                     // Crystal party levers collect whoever stands on their staging tiles.
-                    if encounter.phase.is_some() {
+                    if encounter.phase.is_some() || native_party_lever {
                         continue;
                     }
                     return UseDisposition::Rejected;
@@ -1597,6 +1738,57 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if !participants.contains(&(actor, session)) {
             return UseDisposition::Rejected;
+        }
+        let phosphorus_difficulty = if phosphorus_room && let QuestCause::Use(command) = cause {
+            let Ok(selections) = self.states.quest_callbacks.phosphorus_selections.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if let Some(selection) = selections.get(&command) {
+                if selection.members.len() != players.len()
+                    || !players.iter().zip(&selection.members).all(
+                        |((actor, session, position), member)| {
+                            member.session == *session.as_bytes()
+                                && member.actor_placement == actor.placement_identity()
+                                && member.movement_revision == position.revision()
+                                && runtime.bound_attacker_lease(*actor, *session).is_ok_and(
+                                    |lease| {
+                                        lease.character_id().as_bytes() == &member.character
+                                            && lease.generation() == member.lease_generation
+                                    },
+                                )
+                        },
+                    )
+                {
+                    return UseDisposition::StaleState;
+                }
+                Some((selection.context, selection.difficulty))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let thalassara = oteryn_gameplay_quests::quest::make_believe::THALASSARA;
+        if let Some((track, lower, upper)) = [
+            (maior_room, thalassara, 8, 18),
+            (phosphorus_room, thalassara, 10, 18),
+            (timira_lever, world_callbacks::timira_group::STORY, 9, 9),
+        ]
+        .into_iter()
+        .find_map(|(matches, track, lower, upper)| matches.then_some((track, lower, upper)))
+        {
+            let Ok(sessions) = self.states.quest_sessions.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if !players.iter().all(|(_, session, _)| {
+                sessions
+                    .get(session)
+                    .and_then(|session| session.copy.as_ref())
+                    .and_then(|copy| copy.tracks().get(track))
+                    .is_some_and(|stage| (lower..=upper).contains(stage))
+            }) {
+                return UseDisposition::Rejected;
+            }
         }
         // The mainland spawn owns Koshei's lifecycle. An authored admission
         // may bind the live native defender from that exact source cell.
@@ -1822,7 +2014,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 UseDisposition::Occupied
             };
         }
-        let party = participants;
+        let shared_passage = super::timira_bonus::passage_party(
+            &self.states.quest_callbacks.timira_bonus,
+            runtime,
+            (actor, session),
+            callback,
+        );
+        let party = shared_passage
+            .as_ref()
+            .map_or(participants, |(_, participants, _)| participants.clone());
         let scoped_hash = self.quest_catalogue.as_deref().and_then(|catalogue| {
             use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
             let bindings = catalogue.authored_bindings()?;
@@ -1834,6 +2034,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if counter.encounter_source.as_deref() == Some(callback.key.as_str()))))
                 .and_then(|quest| catalogue.definition_hash(&quest.quest))
         });
+        if (native_party_lever || shared_passage.is_some())
+            && let Some((deadline, timer)) = room_return.as_mut()
+        {
+            if let Some((_, _, expires)) = &shared_passage {
+                *deadline = *expires;
+            }
+            for &(actor, session) in &party {
+                if let Ok(lease) = runtime.bound_attacker_lease(actor, session) {
+                    timer.party.push((actor, session, lease.generation()));
+                } else if native_party_lever {
+                    return UseDisposition::Rejected;
+                }
+            }
+        }
         let attack = if scoped_hash.is_some() {
             match self.states.attack.try_lock() {
                 Ok(attack) => Some(attack),
@@ -1866,6 +2080,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     hash,
                     &party,
                     native_claim.clone(),
+                    (callback.key == super::timira::FIGHT && shared_passage.is_some())
+                        .then_some((actor, session)),
                 ) {
                     Ok(prepared) => Some(prepared),
                     Err(_) => return UseDisposition::Rejected,
@@ -1906,6 +2122,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let group_transfer = if super::annihilator::owns(callback) {
+            let Some(run) = super::timed_encounter::TimedEncounter::for_annihilator(
+                runtime,
+                map,
+                callback,
+                key,
+                expected_revision,
+                &party,
+                self.owner_now().get(),
+            ) else {
+                return UseDisposition::Exhausted;
+            };
+            let Ok(mut timed) = self.states.quest_callbacks.timed.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if timed.len() >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
+                || timed.iter().any(|run| run.source_key() == key)
+                || timed.try_reserve_one().is_err()
+            {
+                return UseDisposition::Exhausted;
+            }
+            Some((run, timed))
+        } else {
+            None
+        };
         let has_defenders = !monsters.is_empty() || native_koshei.is_some();
         let mut visits = if phases.is_none() && has_defenders {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
@@ -1931,6 +2172,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let mut maior_attempt = if maior_room {
+            let Ok(attempt) = states.maior_attempt.lock() else {
+                return UseDisposition::Rejected;
+            };
+            Some(attempt)
+        } else {
+            None
+        };
+        let timira_room = callback.key == super::timira::FIGHT;
+        let access_room = callback.key == thalassara_access::ENTRY;
+        let mut timira_ending = if timira_room {
+            let Ok(ending) = states.timira_ending.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if ending
+                .as_ref()
+                .is_some_and(|visit| visit.holds_room(runtime))
+            {
+                return UseDisposition::Occupied;
+            }
+            Some(ending)
+        } else {
+            None
+        };
+        let mut phosphorus_slot = if phosphorus_room {
+            let Ok(slot) = states.phosphorus_trial.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if slot.is_some() {
+                return UseDisposition::Occupied;
+            }
+            Some(slot)
+        } else {
+            None
+        };
         let capture_required = prepared.is_some();
         let bind = |runtime: &mut ChannelRuntimeV1, actors: &[ExactActorRef]| {
             let actors = native_koshei.as_ref().map_or(actors, std::slice::from_ref);
@@ -1941,6 +2217,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
+            let moonsnow = (callback.key == moonsnow::ENTRY)
+                .then(|| moonsnow::Attempt::new(runtime, actors, self.owner_now().get()))
+                .transpose()?;
+            let mimar = mimar_room
+                .then(|| mimar::Attempt::arm(runtime, actors, self.owner_now().get()))
+                .transpose()?;
+            let maior = maior_room
+                .then(|| {
+                    super::maior::Attempt::arm(runtime, actors, &party, self.owner_now().get())
+                })
+                .transpose()?;
+            let timira = timira_room
+                .then(|| super::timira::Ending::arm(runtime, actors, &party))
+                .transpose()?;
+            let access = access_room
+                .then(|| thalassara_access::Access::arm(runtime, actors, self.owner_now().get()))
+                .transpose()?;
+            let phosphorus = phosphorus_room
+                .then(|| {
+                    super::phosphorus::Trial::arm(
+                        runtime,
+                        map,
+                        actors,
+                        &party,
+                        self.owner_now().get(),
+                        phosphorus_difficulty,
+                    )
+                })
+                .transpose()?;
             credits
                 .or_else(|| sequence_participants.as_ref().map(|_| Vec::new()))
                 .map(|credits| {
@@ -1962,6 +2267,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     phase,
                     actors: actors.to_vec(),
                     roster,
+                    moonsnow,
+                    mimar,
+                    maior,
+                    timira,
+                    access,
+                    phosphorus,
                 })
         };
         let paid = staged_source_boss.is_some();
@@ -2035,11 +2346,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 phase,
                 actors,
                 roster,
+                moonsnow,
+                mimar,
+                maior,
+                timira,
+                access,
+                phosphorus,
             },
         )) = result
         else {
             return UseDisposition::Rejected;
         };
+        if let Some((run, mut timed)) = group_transfer {
+            timed.enqueue(run.reset_at(), run);
+            states.owner_wake.notify_one();
+        }
         if let (Some(capture), Some(prepared), Some(roster)) = (capture.as_mut(), prepared, roster)
         {
             capture.publish_encounter(prepared, roster);
@@ -2048,13 +2369,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             phases.push(phase);
         }
         drop(phases);
+        if let Some(attempt) = &mut maior_attempt {
+            **attempt = maior;
+        }
+        drop(maior_attempt);
+        if let Some(ending) = &mut timira_ending {
+            **ending = timira;
+        }
+        drop(timira_ending);
+        if let Some(slot) = &mut phosphorus_slot {
+            **slot = phosphorus;
+        }
+        drop(phosphorus_slot);
+        if access.is_some() {
+            thalassara_access::project_portal(map, false);
+        }
+        if timira_lever {
+            super::timira_bonus::start(
+                &self.states.quest_callbacks.timira_bonus,
+                runtime,
+                map,
+                &party,
+                cause,
+                self.owner_now().get(),
+            );
+        } else if let Some((room, _, _)) = shared_passage {
+            super::timira_bonus::passage_started(
+                &self.states.quest_callbacks.timira_bonus,
+                runtime,
+                room,
+                (actor, session),
+            );
+        }
         if let Some(visits) = &mut visits {
             let visit = EncounterVisit {
-                abandonment_scope: cradle.then(|| runtime.encounter_owner_scope()),
+                abandonment_scope: retire_abandoned_visit.then(|| runtime.encounter_owner_scope()),
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),
                 native_claim,
+                moonsnow,
+                mimar,
+                timira_wave,
+                access,
+                phosphorus: phosphorus_room,
                 lease,
                 recovery,
                 follow_up: match deployment {
@@ -2141,7 +2499,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
             return;
         };
+        self.tick_moonsnow(runtime, states, &mut visits, map);
         let now = self.owner_now().get();
+        super::maior::tick(states, runtime, now);
+        super::phosphorus::tick_owned(runtime, states, map, self.movement_cells(), now);
+        let scope = runtime.encounter_owner_scope();
+        visits.returns.expedite(now, |pending| {
+            pending.timer.scope == scope
+                && (pending.visit.timira_wave.is_some() || pending.visit.access.is_some())
+                && !pending.visit.participants.iter().any(|(actor, _)| {
+                    !states.is_dead(*actor)
+                        && runtime
+                            .read_actor_position(*actor)
+                            .is_ok_and(|at| pending.visit.contains_position(at.position()))
+                })
+        });
+        if let Some((boss, until)) = super::timira::tick(states, runtime, now) {
+            visits.returns.expedite(until, |pending| {
+                pending.timer.scope == scope && pending.visit.creatures.contains(&boss)
+            });
+        }
+        for entry in visits
+            .returns
+            .iter_mut()
+            .filter(|entry| entry.timer.scope == scope)
+        {
+            if entry.visit.abandonment_scope == Some(scope)
+                && let Some(attempt) = &mut entry.visit.mimar
+            {
+                attempt.tick(runtime, now);
+                attempt.refresh_miners(
+                    runtime,
+                    &mut entry.visit.creatures,
+                    self.movement_cells(),
+                    map,
+                    now,
+                );
+                attempt.tick_souls(
+                    runtime,
+                    &mut entry.visit.creatures,
+                    self.movement_cells(),
+                    map,
+                    now,
+                );
+            }
+        }
         visits
             .live
             .retain_mut(|visit| visit.retain_after_departure(runtime, states));
@@ -2165,6 +2567,80 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.project_encounter_movements(runtime, states, map, vec![player], vec![after]);
             true
         });
+        super::timira_bonus::sync(
+            &self.states.quest_callbacks.timira_bonus,
+            runtime,
+            states,
+            map,
+            now,
+        );
+        for entry in visits
+            .returns
+            .iter_mut()
+            .filter(|pending| pending.timer.scope == scope)
+        {
+            if let Some(access) = &mut entry.visit.access
+                && access.tick(runtime, map, now)
+            {
+                for &(_, session) in &entry.visit.participants {
+                    self.states
+                        .chat
+                        .push_quest_feedback(session, "The way to the inner sanctum is open.");
+                }
+            }
+        }
+        if !visits.returns.iter().any(|entry| {
+            entry.timer.scope == scope
+                && entry
+                    .visit
+                    .access
+                    .as_ref()
+                    .is_some_and(thalassara_access::Access::opened)
+        }) {
+            thalassara_access::project_portal(map, false);
+        }
+        for entry in visits
+            .returns
+            .iter_mut()
+            .filter(|entry| entry.timer.scope == scope)
+        {
+            if let Some(wave) = &mut entry.visit.timira_wave {
+                wave.tick(
+                    runtime,
+                    &entry.visit.room,
+                    &mut entry.visit.creatures,
+                    self.movement_cells(),
+                    map,
+                    now,
+                );
+            }
+        }
+    }
+
+    pub(super) async fn retire_departed_visit(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        destination: MovementPositionSnapshot,
+    ) {
+        let (mut runtime, states) = self.lock_callback_guards().await;
+        if runtime.bound_attacker_lease(actor, session).is_err()
+            || runtime.read_actor_position(actor) != Ok(destination)
+        {
+            return;
+        }
+        if let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() {
+            visits.live.retain_mut(|visit| {
+                if visit.participants.contains(&(actor, session))
+                    && visit.contains_position(origin.position())
+                    && !visit.contains_position(destination.position())
+                {
+                    return visit.retain_after_departure(&mut runtime, &states);
+                }
+                true
+            });
+        }
     }
 
     pub(super) fn project_encounter_movements(
@@ -2268,6 +2744,11 @@ mod departure_tests {
             participants: Vec::new(),
             creatures: vec![defender],
             native_claim: None,
+            moonsnow: None,
+            mimar: None,
+            timira_wave: None,
+            access: None,
+            phosphorus: false,
             lease: None,
             recovery: None,
             follow_up: None,

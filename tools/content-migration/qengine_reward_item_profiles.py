@@ -148,6 +148,8 @@ IDS |= {9106}
 IDS |= {24966}
 # QN3 Gnomus measurement report (Crystal 201189f gnomus.lua:88-97) grants this jar.
 IDS |= {27654}
+# Dark Trails: Jondrin grants the carried necrometer (Crystal 9f5a72c jondrin.lua:66-70).
+IDS |= {21124}
 # Crystal 201189f Spike, Bigfoot and Dangerous Depths daily tools and packages.
 # The retained client/Canary physical rows agree with the donor item weights.
 IDS |= {

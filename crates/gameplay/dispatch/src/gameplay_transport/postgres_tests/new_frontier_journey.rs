@@ -1,6 +1,6 @@
 use super::TestResult;
 use super::new_frontier_journey_fixtures::{
-    BAIT_RECOVERY, NAME, POLISHER_RETRY, farmine_world_spawn, start,
+    BAIT_RECOVERY, HORIZONS, NAME, POLISHER_RETRY, farmine_world_spawn, start,
 };
 use super::quest_world_callbacks_fixtures::scenario;
 
@@ -24,6 +24,17 @@ fn new_frontier_full_settlement_journey_earns_rewards() -> TestResult {
     };
     drop(admin);
     super::kill_reward_e2e_fixtures::scenario_thread::run(NAME, || scenario(NAME, start(), false))
+}
+
+#[test]
+fn new_frontier_mission10_chrak_and_ongulf_open_the_zao_carpet() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run(HORIZONS, || {
+        scenario(HORIZONS, start(), false)
+    })
 }
 
 #[test]

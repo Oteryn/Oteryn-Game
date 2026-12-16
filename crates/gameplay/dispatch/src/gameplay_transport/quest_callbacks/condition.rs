@@ -2,7 +2,7 @@
 use super::*;
 use crate::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_domain::domain::condition::{
-    ConditionType, ConditionValues, ExactSpeedRatio, RationalSpeedRange, StatusKind,
+    ConditionGate, ConditionType, ConditionValues, ExactSpeedRatio, RationalSpeedRange, StatusKind,
 };
 use oteryn_gameplay_foundation::foundation::condition::{
     ApplicationFacts, ConditionDefinition, ConditionSourceKind,
@@ -16,6 +16,8 @@ use world_callbacks::{ConditionEffect, QuestCondition, QuestConditionKind};
 pub(super) enum PreparedCondition {
     Apply(Box<ConditionDefinition>),
     Remove(ConditionType),
+    RemoveSource(String),
+    Together(Vec<PreparedCondition>),
 }
 
 pub(super) fn prepare(
@@ -24,18 +26,37 @@ pub(super) fn prepare(
     native: Option<&NativeGameplayState>,
     pin: [u8; 32],
 ) -> Option<PreparedCondition> {
-    let condition = match effect {
-        ConditionEffect::Remove(kind) => {
-            return Some(PreparedCondition::Remove(match kind {
-                QuestConditionKind::Outfit => ConditionType::Outfit,
-                QuestConditionKind::Haste => ConditionType::Haste,
-                QuestConditionKind::Paralysis => ConditionType::Paralysis,
-                QuestConditionKind::Drunk => ConditionType::Status(StatusKind::Drunk),
-                QuestConditionKind::Invisible => ConditionType::Invisible,
-            }));
+    match effect {
+        ConditionEffect::Apply(condition) => apply(key, condition, native, pin),
+        ConditionEffect::Remove(kind) => Some(remove(*kind)),
+        ConditionEffect::RemoveSource(source) => {
+            Some(PreparedCondition::RemoveSource(source.clone()))
         }
-        ConditionEffect::Apply(condition) => condition,
-    };
+        ConditionEffect::ApplyTogether(conditions) => conditions
+            .iter()
+            .map(|condition| apply(key, condition, native, pin))
+            .collect::<Option<Vec<_>>>()
+            .map(PreparedCondition::Together),
+    }
+}
+
+fn remove(kind: QuestConditionKind) -> PreparedCondition {
+    PreparedCondition::Remove(match kind {
+        QuestConditionKind::Outfit => ConditionType::Outfit,
+        QuestConditionKind::Haste => ConditionType::Haste,
+        QuestConditionKind::Paralysis => ConditionType::Paralysis,
+        QuestConditionKind::Drunk => ConditionType::Status(StatusKind::Drunk),
+        QuestConditionKind::Invisible => ConditionType::Invisible,
+        QuestConditionKind::Powerless => ConditionType::Gate(ConditionGate::Powerless),
+    })
+}
+
+fn apply(
+    key: &str,
+    condition: &QuestCondition,
+    native: Option<&NativeGameplayState>,
+    pin: [u8; 32],
+) -> Option<PreparedCondition> {
     let definition = match condition {
         QuestCondition::Outfit {
             look_type,
@@ -109,6 +130,14 @@ pub(super) fn prepare(
                 },
             )?
         }
+        QuestCondition::Powerless { duration_ms } => ConditionDefinition::new(
+            key,
+            1,
+            ConditionValues::Gate {
+                gate: ConditionGate::Powerless,
+                duration_ms: *duration_ms,
+            },
+        )?,
         QuestCondition::Drunk { duration_ms } => ConditionDefinition::new(
             key,
             1,
@@ -154,44 +183,58 @@ pub(super) fn publish(
         return None;
     }
     let mut conditions = expected.clone();
-    match condition {
-        PreparedCondition::Apply(definition) => {
-            let root =
-                GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
-            let hash = Sha256::new()
-                .chain_update(b"oteryn:quest-condition:v1")
-                .chain_update(actor.placement_identity())
-                .chain_update(session.as_bytes())
-                .chain_update(command.command_id().get().to_be_bytes())
-                .chain_update([u8::from(step)])
-                .chain_update(definition.key().as_bytes())
-                .finalize();
-            let mut occurrence = [0; 16];
-            occurrence.copy_from_slice(&hash[..16]);
-            conditions
-                .apply(
-                    definition,
-                    None,
-                    ConditionSourceKind::SelfUse,
-                    &[],
-                    &ApplicationFacts {
-                        now: now.get(),
-                        base_speed: u16::try_from(current.owned_base_speed()).ok()?,
-                        mana_shield_capacity: 0,
-                        target_reentry_protected: protected,
-                        source_reentry_protected: protected,
-                        target_is_player: true,
-                        decision_root: &root,
-                        occurrence: DecisionOccurrenceId::from_bytes(occurrence),
-                    },
-                )
-                .ok()?;
-        }
-        PreparedCondition::Remove(kind) => {
-            if !conditions.remove_type(*kind) {
-                return Some(());
+    let updates = match condition {
+        PreparedCondition::Together(updates) => updates.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    let mut changed = false;
+    for update in updates {
+        match update {
+            PreparedCondition::Apply(definition) => {
+                let root = GameplayDecisionRoot::from_bytes(
+                    runtime.content_pin().server_artifact_digest(),
+                );
+                let hash = Sha256::new()
+                    .chain_update(b"oteryn:quest-condition:v1")
+                    .chain_update(actor.placement_identity())
+                    .chain_update(session.as_bytes())
+                    .chain_update(command.command_id().get().to_be_bytes())
+                    .chain_update([u8::from(step)])
+                    .chain_update(definition.key().as_bytes())
+                    .finalize();
+                let mut occurrence = [0; 16];
+                occurrence.copy_from_slice(&hash[..16]);
+                conditions
+                    .apply(
+                        definition,
+                        None,
+                        ConditionSourceKind::SelfUse,
+                        &[],
+                        &ApplicationFacts {
+                            now: now.get(),
+                            base_speed: u16::try_from(current.owned_base_speed()).ok()?,
+                            mana_shield_capacity: 0,
+                            target_reentry_protected: protected,
+                            source_reentry_protected: protected,
+                            target_is_player: true,
+                            decision_root: &root,
+                            occurrence: DecisionOccurrenceId::from_bytes(occurrence),
+                        },
+                    )
+                    .ok()?;
+                changed = true;
+            }
+            PreparedCondition::Together(_) => return None,
+            PreparedCondition::RemoveSource(source) => {
+                changed |= conditions.remove_definition(source);
+            }
+            PreparedCondition::Remove(kind) => {
+                changed |= conditions.remove_type(*kind);
             }
         }
+    }
+    if !changed {
+        return Some(());
     }
     let mut next = current.clone();
     next.apply_batch_conditions(expected, &conditions).ok()?;

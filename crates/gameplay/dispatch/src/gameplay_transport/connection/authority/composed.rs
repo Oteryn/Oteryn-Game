@@ -9,6 +9,10 @@ use crate::gameplay_transport::*;
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, refusal_detail::RefusalDetail};
 
 impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
+    async fn reconcile_jail(&self, admitted: AdmittedSession, joining: bool) -> bool {
+        self.sync_jail(admitted, joining).await
+    }
+
     async fn command_controller_current(&self, admitted: AdmittedSession) -> bool {
         if !super::command_binding_matches(admitted) {
             return false;
@@ -1015,12 +1019,31 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn server_messages_joined(&self, admitted: AdmittedSession) -> bool {
-        !raid_notices::selected(admitted)
+        let joined = !raid_notices::selected(admitted)
             || self.states.server_messages.join_selected(
                 admitted.game_session_id,
                 admitted.continuity.connection_generation,
                 &admitted.continuity.selected_capabilities,
+            );
+        if joined
+            && raid_notices::selected(admitted)
+            && admitted
+                .continuity
+                .selected_capabilities
+                .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1)
+            && let Ok(mut sessions) = self.states.quest_sessions.lock()
+            && let Some(entry) = sessions.get_mut(&admitted.game_session_id)
+            && entry.seasons.recovered_notice
+            && self.states.server_messages.send_current(
+                admitted.game_session_id,
+                oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+                    "Your questlog has been updated.".into(),
+                ),
             )
+        {
+            entry.seasons.recovered_notice = false;
+        }
+        joined
     }
 
     fn server_messages_left(&self, admitted: AdmittedSession) {
@@ -1041,10 +1064,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if !raid_notices::selected(admitted) {
             return None;
         }
-        self.states.server_messages.take_notification(
-            admitted.game_session_id,
-            admitted.continuity.connection_generation,
-        )
+        self.states.server_messages.take_for_connection(admitted)
     }
 
     async fn server_messages_changed(&self, admitted: AdmittedSession) {
@@ -1816,6 +1836,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.offer_multi_training(admitted, target).await
     }
 
+    async fn use_cult_quest_corpse(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        item: item_view::ItemKey,
+        intent: &[u8],
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.use_cult_initiate_corpse(actor, command, item, intent)
+            .await
+    }
+
     async fn use_map_item(
         &self,
         actor: ExactActorRef,
@@ -1873,7 +1904,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-        source: ItemKey,
+        source: house_destroy::wooden_bars::Source,
         target: house_destroy::wooden_bars::Target,
     ) -> std::pin::Pin<Box<dyn Future<Output = Option<UseOutcome>> + Send + '_>> {
         Box::pin(self.destroy_map_bars_impl(actor, command, source, target))
@@ -1980,6 +2011,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(outcome) = self.use_lottery_ticket(actor, command, item).await {
             return outcome;
+        }
+        if let Some(outcome) = self.try_moonsnow_fiddle(actor, command, item).await {
+            return Some(outcome);
         }
         if let Some(outcome) = self.use_converter_item(actor, command, item).await {
             return outcome;
@@ -2091,6 +2125,19 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         source: Option<item_view::ItemKey>,
         visible_target: bool,
     ) -> Result<Option<UseOutcome>, crate::gameplay_transport::WriteState> {
+        self.use_event_item_with_binding(actor, command, intent, source, None, visible_target)
+            .await
+    }
+
+    async fn use_event_item_with_binding(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        intent: oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<item_view::ItemKey>,
+        legacy_binding: Option<[u8; 16]>,
+        visible_target: bool,
+    ) -> Result<Option<UseOutcome>, crate::gameplay_transport::WriteState> {
         use crate::gameplay_transport::{
             ReceiptReadFailure, WriteState, current_write, unresolved_write,
         };
@@ -2146,7 +2193,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_reward_bag_intent(actor, command, &intent, source)
+            .use_reward_bag_intent(actor, command, &intent, source, legacy_binding)
             .await
             .map_err(legacy_error)?
         {
@@ -2154,7 +2201,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         if intent.use_with_map_item.is_none()
             && let Some(outcome) = self
-                .use_quest_tool_object(actor, command, &intent, source)
+                .use_quest_tool_object(actor, command, &intent, source, None)
                 .await
                 .map_err(legacy_error)?
         {
@@ -2247,6 +2294,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         source: Option<item_view::ItemKey>,
         target: Option<item_view::ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
+        if let Some(outcome) = self
+            .use_mimar_crystal(actor, command, &intent, source)
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
         if let Some(outcome) = self
             .use_arbaziloth_rod(actor, command, &intent, source)
             .await
@@ -2408,6 +2461,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         target: oteryn_protocol_oteryn::world_object::WorldObjectTarget,
     ) -> Result<Option<UseOutcome>, ()> {
+        if let Some(outcome) = self
+            .use_herald_source_lever(actor, command, &target)
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
         self.use_map_harvest_object(actor, command, &target).await
     }
 
@@ -2508,16 +2567,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         let fence = admitted.item_fence?;
-        if fence.connection_generation.get() != admitted.continuity.connection_generation {
+        if fence.game_session_id != admitted.game_session_id
+            || fence.connection_generation.get() != admitted.continuity.connection_generation
+        {
             return None;
         }
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        let session = admitted.game_session_id;
-        if !states.current_cooldown_transport(actor, session, fence.connection_generation.get()) {
-            return None;
-        }
-        states.house_vitals(&runtime, actor, session, fence)
+        self.observe_house_actor_vitals(actor, fence).await
     }
 
     /// One cast as one Channel-owner work item (`SPELL-RL-01` = 1), under the same runtime lock
@@ -3013,7 +3068,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Some((self.idle_training(admitted).await?, no_logout))
     }
 
-    async fn training_activity(&self, admitted: AdmittedSession, kind: u32) -> bool {
+    async fn training_activity(&self, admitted: AdmittedSession, kind: u32) -> Option<bool> {
         self.loop_training_activity(admitted, kind).await
     }
     async fn account_closure_check(&self, admitted: AdmittedSession) -> bool {

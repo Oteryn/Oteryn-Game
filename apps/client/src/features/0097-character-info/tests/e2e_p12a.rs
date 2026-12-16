@@ -164,3 +164,39 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert_eq!(panel.summary, confirmed);
     Ok(())
 }
+
+#[test]
+fn e2e_p12a_typed_refusal_names_the_unearned_select() -> Result<(), Error> {
+    let mut panel = Panel {
+        selected: true,
+        summary: "Previously loaded character information".into(),
+        ..Panel::default()
+    };
+    let title = wire::CharacterTitle::AdeptArmorer;
+    let other = wire::CharacterTitle::AdeptEnhancer;
+    for (payload, message) in [
+        (
+            wire::encode_ineligible_title(title).to_vec(),
+            "Locked or ineligible",
+        ),
+        (
+            wire::encode_ineligible_title(other).to_vec(),
+            "The server refused the request",
+        ),
+        (Vec::new(), "The server refused the request"),
+    ] {
+        panel.fields[3] = title.id().to_string();
+        let select = pend(&mut panel, Intent::Select)?;
+        apply(&mut panel, &select, &result(CommandStatus::Rejected, &payload));
+        assert_eq!(panel.feedback, message);
+        assert!(!panel.pending);
+        assert_eq!(panel.summary, "Previously loaded character information");
+    }
+    // A typed title refusal on a non-Select command is not a title refusal.
+    panel.fields[2] = "0123456789abcdef0123456789abcdef".into();
+    let visible = pend(&mut panel, Intent::Visible)?;
+    let typed = wire::encode_ineligible_title(title);
+    apply(&mut panel, &visible, &result(CommandStatus::Rejected, &typed));
+    assert_eq!(panel.feedback, "The server refused the request");
+    Ok(())
+}

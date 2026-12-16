@@ -93,8 +93,9 @@ pub(super) async fn execute(
         }
     };
     let mut reply = replay.map_or(rejected, |receipt| receipt_reply(intent.page, receipt));
-    let current = super::FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(command.game_session_id)
+    let store = super::FreshAdmissionStore::from_root(admission.root.clone());
+    let current = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_command_guard(async || store.current_session_at(command.game_session_id).await)
         .await;
     match current {
         Ok((current, _))

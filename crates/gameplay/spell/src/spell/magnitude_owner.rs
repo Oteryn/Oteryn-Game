@@ -295,6 +295,7 @@ pub struct PreparedMagnitudeOwner {
     // is minted only after finish_inner applied the real target's source block stage.
     player_block_shielding: Vec<(ExactActorRef, u32)>,
     finished_player_damage: Vec<(ExactActorRef, i64)>,
+    resisted_pve_hit: bool,
     damage_components: Vec<DamageComponents>,
 }
 
@@ -1096,6 +1097,7 @@ impl PreparedMagnitudeOwner {
             wheel_masterless,
             player_block_shielding,
             finished_player_damage: Vec::new(),
+            resisted_pve_hit: false,
             damage_components: Vec::new(),
         })
     }
@@ -1378,6 +1380,11 @@ impl PreparedMagnitudeOwner {
         }
     }
 
+    /// A hostile wild-creature contact with no surviving HP damage.
+    pub fn has_resisted_pve_hit(&self) -> bool {
+        self.resisted_pve_hit
+    }
+
     /// Retains source healingMap separately from the residual damage; the
     /// actual combat batch owns atomic capped healing followed by damage.
     pub fn finish_with_damage_healing(
@@ -1413,6 +1420,21 @@ impl PreparedMagnitudeOwner {
         let magnitude = primary
             .checked_add(secondary)
             .ok_or(Error::InvalidMagnitude)?;
+        // Lowering drops a zero HP effect. Retain contact separately so a committed
+        // hit can start combat without awarding damage-based credit or changing ordinals.
+        if magnitude == 0
+            && hit.magnitude > 0
+            && matches!(plan, NativeCombatPlan::Combat(combat) if combat.element != Element::Healing)
+            && self.targets.iter().any(|target| {
+                target.actor == binding.actor
+                    && matches!(&target.owner, TargetOwner::Creature(creature)
+                    if creature.state.master.is_none()
+                        && !creature.state.policy.is_familiar
+                        && creature.state.policy.flags.attackable)
+            })
+        {
+            self.resisted_pve_hit = true;
+        }
         if (magnitude > 0 || healing > 0)
             && matches!(plan, NativeCombatPlan::Combat(combat) if combat.element != Element::Healing)
         {
@@ -2359,6 +2381,7 @@ mod tests {
                     wheel_masterless: vec![],
                     player_block_shielding: vec![(actor, 0)],
                     finished_player_damage: vec![],
+                    resisted_pve_hit: false,
                     damage_components: vec![],
                 };
                 assert_eq!(

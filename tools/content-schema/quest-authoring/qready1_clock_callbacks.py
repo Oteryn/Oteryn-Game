@@ -167,6 +167,23 @@ def build(root=ROOT):
         86400,
         "oteryn:authored:bewitched/s4",
     )
+    # q115 train 2 (pt-w15d cauldron defence): each daily contribution resets the
+    # defence rounds and the Bane Bringer flag.
+    resets = {
+        "oteryn:quest-progress/authored/bewitched/defense": 3,
+        "oteryn:quest-progress/authored/bewitched/bane-bringer": 1,
+    }
+    ordered = {}
+    for name, value in cauldron.items():
+        if name == "storage":
+            ordered[name] = [
+                {"track": track, "minimum": 0, "maximum": maximum, "set": 0}
+                for track, maximum in resets.items()
+            ]
+            ordered["track_initials"] = {track: 0 for track in sorted(resets)}
+        else:
+            ordered[name] = value
+    cauldron = ordered
     cauldron["selector"]["native"] = {
         "position": cauldron["selector"]["position"],
         "ordinal": 1,

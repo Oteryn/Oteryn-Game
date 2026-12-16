@@ -145,6 +145,16 @@ fn parse_entries(
         claims.extend(document.aliases.iter().map(|alias| alias.claim.clone()));
         aliases.extend(document.aliases);
     }
+    for display in aliases.iter().filter_map(|alias| alias.display.as_ref()) {
+        let p = display.position;
+        if display.appearance == 0
+            || display.ordinal > 63
+            || p.z > 15
+            || !targets.insert((p.x, p.y, p.z, display.ordinal))
+        {
+            return Err(ClaimsError("invalid or ambiguous native reward display"));
+        }
+    }
     Ok(aliases)
 }
 
@@ -539,4 +549,33 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[test]
+fn wrath_fixed_rewards_require_exact_placement_and_appearance() -> Result<(), ClaimsError> {
+    let mut pairs = 0;
+    for alias in load()? {
+        let Some(display) = &alias.display else {
+            continue;
+        };
+        let chest = alias
+            .project_position
+            .cell()
+            .ok_or(ClaimsError("missing chest"))?;
+        let cell = display
+            .position
+            .cell()
+            .ok_or(ClaimsError("missing display"))?;
+        assert!(is_fixed_fixture(chest, alias.ordinal, alias.appearance));
+        assert!(is_fixed_fixture(cell, display.ordinal, display.appearance));
+        assert!(!is_fixed_fixture(cell, display.ordinal, alias.appearance));
+        assert!(!is_fixed_fixture(
+            cell,
+            display.ordinal + 1,
+            display.appearance
+        ));
+        pairs += 1;
+    }
+    assert_eq!(pairs, 4);
+    Ok(())
 }

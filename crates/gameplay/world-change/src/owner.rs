@@ -123,6 +123,91 @@ mod contribution_tests {
     }
 }
 
+/// Selects a saved-day phase from the retiring day's custody-backed tally.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContributionPhase {
+    BelowThreshold,
+    Funded,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContributionRule {
+    pub resource: ContributionKind,
+    pub item: String,
+    pub drop_creature: String,
+    pub threshold: std::num::NonZeroU64,
+}
+
+pub fn contribution_rule(key: &str) -> Option<&'static ContributionRule> {
+    static RULES: std::sync::OnceLock<std::collections::BTreeMap<String, ContributionRule>> =
+        std::sync::OnceLock::new();
+    RULES
+        .get_or_init(|| {
+            let Ok(catalogue) = serde_json::from_str::<serde_json::Value>(CATALOGUE_JSON) else {
+                return Default::default();
+            };
+            catalogue["entries"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| {
+                    let key = entry["key"].as_str()?;
+                    if entry["status"] != "QUALIFIED" {
+                        return None;
+                    }
+                    let rule = serde_json::from_value(entry.get("contribution")?.clone()).ok()?;
+                    Some((key.to_owned(), rule))
+                })
+                .collect()
+        })
+        .get(key)
+}
+
+impl ContributionRule {
+    pub fn suppresses_loot(&self, phase: Option<ContributionPhase>) -> bool {
+        phase == Some(ContributionPhase::Funded)
+    }
+
+    pub fn phase(&self, tally: u64) -> ContributionPhase {
+        if tally >= self.threshold.get() {
+            ContributionPhase::Funded
+        } else {
+            ContributionPhase::BelowThreshold
+        }
+    }
+}
+
+#[cfg(test)]
+mod swamp_fever_contribution_tests {
+    use super::*;
+
+    #[test]
+    fn swamp_fever_retires_at_threshold_and_returns_after_an_unfunded_day() -> Result<(), String> {
+        let rule = contribution_rule("swamp_fever").ok_or("missing swamp fever policy")?;
+        let mut day = DailyWorldChanges::roll(1, 6, 13, |_| 0);
+        assert!(!is_active(&day, "swamp_fever"));
+        let threshold = rule.threshold.get();
+        day.swamp_fever = Some(rule.phase(threshold - 1));
+        assert!(is_active(&day, "swamp_fever"));
+        assert!(!rule.suppresses_loot(day.swamp_fever));
+        let gates = crate::bindings::raid_requirements().map_err(|_| "invalid raid gates")?;
+        assert_eq!(
+            gates
+                .get("raid:venore.feverishcitizens")
+                .map(String::as_str),
+            Some("swamp_fever")
+        );
+        day.swamp_fever = Some(rule.phase(threshold));
+        assert!(!is_active(&day, "swamp_fever"));
+        assert!(rule.suppresses_loot(day.swamp_fever));
+        day.swamp_fever = Some(rule.phase(0));
+        assert!(is_active(&day, "swamp_fever"));
+        Ok(())
+    }
+}
+
 /// Annual UTC calendar window, inclusive start and exclusive end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SeasonalWindow {
@@ -197,6 +282,14 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
             _ => (1..=3).contains(&day.counter_stages[kind.index()]),
         };
     }
+    if day.recipes.active().any(|(definition, variant)| {
+        key == definition.key && !matches!(variant.key.as_str(), "open_water" | "sealed")
+            || key
+                .split_once('/')
+                .is_some_and(|(family, choice)| family == definition.key && choice == variant.key)
+    }) {
+        return true;
+    }
     if let Some(encounter) = encounters::definitions()
         .iter()
         .find(|entry| entry.key == key)
@@ -214,6 +307,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         // The Mummy's Curse ordered jars run with the shared World counters.
         "the_mummy_s_curse" => day.world_counters,
         "twisted_waters" => day.lake_state != crate::contribution::LakeState::Clean,
+        "swamp_fever" => day.swamp_fever == Some(ContributionPhase::BelowThreshold),
         crate::escort::NOODLES_CHANGE => day.noodles_anchor.is_some(),
         "river_runs_deep" => day.river_flowing == Some(true),
         "down_the_drain" => day.down_the_drain == Some(true),

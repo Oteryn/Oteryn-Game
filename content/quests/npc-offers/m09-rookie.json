@@ -27,6 +27,69 @@
       "reply": [
         "I can give you a silver amulet and a flask to collect wasp poison. Are you prepared for that mission?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.vascalir",
+      "keywords": [
+        "yes",
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "reply": [
+        "Have you ever heard of Kraknaknork? He's a powerful orc shaman who has recently risen from the orc tribe and started to terrorise Rookgaard. Maybe we can kill several birds with one stone. Listen: ...",
+        "What would you say about you defeat Kraknaknork, save Rookgaard and earn some experience and better equipment on the way? Sounds good?"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/questline",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "minimum_level": 1,
+      "maximum_level": 5,
+      "failure_reply": [
+        "Thank you for offering your help - but you are already too experienced to start this quest. Just go on hunting monsters, you'll be better off that way."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vascalir",
+      "keywords": [
+        "yes",
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "reply": [
+        "Have you ever heard of Kraknaknork? He's a powerful orc shaman who has recently risen from the orc tribe and started to terrorise Rookgaard. Maybe we can kill several birds with one stone. Listen: ...",
+        "What would you say about you defeat Kraknaknork, save Rookgaard and earn some experience and better equipment on the way? Sounds good?"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/questline",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ]
     }
   ]
 }

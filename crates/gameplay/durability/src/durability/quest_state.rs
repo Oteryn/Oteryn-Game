@@ -92,6 +92,10 @@ impl SourceThinkOccurrence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceStepOccurrence([u8; 16]);
 impl SourceStepOccurrence {
+    pub const fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+
     fn from_binding_digest(digest: [u8; 32]) -> Self {
         let mut id = [0; 16];
         id.copy_from_slice(&digest[..16]);
@@ -101,9 +105,6 @@ impl SourceStepOccurrence {
     }
     fn from_bytes(id: [u8; 16]) -> Option<Self> {
         (id[6] >> 4 == 8 && id[8] & 0xc0 == 0x80).then_some(Self(id))
-    }
-    pub const fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
     }
 }
 

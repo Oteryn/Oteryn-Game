@@ -9,6 +9,8 @@ pub struct NativeDecision {
     #[serde(default, skip_serializing_if = "crate::owner::encounters::empty")]
     encounters: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    recipes: Option<crate::recipes::Selected>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     nomads: Option<crate::variants::NomadCamp>,
     fury_gates: Option<String>,
     fury_exit: String,
@@ -28,12 +30,15 @@ pub struct NativeDecision {
     seasonal_hatch_date: Option<(u8, u8)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thornfire_stage: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    swamp_fever: Option<crate::owner::ContributionPhase>,
 }
 
 impl NativeDecision {
     pub fn capture(day: &DailyWorldChanges) -> Self {
         Self {
             epoch: day.reset_epoch,
+            recipes: day.recipes.installed().then_some(day.recipes),
             encounters: day.encounters,
             nomads: day.nomads,
             fury_gates: day.fury_gates.map(str::to_owned),
@@ -53,11 +58,13 @@ impl NativeDecision {
             down_the_drain: day.down_the_drain,
             seasonal_hatch_date: day.seasonal_hatch_date,
             thornfire_stage: (day.thornfire_stage != 0).then_some(day.thornfire_stage),
+            swamp_fever: day.swamp_fever,
         }
     }
     pub fn restore(&self) -> Result<DailyWorldChanges, crate::rules::RuleError> {
         let invalid = crate::rules::RuleError::NativeBinding;
         if self.epoch == 0
+            || !self.recipes.unwrap_or_default().validate()
             || !crate::owner::encounters::valid(self.encounters)
             || self
                 .fury_gates
@@ -91,6 +98,7 @@ impl NativeDecision {
             return Err(invalid);
         }
         Ok(DailyWorldChanges {
+            recipes: self.recipes.unwrap_or_default(),
             spirit_grounds: self.spirit_grounds,
             reset_epoch: self.epoch,
             encounters: self.encounters,
@@ -106,6 +114,7 @@ impl NativeDecision {
             river_flowing: self.river_flowing,
             down_the_drain: self.down_the_drain,
             seasonal_hatch_date: self.seasonal_hatch_date,
+            swamp_fever: self.swamp_fever,
             stampede: false,
             noodles_anchor: None,
             dog_lady: false,

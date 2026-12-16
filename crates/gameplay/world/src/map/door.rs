@@ -560,7 +560,7 @@ pub struct DoorTileItem<T> {
     pub corpse: bool,
 }
 
-/// Crystal/Canary closing_door.lua: relocate movable non-corpses before closing.
+/// Step-out closing plan for a vacant level or quest doorway.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DoorStepOut<T> {
     Nothing,
@@ -570,13 +570,32 @@ pub enum DoorStepOut<T> {
     },
 }
 
-/// Pure player step-out rule. `east_enterable` is the donor's east queryAdd result;
-/// otherwise it chooses south. No creature, including another player, may remain.
+/// Query the east tile first, then the south tile if east cannot be entered.
+pub fn door_step_out_destination(
+    position: TilePos,
+    mut enterable: impl FnMut(TilePos) -> bool,
+) -> Option<TilePos> {
+    position
+        .x
+        .checked_add(1)
+        .map(|x| TilePos { x, ..position })
+        .filter(|&tile| enterable(tile))
+        .or_else(|| {
+            position
+                .y
+                .checked_add(1)
+                .map(|y| TilePos { y, ..position })
+                .filter(|&tile| enterable(tile))
+        })
+}
+
+/// Close a vacant doorway. Relocation requires an enterable destination. When
+/// both exits are blocked, existing item custody remains on the doorway.
 pub fn door_step_out<T: Copy>(
     open_id: u16,
     position: TilePos,
     creature_present: bool,
-    east_enterable: bool,
+    destination: Option<TilePos>,
     items: &[DoorTileItem<T>],
 ) -> DoorStepOut<T> {
     let Some(closed_id) =
@@ -585,25 +604,21 @@ pub fn door_step_out<T: Copy>(
         return DoorStepOut::Nothing;
     };
     let closed = u32::from(closed_id);
-    if creature_present
+    if (position.x == u16::MAX && destination.is_none() && !items.is_empty())
+        || creature_present
         || super::door_registry::level_door_of(closed)
             .or_else(|| super::door_registry::quest_door_of(closed))
             != Some(u32::from(open_id))
     {
         return DoorStepOut::Nothing;
     }
-    let destination = if east_enterable {
-        position.x.checked_add(1).map(|x| TilePos { x, ..position })
-    } else {
-        position.y.checked_add(1).map(|y| TilePos { y, ..position })
-    };
-    let mut item_moves = Vec::new();
-    for item in items.iter().filter(|item| item.movable && !item.corpse) {
-        let Some(to) = destination else {
-            return DoorStepOut::Nothing;
-        };
-        item_moves.push((item.item, to));
-    }
+    let item_moves = destination.map_or_else(Vec::new, |to| {
+        items
+            .iter()
+            .filter(|item| item.movable && !item.corpse)
+            .map(|item| (item.item, to))
+            .collect()
+    });
     DoorStepOut::Close {
         item_moves,
         closed_id,
@@ -628,7 +643,7 @@ mod step_out_tests {
             (39352, 39354),
         ] {
             assert_eq!(
-                door_step_out::<u8>(open, AT, false, true, &[]),
+                door_step_out::<u8>(open, AT, false, None, &[]),
                 DoorStepOut::Close {
                     item_moves: vec![],
                     closed_id: closed
@@ -650,7 +665,7 @@ mod step_out_tests {
                 5114,
                 AT,
                 true,
-                true,
+                Some(TilePos { x: 7, ..AT }),
                 &[DoorTileItem {
                     item: 1,
                     movable: true,
@@ -665,7 +680,7 @@ mod step_out_tests {
     fn empty_quest_and_level_doors_close() {
         for open in [5114, 5112] {
             assert_eq!(
-                door_step_out::<u8>(open, AT, false, true, &[]),
+                door_step_out::<u8>(open, AT, false, None, &[]),
                 DoorStepOut::Close {
                     item_moves: vec![],
                     closed_id: open - 1
@@ -692,8 +707,9 @@ mod step_out_tests {
             (true, TilePos { x: 7, ..AT }),
             (false, TilePos { y: 8, ..AT }),
         ] {
+            let destination_choice = door_step_out_destination(AT, |tile| east || tile.x == AT.x);
             assert_eq!(
-                door_step_out(5114, AT, false, east, &items),
+                door_step_out(5114, AT, false, destination_choice, &items),
                 DoorStepOut::Close {
                     item_moves: vec![(1, destination), (2, destination)],
                     closed_id: 5113
@@ -709,7 +725,7 @@ mod step_out_tests {
                 5114,
                 AT,
                 false,
-                true,
+                None,
                 &[
                     DoorTileItem {
                         item: 1,
@@ -733,19 +749,22 @@ mod step_out_tests {
     #[test]
     fn ordinary_door_does_not_self_close() {
         assert_eq!(
-            door_step_out::<u8>(1630, AT, false, true, &[]),
+            door_step_out::<u8>(1630, AT, false, None, &[]),
             DoorStepOut::Nothing
         );
     }
 
     #[test]
     fn destination_overflow_never_wraps() {
+        let position = TilePos { x: u16::MAX, ..AT };
+        let destination = door_step_out_destination(position, |tile| tile.y == position.y);
+        assert_eq!(destination, None);
         assert_eq!(
             door_step_out(
                 5114,
-                TilePos { x: u16::MAX, ..AT },
+                position,
                 false,
-                true,
+                destination,
                 &[DoorTileItem {
                     item: 1,
                     movable: true,

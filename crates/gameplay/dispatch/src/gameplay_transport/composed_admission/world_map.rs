@@ -148,12 +148,62 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::movement::interest::VisibilitySettings::REFERENCE.can_see(origin, position)
             })
         };
+        let corpses = item_ref_admission::visible_corpses(&runtime, self.active_generation);
+        let corpse_identities: std::collections::BTreeSet<_> =
+            corpses.iter().map(|corpse| corpse.identity).collect();
+        let held_targets = self.states.attack.lock().await.kills().held_targets();
+        // A lethal slot can reach visibility before reward ingress. After projection,
+        // the reward queue or native source pin owns it until the committed body is bound.
+        let mut pending_deaths = std::collections::BTreeMap::new();
+        for entry in held_targets
+            .into_iter()
+            .chain(runtime.pending_source_corpse_actor())
+            .filter_map(|target| runtime.projected_death_actor(target))
+            .chain(visible.settling_creatures.iter().copied().filter(|entry| {
+                let target = entry.actor;
+                in_view(entry.position)
+                    && !runtime.is_tibiadrome(target)
+                    && runtime.soulpit_variant(target).is_none()
+                    && (runtime
+                        .source_creature_death_pending(target)
+                        .unwrap_or(false)
+                        || runtime.companion_snapshot_including_dead(target).is_ok_and(
+                            |creature| {
+                                let policy = &creature.state.policy;
+                                let rewards = self.reward_table();
+                                creature.state.master.is_none()
+                                    && !policy.is_familiar
+                                    && rewards
+                                        .row(&policy.definition_key)
+                                        .ok()
+                                        .or_else(|| {
+                                            rewards.reward_boss_corpse(&policy.definition_key)
+                                        })
+                                        .is_some_and(|row| row.corpse_item.is_some())
+                            },
+                        ))
+            }))
+        {
+            if in_view(entry.position)
+                && !corpse_identities.contains(&entry.actor.corpse_identity())
+                && !runtime.contains_live_creature(entry.actor)
+            {
+                pending_deaths.insert(entry.actor.placement_identity(), entry);
+            }
+        }
         // Use the wire interest owner's exact floor/rectangle rules before cloning
         // health/policy and reading conditions. A full World has tens of thousands
         // of distant creatures; none need per-connection enrichment.
         // Reuse the same spell-state guard for visibility, source icons and
         // LIGHTS; never reacquire the held mutex during this projection.
         let census = runtime.positioned_melee_census().ok();
+        let timira = visible
+            .players
+            .iter()
+            .any(|player| timira_charge_room(player.position) && in_view(player.position))
+            .then(|| self.states.quest_sessions.lock().ok())
+            .flatten();
+        let unix_seconds = super::super::npc_trade_command::unix_ms_now() / 1_000;
         let mut entities = (visible
             .players
             .iter()
@@ -163,6 +213,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .creatures
                 .iter()
                 .map(|entry| (VisibleKind::Creature, entry)),
+        )
+        .chain(
+            pending_deaths
+                .values()
+                .map(|entry| (VisibleKind::PendingDeath, entry)),
         )
         .chain(visible.npcs.iter().map(|entry| (VisibleKind::Npc, entry)))
         .filter(|(_, entry)| in_view(entry.position))
@@ -202,6 +257,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     kind,
                     entry.actor,
                     player_state.and_then(|state| state.soul_war_torment_icon_count()),
+                    timira.as_ref().is_some_and(|sessions| {
+                        timira_charge_room(entry.position)
+                            && census
+                                .as_ref()
+                                .and_then(|members| {
+                                    let (_, _, session) = members
+                                        .iter()
+                                        .find(|(actor, _, _)| *actor == entry.actor)?;
+                                    let session = (*session)?;
+                                    let copy = sessions.get(&session)?.copy.as_ref()?;
+                                    let shared =
+                                        self.states.quest_callbacks.timira_shared_charge_active(
+                                            &runtime,
+                                            entry.actor,
+                                            session,
+                                            now.get(),
+                                        );
+                                    Some(timira_red_shield(copy.tracks(), unix_seconds, shared))
+                                })
+                                .unwrap_or(false)
+                    }),
                 ),
                 motion: runtime.actor_motion(entry.actor).map(
                     |(translation_revision, step_duration_ms, mount_look_type, _)| {
@@ -247,10 +323,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 revision: entry.revision,
             }
         })
-        .chain(item_ref_admission::visible_corpses(
-            &runtime,
-            self.active_generation,
-        ))
+        .chain(corpses)
         .chain(self.source_volatile_entities(&runtime))
         .map(|entry| frame.project_entity(entry))
         .collect::<Option<Vec<_>>>()?;
@@ -358,6 +431,7 @@ fn source_icons(
     kind: world_spatial::VisibleKind,
     actor: ExactActorRef,
     torment: Option<u16>,
+    red_shield: bool,
 ) -> oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons {
     use oteryn_protocol_oteryn::world_spatial_entities::{
         NativeCreatureIcon, NativeCreatureIcons, SoulpitCreatureIcon,
@@ -371,7 +445,7 @@ fn source_icons(
                     .find(|(candidate, _, _)| *candidate == actor)?;
                 oteryn_gameplay_combat::hazard::effective_level(runtime, actor, (*session)?)
             });
-            project_player_source_icons(keys, hazard, torment)
+            project_player_source_icons(keys, hazard, torment, red_shield)
         }
         world_spatial::VisibleKind::Creature => runtime
             .soulpit_variant(actor)
@@ -388,11 +462,35 @@ fn source_icons(
     NativeCreatureIcons::new(&icons).unwrap_or_default()
 }
 
+fn timira_charge_room(at: crate::foundation::MovementLocalPosition) -> bool {
+    at.floor == 9 && (33784..=33805).contains(&at.x) && (32701..=32713).contains(&at.y)
+}
+
+// Crystal actions_boss_timira_fight.lua:14 and 345–366.
+fn timira_red_shield(
+    tracks: &std::collections::BTreeMap<String, i64>,
+    now: i64,
+    shared: Option<bool>,
+) -> bool {
+    const ROOM: &str = "oteryn:quest-progress/authored/within-the-tides/timira-room";
+    const CHARGES: &str = "oteryn:quest-progress/authored/within-the-tides/timira-corruption";
+    const AT: &str = "oteryn:quest-progress/authored/within-the-tides/timira-charge-at";
+    shared.unwrap_or_else(|| {
+        tracks.get(ROOM) == Some(&2)
+            && tracks
+                .get(CHARGES)
+                .is_some_and(|charges| (1..5).contains(charges))
+    }) && tracks
+        .get(AT)
+        .is_some_and(|at| *at > 0 && (0..8).contains(&now.saturating_sub(*at)))
+}
+
 // All source keys must be combined before Creature's three-icon wire bound.
 fn project_player_source_icons(
     keys: [Option<(&'static str, u8, u8, u16)>; 4],
     hazard: Option<u16>,
     torment: Option<u16>,
+    red_shield: bool,
 ) -> Vec<oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcon> {
     use oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcon;
     let mut keyed: Vec<_> = keys
@@ -408,6 +506,7 @@ fn project_player_source_icons(
                 .filter(|count| *count != 0)
                 .map(|count| ("goshnars-hatred-damage", 0, 2, count)),
         )
+        .chain(red_shield.then_some(("timira-secondStage", 0, 10, 1)))
         .collect();
     // Crystal Creature::icons is std::map<string,CreatureIcon>; the protocol
     // takes its first three entries, including distinct keys sharing an ID.
@@ -437,6 +536,7 @@ mod source_icon_tests {
             ],
             Some(12),
             None,
+            false,
         );
         let actual: Vec<_> = actual
             .into_iter()
@@ -455,6 +555,7 @@ mod source_icon_tests {
             ],
             Some(12),
             None,
+            false,
         );
         let actual: Vec<_> = actual
             .into_iter()
@@ -474,6 +575,7 @@ mod source_icon_tests {
             ],
             Some(12),
             Some(24),
+            false,
         );
         let actual: Vec<_> = actual
             .into_iter()

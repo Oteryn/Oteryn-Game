@@ -80,6 +80,44 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         } else if key == super::super::super::sea_serpent::QUEST {
             // The source files both missions under Tibia Tales; the native journal owns them.
             vec!["Fish for a Serpent", "The hunt for the Sea Serpent"]
+        } else if key == "oteryn:quest.liquid_black_quest" {
+            // q115 train 2: the native single-mission journal (log/loader.rs) shows Visitor.
+            vec!["Visitor"]
+        } else if key == "oteryn:quest.machinery_of_war_quest" {
+            // q115 train 2: the native single-mission journal (log/loader.rs) shows War Plans.
+            vec!["War Plans"]
+        } else if key == "oteryn:quest.between_the_lines_quest" {
+            // q115 train 2: the native single-mission journal (log/loader.rs) shows Inkwing.
+            vec!["Inkwing"]
+        } else if key == "oteryn:quest.feral_trappers_quest" {
+            // q115 train 2: the native single-mission journal (log/loader.rs) shows the
+            // Crocodile Hunt.
+            vec!["Crocodile Hunt"]
+        } else if key == "oteryn:quest.within_the_tides_quest" {
+            // q115 train 2: the native journal (log/loader.rs within_the_tides_journal)
+            // binds the authored missions; the source has none.
+            vec![
+                "The Moonlight Aster's Letter",
+                "Of Feathers and Flowers",
+                "Coastal Concerns",
+                "Timira the Many-Headed",
+                "Candra's Wedding Omens",
+                "Nihaka's Wedding Omens",
+                "Star-Crossed Lovers",
+                "Mountainous Matters",
+                "The Moonfall Observatory",
+                "The Moonlight Aster",
+                "The Winter Bloom",
+            ]
+        } else if key == "oteryn:quest.nightmare_isles_mini_world_change" {
+            // q115 train 2: the native journal (log/loader.rs nightmare_isles_journal) binds
+            // the three entrance tracks and the island kill goal; the source has no missions.
+            vec![
+                "Nightmare River",
+                "Nightmare Coast",
+                "Nightmare in the Tar Pits",
+                "Creatures of the Nightmare Isles",
+            ]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
             assert!(admitted.shown_in_quest_log);

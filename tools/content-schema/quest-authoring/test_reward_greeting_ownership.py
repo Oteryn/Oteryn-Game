@@ -1,13 +1,12 @@
 """Exact greeting owners coexist without weakening the native duplicate guard."""
 import copy
 import json
-from pathlib import Path
 import re
 import tempfile
 import unittest
+from pathlib import Path
 
 import qengine_rewards
-
 
 ROOT = Path(__file__).resolve().parents[3]
 SHARED = "content/dialogues/quests/shared-reward-greetings.json"
@@ -29,7 +28,7 @@ CALLBACK_DOCUMENTS = (
 def registered_documents():
     owner = ROOT / "crates/gameplay/npc/src/npc_talk.rs"
     source = owner.read_text()
-    registry = re.search(r"const REWARD_GREETINGS:.*?= &\[(.*?)\];", source, re.S)
+    registry = re.search(r"const REWARD_GREETINGS:.*?= &\[(.*?)\];", source, re.DOTALL)
     if registry is None:
         raise AssertionError("native reward greeting registry missing")
     paths = re.findall(r'include_str!\("([^\"]+)"\)', registry.group(1))
@@ -48,16 +47,21 @@ class RewardGreetingOwnership(unittest.TestCase):
         ]
         cls.inputs = qengine_rewards.donor_inputs()
 
-    def test_arito_keeps_his_greeting_with_the_referral_enabled(self):
+    def test_arito_keeps_his_greeting_beside_his_task_callbacks(self):
         callbacks = json.loads(
             (ROOT / "content/quests/npc-callbacks/nomads-land.json").read_bytes()
         )["callbacks"]
         offers = json.loads(
             (ROOT / "content/quests/npc-offers/nomads-land.json").read_bytes()
         )["offers"]
-        self.assertIn("oteryn:quest-reward/nomads-land-arito-referral", [
-            row["key"] for row in callbacks if row["npc"] == "oteryn:npc.arito"
-        ])
+        self.assertEqual(
+            sorted(row["key"] for row in callbacks if row["npc"] == "oteryn:npc.arito"),
+            [
+                "oteryn:quest-reward/aritos-task/accept",
+                "oteryn:quest-reward/aritos-task/acquitted",
+                "oteryn:quest-reward/nomads-land-arito-referral",
+            ],
+        )
         self.assertTrue(any(row["npc"] == "oteryn:npc.arito" and row["keywords"] == ["nomads"]
                             for row in offers))
         (greeting,) = [
@@ -123,7 +127,7 @@ class RewardGreetingOwnership(unittest.TestCase):
         for npc in qengine_rewards.REWARD_GREETING_OWNERS:
             with self.subTest(npc=npc):
                 root = self.owner_root()
-                self.alter(root, npc, lambda rows: rows.append(copy.deepcopy(next(r for r in rows if r["npc"] == npc))))
+                self.alter(root, npc, lambda rows, npc=npc: rows.append(copy.deepcopy(next(r for r in rows if r["npc"] == npc))))
                 self.reject(root)
 
     def test_wrong_npc_cannot_satisfy_the_declared_owner(self):

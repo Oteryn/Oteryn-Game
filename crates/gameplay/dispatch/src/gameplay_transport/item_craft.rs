@@ -210,6 +210,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(()) => return None,
         }
+        if matches!(target, Some(ItemKey::MapAdded(_))) {
+            match self
+                .use_quest_tool_object(actor, command, &intent, source, target)
+                .await
+            {
+                Ok(Some(outcome)) => return Some(outcome),
+                Ok(None) => {}
+                Err(()) => return None,
+            }
+        }
         if let Some(outcome) = self
             .use_shared_callback_handle(actor, command, source, target, Some(&intent))
             .await
@@ -747,6 +757,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         };
                         Some(definition)
                     }
+                    MapDefinition::Terrain(_) if entry.facts.appearance_id == 13989 => {
+                        Some(TypedDefinitionRef {
+                            family: "Terrain".into(),
+                            production_key: "oteryn:item.tibia.i13989".into(),
+                            revision_ref: "definition-r1".into(),
+                        })
+                    }
                     MapDefinition::Terrain(_)
                         if entry.facts.appearance_id
                             == oteryn_gameplay_world_change::phase::BOG =>
@@ -776,6 +793,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let dirty_water = lake_target.is_some_and(|id| (12558..=12563).contains(&id));
         let spent_water = lake_target.is_some_and(|id| (12558..=12560).contains(&id));
         let mut deposit = false;
+        let mut authored_desert = false;
         let mut catch_roll = 1;
         let mut fishing_skill = 10;
         // Fishing is the same durable consume/mint owner as cooking, but keeps the rod and
@@ -818,7 +836,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .station
                     .as_ref()
                     .map(|station| station.production_key.as_str());
-                let mechanical_sewer = water_key.and_then(item_id).is_some_and(|target_id| {
+                let target_id = water_key.and_then(item_id);
+                if let Some(target_id @ (13988 | 13989)) = target_id {
+                    let pos = (target_pos.x, target_pos.y, target_pos.floor.checked_neg()?);
+                    let day = self
+                        .root
+                        .world_changes(self.world_id, self.reset_epoch)
+                        .await
+                        .ok()?;
+                    if self.reset_epoch != 0 && day.is_none() {
+                        return disposition(UseDisposition::NothingToUse);
+                    }
+                    let projected = day.is_some_and(|day| {
+                        day.recipes.owns_tile_entry("river_runs_deep", pos, 13989)
+                    });
+                    let rod = entries
+                        .clone()
+                        .find(|entry| entry.item.item_instance_id == source)
+                        .and_then(|entry| item_id(&entry.item.definition.production_key))?;
+                    if !matches!(
+                        (projected, rod, target_id),
+                        (true, 3483, 13989) | (false, 3483, 13988) | (false, 9306, 13989)
+                    ) {
+                        return disposition(UseDisposition::NothingToUse);
+                    }
+                    authored_desert = !projected;
+                }
+                let mechanical_sewer = target_id.is_some_and(|target_id| {
                     oteryn_gameplay_items::fishing::is_yalahar_sewer_water(
                         target_id,
                         target_pos.x,
@@ -834,7 +878,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         } else {
                             water_key.is_some_and(|water| {
                                 oteryn_gameplay_items::fishing::accepts_fishing_rod(tool, water)
-                            }) || (mechanical_sewer && tool == "oteryn:item.tibia.i9306")
+                            }) || ((mechanical_sewer || authored_desert)
+                                && tool == "oteryn:item.tibia.i9306")
                         }
                 });
                 let Some(rod) = rod else {
@@ -896,6 +941,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     credited: AtomicBool::new(false),
                 }));
                 if !oteryn_gameplay_items::fishing::catches(skill, roll) {
+                    if use_sewer_nail {
+                        use oteryn_gameplay_items::fishing::{
+                            MechanicalSewerAttempt, mechanical_sewer_attempt,
+                        };
+                        let shock_roll = gathering_roll(
+                            native.source_digest(),
+                            command.game_session_id,
+                            command.command_id,
+                            &request.intent,
+                        )?
+                        .div_ceil(1000);
+                        if mechanical_sewer_attempt(
+                            target_id?,
+                            mechanical_sewer,
+                            true,
+                            false,
+                            shock_roll,
+                        ) == MechanicalSewerAttempt::Shocked
+                        {
+                            let runtime = self.runtime.lock().await;
+                            let mut states = self.states.spell_states.lock().await;
+                            if runtime.binding().runtime_scope() != fence.runtime_scope
+                                || runtime.binding().scope_generation()
+                                    != fence.scope_ownership_generation
+                                || !runtime
+                                    .bound_attacker_lease(actor, command.game_session_id)
+                                    .is_ok_and(|lease| {
+                                        lease.character_id().as_bytes()
+                                            == fence.character_id.as_bytes()
+                                            && lease.generation()
+                                                == fence.character_lease_generation
+                                    })
+                            {
+                                return disposition(UseDisposition::Rejected);
+                            }
+                            states.apply_mechanical_fishing_shock(
+                                &runtime,
+                                actor,
+                                command.game_session_id,
+                                self.owner_now().get(),
+                            )?;
+                        }
+                    }
                     return fish_refusal(RefusalDetail::FishingNoCatch);
                 }
                 request.tool = Some(rod);
@@ -954,13 +1042,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             consumes_bait: true,
                         })
                     } else {
-                        oteryn_gameplay_items::fishing::gathering_attempt(
-                            tool_id,
-                            target_id,
-                            fishing_skill,
-                            catch_roll,
-                            yield_roll,
-                        )
+                        let attempt = if authored_desert {
+                            oteryn_gameplay_items::fishing::authored_desert_catch
+                        } else {
+                            oteryn_gameplay_items::fishing::gathering_attempt
+                        };
+                        attempt(tool_id, target_id, fishing_skill, catch_roll, yield_roll)
                     }
                 })
         {
@@ -1037,13 +1124,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     after: attempt.after.map_or(0, u32::from),
                     // Crystal items.xml:18875-18881: only spent hole 7237 decays;
                     // the open 7236 made by a pick has no duration/decayTo.
-                    decay: if attempt.after == Some(7237) {
+                    decay: if attempt.after == Some(13988) {
+                        vec![(13989, 1_200_000)]
+                    } else if attempt.after == Some(7237) {
                         vec![(7200, 900_000)]
                     } else if let Some(site) = fishing_site {
                         vec![(u32::from(site.water), site.decay_ms)]
-                    } else if tool_id == 9306 && attempt.after == Some(4609) {
+                    } else if tool_id == 9306
+                        && oteryn_gameplay_items::fishing::MECHANICAL_FISHING_WATER
+                            .contains(&target_id)
+                    {
                         // Crystal items.xml:13998-14005: spent sewer water recovers in 20 min.
-                        vec![(4597, 1_200_000)]
+                        vec![(u32::from(target_id), 1_200_000)]
                     } else if attempt
                         .after
                         .is_some_and(|id| (12558..=12560).contains(&id))

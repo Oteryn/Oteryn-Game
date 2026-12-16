@@ -61,11 +61,12 @@ impl DurabilityRoot {
                     };
                     backpack.definition
                 };
-                commit_semantic_transaction(tx, deadline).await?;
+                commit_semantic_read(tx, deadline).await?;
                 Ok(Ok(backpack))
             }))
             .await?
     }
+
 
     /// Current fenced presence of one exact RewardClaim. This read writes no row.
     pub async fn reward_claim_is_claimed(

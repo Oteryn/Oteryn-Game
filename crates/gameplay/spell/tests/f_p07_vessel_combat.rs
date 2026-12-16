@@ -95,7 +95,12 @@ fn a_greater_vessel_applies_independent_grades_before_combat_for_each_vocation()
             .contribute_gems(&board, &data, &allocation)
             .ok_or("gem effects")?;
         assert_eq!(&effects.sockets.effective_grades[&1], &[1, 2, 3]);
-        assert_eq!(effects.max_health, base_health + health_bonus);
+        // The Winter Update Workshop adds 5 health per completed upgrade: grades 1 + 2 + 3.
+        let workshop_health = (1 + 2 + 3) * 5;
+        assert_eq!(
+            effects.max_health,
+            base_health + health_bonus + workshop_health
+        );
         // 50 allocated green points + 1 Grade IV point + 225 from the third
         // modifier unlocks stage I and adds four damage to both components.
         assert_eq!(effects.revelation_stages.get("gift_of_life"), Some(&1));

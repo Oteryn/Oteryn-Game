@@ -24,6 +24,7 @@ pub(super) struct TimedEncounter {
     map: [u8; 32],
     scope: (RuntimeScopeRefV1, ScopeOwnershipGeneration),
     participant: Option<(ExactActorRef, GameSessionId)>,
+    group: Option<Vec<(ExactActorRef, GameSessionId)>>,
     pub(super) reset_at: u64,
     offering_count: Option<u16>,
     despawn_at: Option<u64>,
@@ -33,6 +34,53 @@ pub(super) struct TimedEncounter {
     ritual_waves: VecDeque<(u64, Vec<EncounterMonster>)>,
 }
 impl TimedEncounter {
+    pub(super) fn for_annihilator(
+        runtime: &ChannelRuntimeV1,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        revision: u64,
+        participants: &[(ExactActorRef, GameSessionId)],
+        now: u64,
+    ) -> Option<Self> {
+        let reset_at = now.checked_add(super::annihilator::TRANSFER_AFTER_US)?;
+        Some(Self {
+            callback: callback.clone(),
+            key,
+            revision: revision.checked_add(1)?,
+            content: runtime.content_pin().server_artifact_digest(),
+            map: map.overlay.base().digest(),
+            scope: runtime.encounter_owner_scope(),
+            participant: None,
+            group: Some(participants.to_vec()),
+            reset_at,
+            offering_count: None,
+            despawn_at: None,
+            ritual_waves: VecDeque::new(),
+            spawned: Vec::new(),
+            latch: None,
+            merchant_loot: None,
+        })
+    }
+
+    pub(super) fn encounter(&self) -> Option<&world_callbacks::Encounter> {
+        self.callback.effects.encounter.as_ref()
+    }
+
+    pub(super) fn group_contains(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.group
+            .as_ref()
+            .is_some_and(|group| group.contains(&(actor, session)))
+    }
+
+    pub(super) fn source_key(&self) -> u64 {
+        self.key
+    }
+
+    pub(super) fn reset_at(&self) -> u64 {
+        self.reset_at
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "binds the committed room and its owner fences"
@@ -55,6 +103,7 @@ impl TimedEncounter {
             map: map.overlay.base().digest(),
             scope: runtime.encounter_owner_scope(),
             participant: Some(participant),
+            group: None,
             reset_at: due,
             offering_count: None,
             despawn_at: None,
@@ -82,6 +131,7 @@ impl TimedEncounter {
             map: map.overlay.base().digest(),
             scope: runtime.encounter_owner_scope(),
             participant: None,
+            group: None,
             reset_at,
             offering_count: None,
             despawn_at: None,
@@ -100,6 +150,21 @@ impl TimedEncounter {
                 .latch
                 .as_ref()
                 .is_some_and(|run| run.switches.iter().any(|(_, switch, _)| *switch == key))
+    }
+
+    pub(in crate::gameplay_transport) fn owns_lured_damselfly(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        entrant: (ExactActorRef, GameSessionId),
+        creature: ExactActorRef,
+        now: u64,
+    ) -> bool {
+        oteryn_gameplay_quests::quest::world_callbacks::personal_trial::damselfly_lure(
+            &self.callback,
+        ) && self.scope == runtime.encounter_owner_scope()
+            && self.participant == Some(entrant)
+            && now < self.reset_at
+            && self.spawned.contains(&creature)
     }
 
     pub(super) fn overlaps_merchant_wave(&self, callback: &Callback) -> bool {
@@ -149,20 +214,22 @@ impl TimedEncounter {
         position: MovementLocalPosition,
         now: u64,
     ) -> bool {
+        let participant = if self.group.is_some() {
+            self.group_contains(actor, session)
+        } else {
+            now < self.reset_at
+                && self
+                    .participant
+                    .is_none_or(|participant| participant == (actor, session))
+        };
         self.callback.shared_encounter_offering().is_none()
-            && now < self.reset_at
+            && participant
             && self.scope == runtime.encounter_owner_scope()
             && self.content == runtime.content_pin().server_artifact_digest()
             && self.map == map.overlay.base().digest()
             && self.revision == map.facts.object_revision(self.key)
             && self
-                .participant
-                .is_none_or(|participant| participant == (actor, session))
-            && self
-                .callback
-                .effects
-                .encounter
-                .as_ref()
+                .encounter()
                 .is_some_and(|room| super::encounter::room_contains(room, position))
     }
 
@@ -260,6 +327,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map: map.overlay.base().digest(),
             scope: runtime.encounter_owner_scope(),
             participant: None,
+            group: None,
             reset_at: u64::MAX,
             offering_count: Some(0),
             despawn_at: None,
@@ -387,6 +455,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map: map.overlay.base().digest(),
             scope: runtime.encounter_owner_scope(),
             participant: None,
+            group: None,
             reset_at: u64::from(ritual.cooldown_ms) * 1000,
             offering_count: None,
             despawn_at: None,
@@ -593,6 +662,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 map: map.overlay.base().digest(),
                 scope: runtime.encounter_owner_scope(),
                 participant: personal.then_some((actor, session)),
+                group: None,
                 reset_at,
                 offering_count: None,
                 despawn_at: None,
@@ -698,6 +768,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 offering_count: None,
                 despawn_at: None,
                 spawned,
+                group: None,
                 latch: None,
                 merchant_loot: None,
                 ritual_waves: VecDeque::new(),
@@ -711,6 +782,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let mut runtime = self.runtime.lock().await;
+        self.drain_temporary_quest_creatures(&mut runtime);
         let Some(map) = self.bundle_map() else { return };
         if runtime.owner_fence().is_err()
             || self
@@ -727,6 +799,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.drain_shared_trials(&mut runtime, &mut states, map, self.owner_now().get());
         self.drain_encounter_recovery(&mut runtime, &mut states, map);
         self.retry_follow_up_waves(&mut runtime, &mut states, map);
+        self.update_demon_helmet_walls(&mut runtime, &mut states, map, true);
         let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
             return;
         };
@@ -747,6 +820,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || map.facts.object_revision(memo.key) == memo.revision)
         };
         pending.run_due(now, is_current, |deadline, memo| {
+            if memo.group.is_some() {
+                // The admitted Annihilator group is moved at its deadline; a busy
+                // carrier retries on a later owner turn.
+                return (!self.transfer_annihilator_group(
+                    &mut runtime,
+                    &mut states,
+                    map,
+                    memo,
+                    now,
+                ))
+                .then(|| now.saturating_add(CLEANUP_RETRY_US).max(deadline));
+            }
             if memo.latch.is_some() {
                 if self.tick_shared_latch(&mut runtime, &mut states, map, memo, now) {
                     return None;

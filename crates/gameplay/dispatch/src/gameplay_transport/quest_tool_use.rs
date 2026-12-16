@@ -14,6 +14,22 @@ mod carried_demand;
 
 pub(super) mod corpse_transform;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static CELESTIAL_CHART_UTC_MS: u64;
+}
+
+pub(super) fn matches_carried_site(
+    callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+    position: Option<crate::foundation::MovementLocalPosition>,
+) -> bool {
+    callback
+        .survey
+        .as_ref()
+        .and_then(oteryn_gameplay_quests::quest::reward_callbacks::Survey::constellation_site)
+        .is_none_or(|site| position.is_some_and(|at| site.contains(at.x, at.y, at.floor)))
+}
+
 pub(super) struct CreatureTurn<'a, 'lane> {
     runtime: &'a tokio::sync::Mutex<ChannelRuntimeV1>,
     cancelled: &'a std::sync::Mutex<Vec<ExactActorRef>>,
@@ -60,6 +76,21 @@ impl<'a, 'lane> CreatureTurn<'a, 'lane> {
             None
         };
         let mut runtime = owner.runtime.lock().await;
+        if callback.key == "oteryn:quest-reward/within-the-tides/lovers-damselfly-capture" {
+            let proof = QuestCreatureUseProof::read_current(
+                &runtime,
+                actor,
+                fence,
+                request.command,
+                callback,
+                request.intent,
+            )
+            .ok_or(UseDisposition::Rejected)?;
+            let creature = proof.live_target().ok_or(UseDisposition::Rejected)?;
+            if !owner.owns_lured_damselfly(&runtime, (actor, fence.game_session_id), creature) {
+                return Err(UseDisposition::NothingToUse);
+            }
+        }
         if let Some(position) = corpse_cell {
             let cell = crate::durability::spell_items_abi::decode_ground_cell(&position)
                 .map_err(|_| UseDisposition::Rejected)?;
@@ -153,6 +184,30 @@ pub(super) struct CarriedQuestUseRead<'a> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn carried_survey_position(
+        &self,
+        actor: ExactActorRef,
+        candidates: &[&oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback],
+    ) -> Result<Option<crate::foundation::MovementLocalPosition>, ()> {
+        if candidates.iter().all(|callback| {
+            callback
+                .survey
+                .as_ref()
+                .and_then(
+                    oteryn_gameplay_quests::quest::reward_callbacks::Survey::constellation_site,
+                )
+                .is_none()
+        }) {
+            return Ok(None);
+        }
+        self.runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map(|at| Some(at.position()))
+            .map_err(|_| ())
+    }
+
     pub(super) async fn quest_hotkey_source(
         &self,
         actor: ExactActorRef,
@@ -205,6 +260,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_actor_position(actor)
             .map_err(|_| ())?
             .position();
+        if let Some(site) = survey.constellation_site() {
+            use crate::world_clock::{
+                DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS, SUNRISE_START, WorldClockSource, in_world_time,
+            };
+            let utc = super::connection::FreshAdmissionAuthority::world_clock_utc_ms(self);
+            #[cfg(test)]
+            let utc = CELESTIAL_CHART_UTC_MS.try_with(|clock| *clock).ok().or(utc);
+            let night = utc
+                .and_then(|now| {
+                    WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS).tibian_minute(now)
+                })
+                .is_some_and(|minute| in_world_time(minute, 18 * 60, SUNRISE_START));
+            if !night {
+                self.states.chat.push_quest_feedback(
+                    command.game_session_id,
+                    "You can only see the constellations at night.",
+                );
+            }
+            return Ok(night && site.contains(position.x, position.y, position.floor));
+        }
         let reported_at = self
             .states
             .quest_sessions
@@ -300,6 +375,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.loop_ground.invalidate();
                 self.refresh_quest_session(command.game_session_id, false)
                     .await;
+            }
+            if matches {
+                self.resume_carried_quest_creature(command_ref, actor)
+                    .await?;
             }
             return Ok(Some(outcome(if matches {
                 UseDisposition::Committed
@@ -456,6 +535,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(catalogue) = self.quest_catalogue.as_ref() else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
+        let survey_position = self.carried_survey_position(actor, &bound).await?;
         let callback = {
             let sessions = self.states.quest_sessions.lock().map_err(|_| ())?;
             let tracks = sessions
@@ -482,7 +562,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         || c.creature_target.is_some()
                         || c.self_target.is_some())
                         == intent.use_with.is_some()
-                }) && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
+                }) && matches_carried_site(c, survey_position)
+                    && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
                     && eligible(&c.storage)
                     && c.requires.iter().all(|r| r.holds(catalogue, tracks))
                     && c.state_ops
@@ -516,9 +597,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
-        // Reconcile again after lane admission. A preceding capture or escort may
-        // have committed and retired the target from this Channel's view.
-        if (callback.capture_creature || callback.npc_tool_target().is_some())
+        // A queued duplicate may have probed before the first use committed.
+        // Reconcile again after serialization, while its former target can be absent.
+        if (callback.capture_creature
+            || callback.temporary_creature.is_some()
+            || callback.npc_tool_target().is_some())
             && let Some(matches) = self
                 .root
                 .reconcile_quest_carried_use(
@@ -530,6 +613,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
         {
+            if matches && callback.temporary_creature.is_some() {
+                self.settle_carried_quest_creature(command_ref, actor, true)
+                    .await;
+            }
             return Ok(Some(outcome(if matches {
                 UseDisposition::Committed
             } else {
@@ -627,6 +714,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let transform = callback.corpse_transform().cloned();
         let ground_change =
             super::loop_move::GroundChange(transform.as_ref().map(|_| &self.states.loop_ground));
+        let temporary_creature = if let Some(effect) = callback.temporary_creature.clone() {
+            let Some(new) =
+                self.reserve_carried_quest_creature(actor, command_ref, item_fence, effect)
+            else {
+                return Ok(Some(outcome(UseDisposition::Exhausted)));
+            };
+            Some(new)
+        } else {
+            None
+        };
         let result = revision
             .commit_quest_reward(
                 self.root,
@@ -669,6 +766,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await?;
         }
         drop(ground_change);
+        if let Some(new) = temporary_creature {
+            #[cfg(test)]
+            if matches!(result, QuestTransitionOutcome::Committed(_))
+                && self
+                    .states
+                    .quest_callbacks
+                    .interrupt_after_commit
+                    .swap(false, std::sync::atomic::Ordering::AcqRel)
+            {
+                return Err(());
+            }
+            let publish = matches!(result, QuestTransitionOutcome::Committed(_))
+                || (!new && matches!(result, QuestTransitionOutcome::AlreadyCommitted(_)));
+            self.settle_carried_quest_creature(command_ref, actor, publish)
+                .await;
+        }
         drop(revision);
         if matches!(result, QuestTransitionOutcome::Committed(_)) && callback.survey.is_some() {
             let session = command.game_session_id;

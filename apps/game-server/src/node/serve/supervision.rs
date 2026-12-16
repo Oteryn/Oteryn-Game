@@ -99,6 +99,15 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             .as_ref()
             .and_then(|bundle| bundle.digest_bytes()),
     };
+    let outfit_correction = config
+        .admin
+        .as_ref()
+        .filter(|admin| admin.outfit_correction_enabled)
+        .and_then(|_| {
+            super::super::admin_outfit_correction::OutfitCorrectionExecutor::from_channel_owners(
+                &owners,
+            )
+        });
     let loops_stop = CancellationToken::new();
     let reset_watch = world_reset::ResetWatch::default();
     // Box each long-lived family before the supervisor retains it. Inline loop
@@ -163,6 +172,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         )
         .into_scope(value_changes),
         rescue_map,
+        outfit_correction.as_ref(),
         &loops_stop,
     )));
     let mut expiry = holder_family(Box::pin(both(

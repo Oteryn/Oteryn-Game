@@ -127,6 +127,37 @@ def profiles(root, ids):
     return result
 
 
+def overlay_pinned_definitions(root, keys):
+    """Committed definitions of selected Items that another Item overlay pins."""
+    pinned = set()
+    for path in sorted((root / 'tools/content-schema/native-gameplay').glob('*.json')):
+        document = json.loads(path.read_bytes())
+        if not isinstance(document, dict) or 'canonical_inputs' not in document:
+            continue
+        pinned.update(r['production_definition']['production_key']
+                      for r in document.get('records', [])
+                      if isinstance(r, dict) and 'production_definition' in r)
+        pinned.update(row['key'] for row in document['canonical_inputs']
+                      if isinstance(row, dict) and 'key' in row)
+    wanted = pinned & keys
+    if not wanted:
+        return {}
+    import subprocess
+    listing = subprocess.run(['git', '-C', str(root), 'ls-tree', '--name-only', 'HEAD',
+                              'content/items/definitions/'], check=True,
+                             capture_output=True, text=True).stdout.split()
+    result = {}
+    for shard in listing:
+        if not Path(shard).name.startswith('items-'):
+            continue
+        raw = subprocess.run(['git', '-C', str(root), 'show', f'HEAD:{shard}'], check=True,
+                             capture_output=True).stdout
+        for row in json.loads(raw)['records']:
+            if row['definition']['identity']['key'] in wanted:
+                result[row['definition']['identity']['key']] = row['definition']
+    return result
+
+
 def apply_admissions(definitions, root=ROOT):
     definitions = list(definitions)
     selected_keys = {f'oteryn:item.tibia.i{i}' for i in selected(root)}
@@ -149,7 +180,16 @@ def apply_admissions(definitions, root=ROOT):
                     ids = {int(d['identity']['key'].rsplit('.i', 1)[1]) for d in group}
                     source.apply_admissions(group, root, ids, source_core=source_core,
                         xml_override=alternate_xml(root) if alternate else None)
+        # A fact another overlay already pins keeps its committed value; the loot
+        # closure fills only facts that are still UNKNOWN there.
+        committed = overlay_pinned_definitions(root, {d['identity']['key'] for d in pending})
         for definition, replacement in zip(pending, planned):
+            pinned = committed.get(definition['identity']['key'])
+            if pinned is not None:
+                for group, value in pinned['semantics'].items():
+                    if (value == {'state': 'UNKNOWN'}
+                            and replacement['semantics'].get(group) != value):
+                        replacement['semantics'][group] = copy.deepcopy(definition['semantics'][group])
             # The reward owner qualified the exact charge count for these
             # Items. A loot admission does not fill its unowned timer state.
             if (definition['identity']['key'] in NATIVE_FULL_CHARGE_DEFAULTS

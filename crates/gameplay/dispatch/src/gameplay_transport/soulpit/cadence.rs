@@ -63,6 +63,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut global_due = self.owner_now().get().saturating_add(1_000_000);
         let mut global_tick = false;
         let mut retry_deadline = None;
+        let mut holder_retry =
+            crate::durability::activity_handoff::soulpit::SoulpitHolderRetry::new("world_owner");
         loop {
             let now = self.owner_now().get();
             if now >= global_due {
@@ -88,7 +90,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // The retry deadline gates starting a pass. Once started, await the
                     // durable result so a commit can finish and be published.
                     let result = owner
-                        .drive_soulpit_locked(self, locked_at, global_tick, cycle)
+                        .drive_soulpit_locked(
+                            self,
+                            locked_at,
+                            global_tick,
+                            cycle,
+                            &mut holder_retry,
+                        )
                         .await;
                     if shutdown.is_cancelled() {
                         return RespawnExit::Shutdown;

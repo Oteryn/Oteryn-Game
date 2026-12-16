@@ -200,6 +200,43 @@ pub(in crate::gameplay_transport) fn seasonal_track(key: &str) -> String {
 }
 
 impl QuestLogLines {
+    pub(in crate::gameplay_transport) fn receipt_progressed(
+        &self,
+        before: Option<&crate::durability::quest_state::QuestStateCopy>,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+    ) -> bool {
+        // The session copy can already include this commit when a lost acknowledgement
+        // is reconciled. The receipt still proves the original journal transition.
+        let direct = self
+            .0
+            .catalogues()
+            .find(|catalogue| catalogue.content_revision() == receipt.pinned_content_revision)
+            .and_then(|catalogue| {
+                catalogue
+                    .quests()
+                    .iter()
+                    .find(|quest| quest.key == receipt.quest_key)
+            })
+            .is_some_and(|quest| {
+                receipt.changes.iter().any(|change| {
+                    change.before != change.after
+                        && (quest.start.as_ref().is_some_and(|(track, start)| {
+                            *track == change.track
+                                && change.before < *start
+                                && change.after >= *start
+                        }) || quest.missions.iter().any(|mission| {
+                            mission.track == change.track
+                                && (mission.start_value..=mission.end_value).contains(&change.after)
+                        }))
+                })
+            });
+        direct
+            || before.is_some_and(|before| {
+                let mut after = before.clone();
+                after.apply(receipt) && self.0.progressed(before, &after)
+            })
+    }
+
     /// `None` (the content does not load) when any quest's worst-case line is over the bound.
     pub fn new(content: QuestLogContent) -> Option<Self> {
         let fits = content.catalogues().all(|catalogue| {

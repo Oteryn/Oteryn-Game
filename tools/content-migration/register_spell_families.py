@@ -166,6 +166,7 @@ def refresh_registered_loot(root: Path, generated: dict[str, bytes]) -> None:
 
 
 def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
+    import phosphorus_radiant_loot
     import questpc7_hot_corpse_loot
     import questpc7_marsh_loot
     import questpc7_slug_loot
@@ -174,6 +175,7 @@ def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
 
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     for overlay in (
+        phosphorus_radiant_loot,
         world_change_loot_inputs,
         questpc7_marsh_loot,
         questpc7_slug_loot,
@@ -451,11 +453,13 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
     # The retained i10009 inputs agree with Crystal 201189f8 items.xml:26415-26418
     # and appearances.dat object 10009 (take, no cumulative/unmove/forceuse/multiuse).
     # Crystal king_tibianus.lua:78,89 consumes the flask through dialogue.
+    # Crystal items.xml:73442-73444,73700-73707 backs the canary feather
+    # and the 26-slot Lilypad Backpack from the Marapur wedding.
     # Last Creep's 12057 also agrees with Crystal 201189f8 XML and appearance:
     # a movable, pickupable, nonstackable reward box with source weight 100.
     # Crystal 201189f8 items.xml:29876-29879 agrees with the retained XML
     # and client identity for bunches of winterberries.
-    ids = {10009, 12057, 12252, 29991, 30009}
+    ids = {10009, 12057, 12252, 29991, 30009, 39571, 39754}
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
     client = (root / CLIENT).read_bytes()
     if (
@@ -1978,6 +1982,16 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    native_goal_loot_items.admit_native(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        item_ids=task_board_item_profiles.NEW_NATIVE_DELIVERIES,
+        qualified_profiles=task_board_item_profiles.portable_delivery_profiles(root),
+    )
     # T174: qualify boot slots only after every shop/loot Item cohort is present.
     imbuement_item_profiles.complete_boots(
         root,
@@ -2034,7 +2048,17 @@ def _outputs(
 
     apply_ctgap_creatures(root, generated)
 
-    generated = bind_definitions(root, generated)
+    import quest_shared_boss_corpses
+    import w4_content
+
+    creatures = json.loads(generated[creature_path])
+    w4_content.bind_native(root, creatures)
+    quest_shared_boss_corpses.bind_asuri_princess_corpses(creatures)
+    quest_corpse_profiles.bind_marapur_foam_stalker(creatures)
+    quest_corpse_profiles.required(root, creatures)
+    generated[creature_path] = spell_import.canonical_bytes(creatures)
+
+    generated = bind_definitions(root, generated, drome_combat=True)
     presentation_path = spell_import.PROVIDER_DESTINATIONS["presentation_profiles"]
     manifest = json.loads(generated[NATIVE_MANIFEST])
     manifest["presentation_profiles"]["sha256"] = hashlib.sha256(
@@ -2100,6 +2124,12 @@ def _outputs(
     import protected_loot_yields
 
     protected_loot_yields.admit(root, items, provider_order)
+    import exact_item_custody_profiles
+
+    custody_items = exact_item_custody_profiles.admit(root, items, provider_order)
+    import inventory_grant_sources
+
+    inventory_grant_sources.admit(root, items, provider_order)
     # These late Item admissions belong to the base provider. Apply their
     # verified top-order facts before deriving the separate SRX-1 supplement.
     robbery_creatures = native_goal_corpse_items.bank_robbery_creatures(root)
@@ -2111,7 +2141,12 @@ def _outputs(
     )
     late_item_keys = protected_loot_yields.ARBAZILOTH_HARD_ITEMS | {
         f"oteryn:item.tibia.i{item_id}"
-        for item_id in late_item_ids | outfit_reward_item_profiles.SOURCE_ROWS.keys()
+        for item_id in (
+            late_item_ids
+            | outfit_reward_item_profiles.SOURCE_ROWS.keys()
+            | task_board_item_profiles.NEW_NATIVE_DELIVERIES
+            | inventory_grant_sources.IDS
+        )
     }
     late_items = [
         row
@@ -2121,7 +2156,7 @@ def _outputs(
     house_top_order = json.loads(
         (root / house_decoration_actions.PROFILES).read_bytes()
     )
-    house_decoration_actions.apply_top_order(late_items, house_top_order)
+    house_decoration_actions.apply_top_order(late_items + custody_items, house_top_order)
     from import_cyclopedia_global import apply_profile_weights
 
     apply_profile_weights(
@@ -2138,6 +2173,12 @@ def _outputs(
 
     portable_container_profiles.admit(root, items, provider_order)
     item_detail_source_facts.apply(root, items, item_detail_weights)
+    starter_path = starting_loadout_profiles.FRAGMENT
+    starter_items = json.loads(generated[starter_path])
+    item_detail_source_facts.apply_elemental_bonds(root, items, starter_items)
+    generated[starter_path] = newhaven_starter_profiles.encode_fragment(
+        starter_items["records"]
+    )
     # These boss drops and corpse stages join after the main appearance pass.
     # Apply the same client top-order facts in the base Item provider so the
     # separate SRX update section remains reserved for its specialized rows.
@@ -2253,6 +2294,13 @@ def _outputs(
         ]
     }
     forge_item_profiles.project(forge_items, forge_item_profiles.owners(root))
+    import verified_loot_corpses
+
+    new_corpses = verified_loot_corpses.admit_native(
+        root, items, json.loads(generated[creature_path]), provider_order
+    )
+    house_decoration_actions.apply_top_order(new_corpses, house_top_order)
+    task_board_item_profiles.validate_global_delivery_profiles(root, items)
     import equipped_combat_forge_profiles
 
     equipped_combat_forge_profiles.apply(
@@ -2315,6 +2363,9 @@ def _outputs(
     import guild_bank_receipt_profiles
 
     guild_bank_receipt_profiles.apply(generated, item_path, spell_import.canonical_bytes)
+    weapon_equip_requirements.apply_native(
+        root, generated, spell_import.canonical_bytes, weapon_equip_requirements.SLOT_FACTS
+    )
     # SRX-1 keeps the historical single-line provider byte-identical. The loader
     # composes only the changed records from a separately pinned small supplement.
     import srx1_profile_updates
@@ -2360,6 +2411,12 @@ def _outputs(
         spell_import.canonical_bytes,
     )
 
+    corpse_requirements = json.loads((root / quest_corpse_profiles.REQUIREMENTS).read_bytes())
+    native_drop_corpses = corpse_requirements.get("native_drop_corpses", {})
+    if native_drop_corpses:
+        quest_corpse_profiles.validate_native_drop_corpses(
+            native_drop_corpses, json.loads(generated[item_path]),
+        )
     shared_corpse_keys = quest_corpse_profiles.shared_ordinary_stages(root)
     if shared_corpse_keys:
         quest_corpse_profiles.validate_shared_stages(

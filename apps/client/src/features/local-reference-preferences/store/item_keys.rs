@@ -33,11 +33,20 @@ fn catalogue() -> io::Result<&'static Catalogue> {
             "oteryn:item.tibia.i48401",
             "oteryn:item.tibia.i49120",
         ];
+        // Keys minted after every numeric-file catalogue (q115 train 2); no bare index names them.
+        const LATER: [&str; 5] = [
+            "oteryn:item.tibia.i44525",
+            "oteryn:item.tibia.i44527",
+            "oteryn:item.tibia.i44528",
+            "oteryn:item.tibia.i44832",
+            "oteryn:item.tibia.i54610",
+        ];
         let original: Vec<_> = active
             .iter()
             .copied()
             .filter(|key| {
                 !TRAIN_A.contains(key)
+                    && !LATER.contains(key)
                     && !matches!(
                         *key,
                         "oteryn:item.tibia.i36547" | "oteryn:item.tibia.i36548"

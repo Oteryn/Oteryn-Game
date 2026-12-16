@@ -69,6 +69,8 @@ fn scenario_with_stack(name: &'static str, minimum_stack_bytes: usize) -> TestRe
                 }
             } else if name == super::tower_defence_journey_fixtures::NAME {
                 super::tower_defence_journey_fixtures::START
+            } else if name == super::s06_ripptor_fixtures::NAME {
+                super::s06_ripptor_fixtures::GNOMADNESS_CELL
             } else if name.starts_with("qengine-rewards-qworld-phase-") {
                 super::qworld_phase_steps_fixtures::SOURCE
             } else if name.starts_with("qengine-rewards-l12-cave-explorer") {
@@ -139,6 +141,11 @@ fn scenario_with_stack(name: &'static str, minimum_stack_bytes: usize) -> TestRe
         name,
         super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO
             | super::ordinary_corpse_decay_fixtures::MINT_SCENARIO
+            | super::s06_frosty_sleighs_fixtures::UPGRADES
+            | super::s06_ripptor_fixtures::NAME
+            | "qengine-rewards-frosty-sleighs"
+            | "qengine-rewards-frosty-sleighs-legacy-dialogue"
+            | "qengine-rewards-m25-galthen-native-deaths-ancient-aucar"
     ) {
         // These composed PostgreSQL fixtures overflowed the 128 MiB scenario thread in
         // debug builds. Keep their deeply nested reward and item-dispatch futures bounded
@@ -1105,7 +1112,20 @@ pub(super) async fn exercise(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     name: &str,
 ) -> TestResult {
+    if name.starts_with("qengine-rewards-quest-slice-") {
+        return Box::pin(super::quest_completion_slice_fixtures::exercise(
+            owner, admitted, h, authority, name,
+        ))
+        .await;
+    }
     // Keep each route's future state out of this shared dispatcher's inline state.
+    if name == super::s06_ripptor_fixtures::NAME {
+        return pin_reward_fixture!(super::s06_ripptor_fixtures::exercise(owner, admitted, h)).await;
+    }
+    if name == super::s06_frosty_sleighs_fixtures::UPGRADES {
+        return pin_reward_fixture!(super::s06_frosty_sleighs_fixtures::upgrades(owner, admitted, h))
+            .await;
+    }
     if name.starts_with("qengine-rewards-q115-") {
         return pin_reward_fixture!(q115_ancient_aucar(owner, admitted, h, name)).await;
     }
@@ -1164,6 +1184,9 @@ pub(super) async fn exercise(
             owner, admitted, h
         ))
         .await;
+    }
+    if name == "qengine-rewards-swamp-fever" {
+        return Box::pin(super::worldchg_swamp_fever_fixtures::exercise(owner, admitted, h)).await;
     }
     if name == "qengine-rewards-vampire-hunter" {
         return pin_reward_fixture!(super::vampire_hunter_journey::exercise(owner, admitted, h))
@@ -1326,7 +1349,7 @@ pub(super) async fn exercise(
             "qengine-rewards-m23-last-creep-expired" => TrialScenario::Expired,
             _ => TrialScenario::Personal,
         };
-        return Box::pin(super::m23_last_creep_fixtures::exercise(owner, admitted, h, scenario)).await;
+        return Box::pin(super::m23_last_creep_fixtures::exercise(owner, admitted, h, true, scenario)).await;
     }
     if name == "qengine-rewards-srvgap-disguise" {
         return pin_reward_fixture!(super::srvgap_quest_disguise_fixtures::exercise(
@@ -2727,7 +2750,7 @@ async fn q115_ancient_aucar(
             equipment.items.push(EquippedItem {
                 tier: 0, slot: input.slot, item_instance_id: *item.as_bytes(),
                 definition: TypedDefinitionRef { family: "Item".into(), production_key: input.item.clone(), revision_ref: "definition-r1".into() },
-                quantity: 1, state_revision: 1,
+                quantity: 1, state_revision: 1, wear: None,
             });
         }
         tx.commit().await?;

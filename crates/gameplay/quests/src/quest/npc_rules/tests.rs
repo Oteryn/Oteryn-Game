@@ -990,11 +990,12 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         gnomally.document.quest,
         "oteryn:quest.bigfoot_s_burden_quest"
     );
+    // Kilmaresh binds a second programme (the q115 investigation handoff).
+    // q115 train 2 adds the schema 2 Annual Autumn Vintage cellar programme.
     // The distinct quest set counts Gnomus once; its second source programme
     // and the separately checked authored programmes each add a runtime owner.
-    // Kilmaresh binds a second programme (the q115 investigation handoff), and the
-    // Isle of Evil journey its own source programme (isle-of-evil.json).
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 8);
+    // Train 3 adds its three programmes.
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 9);
     assert_eq!(
         runtime
             .programs()
@@ -1003,6 +1004,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .map(|program| program.document.quest.as_str())
             .collect::<std::collections::BTreeSet<_>>(),
         std::collections::BTreeSet::from([
+            "oteryn:quest.authored.annual_autumn_vintage",
             "oteryn:quest.authored.measuring_tibia_quest",
             "oteryn:quest.authored.mystery_of_the_valley_quest",
             "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",

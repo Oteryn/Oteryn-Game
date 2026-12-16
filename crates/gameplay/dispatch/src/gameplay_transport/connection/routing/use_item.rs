@@ -128,6 +128,27 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Ok(Dispatch::Use(outcome));
     }
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && let Some(key) = item_view.as_ref().and_then(|view| match view.resolve(*handle)? {
+            key @ ItemKey::Entity(_) => Some(key),
+            _ => view.table().resolve_on_map(*handle),
+        })
+        && let Some(outcome) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.use_cult_quest_corpse(actor, UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: command.command_id,
+                item_fence: admitted.item_fence,
+            }, key, command.payload),
+        ).await.map_err(|_| issued_unknown)?.map_err(|()| issued_unknown)?
+    {
+        return Ok(Dispatch::Use(outcome));
+    }
     // A published corpse uses the read-only corpse owner, including in an activity
     // Instance. Unresolved handles still reach the carried-item receipt probes.
     let carried_use = admitted
@@ -402,7 +423,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             _ => None,
         };
         let event =
-            Box::pin(authority.use_event_item(
+            Box::pin(authority.use_event_item_with_binding(
                 actor,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
@@ -411,6 +432,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 },
                 intent.clone(),
                 source,
+                match intent.target {
+                    UseTarget::Item(handle) => admitted.continuity.item_view.plain_use_binding(command.command_id, handle),
+                    _ => None,
+                },
                 intent.use_with.is_none_or(|target| {
                     visibility.as_ref().is_some_and(|view| view.shows(target))
                 }),

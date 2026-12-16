@@ -740,6 +740,8 @@ def expected_files(root, include_registration=False):
     reconcile_paradox_key(root, records, claims)
     from quest_threatened_dreams_followup import apply as apply_threatened_dreams
     apply_threatened_dreams(records)
+    from quest_within_the_tides_followup import apply as apply_within_the_tides
+    apply_within_the_tides(records)
     from quest_item_keys import catalogue, enrich, item_definitions, validate_references
     items = item_definitions(root)
     recipes = [row['definition'].get('recipe') or
@@ -866,6 +868,7 @@ def expected_files(root, include_registration=False):
             'tools/content-schema/quest-authoring/soul_war_reconstruction.py',
             'tools/content-schema/quest-authoring/quest_soul_war_followup.py',
             'tools/content-schema/quest-authoring/quest_threatened_dreams_followup.py',
+            'tools/content-schema/quest-authoring/quest_within_the_tides_followup.py',
             'tools/content-schema/quest-authoring/samples/soul-war-reconstruction/reconstruction.json',
             'tools/content-schema/quest-authoring/samples/soul-war-reconstruction/recipe-followup.json',
             'tools/content-schema/quest-authoring/samples/enrichment242/capture.json',

@@ -226,7 +226,7 @@ pub(super) struct CallbackStates {
     pub(super) changed: BTreeMap<u64, (u64, EntryFacts)>,
     pub(super) actions: BTreeMap<u64, Option<u16>>,
     pub(super) hidden: BTreeSet<u64>,
-    passable: BTreeMap<u64, bool>,
+    pub(super) passable: BTreeMap<u64, bool>,
     arena_pillars: BTreeMap<u64, [u8; 16]>,
     arena_recreated: BTreeMap<TilePos, arena_pillars::RecreatedPillar>,
     pub(super) movement_items: BTreeMap<TilePos, Vec<view::ComposedEntry>>,
@@ -239,9 +239,11 @@ pub(super) struct CallbackStates {
     timed_placements: BTreeMap<(u64, EntryId), TilePos>,
     delayed_movement_effects: Vec<(u64, TilePos, u16)>,
     timed_base_items: BTreeMap<u64, u64>,
+    timed_movement_items: BTreeMap<(u64, u64), TilePos>,
     portals: BTreeMap<TilePos, DynamicPortal>,
     solid_items: BTreeSet<TilePos>,
     timed_obstructions: BTreeMap<TilePos, (u64, u64)>,
+    light_period_solids: BTreeSet<(TilePos, u64)>,
     paid_scene_items: BTreeMap<CommandRef, (TilePos, u64, u16)>,
     scene_items: BTreeMap<(TilePos, u64, u16), (EntryId, bool)>,
     merchant_barricades: BTreeMap<u64, (TilePos, EntryId)>,
@@ -879,6 +881,11 @@ impl CallbackStates {
     pub(super) fn phase_has_dynamic_blocker(&self, pos: TilePos) -> bool {
         self.solid_items.contains(&pos)
             || self.timed_obstructions.contains_key(&pos)
+            || self
+                .light_period_solids
+                .range((pos, 0)..=(pos, u64::MAX))
+                .next()
+                .is_some()
             || self.scene_blocks(pos)
             || self.batch_blockers.contains(&pos)
             || self.merchant_barricades.values().any(|(at, _)| *at == pos)
@@ -895,10 +902,12 @@ impl CallbackStates {
             p.floor == -11 && (33415..=33445).contains(&p.x) && (31522..=31554).contains(&p.y)
         };
         self.movement_items.retain(|p, _| !cleared(p));
+        self.timed_movement_items.retain(|_, p| !cleared(p));
         self.captures
             .retain(|_, capture| !cleared(&capture.position));
         self.solid_items.retain(|p| !cleared(p));
         self.timed_obstructions.retain(|p, _| !cleared(p));
+        self.light_period_solids.retain(|(p, _)| !cleared(p));
         self.scene_items.retain(|(p, _, _), _| !cleared(p));
         self.paid_scene_items.retain(|_, (p, _, _)| !cleared(p));
         self.merchant_barricades.retain(|_, (pos, _)| !cleared(pos));
@@ -939,12 +948,14 @@ impl CallbackStates {
             + self.timed_placements.len()
             + self.delayed_movement_effects.len()
             + self.timed_base_items.len()
+            + self.timed_movement_items.len()
             + self.movement_effects.len()
             + self.creature_visuals.len()
             + self.movement_speech.len()
             + self.portals.len()
             + self.solid_items.len()
             + self.timed_obstructions.len()
+            + self.light_period_solids.len()
             + self.scene_items.len()
             + self.paid_scene_items.len()
             + self.merchant_barricades.len()
@@ -1646,6 +1657,21 @@ impl BundleFacts {
             )
             .chain(
                 states
+                    .timed_movement_items
+                    .iter()
+                    .find(|((_, key), pos)| {
+                        !states.key_reserved(*key) && !states.position_reserved(**pos)
+                    })
+                    .map(|((due, _), _)| *due),
+            )
+            .chain(
+                states
+                    .timed_placements
+                    .first_key_value()
+                    .map(|((due, _), _)| *due),
+            )
+            .chain(
+                states
                     .delayed_movement_effects
                     .iter()
                     .map(|(due, _, _)| *due),
@@ -1696,6 +1722,23 @@ impl BundleFacts {
             changed += 1;
             false
         });
+        while states
+            .timed_placements
+            .first_key_value()
+            .is_some_and(|((due, _), _)| *due <= now)
+        {
+            let Some(((_, id), position)) = states.timed_placements.pop_first() else {
+                break;
+            };
+            if let Some(entries) = states.movement_items.get_mut(&position) {
+                let before = entries.len();
+                entries.retain(|entry| entry.source != view::EntrySource::Added(id));
+                changed += usize::from(before != entries.len());
+                if entries.is_empty() {
+                    states.movement_items.remove(&position);
+                }
+            }
+        }
         let expired: BTreeSet<_> = states
             .portals
             .values()
@@ -1755,6 +1798,27 @@ impl BundleFacts {
                 }
                 changed += 1;
             }
+        }
+        let expired_items: Vec<_> = states
+            .timed_movement_items
+            .range(..=(now, u64::MAX))
+            .filter(|((_, key), pos)| {
+                !states.key_reserved(*key) && !states.position_reserved(**pos)
+            })
+            .map(|(key, pos)| (*key, *pos))
+            .collect();
+        for (timer, pos) in expired_items {
+            let key = timer.1;
+            states.timed_movement_items.remove(&timer);
+            if let Some(entries) = states.movement_items.get_mut(&pos) {
+                let before = entries.len();
+                entries.retain(|entry| !matches!(entry.source, view::EntrySource::Added(id) if id.get() == key));
+                changed += before - entries.len();
+                if entries.is_empty() {
+                    states.movement_items.remove(&pos);
+                }
+            }
+            states.changed.remove(&key);
         }
         let effects: Vec<_> = states
             .delayed_movement_effects
@@ -2157,7 +2221,7 @@ impl BundleFacts {
         effect: u16,
         consume: impl FnOnce() -> bool,
     ) -> bool {
-        self.create_movement_item_with_capture(pos, appearance, effect, |_| {
+        self.create_movement_item_inner(pos, appearance, effect, None, |_| {
             consume().then_some(None)
         })
     }
@@ -2171,21 +2235,33 @@ impl BundleFacts {
         runtime: &mut crate::foundation::ChannelRuntimeV1,
         creature: crate::foundation::ExactActorRef,
     ) -> bool {
-        self.create_movement_item_with_capture(pos, appearance, effect, |key| {
+        self.create_movement_item_inner(pos, appearance, effect, None, |key| {
             CapturedCreature::remove(runtime, creature, key, appearance).map(Some)
         })
     }
 
-    fn create_movement_item_with_capture(
+    /// Create a fixed source effect and its exact expiry in one map-owner turn.
+    pub fn create_timed_movement_item(&self, pos: TilePos, appearance: u16, expires: u64) -> bool {
+        self.create_movement_item_inner(pos, appearance, 0, Some(expires), |_| Some(None))
+    }
+
+    fn create_movement_item_inner(
         &self,
         pos: TilePos,
         appearance: u16,
         effect: u16,
+        expires: Option<u64>,
         consume: impl FnOnce(u64) -> Option<Option<CapturedCreature>>,
     ) -> bool {
-        let Some(facts) = self.movement_item_facts(appearance) else {
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
             return false;
         };
+        if expires.is_some() {
+            if facts.pickupable || self.house_tile(pos) {
+                return false;
+            }
+            facts.bound = true;
+        }
         let Ok(mut states) = self.callbacks.lock() else {
             return false;
         };
@@ -2198,7 +2274,7 @@ impl BundleFacts {
         let Some(id) = super::super::overlay::EntryId::callback(sequence) else {
             return false;
         };
-        if !states.has_capacity(1 + usize::from(effect != 0)) {
+        if !states.has_capacity(1 + usize::from(effect != 0) + usize::from(expires.is_some())) {
             return false;
         }
         let entry = view::ComposedEntry {
@@ -2211,6 +2287,9 @@ impl BundleFacts {
         };
         states.movement_sequence = sequence;
         states.movement_items.entry(pos).or_default().push(entry);
+        if let Some(expires) = expires {
+            states.timed_movement_items.insert((expires, id.get()), pos);
+        }
         if let Some(creature) = creature {
             states.captures.insert(
                 id.get(),
@@ -2297,6 +2376,29 @@ impl BundleFacts {
     /// The physical owner supplies this exact volatile occurrence, position and
     /// appearance; base/DUR-03/world-change identities cannot be removed here.
     pub fn remove_movement_item(&self, pos: TilePos, key: u64, appearance: u16) -> bool {
+        self.remove_current_movement_item(pos, key, appearance, None, || true)
+    }
+
+    /// A timed terrain source is consumed only while its original lifetime is current.
+    pub fn consume_timed_movement_item(
+        &self,
+        pos: TilePos,
+        key: u64,
+        appearance: u16,
+        now: u64,
+        apply: impl FnOnce() -> bool,
+    ) -> bool {
+        self.remove_current_movement_item(pos, key, appearance, Some(now), apply)
+    }
+
+    fn remove_current_movement_item(
+        &self,
+        pos: TilePos,
+        key: u64,
+        appearance: u16,
+        now: Option<u64>,
+        apply: impl FnOnce() -> bool,
+    ) -> bool {
         if key >> 62 != 2 {
             return false;
         }
@@ -2320,9 +2422,23 @@ impl BundleFacts {
         }) else {
             return false;
         };
+        if now.is_some_and(|now| {
+            !states
+                .timed_movement_items
+                .range((
+                    std::ops::Bound::Excluded((now, u64::MAX)),
+                    std::ops::Bound::Unbounded,
+                ))
+                .any(|((_, entry), at)| *entry == key && *at == pos)
+        }) {
+            return false;
+        }
         let Some(sequence) = states.movement_sequence.checked_add(1) else {
             return false;
         };
+        if !apply() {
+            return false;
+        }
         let states = Arc::make_mut(&mut states);
         let Some(entries) = states.movement_items.get_mut(&pos) else {
             return false;
@@ -2338,7 +2454,81 @@ impl BundleFacts {
         states.captures.remove(&key);
         states.actions.remove(&key);
         states.movement_decays.retain(|(_, entry), _| *entry != key);
+        states
+            .timed_movement_items
+            .retain(|(_, entry), _| *entry != key);
         states.movement_sequence = sequence;
+        true
+    }
+
+    /// Project an exact shared source from the World clock. Keep its revision
+    /// across sunrise so a click from the previous night cannot harvest again.
+    pub fn project_light_period_item(
+        &self,
+        pos: TilePos,
+        appearance: u16,
+        visible: bool,
+        effect: u16,
+    ) -> bool {
+        let Some(id) = super::super::overlay::EntryId::world_change(pos, appearance) else {
+            return false;
+        };
+        if self.house_tile(pos) {
+            return false;
+        }
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        let source = view::EntrySource::Added(id);
+        let present = states
+            .movement_items
+            .get(&pos)
+            .is_some_and(|entries| entries.iter().any(|entry| entry.source == source));
+        if present == visible {
+            return true;
+        }
+        if states.position_reserved(pos) {
+            return false;
+        }
+        let states = Arc::make_mut(&mut states);
+        if visible {
+            let Some(mut facts) = self.movement_item_facts(appearance) else {
+                return false;
+            };
+            let key = id.get();
+            let previous = states.changed.get(&key);
+            let solid = (matches!(facts.definition, MapDefinition::Terrain(_))
+                || appearance == 39390)
+                && self.movement_solidities.get(&appearance) == Some(&true);
+            let additional = 1 + usize::from(previous.is_none()) + usize::from(solid);
+            let Some(revision) = previous.map_or(0, |(revision, _)| *revision).checked_add(1)
+            else {
+                return false;
+            };
+            if !states.has_capacity(additional) {
+                return false;
+            }
+            facts.pickupable = false;
+            facts.bound = true;
+            states.changed.insert(key, (revision, facts));
+            states
+                .movement_items
+                .entry(pos)
+                .or_default()
+                .push(view::ComposedEntry { source, facts });
+            if solid {
+                states.light_period_solids.insert((pos, key));
+            }
+        } else if let Some(entries) = states.movement_items.get_mut(&pos) {
+            entries.retain(|entry| entry.source != source);
+            if entries.is_empty() {
+                states.movement_items.remove(&pos);
+            }
+            states.light_period_solids.remove(&(pos, id.get()));
+        }
+        if effect != 0 {
+            states.emit_effect(None, pos, effect);
+        }
         true
     }
 
@@ -2366,55 +2556,6 @@ impl BundleFacts {
         };
         entry.facts.pickupable = false;
         entry.facts.bound = true;
-        true
-    }
-
-    /// Reconcile a clock-owned, nonportable source under the map callback lock.
-    pub fn project_light_period_item(&self, pos: TilePos, appearance: u16, present: bool) -> bool {
-        let Some(id) = EntryId::world_change(pos, appearance) else {
-            return false;
-        };
-        if self.house_tile(pos) {
-            return false;
-        }
-        let Ok(mut states) = self.callbacks.lock() else {
-            return false;
-        };
-        let source = view::EntrySource::Added(id);
-        let existing = states
-            .movement_items
-            .get(&pos)
-            .and_then(|entries| entries.iter().position(|entry| entry.source == source));
-        if present == existing.is_some() {
-            return true;
-        }
-        if states.position_reserved(pos) || (present && !states.has_capacity(2)) {
-            return false;
-        }
-        let Some(mut facts) = self.movement_item_facts(appearance) else {
-            return false;
-        };
-        let Some(revision) = states
-            .changed
-            .get(&id.get())
-            .map_or(0, |(revision, _)| *revision)
-            .checked_add(1)
-        else {
-            return false;
-        };
-        let states = Arc::make_mut(&mut states);
-        facts.pickupable = false;
-        facts.bound = true;
-        let entries = states.movement_items.entry(pos).or_default();
-        if let Some(index) = existing {
-            entries.remove(index);
-            if entries.is_empty() {
-                states.movement_items.remove(&pos);
-            }
-        } else {
-            entries.push(view::ComposedEntry { source, facts });
-        }
-        states.changed.insert(id.get(), (revision, facts));
         true
     }
 
@@ -3610,7 +3751,24 @@ impl BundleFacts {
                 .flatten()
                 .is_none_or(|tile| tile.flags().block_solid);
         }
-        self.base_collision_blocked(base, pos, baseline, &states, &rotations, None)
+        self.base_collision_blocked(base, pos, baseline, &states, &rotations, &[])
+    }
+
+    pub fn house_door_is_authored_open(&self, pos: TilePos, house: u32) -> bool {
+        let Some((_, Some(key))) = self.house_door_record(pos, house) else {
+            return false;
+        };
+        self.placements
+            .binary_search_by_key(&key, |(k, _)| *k)
+            .ok()
+            .is_some_and(|index| {
+                let palette = self.placements[index].1.palette;
+                !self.blocks(palette)
+                    && super::super::door_registry::closed_of(u32::from(
+                        self.palette[palette as usize].facts.appearance_id,
+                    ))
+                    .is_some()
+            })
     }
 
     /// Same-resident House placement may retain the exact ENTRY door.
@@ -3635,7 +3793,59 @@ impl BundleFacts {
                     || states.hidden.contains(&key)
                     || states.passable.get(&key) == Some(&true)
             })
-            && !self.base_collision_blocked(base, pos, false, &states, &rotations, Some(door))
+            && !self.base_collision_blocked(base, pos, false, &states, &rotations, &[door])
+    }
+
+    /// The current House owner supplies sorted placements that became a
+    /// walkable kit. Clear only the original unbound verdant head on this tile.
+    pub fn house_replacements_walkable(
+        &self,
+        base: &super::super::WorldBase,
+        pos: TilePos,
+        released: &[u64],
+    ) -> bool {
+        let Some(first) = placement_key(pos, 0) else {
+            return false;
+        };
+        let start = released.partition_point(|key| *key < first);
+        let end = released.partition_point(|key| *key <= first + u64::from(MAX_BASE_ORDINAL));
+        let Some(placements) = released.get(start..end) else {
+            return false;
+        };
+        if placements.is_empty() {
+            return false;
+        }
+        let Some(tile) = base.tile(pos.x, pos.y, pos.floor) else {
+            return false;
+        };
+        let facts = self.base_only();
+        let exact: Vec<_> = tile
+            .ids()
+            .iter()
+            .zip(tile.depths())
+            .filter(|(_, depth)| **depth == 0)
+            .enumerate()
+            .filter_map(|(ordinal, (id, _))| {
+                let ordinal = u8::try_from(ordinal).ok()?;
+                let key = placement_key(pos, ordinal)?;
+                if placements.binary_search(&key).is_err() {
+                    return None;
+                }
+                let entry = facts.base_entry(pos, ordinal, *id)?;
+                (entry.terrain_kind.is_none() && !entry.bound && entry.appearance_id == 26096)
+                    .then_some(key)
+            })
+            .collect();
+        if exact.is_empty() {
+            return false;
+        }
+        let (Ok(rotations), Ok(states)) = (self.rotations.lock(), self.callbacks.lock()) else {
+            return false;
+        };
+        !states.phase_has_dynamic_blocker(pos)
+            && !states.arena_pillar_closed_at(pos)
+            && states.phase_entry(pos, 0).is_none()
+            && !self.base_collision_blocked(base, pos, false, &states, &rotations, &exact)
     }
 
     fn base_collision_blocked(
@@ -3645,7 +3855,7 @@ impl BundleFacts {
         baseline: bool,
         states: &CallbackStates,
         rotations: &RotationStates,
-        retained_door: Option<u64>,
+        ignored: &[u64],
     ) -> bool {
         let Some(tile) = base.tile(pos.x, pos.y, pos.floor) else {
             return true;
@@ -3659,7 +3869,7 @@ impl BundleFacts {
                 .get(&key)
                 .is_some_and(|(_, entry)| entry.appearance_id == 19212)
         };
-        if retained_door.is_none()
+        if ignored.is_empty()
             && states.hidden.range(first..=first + 63).next().is_none()
             && states.passable.range(first..=first + 63).next().is_none()
             && rotations.range(first..=first + 63).next().is_none()
@@ -3671,7 +3881,7 @@ impl BundleFacts {
             return !tile.walkable() || baseline;
         }
         let mut ordinal = 0_u8;
-        let mut changed = retained_door.is_some();
+        let mut changed = !ignored.is_empty();
         let mut blocked = false;
         for (&id, &depth) in tile.ids().iter().zip(tile.depths()) {
             if depth != 0 {
@@ -3681,7 +3891,7 @@ impl BundleFacts {
                 return true;
             };
             ordinal = ordinal.saturating_add(1);
-            if retained_door == Some(key) {
+            if ignored.binary_search(&key).is_ok() {
                 continue;
             }
             if let Some(passable) = states.passable.get(&key) {
@@ -3742,7 +3952,7 @@ impl BundleFacts {
         let mut flags = baseline.flags();
         flags.block_solid = states.phase_has_dynamic_blocker(pos)
             || states.arena_pillar_closed_at(pos)
-            || self.base_collision_blocked(base, pos, flags.block_solid, states, &rotations, None);
+            || self.base_collision_blocked(base, pos, flags.block_solid, states, &rotations, &[]);
         flags.block_projectile = false;
         let mut immovable = [false; 3];
         let mut tops = Vec::new();
@@ -4226,47 +4436,6 @@ mod primal_pod_removal_tests {
     }
 
     #[test]
-    fn light_period_projection_owns_one_nonportable_occurrence_and_fences_stale_targets()
-    -> Result<(), String> {
-        use view::MapFacts;
-        let item =
-            &oteryn_gameplay_quests::quest::world_callbacks::light_period::shared_items()?[0];
-        let pos = TilePos {
-            x: item.position.x,
-            y: item.position.y,
-            floor: item.position.floor,
-        };
-        let mut facts = BundleFacts::default();
-        facts.movement_definitions.insert(
-            item.appearance,
-            EntryFacts {
-                definition: MapDefinition::Item(NonZeroU32::MIN),
-                terrain_kind: None,
-                appearance_id: item.appearance,
-                blocks_projectile: false,
-                pickupable: true,
-                bound: false,
-                count: 1,
-                sub_type: 0,
-            },
-        );
-        let id = EntryId::world_change(pos, item.appearance).ok_or("light-period item identity")?;
-        assert!(facts.project_light_period_item(pos, item.appearance, true));
-        let first_revision = facts.object_revision(id.get());
-        assert!(facts.project_light_period_item(pos, item.appearance, true));
-        let entries = facts.movement_items(pos);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].source, view::EntrySource::Added(id));
-        assert!(!entries[0].facts.pickupable && entries[0].facts.bound);
-        assert_eq!(facts.object_revision(id.get()), first_revision);
-        assert!(facts.project_light_period_item(pos, item.appearance, false));
-        assert!(facts.movement_item(id.get()).is_none());
-        assert!(facts.project_light_period_item(pos, item.appearance, true));
-        assert!(facts.object_revision(id.get()) > first_revision);
-        Ok(())
-    }
-
-    #[test]
     fn temporary_quest_portal_is_shared_and_expires_with_its_object() -> Result<(), String> {
         let map = BundleFacts::default();
         let min = TilePos {
@@ -4311,6 +4480,47 @@ mod primal_pod_removal_tests {
         assert!(map.movement_items(min).is_empty());
         assert!(map.create_temporary_quest_portal(&rule, max, facts, 12));
         assert_ne!(map.quest_portal_step(max, 12), Some(step));
+        Ok(())
+    }
+
+    #[test]
+    fn light_period_projection_owns_one_nonportable_occurrence_and_fences_stale_targets()
+    -> Result<(), String> {
+        use view::MapFacts;
+        let item =
+            &oteryn_gameplay_quests::quest::world_callbacks::light_period::shared_items()?[0];
+        let pos = TilePos {
+            x: item.position.x,
+            y: item.position.y,
+            floor: item.position.floor,
+        };
+        let mut facts = BundleFacts::default();
+        facts.movement_definitions.insert(
+            item.appearance,
+            EntryFacts {
+                definition: MapDefinition::Item(NonZeroU32::MIN),
+                terrain_kind: None,
+                appearance_id: item.appearance,
+                blocks_projectile: false,
+                pickupable: true,
+                bound: false,
+                count: 1,
+                sub_type: 0,
+            },
+        );
+        let id = EntryId::world_change(pos, item.appearance).ok_or("light-period item identity")?;
+        assert!(facts.project_light_period_item(pos, item.appearance, true, 0));
+        let first_revision = facts.object_revision(id.get());
+        assert!(facts.project_light_period_item(pos, item.appearance, true, 0));
+        let entries = facts.movement_items(pos);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].source, view::EntrySource::Added(id));
+        assert!(!entries[0].facts.pickupable && entries[0].facts.bound);
+        assert_eq!(facts.object_revision(id.get()), first_revision);
+        assert!(facts.project_light_period_item(pos, item.appearance, false, 0));
+        assert!(facts.movement_item(id.get()).is_none());
+        assert!(facts.project_light_period_item(pos, item.appearance, true, 0));
+        assert!(facts.object_revision(id.get()) > first_revision);
         Ok(())
     }
 

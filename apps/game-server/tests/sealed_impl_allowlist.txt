@@ -83,6 +83,9 @@ crates/gameplay/entities/src/carrier/continuity.rs | owner_cycle_grant_seal::Sea
 # House custody owns instance cycles after independently fenced committed transfer/recovery;
 # same owner-grant boundary as CommittedAssignmentOwnerCycle (CP review required).
 crates/gameplay/entities/src/carrier/house_custody.rs | owner_cycle_grant_seal::Sealed | HouseOwnerGrant
+# Train C owner review: a private cfg(test) jail Landing fixture remains in entities,
+# the source-step seal owner; no production implementer is added.
+crates/gameplay/entities/src/carrier/jail.rs | source_step_seal::Sealed | Landing
 crates/gameplay/entities/src/carrier/native_summon_reconciliation_tests.rs | source_reservation_seal::Sealed | Proof
 crates/gameplay/entities/src/carrier/runtime_actor_source_reservation.rs | source_reservation_seal::Sealed | Proof
 # W05d CP review: this second private cfg(test) fixture belongs to entities,

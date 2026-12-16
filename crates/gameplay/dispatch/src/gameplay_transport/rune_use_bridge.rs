@@ -36,7 +36,50 @@ use std::num::NonZeroU32;
 // payment/installation implementation exists in the fixture.
 #[cfg(test)]
 pub(super) mod test_faults {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(in crate::gameplay_transport) enum Read {
+        Group,
+        Corpse,
+        Reconnect,
+        Tile,
+        Rune,
+        Expert,
+        ItemsBusy,
+    }
+
+    #[derive(Default)]
+    pub(in crate::gameplay_transport) struct ReadPause {
+        pub reached: Notify,
+        pub resume: Notify,
+    }
+
+    thread_local! {
+        static READ_PAUSE: RefCell<Option<(Read, Arc<ReadPause>)>> = const { RefCell::new(None) };
+    }
+
+    pub(in crate::gameplay_transport) fn pause_after(read: Read) -> Arc<ReadPause> {
+        let pause = Arc::new(ReadPause::default());
+        READ_PAUSE.set(Some((read, Arc::clone(&pause))));
+        pause
+    }
+
+    pub(in crate::gameplay_transport) async fn after_read(read: Read) {
+        let pause = READ_PAUSE.with_borrow_mut(|slot| {
+            if slot.as_ref().is_some_and(|(wanted, _)| *wanted == read) {
+                slot.take().map(|(_, pause)| pause)
+            } else {
+                None
+            }
+        });
+        if let Some(pause) = pause {
+            pause.reached.notify_one();
+            pause.resume.notified().await;
+        }
+    }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(in crate::gameplay_transport) enum Point {
@@ -69,17 +112,18 @@ pub struct LegacyRuneUse {
 
 impl LegacyRuneUse {
     pub(super) fn targets_player(&self, runtime: &ChannelRuntimeV1, selected: u64) -> bool {
-        self.original
-            .use_with
-            .zip(self.creature)
-            .is_some_and(|(wanted, resolved)| {
-                wanted == resolved
-                    && runtime.visible_entities().players.iter().any(|player| {
-                        u64::from(player.actor.actor_local_id()) == selected
-                            && player.actor.placement_identity() == resolved.identity
-                            && player.generation == resolved.generation
-                    })
-            })
+        self.creature.is_some_and(|resolved| {
+            let matches_request = match self.original.use_with {
+                Some(wanted) => wanted == resolved,
+                None => self.original.use_with_position.is_some(),
+            };
+            matches_request
+                && runtime.visible_entities().players.iter().any(|player| {
+                    u64::from(player.actor.actor_local_id()) == selected
+                        && player.actor.placement_identity() == resolved.identity
+                        && player.generation == resolved.generation
+                })
+        })
     }
 
     pub(super) fn targets_protected_actor(
@@ -261,7 +305,7 @@ fn target(
         spell.carrier,
         crate::spell::Carrier::Rune { item: 3152, .. }
     );
-    let heals_player = original.use_with.is_some() && player_support_rune(spell);
+    let heals_player = player_support_rune(spell);
     let entity = |a: ExactActorRef| {
         entities
             .creatures
@@ -294,7 +338,7 @@ fn target(
             entity(found.ok_or(UseDisposition::TargetIllegal)?.0)
                 .ok_or(UseDisposition::TargetIllegal)?,
         )
-    } else if damage_to_player {
+    } else if damage_to_player || (heals_player && position.is_some()) {
         let selected = if let Some(p) = position {
             let at = MovementLocalPosition {
                 x: p.x,
@@ -337,7 +381,16 @@ fn target(
     } else {
         None
     };
-    if intense_healing && creature.is_none() {
+    if heals_player
+        && let Some(selected) = creature
+        && !entities.players.iter().any(|player| {
+            player.actor.placement_identity() == selected.identity
+                && player.generation == selected.generation
+        })
+    {
+        return Err(UseDisposition::TargetIllegal);
+    }
+    if (intense_healing || heals_player) && creature.is_none() {
         return Err(UseDisposition::NoTarget);
     }
     let mapped = if spell.needs_target && creature.is_some() {
@@ -416,7 +469,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
-    pub(in crate::gameplay_transport) fn reprove_offensive_rune_tile(
+    pub(in crate::gameplay_transport) fn reprove_player_rune_tile(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &super::actor_spell::ChannelSpellStates,
@@ -426,7 +479,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<(), UseDisposition> {
         if legacy.original.use_with.is_none()
             && legacy.original.use_with_position.is_some()
-            && selects_player_for_damage(spell)
+            && (selects_player_for_damage(spell) || player_support_rune(spell))
         {
             if !states.current_cooldown_transport(
                 actor,
@@ -613,11 +666,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let spell = policy
                 .and_then(|p| p.record().production_binding.external_id.parse().ok())
                 .and_then(|id| self.spells.rune(id));
-            let entity_healing =
-                intent.use_with.is_some() && spell.is_some_and(player_support_rune);
             let Some(spell) = spell.filter(|s| {
-                direct_rune(s)
-                    || entity_healing
+                (direct_rune(s) && !(plain_use && player_support_rune(s)))
                     || matches!(
                         s.carrier,
                         crate::spell::Carrier::Rune {
@@ -644,7 +694,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(outcome(UseDisposition::NothingToUse));
             };
             if !field_runes
-                && !entity_healing
+                && !player_support_rune(spell)
                 && !selects_player_for_damage(spell)
                 && !matches!(
                     spell.carrier,

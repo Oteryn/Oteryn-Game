@@ -182,6 +182,8 @@ pub struct DailyWorldChanges {
     pub encounters: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nomads: Option<NomadCamp>,
+    #[serde(default)]
+    pub recipes: crate::recipes::Selected,
     #[serde(default, deserialize_with = "deserialize_fury_gate")]
     pub fury_gates: Option<DailyLayer>,
     #[serde(default = "default_fury_exit", deserialize_with = "deserialize_layer")]
@@ -228,6 +230,8 @@ pub struct DailyWorldChanges {
     /// Committed reset selection. Zero is the legacy inactive decision.
     #[serde(default, skip_serializing_if = "thornfire_inactive")]
     pub thornfire_stage: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swamp_fever: Option<crate::owner::ContributionPhase>,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
     pub counter_stages: [u8; crate::counter::COUNTER_COUNT],
@@ -346,12 +350,14 @@ impl DailyWorldChanges {
             down_the_drain: Some(down_the_drain),
             spirit_grounds,
             nomads,
+            recipes: Default::default(),
             stampede,
             noodles_anchor,
             dog_lady: false,
             noodles_state: None,
             fire_from_the_earth,
             world_counters: true,
+            swamp_fever: None,
             lumberjack: false,
             thornfire_stage: 0,
             poacher_caves: true,
@@ -604,6 +610,7 @@ mod tests {
                 reset_epoch: 9,
                 encounters: crate::owner::encounters::select(9, |_| u64::MAX),
                 nomads: None,
+                recipes: Default::default(),
                 fury_gates: Some("fury_gates/abdendriel"),
                 fury_exit: "fury_gates/abdendriel",
                 nightmare_isles: "nightmare_isle/ankrahmun-north",
@@ -625,6 +632,7 @@ mod tests {
                 river_flowing: Some(false),
                 down_the_drain: Some(false),
                 world_counters: true,
+                swamp_fever: None,
                 lumberjack: false,
                 thornfire_stage: 0,
                 poacher_caves: true,

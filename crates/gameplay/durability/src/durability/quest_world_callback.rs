@@ -11,6 +11,8 @@ pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
 mod npc_input;
 pub mod paid_projection;
+#[path = "quest_world_callback/phosphorus_world.rs"]
+pub mod phosphorus_world;
 mod portable_output;
 mod selected_tool;
 mod tool_reads;
@@ -508,16 +510,19 @@ pub(super) async fn consume_reward_inputs(
                   AND p.expires_at_unix_ms>floor(extract(epoch FROM statement_timestamp())*1000)::bigint))
         ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
         .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).fetch_all(&mut **tx).await?;
-    if let Some(use_) = carried_use {
+    let selected_source = if let Some(use_) = carried_use {
         let selected = sqlx::types::Uuid::from_bytes(use_.source).to_string();
-        if !rows.iter().any(|row| {
+        let Some(row) = rows.iter().find(|row| {
             row.try_get::<&str, _>("item").ok() == Some(selected.as_str())
                 && row.try_get::<&str, _>("definition_production_key").ok()
                     == callback.carried_item.as_deref()
-        }) {
+        }) else {
             return Ok(false);
-        }
-    }
+        };
+        Some((row, use_))
+    } else {
+        None
+    };
     if rows.len() > 500 {
         return Ok(false);
     }
@@ -573,6 +578,14 @@ pub(super) async fn consume_reward_inputs(
             }
         }
         if needed != 0 {
+            return Ok(false);
+        }
+    }
+    if callback.temporary_creature.is_some() && callback.carried_item.is_some() {
+        let Some((row, use_)) = selected_source else {
+            return Ok(false);
+        };
+        if !reward_inputs::record_presence(tx, fence, request, row, use_).await? {
             return Ok(false);
         }
     }
@@ -677,15 +690,39 @@ pub(super) async fn consume(
     {
         return Ok(false);
     }
-    let exact = callback
-        .item_on_target
-        .as_ref()
-        .is_some_and(|item| item.selected_instance);
+    let direct_corpse =
+        callback.key == oteryn_gameplay_quests::quest::make_believe::CULT_CORPSE_USE;
+    let exact = direct_corpse
+        || callback
+            .item_on_target
+            .as_ref()
+            .is_some_and(|item| item.selected_instance);
     if exact != context.selected_tool.is_some()
         || context.selected_tool.as_ref().is_some_and(|tool| {
-            (tool.bare || tool.direct)
-                && !callback.fixed_horn_target()
-                && callback.effects.direct_use_area.is_none()
+            let wrong_station = tool.projected_source.is_some_and(|key| {
+                use oteryn_gameplay_quests::quest::shards_laboratory;
+                use oteryn_gameplay_quests::quest::world_callbacks::{Position, timira_water};
+                oteryn_gameplay_items::event_planting::world_change_item_source(key).is_none_or(
+                    |(appearance, x, y, z)| {
+                        let at = Position {
+                            x,
+                            y,
+                            floor: -(z as i8),
+                        };
+                        let sparkle =
+                            z == 10 && timira_water::matches_source(callback, at, appearance);
+                        !sparkle
+                            && !shards_laboratory::is_magnolia_escape_shaft(
+                                callback, at, appearance,
+                            )
+                    },
+                )
+            });
+            wrong_station
+                || ((tool.bare || tool.direct)
+                    && !callback.fixed_horn_target()
+                    && callback.effects.direct_use_area.is_none()
+                    && !direct_corpse)
         })
         || callback.effects.carried_target_transform.is_some()
             != context
@@ -713,6 +750,11 @@ pub(super) async fn consume(
         }
         None
     };
+    if direct_corpse
+        && !definition_target::require_cult_corpse(tx, permit, fence, callback, context).await?
+    {
+        return Ok(false);
+    }
     if !super::world_event::minigame::apply_callback(
         tx,
         (world_id, channel_id),
@@ -883,7 +925,13 @@ pub(super) async fn consume(
         }
     }
     if let Some(requirements) = &callback.character_requirements
-        && !character_requirements::satisfied(tx, fence.character_id, requirements).await?
+        && !character_requirements::satisfied(
+            tx,
+            fence.character_id,
+            world_id.as_bytes(),
+            requirements,
+        )
+        .await?
     {
         return Ok(false);
     }

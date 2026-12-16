@@ -255,11 +255,16 @@ pub fn reply(key: Reply) -> Option<&'static [String]> {
         .map(|entry| entry.reply.as_slice())
 }
 
+pub(super) fn source_state(
+    content_revision: &str,
+) -> Result<super::loader::LoweredQuestState, String> {
+    super::loader::parse_quest_state(STATE, content_revision).map_err(|error| format!("{error:?}"))
+}
+
 pub(super) fn extend(
     catalogue: super::QuestStateCatalogue,
 ) -> Result<super::QuestStateCatalogue, String> {
-    let extra = super::loader::parse_quest_state(STATE, &catalogue.content_revision)
-        .map_err(|error| format!("{error:?}"))?;
+    let extra = source_state(&catalogue.content_revision)?;
     let mut tracks = catalogue.tracks.values().cloned().collect::<Vec<_>>();
     for track in extra.catalogue().tracks.values() {
         if let Some(existing) = tracks.iter().find(|existing| existing.key == track.key) {
@@ -421,6 +426,24 @@ mod tests {
         assert_eq!(transition.experience, None);
         assert_eq!(transition.effects.len(), 1);
         assert_eq!(transition.effects[0].track, VISITOR);
+        Ok(())
+    }
+
+    #[test]
+    fn liquid_black_npc_admission_requires_the_exact_source_operation() -> Result<(), String> {
+        let lowered = super::super::loader::load_embedded_quest_state("liquid-black")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = lowered.catalogue();
+        for key in [START, ACCESS] {
+            let operation = catalogue.transition(key).ok_or("missing NPC transition")?;
+            super::super::admission_binding::validate_for_catalogue(catalogue, operation, false)?;
+            let mut changed = operation.clone();
+            changed.effects.pop();
+            assert!(
+                super::super::admission_binding::validate_for_catalogue(catalogue, &changed, false)
+                    .is_err()
+            );
+        }
         Ok(())
     }
 
