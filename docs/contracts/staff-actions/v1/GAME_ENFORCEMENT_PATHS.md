@@ -82,7 +82,7 @@ security-revocation event on ban. The
 ADM-01 `sanction.ban.account` and `sanction.revoke` forms keep their
 existing Game-owned account decision, preview and revision 1 results.
 Migration 4133 keeps checking those restrictions at admission. Migration
-4223 adds the unseen-account handoff lookup and the account-ban index for
+4230 adds the unseen-account handoff lookup and the account-ban index for
 the security-revocation admission check.
 
 ## Snapshot and replay framing
