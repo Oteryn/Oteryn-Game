@@ -319,9 +319,15 @@ mod paid_pending_tests {
                 .and_then(|bytes| decode_purchase_result_selected(true, &bytes)),
             Ok(identified.clone())
         );
-        assert!(encode_purchase_result_selected(
-            true,
-            &StorePurchaseResult { operation_id: None, ..identified }
-        ).is_err());
+        assert!(
+            encode_purchase_result_selected(
+                true,
+                &StorePurchaseResult {
+                    operation_id: None,
+                    ..identified
+                }
+            )
+            .is_err()
+        );
     }
 }
