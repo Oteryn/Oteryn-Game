@@ -871,13 +871,32 @@ impl VampireCoffinKind {
 impl Callback {
     #[must_use]
     pub fn admits_direct_use(&self, actor: Position) -> bool {
-        self.effects
-            .direct_use_area
-            .is_some_and(|[minimum, maximum]| {
-                actor.floor == minimum.floor
-                    && (minimum.x..=maximum.x).contains(&actor.x)
-                    && (minimum.y..=maximum.y).contains(&actor.y)
-            })
+        self.direct_native_tool_anchor()
+            .is_some_and(|anchor| anchor.position == actor)
+            || self
+                .effects
+                .direct_use_area
+                .is_some_and(|[minimum, maximum]| {
+                    actor.floor == minimum.floor
+                        && (minimum.x..=maximum.x).contains(&actor.x)
+                        && (minimum.y..=maximum.y).contains(&actor.y)
+                })
+    }
+
+    /// A reusable selected tool can act directly at its exact native teleport anchor.
+    #[must_use]
+    pub fn direct_native_tool_anchor(&self) -> Option<&NativeSelector> {
+        self.selector.native.as_ref().filter(|_| {
+            self.use_range == 0
+                && self.trigger == Trigger::Use
+                && self.actor_kind == ActorKind::Player
+                && self.requires_world_admission
+                && self.teleport.is_some()
+                && self
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|tool| tool.selected_instance && tool.reusable)
+        })
     }
 
     /// A garlic offering selects the alternate encounter on the same coffin.
@@ -1987,7 +2006,10 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || !super::valid_quest_key(&callback.key)
             || !super::valid_quest_key(&callback.quest)
             || !keys.insert(&callback.key)
-            || !(1..=2).contains(&callback.use_range)
+            || callback.use_range > 2
+            || (callback.use_range == 0
+                && (callback.direct_native_tool_anchor().is_none()
+                    || callback.effects.direct_use_area.is_some()))
             || (callback.use_range > 1
                 && (callback.trigger != Trigger::Use
                     || selector.position.is_none()

@@ -29,6 +29,14 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     || callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
                     || (callback.requires_world_admission
                         && callback.quest == "oteryn:quest.the_explorer_society_quest")
+                    || matches!(
+                        callback.key.as_str(),
+                        "oteryn:quest-callback/foolish-cut-flower"
+                            | "oteryn:quest-callback/foolish-shave-emperor"
+                            | "oteryn:quest-callback/foolish-swap-crates"
+                            | "oteryn:quest-callback/foolish-watch-to-past"
+                            | "oteryn:quest-callback/foolish-watch-to-present"
+                    )
                     || callback.effects.timed_item_placement.is_some()
                     || threatened_dreams::is_light_use(callback)
                     || timira_water::accepts_tool(callback)

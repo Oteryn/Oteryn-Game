@@ -441,12 +441,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 floor: at.floor,
             };
             tools.extend(callbacks.iter().filter_map(|callback| {
-                if !callback.admits_direct_use(actor_position) {
+                if !callback.admits_direct_use(actor_position)
+                    || (callback.direct_native_tool_anchor().is_some() && source.is_none())
+                {
                     return None;
                 }
-                let position = tile(callback.selector.position?);
-                let ordinal = u8::try_from(callback.selector.ordinal?).ok()?;
-                let key = placement_key(position, ordinal)?;
+                let (position, ordinal) = if let Some(anchor) = callback.direct_native_tool_anchor()
+                {
+                    (anchor.position, anchor.ordinal)
+                } else {
+                    (
+                        callback.selector.position?,
+                        u8::try_from(callback.selector.ordinal?).ok()?,
+                    )
+                };
+                let key = placement_key(tile(position), ordinal)?;
                 matches(map, callback, key).then_some((
                     callback.item_on_target.as_ref()?,
                     key,

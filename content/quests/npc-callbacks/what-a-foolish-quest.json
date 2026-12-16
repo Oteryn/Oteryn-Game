@@ -1660,7 +1660,8 @@
       "quest": "oteryn:quest.what_a_foolish_quest",
       "npc": "oteryn:npc.mirabell",
       "keywords": [
-        "pies"
+        "pies",
+        "12 pies"
       ],
       "topic": 0,
       "next_topic": 52,
@@ -2507,7 +2508,8 @@
       "quest": "oteryn:quest.what_a_foolish_quest",
       "npc": "oteryn:npc.bozo",
       "keywords": [
-        "mission"
+        "mission",
+        "wine"
       ],
       "topic": 0,
       "next_topic": 107,
