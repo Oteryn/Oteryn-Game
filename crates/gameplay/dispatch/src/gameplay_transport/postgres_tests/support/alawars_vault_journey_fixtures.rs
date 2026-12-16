@@ -171,10 +171,11 @@ const DIRECTIONS: [(CardinalStep, StepDirection); 8] = [
     (CardinalStep::NorthWest, StepDirection::NorthWest),
 ];
 
-fn route(
+pub(super) fn route(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     start: Cell,
     goal: Cell,
+    allow_diagonal: bool,
 ) -> TestResult<Vec<(StepDirection, Cell)>> {
     let cells = owner.movement_cells();
     let map = owner.bundle_map().ok_or("compiled map")?;
@@ -210,7 +211,11 @@ fn route(
             path.reverse();
             return Ok(path);
         }
-        for (direction, wire_direction) in DIRECTIONS {
+        for (direction, wire_direction) in
+            DIRECTIONS
+                .into_iter()
+                .take(if allow_diagonal { 8 } else { 4 })
+        {
             let Ok(next) = resolve_landing(&map.floors, ground, |_| true, current, direction)
             else {
                 continue;
@@ -277,7 +282,12 @@ async fn walk(
 ) -> TestResult {
     // The preceding USE can leave a departed-door close pending after relocation.
     settle_movement(owner, admitted).await?;
-    let path = route(owner, cell(at(owner, admitted).await?), cell(local(goal)))?;
+    let path = route(
+        owner,
+        cell(at(owner, admitted).await?),
+        cell(local(goal)),
+        true,
+    )?;
     for (direction, expected) in path {
         step(owner, admitted, direction).await?;
         assert_eq!(
