@@ -44,7 +44,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .stash_container(admitted, command.command_id, request)
         .await;
     if result.is_err()
-        && let Request::Confirm { preview, .. } = request
+        && let Request::Confirm { preview, quote: Some(_) } = request
     {
         // A quote-less confirmation can only read the original receipt. An
         // unavailable or missing receipt after an error leaves the command outstanding.
