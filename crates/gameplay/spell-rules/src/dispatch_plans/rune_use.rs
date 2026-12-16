@@ -8,7 +8,9 @@ use oteryn_gameplay_content::content::spell_data::{
 /// Narrow the ordinary healing rune target rule to the caster.
 pub fn target_rule(spell: &SpellDefinition) -> AllowedTargets {
     match spell.carrier {
-        Carrier::Rune { item: 3152 | 3160, .. } => AllowedTargets::SelfOnly,
+        Carrier::Rune {
+            item: 3152 | 3160, ..
+        } => AllowedTargets::SelfOnly,
         _ => spell.allowed_targets,
     }
 }

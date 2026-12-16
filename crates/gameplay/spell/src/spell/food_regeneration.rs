@@ -12,7 +12,9 @@ impl PlayerSpellState {
     /// Advance the local regeneration clock without processing durable conditions.
     pub fn advance_native_regeneration(&mut self, now: u64, in_protection_zone: bool) -> bool {
         let sampled = now - now % 1_000;
-        if self.regeneration_next_tick_us.is_some_and(|due| due > sampled)
+        if self
+            .regeneration_next_tick_us
+            .is_some_and(|due| due > sampled)
             || !self.conditions.accepts_time(now)
         {
             return false;
@@ -233,7 +235,8 @@ mod tests {
     }
 
     #[test]
-    fn native_regeneration_keeps_phase_without_processing_conditions() -> Result<(), SpellCastDisposition> {
+    fn native_regeneration_keeps_phase_without_processing_conditions()
+    -> Result<(), SpellCastDisposition> {
         let mut state = actor(Vocation::Sorcerer);
         eat_food(&mut state, 30, 0)?;
         let conditions = state.conditions.clone();

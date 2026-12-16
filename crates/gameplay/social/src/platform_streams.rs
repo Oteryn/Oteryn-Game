@@ -662,8 +662,8 @@ async fn pull_once(
         .platform_stream_cursor(puller.stream)
         .await
         .map_err(|_| Failure::CursorRead)?;
-    let body = request_body(puller.stream, after.as_deref(), PAGE_LIMIT)
-        .ok_or(Failure::RequestEncode)?;
+    let body =
+        request_body(puller.stream, after.as_deref(), PAGE_LIMIT).ok_or(Failure::RequestEncode)?;
     let raw = tokio::time::timeout(
         PULL_TIMEOUT,
         post_json(&puller.http, &puller.endpoint, body, MAX_PAGE_BYTES),

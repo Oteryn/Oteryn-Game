@@ -1151,7 +1151,8 @@ mod tests {
     }
 
     #[test]
-    fn grenade_detonation_keeps_cast_magic_level_and_wheel_grade() -> Result<(), super::super::native::Error> {
+    fn grenade_detonation_keeps_cast_magic_level_and_wheel_grade()
+    -> Result<(), super::super::native::Error> {
         use super::super::native::{Facts, Plan};
         let compiled = grenade_profile();
         let mut f = facts();

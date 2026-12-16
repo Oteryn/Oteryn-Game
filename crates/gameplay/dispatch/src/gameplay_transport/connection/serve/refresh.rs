@@ -64,8 +64,11 @@ where
         if cast_refresh {
             authority.cast_refresh(admitted).await;
         }
-        authority.tick_vitals(actor, admitted.game_session_id, &admitted.continuity).await
-    }).await?;
+        authority
+            .tick_vitals(actor, admitted.game_session_id, &admitted.continuity)
+            .await
+    })
+    .await?;
     if let Some(catalog) = &mut session.spell_catalog {
         catalog
             .refresh(
@@ -79,8 +82,12 @@ where
     }
     sounds(stream, authority, session).await?;
     let current = with_regeneration(
-        stream, authority, session, authority.observe_vitals(actor, admitted.game_session_id),
-    ).await?;
+        stream,
+        authority,
+        session,
+        authority.observe_vitals(actor, admitted.game_session_id),
+    )
+    .await?;
     cooldowns::refresh(stream, authority, session).await?;
     let selected = session.death_occurrence_selected();
     let newer = |(revision, _): &(u64, ActorVitals)| {

@@ -207,13 +207,24 @@ pub(super) async fn observe_item_target(
             return None;
         };
         let Ok(position) = runtime.borrow_movement_position().read(actor) else {
-            log_corpse_observation_stale("actor_position", actor_generation, scope_generation, None);
+            log_corpse_observation_stale(
+                "actor_position",
+                actor_generation,
+                scope_generation,
+                None,
+            );
             return None;
         };
-        (position.position(), bound_corpse_for_key(&runtime, target), index, scope_generation)
+        (
+            position.position(),
+            bound_corpse_for_key(&runtime, target),
+            index,
+            scope_generation,
+        )
     };
     let revision = corpse.as_ref().map(|corpse| corpse.revision);
-    let log = |stage| log_corpse_observation_stale(stage, actor_generation, scope_generation, revision);
+    let log =
+        |stage| log_corpse_observation_stale(stage, actor_generation, scope_generation, revision);
     let actor_position = ActorPosition {
         x: position.x,
         y: position.y,
@@ -787,7 +798,6 @@ pub(super) async fn observe_character_inventory(
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_ref_admission_tests.rs"]
 mod tests;
-
 
 fn log_corpse_observation_stale(
     stage: &str,

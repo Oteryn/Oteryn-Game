@@ -243,8 +243,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut runtime = self.runtime.try_lock().ok()?;
         let mut states = self.states.spell_states.try_lock().ok()?;
         if !current_vitals_owner(
-            &runtime, &states, actor, session, admitted.continuity.connection_generation,
-        ) || states.is_dead(actor) {
+            &runtime,
+            &states,
+            actor,
+            session,
+            admitted.continuity.connection_generation,
+        ) || states.is_dead(actor)
+        {
             return None;
         }
         // Resting tiers and their effects are qualified by the full owner pass.

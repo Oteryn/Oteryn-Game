@@ -22,11 +22,11 @@ use crate::spell::SpellDefinition;
 use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::{
     direct_rune, player_support_rune, selects_player_for_damage,
 };
-use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::actor_spell::{
     SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
 };
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_object::{
     CAPABILITY_RUNE_USE_V1, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
@@ -242,7 +242,10 @@ struct RuneTargetRefusal {
 
 impl From<UseDisposition> for RuneTargetRefusal {
     fn from(disposition: UseDisposition) -> Self {
-        Self { disposition, detail: None }
+        Self {
+            disposition,
+            detail: None,
+        }
     }
 }
 
@@ -509,14 +512,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) {
                 return Err(UseDisposition::Rejected);
             }
-            let (_, current) = self.rune_target(
-                runtime,
-                states,
-                actor,
-                spell,
-                legacy.original.clone(),
-                legacy.fence,
-            ).map_err(|refusal| refusal.disposition)?;
+            let (_, current) = self
+                .rune_target(
+                    runtime,
+                    states,
+                    actor,
+                    spell,
+                    legacy.original.clone(),
+                    legacy.fence,
+                )
+                .map_err(|refusal| refusal.disposition)?;
             if current.creature != legacy.creature {
                 return Err(UseDisposition::TargetIllegal);
             }

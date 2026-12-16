@@ -8,7 +8,9 @@ pub fn panel_text(panel: &QuestPanel) -> String {
     if panel.request_busy {
         lines.push("Quest log busy. Try the request again shortly.".into());
     } else if let Some(QuestRefusal::TrackingCapReached { cap }) = panel.state.refusal {
-        lines.push(format!("You can track up to {cap} missions. Untrack a mission first."));
+        lines.push(format!(
+            "You can track up to {cap} missions. Untrack a mission first."
+        ));
     } else if let Some(refusal) = panel.state.refusal {
         lines.push(
             match refusal {

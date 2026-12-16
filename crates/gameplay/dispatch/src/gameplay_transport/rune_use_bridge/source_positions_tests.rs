@@ -176,7 +176,6 @@ fn support_rune_tile_binds_the_visible_player_and_original_request() -> Result<(
     Ok(())
 }
 
-
 #[test]
 fn rune_wrong_floor_detail_preserves_legacy_result_bytes() -> Result<(), String> {
     use oteryn_protocol_oteryn::refusal_detail::{
@@ -210,7 +209,13 @@ fn rune_wrong_floor_detail_preserves_legacy_result_bytes() -> Result<(), String>
             use_with_map_item: None,
         };
         let Err(refusal) = target(
-            &scene.runtime, scene.actor, spell, intent, scene.fence, frame, |_| true,
+            &scene.runtime,
+            scene.actor,
+            spell,
+            intent,
+            scene.fence,
+            frame,
+            |_| true,
         ) else {
             return Err("wrong-floor rune use was accepted".into());
         };
@@ -228,7 +233,10 @@ fn rune_wrong_floor_detail_preserves_legacy_result_bytes() -> Result<(), String>
             refusal.disposition,
             refusal.detail,
         );
-        assert_eq!(split_refusal_detail(&negotiated), Ok((legacy.as_slice(), Some(expected))));
+        assert_eq!(
+            split_refusal_detail(&negotiated),
+            Ok((legacy.as_slice(), Some(expected)))
+        );
     }
     Ok(())
 }
