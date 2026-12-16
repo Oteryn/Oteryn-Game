@@ -392,6 +392,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
     super::civic::append(&mut entries)?;
+    if let Some(journal) = podzilla_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     if let Some(journal) = royal_bounacean_journal(lowered) {
         entries.push(journal);
     }
@@ -1389,6 +1393,41 @@ fn native_mission(
                 .map(|(value, text)| (*value, super::JournalText::Text((*text).into())))
                 .collect(),
         ),
+    })
+}
+
+fn podzilla_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::super::podzilla::{QUEST, TRACK};
+
+    lowered.catalogue().track(TRACK)?;
+    Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "Podzilla Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((TRACK.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The Rise of Podzilla".into(),
+            track: TRACK.into(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        1,
+                        JournalText::Text(
+                            "Speak to Captain Seahorse about Gunther at the Edron ship.".into(),
+                        ),
+                    ),
+                    (
+                        2,
+                        JournalText::Text("Captain Seahorse arranged passage to Podzilla.".into()),
+                    ),
+                ]
+                .into(),
+            ),
+        }],
     })
 }
 
