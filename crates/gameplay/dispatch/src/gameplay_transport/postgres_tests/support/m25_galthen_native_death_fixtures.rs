@@ -595,6 +595,7 @@ async fn serve_idle_successor(
                     gameplay_idle_policy: Default::default(),
                     store_purchases: Default::default(),
                     store: None,
+                    coins: None,
                     emit: owner.emit,
                     root: owner.root,
                     character: owner.character,

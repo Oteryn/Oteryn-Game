@@ -13,11 +13,11 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'duplicate item-bearing Store delivery receipts for the same account, character, world and fulfilment unit'
             USING ERRCODE = '23505',
-                  HINT = 'Reconcile the existing receipts before applying migration 4247.';
+                  HINT = 'Reconcile the existing receipts before applying migration 4217.';
     END IF;
 END;
 $$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS store_delivery_item_unit_once
+CREATE UNIQUE INDEX store_delivery_item_unit_once
     ON store_delivery_receipts (account_id, character_id, world_id, fulfilment_unit_id)
     WHERE item_instance_id IS NOT NULL;

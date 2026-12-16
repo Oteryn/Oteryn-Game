@@ -20,12 +20,12 @@ readonly P04_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000025
 readonly P04_399_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000026
 readonly P04_400_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000027
 readonly SECOND_PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000004
-readonly C11_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000024
 readonly C16C_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000f
 readonly W10_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000e
 readonly G01_ACCOUNT=01934f10-7c00-7000-8000-000000000021
 readonly G17_ACCOUNT=01934f10-7c00-7000-8000-000000000020
 readonly G23_ACCOUNT=01934f10-7c00-7000-8000-000000000023
+readonly C11_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000024
 readonly W11_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000022
 readonly LIGHT_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000d
 readonly EXTRA_WORLD_ACCOUNTS=(01934f10-7c00-7000-8000-000000000007 01934f10-7c00-7000-8000-000000000008 01934f10-7c00-7000-8000-000000000009 01934f10-7c00-7000-8000-00000000000a 01934f10-7c00-7000-8000-00000000000b 01934f10-7c00-7000-8000-00000000000c)
@@ -34,6 +34,8 @@ readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
 readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
 readonly CHANNEL_ID=01934f10-7c03-7001-805b-3b1122334401
 readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7025-805b-3b1122334425 01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427 01934f10-7c04-7022-805b-3b1122334422)
+readonly SOULPIT_INSTANCE_ID=01934f10-7c05-7001-805b-3b1122334401
+readonly SOULPIT_REPLACEMENT_INSTANCE_ID=01934f10-7c05-7002-805b-3b1122334401
 # The v4 bootstrap intent explicitly binds name, sex and vocation.
 readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Primal Knight" "Rat Caster" "Returner Reward Player" "House Control Player" "Catalogue Player" "Monk Qualification Player" "Master Task Player" "Task Threshold Player" "Task Board Player" "Boss Chain Knight")
 # Runtime build writers bind to the shipped training formula's content revision,
@@ -207,7 +209,7 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        rows = ((22, "W11.full"),) if mode == "w11" else ((12, "W19a.full"), (216, "W19a.client"))
+        rows = ((14, "W23.full"),) if mode == "w23" else ((22, "W11.full"),) if mode == "w11" else ((12, "W19a.full"), (216, "W19a.client"))
         for index, row in rows:
             if index >= start and index - start < length:
                 print(row)
@@ -226,10 +228,18 @@ esac
 w11_rows=""
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
   w11_rows="$(node_boot_row_selection w11)"
+  if [[ "$NODE_BOOT_WORLD_PROFILE" == town && -n "$(node_boot_row_selection w23)" ]]; then
+    WORLD_REGIONS+=';125,121'
+  fi
 fi
 if [[ -n "$w11_rows" ]]; then
   WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"
 fi
+case "${NODE_BOOT_SOULPIT:-0}" in
+  0) ;;
+  1) [[ ";$WORLD_REGIONS;" == *";126,121;"* ]] || WORLD_REGIONS+=';126,121' ;;
+  *) blocked invalid_soulpit_mode ;;
+esac
 node_boot_groups="${NODE_BOOT_E2E_ONLY:-}"
 node_boot_groups=${node_boot_groups//[[:space:]]/}
 # The NPC sweep uses authored placement cells in addition to the normal profile.
@@ -818,11 +828,29 @@ for _ in $(seq 1 60); do
 done
 [[ $pg_ready == 1 ]] || fail "postgres_ready"
 echo "CREATE DATABASE oteryn_node_boot" | psql_admin postgres
-# The view lives in the maintenance database: the Game schema stays exactly as migrated.
+# Keep the statistics view in the maintenance database.
 echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 [[ "$(echo 'SHOW server_version_num' | psql_admin oteryn_node_boot)" == 180006 ]] || fail "postgres_version"
 [[ "$(echo 'SHOW ssl' | psql_admin oteryn_node_boot)" == on ]] || fail "postgres_tls"
 ADMIN_URL="postgresql://oteryn_node_boot_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_node_boot"
+
+capture_s16a() {
+  [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]] || return 0
+  local selected capture_dir="${E2E_ALL_CAPTURE_DIR:-}"
+  selected="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" S16a.client)" || return 1
+  [[ "$selected" == 1 ]] || return 0
+  if [[ -z "$capture_dir" ]]; then
+    capture_dir="$(mktemp -d "$WORK/s16a-captures.XXXXXX")" || return 1
+  fi
+  if ! E2E_ALL_CAPTURE_DIR="$capture_dir" OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" \
+    bash "$GAME_SOURCE/tools/qualification/node_boot/s16a_capture.sh"; then
+    printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=S16a.client status=FAIL seconds=0 cause=assertion root=S16a.client/capture-or-replay'
+    return 1
+  fi
+  # The seam stage replays from its own capture directory; it copies this file in.
+  S16A_CAPTURE_FILE="$capture_dir/s16a-wire.bin"
+}
+capture_s16a
 
 # Use the merged native producer for every shard; the PHP producer is retired.
 if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
@@ -969,6 +997,9 @@ install_owned "$SERVICE_UID" -d -m 0700 "$BASE/fence-parent/fence" "$BASE/run"
 install_owned "$SERVICE_UID" -d -m 0755 "$BASE/node/secrets"
 install_owned root -m 0755 "$TARGET/oteryn-game-server" "$TARGET/oteryn-game-ops" "$TARGET/oteryn-game-migrate" "$BASE/bin/"
 OTERYN_GAME_MIGRATION_DATABASE_URL="$ADMIN_URL" "$BASE/bin/oteryn-game-migrate"
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  psql_admin oteryn_node_boot < "$GAME_SOURCE/tools/qualification/node_boot/market_clock.sql"
+fi
 psql_admin oteryn_node_boot <<SQL
 CREATE ROLE nb_control LOGIN PASSWORD '$CONTROL_PASSWORD' IN ROLE oteryn_game_control;
 CREATE ROLE nb_runtime LOGIN PASSWORD '$RUNTIME_PASSWORD' IN ROLE oteryn_game_runtime;
@@ -1160,12 +1191,23 @@ launch_node() { # PID variable, config, log
       read -ra fields <<< "${proc_stat##*) }"
       printf '%s\n' "${fields[19]}" > "$WORK/node-pids/$pid"
     fi
-    exec "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-server" \
+    local -a activity_env=()
+    if [[ -n "${4:-}" ]]; then
+      activity_env+=("OTERYN_ACTIVITY_INSTANCE_ID=$4")
+    fi
+    exec "${as_service[@]}" env -u OTERYN_ACTIVITY_INSTANCE_ID "${NODE_GAMEPLAY_ENV[@]}" "${activity_env[@]}" "$BASE/bin/oteryn-game-server" \
       serve --config "$2" "${NODE_NPC_ARGS[@]}"
   ) < /dev/null > /dev/null 2> "$3" &
   printf -v "$1" '%s' "$!"
 }
-start_node() { launch_node NODE_PID "$BASE/node/node.toml" "$node_log"; }
+soulpit_instance_enabled() {
+  [[ "$NODE_BOOT_WORLD" == 1 && ";$WORLD_REGIONS;" == *";126,121;"* ]]
+}
+start_node() {
+  local instance=
+  if soulpit_instance_enabled; then instance="${1-$SOULPIT_INSTANCE_ID}"; fi
+  launch_node NODE_PID "$BASE/node/node.toml" "$node_log" "$instance"
+}
 await_log() { # pattern seconds
   for _ in $(seq 1 "$2"); do grep -q "$1" "$node_log" && return 0; sleep 1; done
   fail "missing node event: $1"
@@ -1506,6 +1548,9 @@ stage() { # name prerequisite... -- function
     [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
     capture_dir=$(mktemp -d "$WORK/captures.XXXXXX")
     local -x E2E_ALL_CAPTURE_DIR="$capture_dir" M01_CAPTURE_RUN="${capture_dir##*/}"
+    if [[ -n "${S16A_CAPTURE_FILE:-}" ]]; then
+      cp -- "$S16A_CAPTURE_FILE" "$capture_dir/" || return 1
+    fi
   fi
   ACTIVE_STAGE=$name
   echo "::group::stage $name"
@@ -1721,6 +1766,38 @@ node_assigned_ready() { # §4.2–§4.4
   node_complete_assignment "$boot_started"
 }
 
+assign_soulpit_instance() {
+  local instance=$1 node=$2 revision=$3
+  psql_admin oteryn_node_boot <<SQL
+INSERT INTO game_control_activity_scope_grants VALUES ('nb_control', '$WORLD_ID', '$instance', 1);
+SQL
+  ops assignment assign --request "assign-$instance.json" --world "$WORLD_ID" --instance "$instance" --node-id "$node" --revision "$revision"
+}
+
+assert_soulpit_instance_ready() {
+  local instance=$1 node=$2 revision=$3 count
+  count="$(psql_admin oteryn_node_boot <<SQL
+SELECT count(*)
+FROM game_runtime_scope_assignments a
+JOIN game_durability_admission_runtime_guards g
+  ON g.scope_key = decode('02','hex') || uuid_send(a.world_id) || uuid_send(a.activity_instance_id)
+ AND g.ownership_generation = a.ownership_generation AND g.ready
+WHERE a.world_id = '$WORLD_ID' AND a.activity_instance_id = '$instance'
+  AND a.scope_kind = 3 AND a.state = 1
+  AND a.holder_node_id = '$node' AND a.holder_registration_revision = '$revision'
+  AND NOT EXISTS (
+    SELECT 1 FROM game_activity_handoff_groups h
+    WHERE h.world_id = a.world_id AND h.instance_id = a.activity_instance_id
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM game_durability_reconnect_sessions s
+    WHERE s.runtime_scope_world_id = a.world_id AND s.runtime_scope_instance_id = a.activity_instance_id
+  );
+SQL
+)"
+  [[ "$count" == 1 ]] || fail "Soulpit Instance not assigned and ready for this booted node"
+}
+
 # Shared continuation: the lane keeps this node alive during ungranted proofs.
 node_complete_assignment() {
   local boot_started=$1
@@ -1752,6 +1829,7 @@ node_complete_assignment() {
   fi
   local -a report_args=()
   assignment_report_args
+  if soulpit_instance_enabled; then assign_soulpit_instance "$SOULPIT_INSTANCE_ID" "$node" "$revision"; fi
   ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
@@ -1759,6 +1837,7 @@ node_complete_assignment() {
   python3 "$GAME_SOURCE/tools/qualification/node_boot/boot_stages.py" \
     "$node_log" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
+  if soulpit_instance_enabled; then assert_soulpit_instance_ready "$SOULPIT_INSTANCE_ID" "$node" "$revision"; fi
   if [[ -n "$w19a" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
     remember node_seasonal_fixture christmas_epoch_1
@@ -1905,7 +1984,29 @@ SQL
   evidence "d150_starter_history=registered historical=nb-starter-1 current=${INTERPRETATION[3]}"
 }
 
+capture_e01() {
+  [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0
+  local case_name=gameplay_transport::monk_save::postgres_tests::e01_shop_bank_relog::e01_npc_shop_and_bank_persist_after_fresh_login
+  local selected shard proof started=$SECONDS
+  selected="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" E01.client)" || return 1
+  [[ "$selected" != 0 ]] || return 0
+  [[ "$selected" == 1 ]] || return 1
+  shard="$(python3 "$GAME_SOURCE/tools/repository/check_dispatch_pg_shards.py" 24 --test "$case_name")" || return 1
+  if ! proof="$(OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" OTERYN_DISPATCH_PG_SHARD="$shard" \
+    cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --all-features --lib "$case_name" -- --exact --nocapture 2>&1)" \
+    || ! grep -qx 'POSTGRES_COMPLETED E01 shop and bank' <<< "$proof"; then
+    printf '%s\n' "${proof//"$ADMIN_URL"/[redacted]}"
+    echo "SEAM_EVIDENCE e2e_all scenario=E01.client status=FAIL seconds=$((SECONDS - started)) cause=assertion root=E01.client/dispatch-capture"
+    return 1
+  fi
+  # The E01.client row reports the one indexed verdict; this dispatch proof is only evidence.
+  echo "SEAM_EVIDENCE e01_dispatch_capture status=PASS seconds=$((SECONDS - started)) evidence=shop-bank-and-fresh-login"
+}
+
 seam_stages() { # §4.6 every #823 stage against the node's own port
+  if [[ -n "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
+    capture_e01
+  fi
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
     [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     local spawn_proof spawn_test=node::serve::qualification_fixture::tests::qualification_spawn_transaction_returns_pool_and_bounds_backend
@@ -2007,7 +2108,7 @@ graceful_shutdown() { # ready=false first, socket removed
   grep -q "event=readiness .*ready=false" "$node_log" || fail "no ready=false on shutdown"
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "no clean shutdown"
   [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after graceful shutdown"
-  [[ "$(echo 'SELECT ready FROM game_durability_admission_runtime_guards' | psql_admin oteryn_node_boot)" == f ]] || fail "guard still ready"
+  [[ "$(echo 'SELECT bool_or(ready) FROM game_durability_admission_runtime_guards' | psql_admin oteryn_node_boot)" == f ]] || fail "guard still ready"
   report_holder_tag_summary "$node_log"
   evidence "shutdown ready=false socket=removed"
 }
@@ -2032,19 +2133,21 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   ops authorization issue --file launch-c.json --binding node-boot-c --supersedes "$node_a"
   write_node_config launch-c.json
   : > "$node_log"
-  start_node
+  start_node "$SOULPIT_REPLACEMENT_INSTANCE_ID"
   await_log awaiting_assignment 120
   local node revision
   node="$(node_field "$node_log" node_id)"; revision="$(node_field "$node_log" registration_revision)"
   remember node_c "$node"
   local -a report_args=()
   assignment_report_args
+  if soulpit_instance_enabled; then assign_soulpit_instance "$SOULPIT_REPLACEMENT_INSTANCE_ID" "$node" "$revision"; fi
   ops assignment replace --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   # A new incarnation starts with no active Content and reactivates only the current issuance.
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
   await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
+  if soulpit_instance_enabled; then assert_soulpit_instance_ready "$SOULPIT_REPLACEMENT_INSTANCE_ID" "$node" "$revision"; fi
   node_signal -TERM "$NODE_PID"
   for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "replacement did not shut down cleanly"
@@ -2055,7 +2158,7 @@ signal_before_ready() { # SIGTERM in the assignment wait: clean exit, never read
   ops authorization issue --file launch-e.json --binding node-boot-e --supersedes "$node_c"
   write_node_config launch-e.json
   : > "$node_log"
-  start_node
+  start_node ""
   await_log awaiting_assignment 120
   node_signal -TERM "$NODE_PID"
   local code=0
@@ -2065,7 +2168,7 @@ signal_before_ready() { # SIGTERM in the assignment wait: clean exit, never read
   grep -q 'event=shutdown .*signal before ready' "$node_log" || fail "no pre-ready shutdown event"
   ! grep -q "event=readiness .*ready=true" "$node_log" || fail "ready published after the signal"
   [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after a pre-ready signal"
-  [[ "$(echo 'SELECT ready FROM game_durability_admission_runtime_guards' | psql_admin oteryn_node_boot)" == f ]] || fail "guard became ready"
+  [[ "$(echo 'SELECT bool_or(ready) FROM game_durability_admission_runtime_guards' | psql_admin oteryn_node_boot)" == f ]] || fail "guard became ready"
   evidence "signal_in_assignment_wait exit=0 ready=never socket=absent"
 }
 

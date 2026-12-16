@@ -1012,3 +1012,11 @@ fn n8_declining_probes_preserve_the_selected_production_writer()
     ));
     Ok(())
 }
+
+#[test]
+fn gameplay_fence_uses_one_holder_pass() {
+    let source = include_str!("character_gameplay_fence.rs");
+    assert!(source.contains(".read_gameplay_fence_matching("));
+    assert!(!source.contains(".current_session_at("));
+    assert!(!source.contains(".read_current_character("));
+}

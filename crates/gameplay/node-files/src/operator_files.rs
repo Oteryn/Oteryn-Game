@@ -96,7 +96,7 @@ pub struct S2AuthorizationFile {
 }
 operator_file!(S2AuthorizationFile);
 
-/// One runtime scope assignment command with its operation key (D2).
+/// One assignment command with its operation key (D2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssignmentRequestFile {
@@ -193,6 +193,24 @@ pub fn uuid_v7() -> std::io::Result<[u8; 16]> {
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
+
+    #[test]
+    fn assignment_round_trip_preserves_instance_without_channel_policy() {
+        let request = serde_json::json!({
+            "version": 1, "operation_key": hex(&[7; 32]), "actor": "nb_control",
+            "command": "assign", "world_id": "01934f10-7c02-7001-805b-3b1122334401",
+            "instance_id": "01934f10-7c05-7001-805b-3b1122334401",
+            "target_node_id": "01934f10-7c03-7001-805b-3b1122334401",
+            "target_registration_revision": 1
+        });
+        let file = AssignmentRequestFile::decode(request.to_string().as_bytes()).expect("instance");
+        let encoded: serde_json::Value =
+            serde_json::from_slice(&file.encode().expect("encode")).expect("json");
+        assert_eq!(encoded["instance_id"], request["instance_id"]);
+        for key in ["channel_id", "pvp_type", "player_capacity"] {
+            assert!(encoded.get(key).is_none());
+        }
+    }
 
     #[test]
     fn files_round_trip_and_reject_unknown_fields() {

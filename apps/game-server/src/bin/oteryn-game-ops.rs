@@ -892,6 +892,11 @@ fn restore_store_client(
     )?;
     let node = NodeConfig::parse(&document).map_err(|error| Failure::Input(error.to_string()))?;
     let platform = &node.platform;
+    if platform.store.is_none() {
+        return Err(Failure::Input(
+            "--node-config missing [platform.store]".into(),
+        ));
+    }
     if platform.endpoint != notice.endpoint || platform.peer_name != notice.peer_name {
         return Err(Failure::Input(
             "restore and Store must use the same Platform peer".into(),
@@ -910,11 +915,21 @@ fn restore_store_client(
         &platform.client_certificate_file,
     )?)
     .map_err(|_| Failure::Input("platform.client_certificate_file".into()))?;
-    let key = PrivateKeyDer::from_pem_slice(&read(
-        "platform.client_key_file",
-        &platform.client_key_file,
+    let gameplay_chain = certificates(&read(
+        "listener.certificate_chain_file",
+        &node.listener.certificate_chain_file,
     )?)
-    .map_err(|_| Failure::Input("platform.client_key_file".into()))?;
+    .map_err(|_| Failure::Input("listener.certificate_chain_file".into()))?;
+    let (store, _) = oteryn_game_server::node::serve::store_descriptor(
+        &node,
+        &(platform.endpoint.ip().to_string(), platform.endpoint.port()),
+        &roots,
+        &gameplay_chain,
+        |label, path, max| read_file(label, path, FileClass::Secret, service, max),
+    )
+    .map_err(|error| Failure::Input(error.to_string()))?;
+    let store =
+        store.ok_or_else(|| Failure::Input("--node-config missing [platform.store]".into()))?;
     let prey = if let Some(prey) = &platform.prey_store_v2 {
         let invalid = || Failure::Input("platform.prey_store_v2 identity".into());
         let chain = certificates(&read(
@@ -964,21 +979,7 @@ fn restore_store_client(
     } else {
         None
     };
-    let store = ProducerDescriptor::new(
-        platform.source_authority.clone(),
-        (platform.endpoint.ip().to_string(), platform.endpoint.port()),
-        platform.peer_name.clone(),
-        platform.peer_name.clone(),
-        roots,
-        client,
-        key,
-    )
-    .map_err(|_| Failure::Input("--node-config platform Store identity".into()))?;
-    Ok(StoreClient::new(
-        Box::new(MtlsStoreTransport::new(store)),
-        platform.source_authority.clone(),
-    )
-    .with_prey_v2(prey))
+    Ok(oteryn_game_server::node::serve::store_client(&store).with_prey_v2(prey))
 }
 
 fn restore_notice_descriptor(

@@ -1,11 +1,16 @@
-//! C11 exercises Harmony and Serene on a Platform-created Monk and checks that
-//! Battle Instinct stays inactive for that vocation across the qualification.
+//! C11: admit a Character created with the Monk vocation through the Platform
+//! intent, exercise the native Harmony and Serene owners, and verify the vocation
+//! on fresh admission. The Knight-only Battle Instinct Wheel perk must stay
+//! inactive for this Monk. The dispatch route test separately covers a live
+//! census granting an eligible Knight its positive bonuses.
 
 use super::full_row_c01::admission_error;
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use std::collections::BTreeSet;
+
+const MONK_CHARACTER: usize = 5;
 
 const ACTIONS: &[&str] = &[
     "player-monk-choice",
@@ -95,14 +100,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
-    let accounts = [required("NODE_BOOT_C11_ACCOUNT_ID")?];
-    let characters = [full_row_g01::fixture_character(clients, &accounts[0]).await?];
-    let clients = &SeamClients {
-        accounts: &accounts,
-        characters: &characters,
-        ..*clients
-    };
-    let mut client = connect_character(clients, 0xcb, 0)
+    let mut client = connect_character(clients, 0xcb, MONK_CHARACTER)
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
     let (vocation, level) = admitted_vocation(&mut client).await?;
@@ -161,7 +159,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let prior = client.join_snapshot().game_session_id;
     logout(&mut client, world).await?;
     drop(client);
-    let mut fresh = connect_character(clients, 0xcc, 0)
+    let mut fresh = connect_character(clients, 0xcc, MONK_CHARACTER)
         .await
         .map_err(|error| admission_error("fresh-admission-monk", error))?;
     if fresh.join_snapshot().game_session_id == prior {
@@ -304,7 +302,7 @@ async fn battle_queries(row: &mut Row, client: &mut DevClientSession) {
     match client.session_mut().gated_command(wire::CAPABILITY_BATTLE_INSTINCT_STATUS_V1, wire::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY, &[]).await {
         Ok(reply) if reply.status == CommandStatus::Accepted => match wire::BattleInstinctStatus::decode(&reply.payload) {
             Some(status) if monk_battle_instinct_inactive(status) => row.pass("monk-battle-instinct-ineligible", status),
-            Some(status) => row.fail("monk-battle-instinct-ineligible", format!("Monk received Knight perk: {status:?}")),
+            Some(status) => row.fail("monk-battle-instinct-ineligible", format!("Monk received Knight perk: {status:?} {}", battle_instinct_gap(status.active))),
             None => row.fail("monk-battle-instinct-ineligible", format!("reply={reply:?} malformed status payload")),
         },
         Ok(reply) => row.fail("monk-battle-instinct-ineligible", format!("reply={reply:?}")), Err(error) => { verdict::record_error(verdict::IndexedError::as_error(&error)); row.fail("monk-battle-instinct-ineligible", error) },
@@ -373,8 +371,25 @@ fn decode_admitted_vocation(
     Ok((vocation, stats.level))
 }
 
+fn monk_path(vocation: u8, level: u32) -> Option<bool> {
+    use oteryn_protocol_oteryn::cyclopedia_character::vocation_id;
+    if Some(vocation) == vocation_id("monk") || Some(vocation) == vocation_id("exalted_monk") {
+        Some(true)
+    } else if Some(vocation) == vocation_id("none") && level >= 8 {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+// The pinned Wheel catalog places this conviction on the Knight graph only.
+// Neither a starter snapshot nor a Monk execution can prove player acquisition.
+fn battle_instinct_gap(active: bool) -> String {
+    format!("active={active}; need=separate-eligible-Knight-and-inactive-to-active-committed-Wheel-allocation")
+}
+
 fn require_created_monk(vocation: u8, level: u32) -> TestResult {
-    if Some(vocation) != oteryn_protocol_oteryn::cyclopedia_character::vocation_id("monk")
+    if monk_path(vocation, level) != Some(true) || Some(vocation) != oteryn_protocol_oteryn::cyclopedia_character::vocation_id("monk")
         || level != 1
     {
         return Err(format!("step=player-monk-choice need=Platform-created level-1 Monk observed=vocation-id-{vocation} level-{level}").into());
@@ -446,6 +461,7 @@ mod tests {
     fn c11_requires_created_monk_and_no_knight_perk() -> TestResult {
         use oteryn_protocol_oteryn::battle_instinct_status::BattleInstinctStatus;
         use oteryn_protocol_oteryn::cyclopedia_character::vocation_id;
+
         let monk = vocation_id("monk").ok_or("Monk vocation id")?;
         let knight = vocation_id("knight").ok_or("Knight vocation id")?;
         require_created_monk(monk, 1)?;
@@ -460,11 +476,23 @@ mod tests {
     }
 
     #[test]
+    fn independent_review_c11_rejects_unproven_evidence() {
+        assert_eq!(monk_path(4, 8), None);
+        assert_eq!(monk_path(1, 7), None);
+        assert_eq!(monk_path(1, 8), Some(false));
+        assert_eq!(monk_path(10, 1), Some(true));
+        for active in [false, true] {
+            assert!(battle_instinct_gap(active).contains("need=separate-eligible-Knight-and-inactive-to-active-committed-Wheel-allocation"));
+        }
+    }
+
+
+    #[test]
     fn gap_reports_the_observed_blocker_for_its_action() {
-        let failures = ["step=player-monk-choice observed=creation vocation missing".to_owned()];
+        let failures = ["step=player-monk-choice observed=Oressa absent".to_owned()];
         assert_eq!(
             gap("player-monk-choice", &failures),
-            "C11_GAP step=player-monk-choice observed=creation vocation missing"
+            "C11_GAP step=player-monk-choice observed=Oressa absent"
         );
         assert_eq!(gap("solo-serene", &failures), "C11_GAP step=solo-serene unproven");
     }

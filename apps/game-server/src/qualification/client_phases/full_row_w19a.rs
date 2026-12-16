@@ -21,8 +21,8 @@ use std::collections::BTreeMap;
 // Crystal 201189f8 data-global/npc/messenger_of_santa.lua:62.
 pub(super) const BAG_ID: u32 = 6506;
 const BUNDLES_TO_BUY: u32 = 2;
-const MESSENGER_NAME: &str = "Messenger of Santa";
 const MESSENGER_WANDER_RADIUS: u32 = 2;
+const MESSENGER_NAME: &str = "Messenger of Santa";
 
 fn progress(started: std::time::Instant, step: &str, detail: std::fmt::Arguments<'_>) {
     evidence(&format!(
@@ -183,33 +183,29 @@ fn route_to_messenger(
     if anchors.is_empty() {
         return None;
     }
-    // Prefer a position that stays in range while the Messenger wanders.
+    messenger_approach(|range| {
+        find_route(
+            from,
+            |at| anchors.iter().any(|anchor| {
+                at.floor == anchor.floor
+                    && u32::from(at.x.abs_diff(anchor.x).max(at.y.abs_diff(anchor.y))) <= range
+            }),
+            |at, direction| {
+                let next = destination(world, at, direction)?;
+                // A rat hunt can end more than two floors below the street.
+                map_journey::in_town(TilePos { floor: from.floor, ..next }, from).then_some(next)
+            },
+        ).ok()
+    })
+}
+
+// The shop counter can prevent a wander-proof approach. Use the legal talk
+// range as a fallback and require the live NPC to be in range before TALK.
+fn messenger_approach(
+    mut route_within: impl FnMut(u32) -> Option<Vec<StepDirection>>,
+) -> Option<Vec<StepDirection>> {
     (npc::TALK_RANGE_TILES.saturating_sub(MESSENGER_WANDER_RADIUS)..=npc::TALK_RANGE_TILES)
-        .find_map(|range| {
-            find_route(
-                from,
-                |at| {
-                    anchors.iter().any(|anchor| {
-                        at.floor == anchor.floor
-                            && u32::from(at.x.abs_diff(anchor.x).max(at.y.abs_diff(anchor.y)))
-                                <= range
-                    })
-                },
-                |at, direction| {
-                    let next = destination(world, at, direction)?;
-                    // The hunt may span several floors. Keep the ordinary horizontal search bound.
-                    map_journey::in_town(
-                        TilePos {
-                            floor: from.floor,
-                            ..next
-                        },
-                        from,
-                    )
-                    .then_some(next)
-                },
-            )
-            .ok()
-        })
+        .find_map(&mut route_within)
 }
 
 async fn quote(
@@ -711,6 +707,18 @@ mod tests {
         assert!(route(&world.bundle, TOWN, |at| approaches.contains(&at)).is_some());
         Ok(())
     }
+
+    #[test]
+    fn messenger_can_be_approached_from_the_public_street() {
+        let street_distance = 3;
+        assert_eq!(
+            messenger_approach(|range| {
+                (street_distance <= range).then(|| vec![StepDirection::North])
+            }),
+            Some(vec![StepDirection::North])
+        );
+    }
+
 
     #[test]
     fn quote_selects_a_wandering_messenger_within_talk_range() -> TestResult {

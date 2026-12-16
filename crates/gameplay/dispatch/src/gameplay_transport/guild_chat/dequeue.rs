@@ -172,17 +172,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 speaker_name: "[Guild War]".into(),
                 text: notice.message,
             })
-        } else if admitted
-            .continuity
-            .selected_capabilities
-            .contains(CAPABILITY_CHAT_SYSTEM_MESSAGE_V1)
-        {
-            // A former member no longer has a guild room.
-            ChatLine::System {
-                text: format!("[Guild War] {}", notice.message),
-            }
         } else {
-            return None;
+            // The client hides guild-room lines once its membership snapshot is Absent.
+            let text = format!("[Guild War] {}", notice.message);
+            if admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_CHAT_SYSTEM_MESSAGE_V1)
+            {
+                ChatLine::System { text }
+            } else {
+                // Same downgrade as the chat egress for clients without system lines.
+                ChatLine::Private {
+                    speaker_name: "Game".into(),
+                    text,
+                }
+            }
         };
         Some((line, notice.id))
     }
