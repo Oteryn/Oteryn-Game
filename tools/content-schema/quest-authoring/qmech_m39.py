@@ -254,7 +254,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         )
         callbacks[-1].update(sources=[f"{source}:{lines}"], reply=[reply], **options)
 
-    def prompt(words, topic, next_topic, step, reply, *, any_topic=False, guards=()):
+    def prompt(words, topic, next_topic, step, reply, *, any_topic=False, guards=(), **admission):
         offers.append(
             {
                 "npc": "oteryn:npc.zalamon",
@@ -268,16 +268,31 @@ def append(add, callbacks, offers, declarations, inputs, pin):
                     *guards,
                 ],
                 "reply": [reply],
+                **admission,
             }
         )
 
-    prompt(("mission",), 0, 1, 0, "Will you work for the resistance?", any_topic=True)
+    trial_admission = {
+        "requires": [
+            {
+                "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
+                "minimum": 2,
+                "maximum": 2,
+            }
+        ],
+        "requires_premium": True,
+    }
+    prompt(
+        ("mission",), 0, 1, 0, "Will you work for the resistance?",
+        any_topic=True, **trial_admission,
+    )
     prompt(
         ("yes",),
         1,
         2,
         0,
         "Find the enemy plans in the outpost beyond the mountains. Will you go?",
+        **trial_admission,
     )
     progress(
         "accept",
