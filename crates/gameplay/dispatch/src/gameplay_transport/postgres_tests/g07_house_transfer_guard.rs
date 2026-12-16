@@ -1,9 +1,8 @@
 //! House transfer ingress waits for transient holder contention on either source scope.
 use super::TestResult;
 use super::fixture::{Harness, debug};
-use super::house_transfer::drive;
 use super::house_transfer_fixtures::{
-    RecoverySource, initialize_transfer_source, prepare_owned_session, prepare_transfer_scene,
+    RecoverySource, drive, initialize_transfer_source, prepare_owned_session, prepare_transfer_scene,
 };
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
