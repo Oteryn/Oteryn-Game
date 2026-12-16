@@ -52,9 +52,9 @@ berserk_potion_quest	Slice	r4_c03_berserk_potion_quest::r4_c03_berserk_potion_qu
 berserker_treasure_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_02_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 between_the_lines_quest	Slice	between_the_lines::between_the_lines_phillip_accepts_the_investigation	Phillip's investigation start. Separate test checks checkpoints.
 black_knight_quest	Journey	black_knight_journey::black_knight_from_source_key_through_both_crown_rewards	Source key, villa lock, expertise gate, chamber teleport, Black Knight defeat, both Crown rewards and exit. Travel between floors uses fixture relocation.
-blood_herb_quest	Slice	qready1_reward_claims::qready1_blood_herb_quest_exact_reward_once	Exact once-only reward claim.
+blood_herb_quest	Journey	blood_herb_quest_journey::blood_herb_quest_full_journey	Cross the western ramp, walk to the dead tree and verify the exact mint, hidden journal and durable completion after relog.
 bored_mini_world_change	Slice	r4_d06_bored_mini_world_change::r4_d06_wyda_mission_refuses_other_speaker_and_survives_owner_restart	Staging covers Wyda’s native mission dialogue, wrong-speaker refusal and owner restart.
-captain_iglues_treasure_quest	Journey	qj_reward_journeys::captain_iglues_treasure_reaches_its_chosen_claim	Walk to the once-only chest, exact claim, claimed track and completion. The daily left chest is outside the case.
+captain_iglues_treasure_quest	Journey	captain_iglues_treasure_quest_journey::captain_iglues_treasure_quest_full_journey	Descend into the crypt and verify the right chest’s exact mint, hidden journal and durable completion after relog.
 children_of_the_revolution_quest	Slice	m44_children_lifecycle::m44_native_children_readset_reset_manual_close_reopen_and_stale_timer	Native timed mechanism and lifecycle only.
 circle_room_quest	Journey	qj_reward_journeys::circle_room_reaches_its_chosen_claim	Level-gated walk to both claim-set chests, exact claims, claimed tracks and completion on the last claim.
 citizen_outfits_quest_on_rook	Slice	qengine_outfit_stories::qengine_l6_citizen_rook_complete_source_outfit_story	Staging covers the Rookgaard outfit exchanges with prepared materials.
@@ -121,19 +121,19 @@ hot_cuisine_quest	Slice	m42_hot_cuisine::m42_final_menu_and_culinary_master_use_
 hunter_outfits_quest	Journey	hunter_outfits_journey::hunter_outfits_from_elane_task_through_crossbow_door	Elane's task, the storage door and the once-only crossbow chest.
 hunting_for_tokens	Slice	raid_live::questpc7_hunting_for_tokens_exchanges_native_raid_loot	Staging covers the native exchange of raid loot. A separate case checks the exact twenty-token price and repeat handling.
 inukaya_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_08_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
-iron_hammer_quest	Journey	q3_reward_journeys::iron_hammer_reward_access	Walk from the west aisle to the hammer chest. Verify refusal and durable reward after reload.
-iron_helmet_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_09_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
+iron_hammer_quest	Journey	iron_hammer_journey::iron_hammer_full_journey	Open the surface entrance with a shovel, descend to the hammer and verify the exact claim and replay refusal after relog.
+iron_helmet_quest	Journey	iron_helmet_journey::iron_helmet_full_journey	Enter the camp, read Porgol’s account, claim the helmet and verify its contents and replay refusal after relog.
 iron_ore_quest	Journey	q3_reward_journeys::iron_ore_reward_access	Follow the north passage to the ore chest. Verify refusal and durable reward after reload.
 isle_of_the_mists_quest	Journey	q3_reward_journeys::isle_of_the_mists_reward_access	Approach from the south and select the chest above the shore object. Verify refusal and durable reward after reload.
-katana_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_09_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
+katana_quest	Journey	katana_quest_journey::katana_quest_full_journey	Enter the cave, claim key 4603, open the numbered gate and use the hidden lever before claiming both corpses. Verify durable custody and replay.
 killing_in_the_name_of_quest	Journey	killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once	Grizzly enlistment, all required hunt and boss credits, promotion, journal and atomic final rewards.
 kilmaresh_quest	Slice	qcx_kilmaresh::alyxo_requires_both_item_hand_ins_before_granting_sunray_emblem	Alyxo's two item hand-ins and emblem only.
 knight_outfits_quest	Journey	q3_reward_journeys::knight_outfits_reward_access	Refuse Ramsay’s door, load Gregor’s saved fang hand-in progress and cross to the helmet. Verify refusal and durable reward after reload.
-koshei_the_deathless_quest	Journey	koshei_the_deathless_journey::koshei_the_deathless_full_journey	Native Koshei route through its terminal reward.
+koshei_the_deathless_quest	Journey	koshei_the_deathless_journey::koshei_the_deathless_full_journey	Native Koshei route through the upper gold box and terminal rewards. Verify hidden journal and exact claims after both session recovery and fresh login.
 life_ring_quest	Journey	questpc8_life_ring::questpc8_life_ring_pick_descent_exact_rewards_and_replay	Native exploration, pick, descent, cache and once reward.
 lion_trophy_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_09_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 lions_rock	Slice	m01b_explore::m01b_lions_rock_native_entry_requires_current_premium	Staging covers the native Premium gate. The offerings and challenges have separate cases.
-lone_medusa_quest	Journey	q3_reward_journeys::lone_medusa_reward_access	Walk from the eastern ledge to the four-gem cache. Verify refusal and durable reward after reload.
+lone_medusa_quest	Journey	lone_medusa_journey::lone_medusa_full_journey	Defeat the retained Medusa as a premium knight, reach the bones and verify the exact claim, hidden journal and replay refusal after relog.
 longsword_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_10_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
 mad_mage_room_quest	Journey	q4_journeys::mad_mage_room_access_to_claim_and_reload	Level 40 hall visit, carried prisoner key 3666, lower lock and separate upper hall approach to 6080.
 makeshift_warrior_outfits_quest	Slice	qengine_level_stories::qengine_l11_makeshift_uses_boss_tokens_and_earns_achievement_with_both_addons	Staging covers both addon exchanges and the achievement with prepared boss tokens.
