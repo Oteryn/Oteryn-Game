@@ -173,8 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let code = self
                     .trade_offer(
-                        &permit,
-                        &runtime,
+                        runtime,
                         admitted,
                         command,
                         partner,
@@ -221,22 +220,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let lives = self.trade_lives(&record)?;
                 let check = async {
-                    match self.trade_pair(&permit, &runtime, &lives, command).await {
-                        Ok(()) => {}
-                        Err(CheckError::Unavailable) => return Err(CheckError::Unavailable),
-                        Err(CheckError::Refused(reason)) => {
-                            return Ok(Some(Err(CommandOutcome::from(reason))));
-                        }
-                        Err(CheckError::Caused(outcome)) => return Ok(Some(Err(outcome))),
-                    }
+                    let captured = self.capture_trade_read(&runtime, &lives).await?;
+                    drop(runtime);
                     let fences = match self.trade_fences(&lives).await {
                         Ok(fences) => fences,
                         Err(CheckError::Unavailable) => return Err(CheckError::Unavailable),
                         // Preserve the existing terminal failure of an unreadable fence.
                         Err(CheckError::Refused(_) | CheckError::Caused(_)) => return Ok(None),
                     };
-                    match self.trade_unchanged(&record, fences).await {
-                        Ok(()) => Ok(Some(Ok(()))),
+                    let side = usize::from(record.sessions[1] == admitted.game_session_id);
+                    if let Err(error) = self.read_trade_sight(&captured, &fences[side], command).await {
+                        return match error {
+                            CheckError::Unavailable => Err(error),
+                            other => Ok(Some(Err(other.into()))),
+                        };
+                    }
+                    let unchanged = self.trade_unchanged(&record, fences).await;
+                    let runtime = self.runtime.lock().await;
+                    self.validate_trade_read(&runtime, &lives, &captured).await?;
+                    match unchanged {
+                        Ok(()) => Ok(Some(Ok(runtime))),
                         Err(CheckError::Unavailable) => Err(CheckError::Unavailable),
                         Err(CheckError::Refused(_) | CheckError::Caused(_)) => {
                             Ok(Some(Err(ResultCode::Stale.into())))
@@ -244,11 +247,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
                 .await;
-                let refusal = match check {
-                    Ok(Some(Ok(()))) => None,
+                let (runtime, refusal) = match check {
+                    Ok(Some(Ok(runtime))) => (Some(runtime), None),
                     Err(CheckError::Unavailable) => return Some(CommandOutcome::budget_exhausted()),
-                    Ok(Some(Err(reason))) => Some(reason),
-                    Err(reason) => Some(reason.into()),
+                    Ok(Some(Err(reason))) => (None, Some(reason)),
+                    Err(reason) => (None, Some(reason.into())),
                     Ok(None) => return None,
                 };
                 if let Some(reason) = refusal {
@@ -261,6 +264,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Some(reason);
                 }
                 let side = usize::from(record.sessions[1] == admitted.game_session_id);
+                let runtime = runtime?;
                 // A held trade item is at its owner's authoritative runtime position.
                 let look_distance = if counter_offer {
                     let positions = lives.each_ref().map(|live| {
@@ -301,8 +305,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
     async fn trade_offer(
         &self,
-        permit: &SpellLanePermit,
-        runtime: &ChannelRuntimeV1,
+        runtime: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
         admitted: AdmittedSession,
         command: CommandRef,
         partner: EntityRef,
@@ -353,8 +356,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 [own, other]
             };
-        self.trade_pair(permit, runtime, &lives, command).await?;
+        let captured = self.capture_trade_read(&runtime, &lives).await?;
+        drop(runtime);
         let fences = self.trade_fences(&lives).await?;
+        self.read_trade_sight(&captured, &fences[0], command).await?;
         // A new offer after READY retires the old pair and both accepts. Its id can
         // never authorize a later exchange (PLAYER-TRADE0 changes-cancel rule).
         if let Some(old) = &prior {
@@ -382,7 +387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(ResultCode::PartnerBusy.into());
             }
         }
-        let digest = runtime.content_pin().server_artifact_digest();
+        let digest = captured.digest;
         let leaf = self
             .root
             .observe_player_trade_offer(
@@ -407,15 +412,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(ResultCode::NotSupported.into());
         }
-        let projection = self.trade_projection(runtime, &leaf)?;
-        let contents = if lives
-            .iter()
-            .any(|live| live.admitted.continuity.selected_capabilities.contains(501))
-        {
-            self.trade_contents(runtime, &leaf)?
-        } else {
-            Vec::new()
-        };
         let mut backpacks = Vec::new();
         for fence in fences {
             let backpack = self
@@ -431,8 +427,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(ResultCode::NoBackpack)?;
             backpacks.push(Some(backpack));
         }
+        if let Some(old) = &prior {
+            self.trade_unchanged(old, [fences[1], fences[0]]).await?;
+        }
+        let runtime = self.runtime.lock().await;
+        self.validate_trade_read(&runtime, &lives, &captured).await?;
+        let projection = self.trade_projection(&runtime, &leaf)?;
+        let contents = if lives
+            .iter()
+            .any(|live| live.admitted.continuity.selected_capabilities.contains(501))
+        {
+            self.trade_contents(&runtime, &leaf)?
+        } else {
+            Vec::new()
+        };
         let record = if let Some(mut old) = prior {
-            self.trade_unchanged(&old, [fences[1], fences[0]]).await?;
             old.lifecycle
                 .counter_offer(command, command, now)
                 .map_err(CheckError::from)?;

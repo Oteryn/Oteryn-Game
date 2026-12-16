@@ -6,6 +6,14 @@ use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
 
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
+pub(super) struct TradeRead {
+    pub(super) binding: ChannelRuntimeAssignmentBinding,
+    pub(super) digest: [u8; 32],
+    positions: [crate::foundation::MovementPositionSnapshot; 2],
+    objects_revision: u64,
+    sight: crate::durability::native_world_read::TradeSightRead,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn trade_open(
         &self,
@@ -220,6 +228,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         Ok([a, b])
+    }
+
+    pub(super) async fn capture_trade_read(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        lives: &[Live; 2],
+    ) -> Result<TradeRead, CheckError> {
+        pinned_index(runtime, self.active_generation).ok_or(ResultCode::Rejected)?;
+        let room = self.rooms().gate_attack_target().ok_or(ResultCode::Rejected)?;
+        let states = self.states.spell_states.lock().await;
+        let positions = self.capture_trade_pair(runtime, &states, lives)?;
+        let objects = self.door.lock().await;
+        let sight = crate::durability::native_world_read::TradeSightRead::prepare(
+            room, runtime, &*objects, positions[0].position(), positions[1].position(),
+        ).map_err(|_| ResultCode::TooFar)?;
+        Ok(TradeRead {
+            binding: runtime.binding(),
+            digest: runtime.content_pin().server_artifact_digest(),
+            positions,
+            objects_revision: objects.revision(),
+            sight,
+        })
+    }
+
+    pub(super) async fn read_trade_sight(
+        &self,
+        captured: &TradeRead,
+        fence: &CurrentCharacterItemFence,
+        command: CommandRef,
+    ) -> Result<(), CheckError> {
+        let room = self.rooms().gate_attack_target().ok_or(ResultCode::Rejected)?;
+        if !captured.sight.read(self.root, self.character, self.holder, room, fence, command)
+            .await.map_err(CheckError::from)?
+        {
+            return Err(ResultCode::TooFar.into());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn validate_trade_read(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        lives: &[Live; 2],
+        captured: &TradeRead,
+    ) -> Result<(), CheckError> {
+        let states = self.states.spell_states.lock().await;
+        let objects = self.door.lock().await;
+        if runtime.binding() != captured.binding
+            || runtime.content_pin().server_artifact_digest() != captured.digest
+            || self.capture_trade_pair(runtime, &states, lives)? != captured.positions
+            || objects.revision() != captured.objects_revision
+        {
+            return Err(ResultCode::Stale.into());
+        }
+        Ok(())
     }
 
     pub(super) async fn trade_pair(
