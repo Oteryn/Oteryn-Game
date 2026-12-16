@@ -65,6 +65,8 @@ mod grace_expiry;
 mod items;
 mod npc;
 mod objects;
+#[cfg(test)]
+pub(super) use objects::KEY_INVENTORY_CHECKOUT;
 mod premium;
 mod progression;
 mod quest;

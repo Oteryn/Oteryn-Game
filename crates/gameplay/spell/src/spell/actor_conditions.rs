@@ -647,7 +647,7 @@ fn tick_inner(
                 suppressed: _,
             } => {
                 // The food condition owns saturation duration. The always-on clock above owns
-                // the single health/mana credit for this periodic dispatch occurrence.
+                // health and mana credits for completed regeneration periods.
             }
             // Retain the generic refusal handling; NIGHT-W1 #1 permits agony in PZ.
             TickKind::Agony { refused: true, .. } => {}
@@ -738,6 +738,7 @@ pub fn clear_on_lifecycle(state: &mut PlayerSpellState) {
         .groups
         .remove(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY);
     state.field_attack_history.clear_on_lifecycle();
+    state.clear_divine_empowerment();
     state.conditions.clear_on_death();
     if let Some(monk) = state.monk.as_mut() {
         monk.clear_on_death();

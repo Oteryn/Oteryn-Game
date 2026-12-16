@@ -1188,23 +1188,21 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         if !matches!(self.case, Case::OrdinaryUse) {
             return None;
         }
-        let mut holder = crate::gameplay_transport::fixture_checkout(self.owner.root.checkout_ready())
-            .expect("fixture holder for item-target contention");
+        let mut holder = crate::gameplay_transport::fixture_checkout(self.owner.root.checkout_ready()).ok()?;
         let mut observe = std::pin::pin!(self.owner.observe_item_target(actor, target));
-        // Poll the first read while the only holder is checked out. Release it
-        // before awaiting the retry so the test doesn't rely on a guessed delay.
-        let first = tokio::select! {
-            biased;
-            result = &mut observe => Some(result),
-            () = std::future::ready(()) => None,
-        };
+        let (first, refused) = crate::durability::observe_checkout_refusal(async {
+            tokio::select! {
+                biased;
+                result = &mut observe => Some(result),
+                () = std::future::ready(()) => None,
+            }
+        }).await;
+        assert!(refused.is_some(), "first Rat corpse read must meet a busy holder");
+        assert!(first.is_none(), "corpse open resolved before the holder returned");
         holder
             .return_to_pool_observed_until(Instant::now() + crate::durability::DB_PASS_DEADLINE)
             .await;
-        match first {
-            Some(result) => result,
-            None => observe.await,
-        }
+        observe.await
     }
 
     async fn observe_world_map(

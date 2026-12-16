@@ -189,6 +189,7 @@ pub(super) fn scenario_with_client_decay(drive: CorpseClientDriver) -> TestResul
 
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
+    LiveConditionTick,
     LogoutBlock { loot_corpse: bool },
     RatTiming { held_at_due: bool },
     RatTransform { drag: bool, successor: bool },
@@ -234,6 +235,10 @@ fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
     scenario_with_rat_check(CorpseDecayCheck::RatTransform { drag, successor })
 }
 
+pub(super) fn scenario_with_live_condition_tick() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::LiveConditionTick)
+}
+
 fn scenario_with_rat_check(check: CorpseDecayCheck) -> TestResult {
     scenario_with_creature_observed(
         Some(check),
@@ -270,7 +275,7 @@ fn scenario_with_creature_observed(
         || melee_lethal.is_some()
         || matches!(
             decay_check,
-            Some(CorpseDecayCheck::RatTransform { .. } | CorpseDecayCheck::RatTiming { .. })
+            Some(CorpseDecayCheck::RatTransform { .. } | CorpseDecayCheck::RatTiming { .. } | CorpseDecayCheck::LiveConditionTick)
         );
     let in_fixture_frame = |position: MovementLocalPosition| MovementLocalPosition {
         floor: if bundle { -position.floor } else { position.floor },
@@ -1824,6 +1829,11 @@ fn scenario_with_creature_observed(
             children
         };
         let decay = match decay_check.filter(|_| !settle_radiant) {
+            Some(CorpseDecayCheck::LiveConditionTick) => {
+                super::corpse_decay_fixtures::qualify_live_condition_tick(
+                    &owner, &harness, actor, session,
+                ).await
+            }
             Some(CorpseDecayCheck::RatTiming { held_at_due }) => {
                 super::corpse_decay_fixtures::qualify_transform_timing(&owner, &harness, held_at_due)
                     .await

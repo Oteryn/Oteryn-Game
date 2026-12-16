@@ -515,7 +515,7 @@ mod tests {
         eat_food(&mut druid, 12, 0).expect("eat");
         run(&mut druid, 0, 12, TickFacts::default());
         run(&mut unfed, 0, 12, TickFacts::default());
-        assert_eq!((druid.health, druid.mana), (103, 104));
+        assert_eq!((druid.health, druid.mana), (104, 104));
         assert_eq!((unfed.health, unfed.mana), (102, 104));
     }
 
@@ -714,14 +714,17 @@ mod tests {
                 for now in [1_000_000, 60_000_000] {
                     let _ = state.source_take_due(now, facts);
                     assert_eq!(state.regeneration_next_tick_us, Some(now + 1_000_000));
-                    let (health_progress, mana_progress) = match (now, fed, in_protection_zone) {
-                        (1_000_000, _, _) => (1_000, 1_000),
-                        (_, true, true) => (2_000, 4_000),
-                        (_, true, false) => (0, 0),
-                        _ => (2_000, 2_000),
+                    let (health_ms, mana_ms, health, mana) = match (now, fed, in_protection_zone) {
+                        (1_000_000, _, _) => (1_000, 1_000, 100, 100),
+                        (_, true, false) => (0, 0, 120, 112),
+                        (_, true, true) => (2_000, 4_000, 100, 100),
+                        _ => (2_000, 2_000, 100, 100),
                     };
-                    assert_eq!(state.regen_health_ms, health_progress);
-                    assert_eq!(state.regen_mana_ms, mana_progress);
+                    assert_eq!(
+                        (state.regen_health_ms, state.regen_mana_ms),
+                        (health_ms, mana_ms)
+                    );
+                    assert_eq!((state.health, state.mana), (health, mana));
                     let before = state.clone();
                     assert!(state.source_take_due(now, facts).is_empty());
                     assert_eq!(state, before);
@@ -739,6 +742,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn delayed_pass_credits_the_fed_deadlines_through_expiry() -> Result<(), SpellCastDisposition> {
+        let mut state = actor(Vocation::Knight);
+        eat_food(&mut state, 6, 0)?;
+        tick(&mut state, 1_000, TickFacts::default())?;
+        tick(&mut state, 10_000, TickFacts::default())?;
+        assert_eq!((state.health, state.mana), (102, 101));
+        assert!(
+            state
+                .conditions
+                .active_at(
+                    oteryn_gameplay_domain::domain::condition::ConflictKey::FoodRegeneration,
+                    10_000_000,
+                )
+                .is_none()
+        );
+        tick(&mut state, 10_001, TickFacts::default())?;
+        assert_eq!((state.health, state.mana), (102, 101));
+        Ok(())
     }
 
     #[test]

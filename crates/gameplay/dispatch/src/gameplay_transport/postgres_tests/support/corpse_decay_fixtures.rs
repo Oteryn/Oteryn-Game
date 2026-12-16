@@ -478,6 +478,115 @@ pub(super) async fn qualify_transform_timing(
     Ok(())
 }
 
+pub(super) async fn qualify_live_condition_tick(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use oteryn_gameplay_domain::domain::condition::DotElement;
+    use oteryn_gameplay_foundation::foundation::condition::{
+        ApplicationFacts, ConditionDefinition, DamageSchedule, DamageSegment,
+    };
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    assert!(owner.ensure_source_map_initialized().await, "live owner map is ready");
+    let armed_at = 100_000_001;
+    let interval_ms = 1_000;
+    let until_due = Duration::from_millis(u64::from(interval_ms));
+    let interval_us = u64::from(interval_ms) * 1_000;
+    let poison = ConditionDefinition::new_damage_schedule(
+        "test.source.poison",
+        1,
+        DotElement::Poison,
+        DamageSchedule::Fixed {
+            delayed: true,
+            segments: vec![DamageSegment { count: 2, interval_ms, amount: 2 }],
+        },
+    ).ok_or("authored test poison")?;
+    let before = {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states.get(&runtime, actor, session).ok_or("live player spell state")?;
+        let health = state.vitals().health;
+        let effect = state.stage_owned_test_conditions(&[poison], &ApplicationFacts {
+            now: armed_at,
+            base_speed: 220,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &GameplayDecisionRoot::from_bytes([36; 32]),
+            occurrence: DecisionOccurrenceId::from_bytes([77; 16]),
+        }).ok_or("install delayed poison")?;
+        assert!(states.commit(&runtime, actor, session, effect));
+        health
+    };
+    let health = async || {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        states.get(&runtime, actor, session).map(|state| state.vitals().health)
+    };
+    super::journal_inventory::runtime_role(owner.root).await?;
+    let clock = &owner.states.test_owner_time;
+    // Zero is a sentinel, so test_owner_time stores the owner time plus one.
+    clock.store(armed_at + 1, Relaxed);
+    let demand = h.root.foreground_demand()?;
+    let held = h.root.issue_ready_semantic_pass().await?;
+    let stop = oteryn_foundation::CancellationToken::new();
+    let swept = Arc::new(tokio::sync::Notify::new());
+    let wake = owner.states.spell_states.lock().await.owner_wake.clone();
+    wake.notify_one();
+    let cycle = DurabilityRoot::with_background_holder(
+        SOURCE_OWNER_SWEEP_COMPLETE.scope(Arc::clone(&swept), owner.run_source_owner_cycles(&stop)),
+    );
+    tokio::pin!(cycle);
+    let (release_clock, wait) = std::sync::mpsc::channel::<()>();
+    // A blocking task prevents paused-clock auto-advance while PostgreSQL does
+    // real I/O. The receive avoids a runnable loop competing for CPU.
+    let clock_guard = tokio::task::spawn_blocking(move || {
+        let _ = wait.recv();
+    });
+    tokio::time::pause();
+    let observe = async {
+        swept.notified().await;
+        assert_eq!(health().await, Some(before), "a future poison tick is pending");
+        clock.fetch_add(interval_us, Relaxed);
+        tokio::time::advance(until_due).await;
+        assert_eq!(owner.owner_now().get(), armed_at + interval_us);
+        assert_eq!(health().await, Some(before), "standing-tile facts require the holder");
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        let limit = std::time::Instant::now() + Duration::from_millis(500);
+        while health().await == Some(before) && std::time::Instant::now() < limit {
+            tokio::time::advance(Duration::from_millis(1)).await;
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            health().await,
+            Some(before - 2),
+            "the live owner must process the poison at its due tick, once",
+        );
+        clock.fetch_add(50_000, Relaxed);
+        tokio::time::advance(Duration::from_millis(50)).await;
+        assert_eq!(health().await, Some(before - 2), "the next poison tick is still pending");
+        Ok(())
+    };
+    let result: TestResult = tokio::select! {
+        result = observe => result,
+        () = &mut cycle => Err("owner cycle stopped before poison was due".into()),
+    };
+    tokio::time::resume();
+    drop(release_clock);
+    clock_guard.await?;
+    stop.cancel();
+    cycle.await;
+    drop(demand);
+    result?;
+    eprintln!("POSTGRES_CASE_EXECUTED live player poison due_us={} damage=2", armed_at + interval_us);
+    Ok(())
+}
+
 pub(super) async fn qualify_first_transform(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,

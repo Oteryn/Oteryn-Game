@@ -3604,13 +3604,18 @@ impl ChannelSpellStates {
                     percent
                 }))
             };
-            let tick = runtime.apply_next_creature_periodic_tick(
+            let tick = match runtime.apply_next_creature_periodic_tick(
                 target,
                 now.get(),
                 facts,
                 &mut lookup,
                 observations,
-            )?;
+            ) {
+                Ok(tick) => tick,
+                // Earlier ticks and their recoil have already committed.
+                Err(_) if !receipt.ticks.is_empty() => break,
+                Err(error) => return Err(error),
+            };
             for impact in &tick.impacts {
                 if let Some(source) = impact.source
                     && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {

@@ -1339,6 +1339,27 @@ mod connection {
     }
 
     #[test]
+    fn resume_snapshot_closes_the_carried_corpse_when_the_read_is_unavailable() -> TestResult {
+        run(async {
+            let carried = ItemViewContinuity {
+                open_corpse: Some(corpse(7)),
+                ..ItemViewContinuity::default()
+            };
+            let mut mirror = SessionItemView::resume(carried);
+            let domains = mirror
+                .snapshot(inventory(&[1]), None)
+                .map_err(|_| "closed corpse snapshot")?;
+            let authority = ViewAuthority::new(Some(inventory(&[1]))).targets(vec![None]);
+            let (end, frames) = serve(&authority, session(selected(carried))?, &[]).await?;
+            assert_eq!(frames, snapshot(Some(&domains)));
+            assert_eq!(*authority.target_reads.borrow(), [corpse(7)]);
+            assert_eq!(ended(end)?.item_view, mirror.continuity());
+            assert_eq!(mirror.continuity().open_corpse, None);
+            Ok(())
+        })
+    }
+
+    #[test]
     fn a_step_out_of_reach_closes_the_open_corpse() -> TestResult {
         run(async {
             let carried = ItemViewContinuity {

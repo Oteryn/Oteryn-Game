@@ -14,7 +14,7 @@ def records(pattern):
 
 def native_details():
     # The native profile overlay replaces the creature profile it targets, its
-    # corpse included (for example i39344, i48396 and i48401).
+    # corpse included (for example i39344, i48397 and i48402).
     path = CONTENT / "creatures/definitions/spell-native-profiles.json"
     return {
         r["profile"]["target"]["key"]: r["profile"]["data"]["profile"]["details"]
@@ -89,8 +89,8 @@ class W4(unittest.TestCase):
         for name, item in dict(
             michael_the_stalwart=44832,
             angry_sugar_fairy=48340,
-            rootthing_amber_shaper=48401,
-            rootthing_nutshell=48396,
+            rootthing_amber_shaper=48402,
+            rootthing_nutshell=48397,
         ).items():
             with self.subTest(name=name):
                 self.assertEqual(
