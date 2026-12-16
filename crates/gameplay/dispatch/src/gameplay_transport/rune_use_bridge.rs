@@ -22,6 +22,7 @@ use crate::spell::SpellDefinition;
 use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::{
     direct_rune, player_support_rune, selects_player_for_damage,
 };
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::actor_spell::{
     SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
 };
@@ -233,6 +234,18 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
+#[derive(Debug)]
+struct RuneTargetRefusal {
+    disposition: UseDisposition,
+    detail: Option<RefusalDetail>,
+}
+
+impl From<UseDisposition> for RuneTargetRefusal {
+    fn from(disposition: UseDisposition) -> Self {
+        Self { disposition, detail: None }
+    }
+}
+
 fn target(
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
@@ -241,7 +254,7 @@ fn target(
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     frame: super::wire_position::WirePositionFrame,
     visible_actor: impl Fn(ExactActorRef) -> bool,
-) -> Result<(SpellTarget, LegacyRuneUse), UseDisposition> {
+) -> Result<(SpellTarget, LegacyRuneUse), RuneTargetRefusal> {
     // docs/reference/spells/utility-runes-2026-10-29.md:10: a creature
     // target must not turn into the movable item underneath that creature.
     if original.use_with.is_some()
@@ -250,7 +263,7 @@ fn target(
             crate::spell::Carrier::Rune { item: 3178, .. }
         )
     {
-        return Err(UseDisposition::TargetIllegal);
+        return Err(UseDisposition::TargetIllegal.into());
     }
     // Preserve `original` for retained payment/replay binding. Only the
     // decoded positional target enters the current physical frame once.
@@ -274,8 +287,16 @@ fn target(
     let caster = runtime
         .read_actor_position(actor)
         .map_err(|_| UseDisposition::Rejected)?;
-    if position.is_some_and(|p| p.floor != caster.position().floor) {
-        return Err(UseDisposition::TargetIllegal);
+    if let Some((wire, physical)) = original.use_with_position.zip(position)
+        && physical.floor != caster.position().floor
+    {
+        let detail = frame.project(caster.position()).and_then(|actor| {
+            RefusalDetail::of_floors(-i32::from(actor.floor), -i32::from(wire.floor))
+        });
+        return Err(RuneTargetRefusal {
+            disposition: UseDisposition::TargetIllegal,
+            detail,
+        });
     }
     // Crystal 201189f8 Actions::useItemEx checks reach before resolving its target.
     let damage_to_player = selects_player_for_damage(spell);
@@ -292,8 +313,8 @@ fn target(
             (from.x, from.y, from.floor),
             (target.x, target.y, target.floor),
         ) {
-            Some(PositionRefusal::Range) => return Err(UseDisposition::TooFar),
-            Some(PositionRefusal::Spatial) => return Err(UseDisposition::TargetIllegal),
+            Some(PositionRefusal::Range) => return Err(UseDisposition::TooFar.into()),
+            Some(PositionRefusal::Spatial) => return Err(UseDisposition::TargetIllegal.into()),
             None => (),
         }
     }
@@ -346,7 +367,7 @@ fn target(
                 floor: p.floor,
             };
             if !super::attack::sees(caster.position(), at) {
-                return Err(UseDisposition::NoTarget);
+                return Err(UseDisposition::NoTarget.into());
             }
             runtime
                 .current_bottom_actor_on_cell_matching(at, |a| {
@@ -388,10 +409,10 @@ fn target(
                 && player.generation == selected.generation
         })
     {
-        return Err(UseDisposition::TargetIllegal);
+        return Err(UseDisposition::TargetIllegal.into());
     }
     if (intense_healing || heals_player) && creature.is_none() {
-        return Err(UseDisposition::NoTarget);
+        return Err(UseDisposition::NoTarget.into());
     }
     let mapped = if spell.needs_target && creature.is_some() {
         SpellTarget::AttackTarget
@@ -414,7 +435,7 @@ fn target(
             && position.is_some()
             && !super::actor_spell::native_combat_cast::direct_companion_spell(spell)
         {
-            return Err(UseDisposition::NoTarget);
+            return Err(UseDisposition::NoTarget.into());
         }
         SpellTarget::Position(physical_position)
     };
@@ -452,7 +473,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         spell: &SpellDefinition,
         intent: UseIntent,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> Result<(SpellTarget, LegacyRuneUse), UseDisposition> {
+    ) -> Result<(SpellTarget, LegacyRuneUse), RuneTargetRefusal> {
         let frame = self
             .wire_position_frame(runtime)
             .ok_or(UseDisposition::Rejected)?;
@@ -495,7 +516,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 spell,
                 legacy.original.clone(),
                 legacy.fence,
-            )?;
+            ).map_err(|refusal| refusal.disposition)?;
             if current.creature != legacy.creature {
                 return Err(UseDisposition::TargetIllegal);
             }
@@ -750,7 +771,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (mapped, legacy) =
                 match self.rune_target(&runtime, &states, actor, spell, intent, fence) {
                     Ok(value) => value,
-                    Err(reason) => return Some(outcome(reason)),
+                    Err(refusal) => {
+                        return Some(UseOutcome {
+                            refusal_detail: refusal.detail,
+                            ..outcome(refusal.disposition)
+                        });
+                    }
                 };
             (
                 ItemSpellCastIntent {
