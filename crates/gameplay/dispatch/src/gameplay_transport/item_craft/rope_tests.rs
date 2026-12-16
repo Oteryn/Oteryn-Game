@@ -62,6 +62,10 @@ impl Owner {
     }
 
     fn with_open_level_door(with_door: bool) -> Self {
+        Self::with_landing(with_door, false)
+    }
+
+    fn with_landing(with_door: bool, underwater: bool) -> Self {
         use oteryn_world_bundle::sector::{Attrs, Item, Tile};
         use oteryn_world_bundle::writer::{
             self as writer, BuildClass, Extent, Family, Identity, Manifest, PaletteEntry, Sector,
@@ -87,7 +91,7 @@ impl Owner {
                 max_y: 32,
                 floors: vec![-8, -7],
             },
-            palette: [100, 386]
+            palette: [100, 386, 5404]
                 .into_iter()
                 .enumerate()
                 .map(|(n, id)| PaletteEntry {
@@ -141,7 +145,7 @@ impl Owner {
                     tile(9, 10, 0),
                     tile(10, 10, 0),
                     tile(11, 10, 0),
-                    tile(10, 11, 0),
+                    tile(10, 11, if underwater { 2 } else { 0 }),
                 ],
             },
         ];
@@ -154,20 +158,20 @@ impl Owner {
         if with_door {
             manifest.palette.extend([
                 PaletteEntry {
-                    id: 2,
+                    id: 3,
                     key: "oteryn:item.tibia.i1647".into(),
                     family: Family::Item,
                     terrain: None,
                 },
                 PaletteEntry {
-                    id: 3,
+                    id: 4,
                     key: "oteryn:item.tibia.i1948".into(),
                     family: Family::Item,
                     terrain: None,
                 },
             ]);
             sectors[0].tiles[0].items.push(Item {
-                palette: 3,
+                palette: 4,
                 depth: 0,
                 attrs: Attrs::default(),
             });
@@ -177,7 +181,7 @@ impl Owner {
                 .find(|tile| (tile.x, tile.y) == (10, 11))
                 .unwrap();
             landing.items.push(Item {
-                palette: 2,
+                palette: 3,
                 depth: 0,
                 attrs: Attrs {
                     action: Some(1070),
@@ -379,6 +383,30 @@ impl FreshAdmissionAuthority for Owner {
             ..UseOutcome::rejected()
         })
     }
+}
+
+#[test]
+fn rope_spot_applies_drowning_on_underwater_landing() {
+    let owner = Owner::with_landing(false, true);
+    assert_eq!(
+        owner.apply(&owner.intent(10, 0), None),
+        UseDisposition::Committed
+    );
+    assert!(
+        owner
+            .states
+            .borrow()
+            .get(&owner.runtime.borrow(), owner.actor, owner.session)
+            .unwrap()
+            .owned_conditions()
+            .instances()
+            .iter()
+            .any(|effect| {
+                crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
+                    effect.provenance(),
+                )
+            })
+    );
 }
 
 #[test]

@@ -4,6 +4,7 @@ use super::*;
 use crate::foundation::MovementLocalPosition;
 
 mod autowalk;
+mod cave_rope;
 pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
 pub(super) mod monster_trap;
@@ -353,7 +354,7 @@ impl StepPublication<'_> {
         *self.moved = Some((
             StepOutcome {
                 disposition: StepDisposition::Moved,
-                moved_to: owner.wire_observation(runtime, translated.position()),
+                moved_to: owner.wire_observation(runtime, step.at.position()),
             },
             Some(duration),
         ));
@@ -418,6 +419,18 @@ impl PendingStepPublication {
             self.session,
             self.now / 1000,
         );
+        if self.at == self.translated
+            && let Some(arrival) = owner.man_in_the_cave_step(
+                runtime,
+                self.actor,
+                self.session,
+                self.at,
+                states,
+                self.now,
+            )
+        {
+            self.at = arrival;
+        }
         if let Some(map) = owner.bundle_map() {
             states.stage_special_movement_step(
                 runtime,
