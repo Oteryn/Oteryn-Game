@@ -1,8 +1,8 @@
 use super::*;
-use crate::gameplay_transport::AdmissionRetryBudget;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
-use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::durability::prey::{PreyCheckpoint, PreyCheckpointBatch};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::AdmissionRetryBudget;
+use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_characters::stamina::HuntingActivityClock;
 use oteryn_gameplay_progression::prey::difficulty::{PreyActivityKind, PreyDefenseMode};
 
@@ -33,10 +33,16 @@ pub(in crate::gameplay_transport) struct LivePrey {
 }
 impl ChannelSpellStates {
     pub(in crate::gameplay_transport) fn house_prey_transfer_ready(
-        &self, actor: ExactActorRef, source: GameSessionId, destination: GameSessionId,
+        &self,
+        actor: ExactActorRef,
+        source: GameSessionId,
+        destination: GameSessionId,
     ) -> bool {
         !self.prey.iter().any(|state| state.session == destination)
-            && self.prey.iter().filter(|state| state.actor == actor && state.session == source)
+            && self
+                .prey
+                .iter()
+                .filter(|state| state.actor == actor && state.session == source)
                 .all(|state| !state.has_spending() && state.pending.is_empty())
     }
 
@@ -44,10 +50,15 @@ impl ChannelSpellStates {
     /// handoff; only the session lookup changes. Pending native writes must
     /// have settled under their original source before the handoff starts.
     pub(in crate::gameplay_transport) fn move_house_prey(
-        &mut self, actor: ExactActorRef, source: GameSessionId, destination: GameSessionId,
+        &mut self,
+        actor: ExactActorRef,
+        source: GameSessionId,
+        destination: GameSessionId,
     ) {
         for state in &mut self.prey {
-            if state.actor == actor && state.session == source { state.session = destination; }
+            if state.actor == actor && state.session == source {
+                state.session = destination;
+            }
         }
     }
 
@@ -57,10 +68,20 @@ impl ChannelSpellStates {
 
     #[cfg(test)]
     pub(in crate::gameplay_transport) fn house_prey_transfer_observation(
-        &self, actor: ExactActorRef, session: GameSessionId,
-    ) -> Option<(Vec<u8>, [bool;3], u32, bool)> {
-        let state = self.prey.iter().find(|state| state.actor == actor && state.session == session)?;
-        Some((wire::encode_reply(&state.reply).ok()?, state.permanent, state.activity.iter().map(|activity| activity.spent).sum(), !state.pending.is_empty()))
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<(Vec<u8>, [bool; 3], u32, bool)> {
+        let state = self
+            .prey
+            .iter()
+            .find(|state| state.actor == actor && state.session == session)?;
+        Some((
+            wire::encode_reply(&state.reply).ok()?,
+            state.permanent,
+            state.activity.iter().map(|activity| activity.spent).sum(),
+            !state.pending.is_empty(),
+        ))
     }
 
     pub(in crate::gameplay_transport) fn load_prey(
@@ -72,8 +93,12 @@ impl ChannelSpellStates {
         permanent: [bool; 3],
         defense_mode: PreyDefenseMode,
     ) {
-        self.prey.retain(|p| runtime.player_control_facts(p.actor, p.session).is_ok()
-            || runtime.house_player_control_facts(p.actor, p.session).is_ok());
+        self.prey.retain(|p| {
+            runtime.player_control_facts(p.actor, p.session).is_ok()
+                || runtime
+                    .house_player_control_facts(p.actor, p.session)
+                    .is_ok()
+        });
         if self.get(runtime, actor, session).is_none() {
             return;
         }
@@ -82,21 +107,39 @@ impl ChannelSpellStates {
 
     /// Only data prepared by the real source admission is installed here.
     /// House combat/Prey commands retain their existing unsupported gates.
-    #[allow(clippy::too_many_arguments, reason = "House admission also requires its current inventory fence alongside the configured Prey defense mode")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "House admission also requires its current inventory fence alongside the configured Prey defense mode"
+    )]
     pub(in crate::gameplay_transport) fn load_house_prey(
-        &mut self, runtime: &ChannelRuntimeV1, actor: ExactActorRef, session: GameSessionId,
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-        reply: wire::Reply, permanent: [bool; 3], defense_mode: PreyDefenseMode,
+        reply: wire::Reply,
+        permanent: [bool; 3],
+        defense_mode: PreyDefenseMode,
     ) -> Option<()> {
         self.house_state_mut(runtime, actor, session, fence)?;
-        self.prey.retain(|p| runtime.player_control_facts(p.actor, p.session).is_ok()
-            || runtime.house_player_control_facts(p.actor, p.session).is_ok());
+        self.prey.retain(|p| {
+            runtime.player_control_facts(p.actor, p.session).is_ok()
+                || runtime
+                    .house_player_control_facts(p.actor, p.session)
+                    .is_ok()
+        });
         self.install_admitted_prey(actor, session, reply, permanent, defense_mode);
         Some(())
     }
 
-    fn install_admitted_prey(&mut self, actor: ExactActorRef, session: GameSessionId,
-        reply: wire::Reply, permanent: [bool; 3], defense_mode: PreyDefenseMode) {
+    fn install_admitted_prey(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        reply: wire::Reply,
+        permanent: [bool; 3],
+        defense_mode: PreyDefenseMode,
+    ) {
         if let Some(p) = self
             .prey
             .iter_mut()
@@ -127,7 +170,8 @@ impl ChannelSpellStates {
         if runtime.owner_fence().is_err() || self.get(runtime, actor, session).is_none() {
             return;
         }
-        let premium = self.get(runtime, actor, session)
+        let premium = self
+            .get(runtime, actor, session)
             .is_some_and(|state| state.hunting_premium_current(event.now));
         if let Some(p) = self
             .prey
@@ -148,9 +192,13 @@ impl ChannelSpellStates {
         now: u64,
     ) -> Option<PreyCheckpoint> {
         runtime.player_control_facts(actor, session).ok()?;
-        let premium = self.get(runtime, actor, session)
+        let premium = self
+            .get(runtime, actor, session)
             .is_some_and(|state| state.hunting_premium_current(now));
-        let live = self.prey.iter().find(|p| p.actor == actor && p.session == session)?;
+        let live = self
+            .prey
+            .iter()
+            .find(|p| p.actor == actor && p.session == session)?;
         live.kill_checkpoint(creature, now, premium)
     }
 
@@ -162,7 +210,11 @@ impl ChannelSpellStates {
         creature: &mut String,
     ) -> Option<()> {
         let prey = self.prey.iter_mut().find(|prey| prey.session == session)?;
-        let selected = prey.reply.slots.iter_mut().find(|entry| entry.slot == slot)?;
+        let selected = prey
+            .reply
+            .slots
+            .iter_mut()
+            .find(|entry| entry.slot == slot)?;
         std::mem::swap(&mut selected.selected, creature);
         Some(())
     }
@@ -184,9 +236,7 @@ impl ChannelSpellStates {
             .is_some_and(|s| s.hunting_premium_current(now));
         self.prey
             .iter()
-            .find(|p| {
-                p.actor == actor && p.session == session && p.pending.is_empty()
-            })
+            .find(|p| p.actor == actor && p.session == session && p.pending.is_empty())
             .and_then(|p| {
                 p.reply.slots.iter().find(|s| {
                     (s.slot != 2 || p.permanent[1] || premium)
@@ -194,7 +244,9 @@ impl ChannelSpellStates {
                         && s.hunting_seconds > 0
                         && s.selected == creature
                         && s.bonus == kind
-                        && s.slot.checked_sub(1).and_then(|i| p.activity.get(usize::from(i)))
+                        && s.slot
+                            .checked_sub(1)
+                            .and_then(|i| p.activity.get(usize::from(i)))
                             .is_some_and(|activity| activity.spent < 300)
                 })
             })
@@ -232,7 +284,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
-        self.flush_prey_under_lane_with_budget(session, &permit, budget).await
+        self.flush_prey_under_lane_with_budget(session, &permit, budget)
+            .await
     }
 
     pub(super) async fn prey_request_checkpoint(
@@ -244,7 +297,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.prey_checkpoint_ready(session, permit, &budget).await {
             return None;
         }
-        self.states.spell_states.lock().await.prey.iter()
+        self.states
+            .spell_states
+            .lock()
+            .await
+            .prey
+            .iter()
             .find(|prey| prey.session == session)
             .map_or_else(|| Some(Vec::new()), LivePrey::request_checkpoints)
     }
@@ -254,7 +312,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         checkpoints: Vec<PreyCheckpointBatch>,
     ) {
-        if let Some(prey) = self.states.spell_states.lock().await.prey.iter_mut()
+        if let Some(prey) = self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .prey
+            .iter_mut()
             .find(|prey| prey.session == session)
         {
             prey.pending = checkpoints;
@@ -359,7 +423,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let store =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone());
         let Ok(current) = budget
-            .retry_durability("prey_checkpoint_session", || store.current_session(session))
+            .retry_durability("prey_checkpoint_session", || {
+                store.try_current_session(session)
+            })
             .await
         else {
             return false;
@@ -378,7 +444,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             item_fence: Some(item),
         };
         let Ok((reply, permanent)) = self
-            .prey_commit(admitted, occurrence, PreyMutation::Checkpoint(checkpoints.clone()))
+            .prey_commit(
+                admitted,
+                occurrence,
+                PreyMutation::Checkpoint(checkpoints.clone()),
+            )
             .await
         else {
             return false;
@@ -387,7 +457,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if reply.status != 0 {
             return false;
         }
-        self.settle_prey_checkpoint(session, &[(occurrence, checkpoints)], reply, permanent).await;
+        self.settle_prey_checkpoint(session, &[(occurrence, checkpoints)], reply, permanent)
+            .await;
         true
     }
 }
@@ -425,8 +496,11 @@ impl LivePrey {
         permanent: [bool; 3],
     ) {
         for checkpoint in checkpoints.iter().flat_map(|(_, sample)| sample) {
-            if let Some(activity) = checkpoint.slot.checked_sub(1)
-                .and_then(|index| self.activity.get_mut(usize::from(index))) {
+            if let Some(activity) = checkpoint
+                .slot
+                .checked_sub(1)
+                .and_then(|index| self.activity.get_mut(usize::from(index)))
+            {
                 activity.spent = activity.spent.saturating_sub(checkpoint.seconds);
             }
         }
@@ -435,8 +509,12 @@ impl LivePrey {
         self.install(reply, permanent, self.defense_mode);
         // Activity received during the database turn belongs to the next checkpoint.
         for slot in &mut self.reply.slots {
-            if slot.state == 2 && let Some(activity) = slot.slot.checked_sub(1)
-                .and_then(|index| self.activity.get_mut(usize::from(index))) {
+            if slot.state == 2
+                && let Some(activity) = slot
+                    .slot
+                    .checked_sub(1)
+                    .and_then(|index| self.activity.get_mut(usize::from(index)))
+            {
                 slot.hunting_seconds = slot.hunting_seconds.saturating_sub(activity.spent);
             }
         }
@@ -444,17 +522,24 @@ impl LivePrey {
 
     fn kill_checkpoint(&self, creature: &str, now: u64, premium: bool) -> Option<PreyCheckpoint> {
         let slot = self.reply.slots.iter().find(|slot| {
-            let at_expiry = slot.slot.checked_sub(1)
+            let at_expiry = slot
+                .slot
+                .checked_sub(1)
                 .and_then(|index| self.activity.get(usize::from(index)))
                 .and_then(|activity| activity.expired_at)
                 .is_some_and(|expired| now <= expired);
-            slot.state == 2 && slot.selected == creature
+            slot.state == 2
+                && slot.selected == creature
                 && (slot.hunting_seconds > 0 || at_expiry)
                 && (slot.slot != 2 || self.permanent[1] || premium)
         })?;
         Some(PreyCheckpoint {
-            slot: slot.slot, creature: slot.selected.clone(), selection_epoch: slot.selection_epoch,
-            seconds: 0, kills: 1, loot_gold: 0,
+            slot: slot.slot,
+            creature: slot.selected.clone(),
+            selection_epoch: slot.selection_epoch,
+            seconds: 0,
+            kills: 1,
+            loot_gold: 0,
         })
     }
 
@@ -465,11 +550,17 @@ impl LivePrey {
     fn install(&mut self, reply: wire::Reply, permanent: [bool; 3], defense_mode: PreyDefenseMode) {
         for slot in &reply.slots {
             let unchanged = self.reply.slots.iter().any(|previous| {
-                previous.slot == slot.slot && previous.selection_epoch == slot.selection_epoch
-                    && previous.selected == slot.selected && previous.bonus == slot.bonus
+                previous.slot == slot.slot
+                    && previous.selection_epoch == slot.selection_epoch
+                    && previous.selected == slot.selected
+                    && previous.bonus == slot.bonus
             });
-            if !unchanged && let Some(activity) = slot.slot.checked_sub(1)
-                .and_then(|index| self.activity.get_mut(usize::from(index))) {
+            if !unchanged
+                && let Some(activity) = slot
+                    .slot
+                    .checked_sub(1)
+                    .and_then(|index| self.activity.get_mut(usize::from(index)))
+            {
                 *activity = SlotActivity::default();
             }
         }
@@ -480,13 +571,21 @@ impl LivePrey {
 
     fn record_activity(&mut self, event: PreyActivity<'_>, premium: bool) {
         for slot in &mut self.reply.slots {
-            if slot.state != 2 || slot.hunting_seconds == 0 || slot.selected != event.creature
+            if slot.state != 2
+                || slot.hunting_seconds == 0
+                || slot.selected != event.creature
                 || (slot.slot == 2 && !self.permanent[1] && !premium)
-                || !self.defense_mode.consumes(slot.bonus, event.kind) {
+                || !self.defense_mode.consumes(slot.bonus, event.kind)
+            {
                 continue;
             }
-            let Some(activity) = slot.slot.checked_sub(1)
-                .and_then(|index| self.activity.get_mut(usize::from(index))) else { continue };
+            let Some(activity) = slot
+                .slot
+                .checked_sub(1)
+                .and_then(|index| self.activity.get_mut(usize::from(index)))
+            else {
+                continue;
+            };
             // PREY-DIFF (2026-11-01): each selected race has the existing minute clock.
             // An unrelated race never refreshes it; idle and stale facts never catch up.
             let (minutes, next) = activity.clock.activity(event.now, u16::MAX);
@@ -494,22 +593,28 @@ impl LivePrey {
             let seconds = (u32::from(minutes) * 60).min(slot.hunting_seconds);
             activity.spent += seconds;
             slot.hunting_seconds -= seconds;
-            if seconds > 0 && slot.hunting_seconds == 0 { activity.expired_at = Some(event.now); }
+            if seconds > 0 && slot.hunting_seconds == 0 {
+                activity.expired_at = Some(event.now);
+            }
         }
     }
 
     fn checkpoints(&self) -> Vec<PreyCheckpoint> {
-        self.reply.slots.iter().filter_map(|slot| {
-            let activity = self.activity.get(usize::from(slot.slot.checked_sub(1)?))?;
-            (activity.spent > 0).then(|| PreyCheckpoint {
-                slot: slot.slot,
-                creature: slot.selected.clone(),
-                selection_epoch: slot.selection_epoch,
-                seconds: activity.spent,
-                kills: 0,
-                loot_gold: 0,
+        self.reply
+            .slots
+            .iter()
+            .filter_map(|slot| {
+                let activity = self.activity.get(usize::from(slot.slot.checked_sub(1)?))?;
+                (activity.spent > 0).then(|| PreyCheckpoint {
+                    slot: slot.slot,
+                    creature: slot.selected.clone(),
+                    selection_epoch: slot.selection_epoch,
+                    seconds: activity.spent,
+                    kills: 0,
+                    loot_gold: 0,
+                })
             })
-        }).collect()
+            .collect()
     }
 
     pub(in crate::gameplay_transport) fn activity_matches(
@@ -535,7 +640,6 @@ impl LivePrey {
         self.session = session;
     }
 }
-
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "live_tests.rs"]

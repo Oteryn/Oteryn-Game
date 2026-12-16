@@ -246,7 +246,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let store = FreshAdmissionStore::from_root(self.root.clone());
         let Ok(current) = budget
             .retry_durability("stamina_session", async || {
-                store.current_session(session).await
+                store.try_current_session(session).await
             })
             .await
         else {
@@ -379,7 +379,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let store = FreshAdmissionStore::from_root(self.root.clone());
         let Ok(current) = budget
             .retry_durability("stamina_session", async || {
-                store.current_session(session).await
+                store.try_current_session(session).await
             })
             .await
         else {
