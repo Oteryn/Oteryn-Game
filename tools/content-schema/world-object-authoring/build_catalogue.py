@@ -399,6 +399,12 @@ def outputs(
         for name in (
             *activity_static.SHARDS.values(),
             *activity_static.TRAVERSAL_SHARDS.values(),
+            # The Cook, Marapur quest and Herald lever publications.
+            activity_static.COOK_SHARD,
+            activity_static.QUEST_OBJECT_SHARD,
+            activity_static.QUEST_GROUND_SHARD,
+            "content/world/terrain/terrain-08889-08889.json",
+            "content/world/objects/objects-13115-13115.json",
         ):
             files[name] = static_files[name]
         files[activity_static.REGISTRY] = static_files[activity_static.REGISTRY]
@@ -433,7 +439,18 @@ def outputs(
             index = json.loads(files[name])
             index["notes"] += activity_static.NOTE
             if directory == "objects":
-                index["notes"] += activity_static.TRAVERSAL_NOTES["WorldObject"]
+                index["notes"] += (
+                    activity_static.TRAVERSAL_NOTES["WorldObject"]
+                    + activity_static.COOK_NOTE
+                    + activity_static.QUEST_OBJECT_NOTE
+                    + activity_static.KUSUMA_OBJECT_NOTE
+                )
+            else:
+                # compose_terrain_notes moves these two to the end.
+                index["notes"] += (
+                    activity_static.QUEST_GROUND_NOTE
+                    + activity_static.THALASSARA_GROUND_NOTE
+                )
             files[name] = (
                 json.dumps(index, indent=2, ensure_ascii=False) + "\n"
             ).encode()
