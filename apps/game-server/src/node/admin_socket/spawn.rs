@@ -6,7 +6,7 @@ use crate::content::{
 };
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::spell_item_transaction::{SpellItemError, empty_operator_spawn_tiles};
-use crate::durability::{CheckoutOutcome, DurabilityRoot};
+use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use crate::foundation::CarrierError;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, RuntimeScopeRefV1};
 use crate::map::{boot::BundleCollisionIndexExt, overlay::TilePos, view::MapFacts};
@@ -320,7 +320,25 @@ async fn reconcile(context: &Context<'_>, id: [u8; 16]) -> Result<bool, Reply> {
     let mut holder = match context.root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(holder) => holder,
         CheckoutOutcome::Busy(_) => return Ok(false),
-        CheckoutOutcome::Failed(_) => return Err(Reply::ReadFailed),
+        // Without a holder nothing proves rollback or commit: every cause is an
+        // ambiguous read. Exhaustive so a new cause is classified here.
+        CheckoutOutcome::Failed(
+            DurabilityError::AdmissionGameSessionLedgerExhausted
+            | DurabilityError::SessionUseAuthorization(_)
+            | DurabilityError::Unavailable
+            | DurabilityError::Database(_)
+            | DurabilityError::Migration(_)
+            | DurabilityError::SchemaIncompatible(_)
+            | DurabilityError::InvalidConfiguration
+            | DurabilityError::RootNotReady
+            | DurabilityError::HolderBusy(_)
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::CommitRejected
+            | DurabilityError::CommitTransactionTimeout
+            | DurabilityError::CommitOutcomeUnknown
+            | DurabilityError::RootTaskFailed
+            | DurabilityError::InvalidStoredState,
+        ) => return Err(Reply::ReadFailed),
     };
     reconcile_on_connection(&mut holder, context, id).await
 }

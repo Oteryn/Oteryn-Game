@@ -5,10 +5,10 @@ use super::{
     Context, auth_error, authority_targets, channel_revisions, expected_state, plan_error,
     read_error, record_preview, refused, store_error, validate_request,
 };
-use crate::durability::CheckoutOutcome;
 use crate::durability::raid_schedule::{
     OperatorRaidTrigger, OperatorRaidTriggerError, PreparedOperatorRaid,
 };
+use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::node::{
     admin_socket::{Scope, write_error},
     uuid_bytes, uuid_text,
@@ -242,7 +242,15 @@ pub(in crate::node) async fn fire_due(context: &Context<'_, '_, '_>) -> Result<(
     let mut holder = match context.root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(holder) => holder,
         CheckoutOutcome::Busy(_) => return Err(refused(E::AdmBusy)),
-        CheckoutOutcome::Failed(_) => return Err(Reply::ReadFailed),
+        CheckoutOutcome::Failed(error) => {
+            return Err(refused(
+                if matches!(error, DurabilityError::RootTaskFailed) {
+                    E::AdmTargetUnavailable
+                } else {
+                    E::AdmInternal
+                },
+            ));
+        }
     };
     let mut tx = holder.begin().await.map_err(read_error)?;
     sqlx::query("SET LOCAL lock_timeout = '100ms'")
