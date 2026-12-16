@@ -91,7 +91,7 @@ pub(super) async fn scenario(
         .map_err(debug)?
         .ok_or("checkpoint fence")?;
     {
-        let _permit = owner.spell_lane_permit().await.ok_or("checkpoint lane")?;
+        let _permit = owner.spell_lane_permit().await?;
         assert!(
             owner
                 .checkpoint_imbuement_equipment(actor, session, current)

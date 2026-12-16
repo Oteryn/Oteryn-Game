@@ -1917,7 +1917,7 @@ async fn read_priority_case(
             h.root.await_ready().await
         })
         .await??;
-        let _permit = owner.try_spell_lane_permit().await?;
+        let _permit = owner.spell_lane_permit().await?;
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
                 .fetch_one(&h.pool)

@@ -144,7 +144,7 @@ async fn scenario(admin: String, contention: Contention) -> TestResult {
     } else {
         // Exercise the Store authority directly so the connection's own input
         // guards do not intercept the busy holder before Store sees the request.
-        let pass = h.root.try_issue_background_semantic_pass()?;
+        let pass = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?;
         let result = owner
             .store_command(admitted, command_id, kind, payload.clone())
             .await;
