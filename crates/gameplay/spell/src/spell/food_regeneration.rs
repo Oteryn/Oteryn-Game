@@ -20,6 +20,9 @@ impl PlayerSpellState {
             return false;
         }
         let mut next = self.clone();
+        if next.expire_owner_premium(now).is_err() {
+            return false;
+        }
         step_due(&mut next, sampled, in_protection_zone);
         let changed = next.vitals() != self.vitals();
         if changed {
@@ -245,7 +248,9 @@ mod tests {
         state.advance_native_regeneration(2_400_000, false);
         assert_eq!(state.regeneration_next_tick_us, Some(3_000_000));
         assert!(!state.advance_native_regeneration(2_900_000, false));
-        state.advance_native_regeneration(3_000_000, false);
+        for second in 3..=6 {
+            state.advance_native_regeneration(second * 1_000_000, false);
+        }
         assert!(state.mana > initial_mana);
         assert_eq!(state.conditions, conditions);
         Ok(())
