@@ -1422,8 +1422,21 @@ fn earned_notice(
 
 /// A bounded admission decision, with no player identity or raw failure details.
 fn record_entry_decision(outcome: &str, attempts: u64, elapsed: Duration, phase: &str) {
+    record_entry_decision_with_holder(outcome, attempts, elapsed, phase, None);
+}
+
+fn record_entry_decision_with_holder(
+    outcome: &str,
+    attempts: u64,
+    elapsed: Duration,
+    phase: &str,
+    refusal: Option<crate::durability::HolderCheckoutRefusal>,
+) {
     use oteryn_error_codes::{FieldValue, Level, Line};
     let trace = connection::diagnostic_connection_trace().map(format_connection_trace);
+    let waiter = refusal.map(|refusal| refusal.waiter.to_string());
+    let holder = refusal.and_then(|refusal| refusal.owner);
+    let caller = holder.map(|holder| holder.caller.to_string());
     let mut line = Line::new(
         Level::Info,
         "gameplay_transport",
@@ -1436,6 +1449,17 @@ fn record_entry_decision(outcome: &str, attempts: u64, elapsed: Duration, phase:
         FieldValue::U64(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)),
     )
     .field("phase", FieldValue::Token(phase));
+    if let Some(waiter) = waiter.as_deref() {
+        line = line
+            .field("waiter", FieldValue::Token(waiter))
+            .field("caller", FieldValue::Token(caller.as_deref().unwrap_or("none")));
+    }
+    if let Some(holder) = holder {
+        line = line.field(
+            "held_ms",
+            FieldValue::U64(u64::try_from(holder.held.as_millis()).unwrap_or(u64::MAX)),
+        );
+    }
     if let Some(trace) = trace.as_deref() {
         line = line.trace(trace);
     }
