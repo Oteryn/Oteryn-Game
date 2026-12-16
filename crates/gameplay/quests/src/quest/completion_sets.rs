@@ -330,7 +330,7 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
         }
         for (key, minimum) in &declaration.required_progress {
             let valid = if let Some(track) = base.track(key) {
-                track.quest == quest && (track.min..=track.max).contains(minimum)
+                track.quest == *quest && (track.min..=track.max).contains(minimum)
             } else {
                 // An explicit snapshot that omits a canonical kill track cannot earn it.
                 omitted_authored_progress(&base, &quest, key, *minimum)?

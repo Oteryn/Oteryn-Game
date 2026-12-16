@@ -1,4 +1,5 @@
-use super::super::{QuestStateCatalogue, bewitched};
+use super::super::QuestStateCatalogue;
+use crate::quest::bewitched;
 use super::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
 
 pub(super) fn append_bewitched_ingredients(
