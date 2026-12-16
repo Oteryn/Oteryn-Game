@@ -8,6 +8,9 @@ use std::collections::BTreeSet;
 
 pub const CAPABILITY_QUICK_LOOT_V1: u32 = 98;
 pub const COMMAND_TYPE_QUICK_LOOT: u32 = 114;
+pub const CAPABILITY_QUICK_LOOT_TARGET_HANDLES: u32 = 799;
+pub const CAPABILITY_QUICK_LOOT_V2: u32 = 800;
+pub const COMMAND_TYPE_QUICK_LOOT_V2: u32 = 6253;
 pub const CAPABILITY_QUICK_LOOT_DESTINATIONS_V1: u32 = 607;
 pub const COMMAND_TYPE_QUICK_LOOT_DESTINATIONS: u32 = 6376;
 pub const COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE: u32 = 6377;
@@ -398,7 +401,7 @@ fn uuid(bytes: &[u8]) -> WireResult<[u8; 16]> {
 }
 
 pub fn encode_quick_loot_request(request: &QuickLootRequest) -> WireResult<Vec<u8>> {
-    validate_request(request, false)?;
+    validate_request(request, false, false)?;
     Ok(encode_request(request, None))
 }
 
@@ -415,8 +418,70 @@ pub fn encode_quick_loot_view_request(
     {
         return malformed();
     }
-    validate_request(request, true)?;
+    validate_request(request, true, false)?;
     Ok(encode_request(request, Some(handle.get().to_le_bytes())))
+}
+
+/// Encode a session handle into a 16-byte target field for command 6253.
+pub const fn encode_target_handle(handle: ItemHandle) -> [u8; 16] {
+    (handle.get() as u128).to_be_bytes()
+}
+
+pub fn decode_target_handle(bytes: [u8; 16]) -> Option<ItemHandle> {
+    ItemHandle::new(u64::try_from(u128::from_be_bytes(bytes)).ok()?)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickLootTargetVersion {
+    V1,
+    V2,
+}
+
+impl QuickLootTargetVersion {
+    const V2_SUFFIX: [u8; 2] = [9 << 3, 2];
+}
+
+pub fn encode_quick_loot_target_request(
+    version: QuickLootTargetVersion,
+    request: &QuickLootRequest,
+) -> WireResult<Vec<u8>> {
+    validate_target_request(request)?;
+    validate_request(request, false, true)?;
+    let mut payload = encode_request(request, None);
+    if version == QuickLootTargetVersion::V2 {
+        payload.extend(QuickLootTargetVersion::V2_SUFFIX);
+    }
+    Ok(payload)
+}
+
+pub fn decode_quick_loot_target_request(
+    payload: &[u8],
+) -> WireResult<(QuickLootTargetVersion, QuickLootRequest)> {
+    if payload.len() > MAX_QUICK_LOOT_REQUEST_BYTES {
+        return Err(QuickLootWireError::LimitExceeded);
+    }
+    if let Ok(request) = decode_request(payload, |_| None, true) {
+        validate_target_request(&request)?;
+        return Ok((QuickLootTargetVersion::V1, request));
+    }
+    let body = payload
+        .strip_suffix(&QuickLootTargetVersion::V2_SUFFIX)
+        .ok_or(QuickLootWireError::Malformed)?;
+    let request = decode_request(body, |_| None, true)?;
+    validate_target_request(&request)?;
+    Ok((QuickLootTargetVersion::V2, request))
+}
+
+fn validate_target_request(request: &QuickLootRequest) -> WireResult<()> {
+    if request.action.command_type() != COMMAND_TYPE_QUICK_LOOT
+        || [request.corpse, request.recipient_id]
+            .into_iter()
+            .flatten()
+            .any(|target| decode_target_handle(target).is_none())
+    {
+        return malformed();
+    }
+    Ok(())
 }
 
 fn encode_request(r: &QuickLootRequest, handle: Option<[u8; 8]>) -> Vec<u8> {
@@ -453,7 +518,11 @@ fn uses_source_handle(action: QuickLootAction) -> bool {
     matches!(action, QuickLootAction::Click | QuickLootAction::Distribute)
 }
 
-fn validate_request(r: &QuickLootRequest, has_handle: bool) -> WireResult<()> {
+fn validate_request(
+    r: &QuickLootRequest,
+    has_handle: bool,
+    allow_implicit_pouch: bool,
+) -> WireResult<()> {
     let has_source = r.corpse.is_some() || (has_handle && uses_source_handle(r.action));
     let has_recipient = r.recipient_id.is_some() || (has_handle && !uses_source_handle(r.action));
     let filter_action = matches!(
@@ -498,8 +567,12 @@ fn validate_request(r: &QuickLootRequest, has_handle: bool) -> WireResult<()> {
                     r.action,
                     QuickLootAction::AssignObtain | QuickLootAction::AssignAllObtain
                 ) || !r.fallback_to_main)
-                && r.recipient.is_some()
-                && has_recipient == !matches!(r.recipient, Some(QuickLootRecipient::MainContainer))
+                && match r.recipient {
+                    Some(QuickLootRecipient::Container) => has_recipient,
+                    Some(QuickLootRecipient::GoldPouch) => has_recipient || allow_implicit_pouch,
+                    Some(QuickLootRecipient::MainContainer) => !has_recipient,
+                    None => false,
+                }
         }
         QuickLootAction::UnassignLoot
         | QuickLootAction::UnassignObtain
@@ -544,6 +617,14 @@ pub fn decode_quick_loot_request(payload: &[u8]) -> WireResult<QuickLootRequest>
 pub fn decode_quick_loot_view_request(
     payload: &[u8],
     resolve: impl Fn(ItemHandle) -> Option<[u8; 16]>,
+) -> WireResult<QuickLootRequest> {
+    decode_request(payload, resolve, false)
+}
+
+fn decode_request(
+    payload: &[u8],
+    resolve: impl Fn(ItemHandle) -> Option<[u8; 16]>,
+    allow_implicit_pouch: bool,
 ) -> WireResult<QuickLootRequest> {
     if payload.len() > MAX_QUICK_LOOT_REQUEST_BYTES {
         return Err(QuickLootWireError::LimitExceeded);
@@ -636,7 +717,7 @@ pub fn decode_quick_loot_view_request(
         filter_mode,
         filter_definition_ref,
     };
-    validate_request(&result, false)?;
+    validate_request(&result, false, allow_implicit_pouch)?;
     if raw_handle.is_some()
         && result.action.command_type() == COMMAND_TYPE_QUICK_LOOT
         && result.action != QuickLootAction::Click
@@ -649,7 +730,7 @@ pub fn decode_quick_loot_view_request(
     Ok(result)
 }
 
-/// Payload of a Rejected Quick Loot command (114, 6376 or 6377).
+/// Payload of a Rejected Quick Loot command (114, 6253, 6376 or 6377).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum QuickLootRefusal {
@@ -855,6 +936,42 @@ mod tests {
         );
         let legacy = encode_quick_loot_request(&request)?;
         assert_eq!(decode_quick_loot_request(&legacy), Ok(request));
+        Ok(())
+    }
+
+    #[test]
+    fn target_request_versions_reject_noncanonical_versions_and_uuid_targets() -> WireResult<()> {
+        // The last two bytes of this handle match the V2 version field.
+        let handle = ItemHandle::new(0x4802).ok_or(QuickLootWireError::Malformed)?;
+        let request = QuickLootRequest {
+            action: QuickLootAction::Click,
+            corpse: Some(encode_target_handle(handle)),
+            category: None,
+            recipient: None,
+            recipient_id: None,
+            fallback_to_main: false,
+            filter_mode: None,
+            filter_definition_ref: None,
+        };
+        let v1 = encode_quick_loot_target_request(QuickLootTargetVersion::V1, &request)?;
+        let v2 = encode_quick_loot_target_request(QuickLootTargetVersion::V2, &request)?;
+        assert_eq!(
+            decode_quick_loot_target_request(&v1)?,
+            (QuickLootTargetVersion::V1, request)
+        );
+        assert_eq!(
+            decode_quick_loot_target_request(&v2)?,
+            (QuickLootTargetVersion::V2, request)
+        );
+        assert_eq!(v2, [v1.as_slice(), &[0x48, 2]].concat());
+        for tail in [&[0x48, 1][..], &[0x48, 3], &[0x48, 2, 0x48, 2]] {
+            assert!(decode_quick_loot_target_request(&[v1.as_slice(), tail].concat()).is_err());
+        }
+        let durable = QuickLootRequest {
+            corpse: Some([7; 16]),
+            ..request
+        };
+        assert!(decode_quick_loot_target_request(&encode_quick_loot_request(&durable)?).is_err());
         Ok(())
     }
 
