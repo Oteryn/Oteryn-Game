@@ -18,6 +18,21 @@ pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood
     rotten_blood::REQUIRED_LEVEL
 };
 
+#[cfg(feature = "qualification-spawn")]
+fn p04_delivery_profile(profile: &str) -> Option<u32> {
+    let id = profile.strip_prefix("p04-max-item-")?;
+    if id.starts_with('0') || id.len() > 10 || !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    id.parse().ok()
+}
+
+#[cfg(feature = "qualification-spawn")]
+const P04_DELIVERY_ACCOUNTS: &[&str] = &[
+    "01934f10-7c00-7000-8000-000000000025",
+    "01934f10-7c00-7000-8000-000000000027",
+];
+
 fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
@@ -26,6 +41,8 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
         "i12" | "premium" => {}
         #[cfg(feature = "qualification-spawn")]
         "w19a-shop" => {}
+        #[cfg(feature = "qualification-spawn")]
+        profile if p04_delivery_profile(profile).is_some() => {}
         _ => {
             spell_build(profile)?;
         }
@@ -898,6 +915,11 @@ async fn prepare_build(
     {
         return Err("qualification scope mismatch".into());
     }
+    #[cfg(feature = "qualification-spawn")]
+    if let Some(delivery) = p04_delivery_profile(profile) {
+        return prepare_p04_delivery(root, authority, proof, &current, native, delivery, deadline)
+            .await;
+    }
     let character = crate::domain::CharacterId::from_bytes(
         *current.current_character_lease().character_id().as_bytes(),
     )
@@ -1091,6 +1113,229 @@ fn fixture_occurrence(character: &[u8; 16], vocation: &str, phase: &[u8]) -> [u8
     result
 }
 
+#[cfg(any(test, feature = "qualification-spawn"))]
+pub(crate) async fn reserve_p04_delivery_bag(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    proof: &NodeIncarnationProof,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    request: &crate::durability::reward_claim_mint::RewardClaimMintRequest,
+    weights: &dyn crate::durability::item_transfer::ItemWeightLookup,
+    deadline: tokio::time::Instant,
+) -> Result<
+    crate::durability::reward_claim_mint::RewardClaimMintCandidate,
+    crate::durability::reward_claim_mint::RewardClaimMintError,
+> {
+    use crate::durability::reward_claim_mint::RewardClaimMintError;
+    DurabilityRoot::with_holder_owner(qualification_build::retry_holder(
+        Some(root),
+        deadline,
+        |error| {
+            matches!(error, RewardClaimMintError::Unavailable(error) if error.is_holder_unavailable())
+        },
+        async || {
+            root.freeze_reward_claim_mint_weighted(
+                authority,
+                proof,
+                fence,
+                request.clone(),
+                weights,
+            )
+            .await
+        },
+    ))
+    .await
+}
+
+#[cfg(any(test, feature = "qualification-spawn"))]
+pub(crate) fn p04_delivery_weight_revision(digest: [u8; 32]) -> String {
+    let hex = digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!("sha256:{hex}")
+}
+
+#[cfg(feature = "qualification-spawn")]
+async fn prepare_p04_delivery(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    proof: &NodeIncarnationProof,
+    current: &crate::foundation::GameSessionAuthoritySnapshot<
+        crate::foundation::AuthenticatedTransportRefV1,
+    >,
+    native: &NativeGameplayState,
+    id: u32,
+    deadline: tokio::time::Instant,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::domain::item_definition::ItemStackClass;
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::item_transfer::CurrentCharacterItemFence;
+    use crate::durability::reward_claim_mint::{RewardClaimMintContent, RewardClaimMintRequest};
+    use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
+
+    let character = crate::domain::CharacterId::from_bytes(
+        *current.current_character_lease().character_id().as_bytes(),
+    )
+    .map_err(qualification_build::debug)?;
+    let deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(5));
+    let record = qualification_build::retry_holder(
+        Some(root),
+        deadline,
+        qualification_build::authority_busy,
+        async || root.read_current_character(authority, character).await,
+    )
+    .await
+    .map_err(qualification_build::debug)?;
+    if !P04_DELIVERY_ACCOUNTS.contains(&uuid_text(record.account_id.as_bytes()).as_str())
+        || current.session_state() != crate::foundation::GameSessionState::Active
+        || current.current_transport().is_none()
+    {
+        return Err("P04 delivery fixture requires the dedicated active admission".into());
+    }
+    let fence = CurrentCharacterItemFence {
+        character_id: character,
+        game_session_id: current.current_game_session_id(),
+        connection_generation: current.current_connection_generation(),
+        character_lease_generation: current.current_character_lease().generation(),
+        runtime_scope: current.current_runtime_scope(),
+        scope_ownership_generation: current.current_scope_generation(),
+    };
+    let inventory = qualification_build::retry_holder(
+        Some(root),
+        deadline,
+        |error| {
+            matches!(
+                error,
+                crate::durability::item_use::ItemUseError::Unavailable(
+                    DurabilityError::RootUnavailable
+                )
+            )
+        },
+        async || root.read_item_use_inventory(authority, proof, fence).await,
+    )
+    .await
+    .map_err(qualification_build::debug)?;
+    let bag = inventory
+        .backpack
+        .as_ref()
+        .ok_or("P04 main backpack absent")?;
+    let backpack = generation_item_facts(native, &bag.backpack.definition)
+        .map_err(qualification_build::debug)?;
+    let index = native.item_index().ok_or("P04 item index absent")?;
+    let facts = |id: u32| {
+        let key = format!("oteryn:item.tibia.i{id}");
+        let definition = TypedDefinitionRef {
+            family: "Item".into(),
+            revision_ref: index
+                .revision(&key)
+                .ok_or("P04 item revision absent")?
+                .into(),
+            production_key: key,
+        };
+        generation_item_facts(native, &definition).map_err(qualification_build::debug)
+    };
+    let reference = std::num::NonZeroU32::new(id).ok_or("P04 delivery item reference is zero")?;
+    let (key, revision) = index
+        .definition_at(reference)
+        .ok_or("P04 delivery item not in active index")?;
+    let delivery_item = oteryn_gameplay_quests::quest::task_board::full::DELIVERY_ITEMS
+        .iter()
+        .find(|entry| {
+            native
+                .item_policy_for_source_id(u32::from(entry.item_id))
+                .is_some_and(|policy| {
+                    let definition = &policy.record().production_definition;
+                    definition.production_key == key && definition.revision_ref == revision
+                })
+        });
+    let count = *delivery_item
+        .ok_or("P04 item is not in the active delivery catalogue")?
+        .quantity.end();
+    let item = generation_item_facts(
+        native,
+        &TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: key.into(),
+            revision_ref: revision.into(),
+        },
+    )
+    .map_err(qualification_build::debug)?;
+    let maximum = match item.stack {
+        ItemStackClass::NonStackable => 1,
+        ItemStackClass::Stackable { proven_maximum } => proven_maximum.unwrap_or(100),
+        ItemStackClass::Unknown => return Err("P04 delivery item stack class unknown".into()),
+    };
+    if maximum == 0 {
+        return Err("P04 delivery item stack capacity is zero".into());
+    }
+    let mut remaining = count;
+    let mut contents = Vec::new();
+    while remaining != 0 {
+        let quantity = remaining.min(maximum);
+        contents.push(RewardClaimMintContent {
+            item: item.clone(),
+            quantity,
+            key_number: None,
+            text: None,
+            fluid_subtype: None,
+            charges_remaining: None,
+        });
+        remaining -= quantity;
+    }
+    let request = RewardClaimMintRequest {
+        cooldown_hours: None,
+        command: crate::foundation::CommandRef::new(
+            fence.game_session_id,
+            crate::foundation::CommandId::new(
+                u64::MAX - (1 << 40) - (u64::from(id) << 16) - u64::from(count),
+            )?,
+        ),
+        claim: TypedDefinitionRef {
+            family: "RewardClaim".into(),
+            production_key: fixture_gear_claim(
+                fence.game_session_id,
+                &format!("p04-i{id}-{count}"),
+            ),
+            revision_ref: "qualification-v1".into(),
+        },
+        source_placement: "oteryn:qualification.node-boot".into(),
+        item: facts(2854)?,
+        quantity: 1,
+        contents,
+        backpack_outputs: false,
+        additional_items: Vec::new(),
+        root_text: None,
+        root_fluid_subtype: None,
+        root_charges_remaining: None,
+        backpack,
+        content_revision: p04_delivery_weight_revision(native.source_digest()),
+        ruleset_revision: inventory.ruleset_revision,
+        sim_revision: "qualification-v1".into(),
+        achievement: None,
+        quest_transition: None,
+        key_number: None,
+    };
+    let weights = FixtureItemContent(native);
+    let mut candidate =
+        reserve_p04_delivery_bag(root, authority, proof, fence, &request, &weights, deadline)
+            .await
+            .map_err(|error| format!("P04 delivery bag reserve: {error:?}"))?;
+    let (outcome, _) = root
+        .commit_reward_claim_mint_weighted_noticed(
+            authority,
+            proof,
+            fence,
+            &mut candidate,
+            None,
+            &weights,
+        )
+        .await
+        .map_err(|error| format!("P04 delivery bag commit: {error:?}"))?;
+    fixture_item_committed(outcome, 1)?;
+    Ok(())
+}
+
 // Fixture claims use the ordinary fenced/audited reward owner, never SQL item
 // inserts. They are setup evidence only, not proof of player chest interaction.
 #[allow(clippy::too_many_arguments)] // The selected fixture gear uses the existing fenced claim.
@@ -1221,7 +1466,7 @@ async fn prepare_items(
 
 // A successful setup reloads through a new admission. Inventory determines
 // what needs replacement; within one admission, retries use the same receipt.
-fn fixture_gear_claim(session: crate::foundation::GameSessionId, item: &str) -> String {
+pub(crate) fn fixture_gear_claim(session: crate::foundation::GameSessionId, item: &str) -> String {
     let session = u128::from_be_bytes(*session.as_bytes());
     format!("oteryn:qualification.gear.{item}:{session:032x}")
 }
