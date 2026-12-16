@@ -957,10 +957,10 @@
             "dependencies": "tools/content-schema/spell-authoring/spell-dependencies.schema.json",
             "manifest": "tools/content-schema/monster-authoring/monster-import-readiness.schema.json"
           },
-          "sha256": "6c8b1871fa0ee2ab14b3407475320ec7b1b6be9186773182e60659e17ccdd5ec",
+          "sha256": "2f63e3bcf1cfe52d7c5855e2e6ff2738874a63af21d4fa10fe692a046695237d",
           "source_selection": {
             "path": "content/abilities/definitions/player-spell-selection.json",
-            "sha256": "c1877a019e772b869819d1301fdcf07514da22a9eb0c4dbd2b6b1f15fd4e9331"
+            "sha256": "8e219cdf4513a60e89e730f967b3f2527fb031f379304018ec0d6fc66f14aebf"
           }
         },
         {
@@ -1075,14 +1075,14 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/formulas/items"
           },
-          "sha256": "682c39e0fd3acfdd3221d38b83ebe4dd9ab3740cc1faa32cb8ed3d0b5e8943fa"
+          "sha256": "236fb0e10f0ff6d3bed9307ad6245423b7afed4fcb00b663c96db35a955cadb7"
         }
       ],
       "Item": [
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12076,
+          "record_count": 12284,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1090,7 +1090,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "4bc0aefa89088f4b1b396af2b732f8cb453dd035c502c42c390342c9bc6b2ede"
+          "sha256": "4b9522db83c810c568c19311a4639cf5c5fb05a8c176857633cb80d592a3a47a"
         },
         {
           "creates_canonical_identities": false,
