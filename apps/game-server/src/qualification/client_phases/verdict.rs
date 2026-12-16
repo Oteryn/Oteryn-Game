@@ -307,8 +307,7 @@ impl Watch {
         deadline: impl Into<String>,
         journey: impl Future<Output = TestResult<T>>,
     ) -> TestResult<T> {
-        self.run(Some(budget), self.harness.no_progress, deadline, journey)
-            .await
+        self.run(Some(budget), deadline, journey).await
     }
 
     /// Allow a row with a slower observable cadence to retain the watchdog
@@ -321,7 +320,8 @@ impl Watch {
         journey: impl Future<Output = TestResult<T>>,
     ) -> TestResult<T> {
         let no_progress = self.harness.no_progress.map(|limit| limit.max(minimum));
-        self.run(Some(budget), no_progress, deadline, journey).await
+        self.run_with_progress_limit(Some(budget), no_progress, deadline, journey)
+            .await
     }
 
     /// Walk between a row's journey and its NPC or entry tile outside the
@@ -333,11 +333,20 @@ impl Watch {
         stalled: impl Into<String>,
         journey: impl Future<Output = TestResult<T>>,
     ) -> TestResult<T> {
-        self.run(None, self.harness.no_progress, stalled, journey)
-            .await
+        self.run(None, stalled, journey).await
     }
 
     async fn run<T>(
+        &self,
+        budget: Option<Duration>,
+        deadline: impl Into<String>,
+        journey: impl Future<Output = TestResult<T>>,
+    ) -> TestResult<T> {
+        self.run_with_progress_limit(budget, self.harness.no_progress, deadline, journey)
+            .await
+    }
+
+    async fn run_with_progress_limit<T>(
         &self,
         budget: Option<Duration>,
         no_progress_limit: Option<Duration>,
