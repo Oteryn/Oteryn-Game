@@ -200,6 +200,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Serialize this cold-start lookup with the other connections' owner
         // work before borrowing Root; a busy cohort must queue, not starve a
         // peer's bounded callback-recovery read.
+        // The queued lookup crosses a Send future boundary; retain only a closed label.
+        let last_lookup_failure = std::sync::Mutex::new("no_lookup");
         let entry = match retry_grizzly_lookup(
             self.root,
             async || match self.spell_lane_permit().await {
@@ -219,15 +221,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.root
                     .pending_grizzly_boss_entry_for_session(self.character, session)
                     .await
+                    .inspect_err(|error| {
+                        use crate::durability::DurabilityError;
+                        let Ok(mut label) = last_lookup_failure.lock() else {
+                            return;
+                        };
+                        *label = match error {
+                            CharacterProgressionError::Unavailable(
+                                DurabilityError::HolderBusy(_),
+                            ) => "holder_busy",
+                            CharacterProgressionError::Unavailable(
+                                DurabilityError::RootNotReady,
+                            ) => "root_not_ready",
+                            CharacterProgressionError::Unavailable(
+                                DurabilityError::RootPassDeadlineExceeded,
+                            ) => "deadline",
+                            CharacterProgressionError::Unavailable(DurabilityError::Database(
+                                _,
+                            )) => "database",
+                            CharacterProgressionError::Unavailable(_) => "unavailable",
+                            CharacterProgressionError::AuthorityRejected => "authority_rejected",
+                            _ => "rejected",
+                        };
+                    })
             },
         )
         .await
         {
             Ok(entry) => entry,
             Err(_) => {
-                crate::gameplay_transport::operator_event(
-                    "event=grizzly_recovery_failed phase=cold_reconciliation",
-                );
+                let deadline_elapsed = crate::durability::holder_deadline()
+                    .is_some_and(|deadline| tokio::time::Instant::now() >= deadline);
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=grizzly_recovery_failed phase=cold_reconciliation last_lookup={} holder_deadline_elapsed={deadline_elapsed}",
+                    last_lookup_failure.into_inner().unwrap_or("unavailable"),
+                ));
                 return false;
             }
         };

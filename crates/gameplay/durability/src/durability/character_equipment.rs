@@ -1543,12 +1543,49 @@ impl DurabilityRoot {
         fence: &super::character_progression::CurrentCharacterGameplayFence,
         content_digest: [u8; 32],
     ) -> Result<RawLifecycleDurableFacts> {
+        self.read_lifecycle_durable_facts_inner(recovery, node, fence, content_digest, false)
+            .await
+            .map(|(facts, _)| facts)
+    }
+
+    /// Channel lifecycle facts and promotion under a single current Character fence.
+    pub async fn read_channel_lifecycle_with_promotion(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &super::character_progression::CurrentCharacterGameplayFence,
+        content_digest: [u8; 32],
+    ) -> Result<(RawLifecycleDurableFacts, bool)> {
+        if !matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+        ) {
+            return Err(rejected("equipment Channel scope"));
+        }
+        let (facts, promoted) = self
+            .read_lifecycle_durable_facts_inner(recovery, node, fence, content_digest, true)
+            .await?;
+        Ok((
+            facts,
+            promoted.ok_or_else(|| rejected("equipment promotion projection"))?,
+        ))
+    }
+
+    async fn read_lifecycle_durable_facts_inner(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &super::character_progression::CurrentCharacterGameplayFence,
+        content_digest: [u8; 32],
+        include_promotion: bool,
+    ) -> Result<(RawLifecycleDurableFacts, Option<bool>)> {
         if matches!(
             fence.runtime_scope,
             crate::foundation::RuntimeScopeRefV1::Instance { .. }
         ) {
             return activity_read::read_lifecycle(self, recovery, node, fence, content_digest)
-                .await;
+                .await
+                .map(|facts| (facts, None));
         }
         let record = recovery
             .record_for(self)
@@ -1566,7 +1603,8 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = super::db::begin_background_read_transaction(holder, deadline).await?;
+                    let mut tx =
+                        super::db::begin_background_read_transaction(holder, deadline).await?;
                     let authority = assert_current_equipment_in_transaction(
                         &mut tx,
                         &record,
@@ -1583,8 +1621,21 @@ impl DurabilityRoot {
                     let facts = read_lifecycle_facts_in_transaction(&mut tx, &authority)
                         .await
                         .map_err(|_| DurabilityError::Unavailable)?;
+                    // The stronger gameplay fence above holds the same Character root
+                    // lock as the item-only promotion read, through this commit.
+                    let promoted = if include_promotion {
+                        Some(
+                            super::character_promotion::read_durable_promotion(
+                                &mut tx,
+                                authority.fence.character_id,
+                            )
+                            .await?,
+                        )
+                    } else {
+                        None
+                    };
                     super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(facts)
+                    Ok((facts, promoted))
                 })
             })
             .await

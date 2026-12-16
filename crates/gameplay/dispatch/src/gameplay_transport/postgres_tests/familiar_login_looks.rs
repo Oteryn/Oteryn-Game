@@ -155,6 +155,43 @@ fn scenario(name: &'static str, premium_current: bool, check_appearance: bool) -
             assert_eq!(progression.level, 200);
             let gameplay_fence =
                 death_ml_loss_composed_fixtures::current_fence(&owner, session).await?;
+            h.root.await_ready().await.map_err(debug)?;
+            let (combined, promoted) = h
+                .root
+                .read_channel_lifecycle_with_promotion(
+                    &authority,
+                    &h.node,
+                    &gameplay_fence,
+                    native.source_digest(),
+                )
+                .await
+                .map_err(debug)?;
+            assert_eq!(combined.fence, gameplay_fence.item_fence());
+            assert!(!promoted, "unpromoted fixture must not gain promotion");
+            let mut stale = gameplay_fence;
+            stale.expected_character_revision = crate::domain::CharacterRevision::new(
+                gameplay_fence.expected_character_revision.get() + 1,
+            )
+            .map_err(debug)?;
+            h.root.await_ready().await.map_err(debug)?;
+            assert!(
+                matches!(
+                    h.root
+                        .read_channel_lifecycle_with_promotion(
+                            &authority,
+                            &h.node,
+                            &stale,
+                            native.source_digest(),
+                        )
+                        .await,
+                    Err(
+                        crate::durability::character_equipment::EquipmentError::Durability(
+                            crate::durability::DurabilityError::Unavailable
+                        )
+                    ),
+                ),
+                "a stale revision must not return promotion facts"
+            );
             let before = DurableFamiliarState::default();
             let mut checkpoint = DurableFamiliarState {
                 lifecycle: Some(FamiliarLifecycleV2 {

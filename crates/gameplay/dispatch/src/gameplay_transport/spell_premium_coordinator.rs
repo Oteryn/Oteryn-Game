@@ -750,28 +750,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let digest = active.identity().server_artifact_digest();
         // The equipment read re-proves the fence and the Character's account
         // against the current session in one transaction.
-        let raw = premium_binding_checkout(budget, || async {
-            self.root
-                .read_lifecycle_durable_facts(self.character, self.holder, &gameplay, digest)
-                .await
-                .map_err(|error| match error {
-                    EquipmentError::Durability(error) => error,
-                    _ => DurabilityError::Unavailable,
-                })
-        })
-        .await
-        .ok()?;
-        let promoted = premium_binding_checkout(budget, || async {
-            self.root
-                .read_promotion_for_session(self.character, self.holder, raw.fence)
-                .await
-                .map_err(|error| match error {
-                    CharacterProgressionError::Unavailable(error) => error,
-                    _ => DurabilityError::Unavailable,
-                })
-        })
-        .await
-        .ok()?;
+        let (raw, promoted) = if matches!(
+            gameplay.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+        ) {
+            premium_binding_checkout(budget, || async {
+                self.root
+                    .read_channel_lifecycle_with_promotion(
+                        self.character,
+                        self.holder,
+                        &gameplay,
+                        digest,
+                    )
+                    .await
+                    .map_err(|error| match error {
+                        EquipmentError::Durability(error) => error,
+                        _ => DurabilityError::Unavailable,
+                    })
+            })
+            .await
+            .ok()?
+        } else {
+            let raw = premium_binding_checkout(budget, || async {
+                self.root
+                    .read_lifecycle_durable_facts(self.character, self.holder, &gameplay, digest)
+                    .await
+                    .map_err(|error| match error {
+                        EquipmentError::Durability(error) => error,
+                        _ => DurabilityError::Unavailable,
+                    })
+            })
+            .await
+            .ok()?;
+            let promoted = premium_binding_checkout(budget, || async {
+                self.root
+                    .read_promotion_for_session(self.character, self.holder, raw.fence)
+                    .await
+                    .map_err(|error| match error {
+                        CharacterProgressionError::Unavailable(error) => error,
+                        _ => DurabilityError::Unavailable,
+                    })
+            })
+            .await
+            .ok()?;
+            (raw, promoted)
+        };
         let runtime = self.runtime.lock().await;
         let scope = runtime.binding().runtime_scope();
         if raw.fence.runtime_scope != scope
