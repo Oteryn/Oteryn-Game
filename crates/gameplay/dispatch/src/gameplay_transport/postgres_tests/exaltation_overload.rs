@@ -1,15 +1,12 @@
 use super::TestResult;
+use super::party_xp_fixtures::{self, Case, OVERLOAD_START as START, overload_schedule as schedule};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_foundation::scheduled_events::Schedule;
 
-const START: i64 = 1_893_456_000;
-
-fn schedule() -> TestResult<Schedule> {
-    Schedule::parse(
-        r#"{"events":[{"name":"Exaltation Overload","startdate":"01/01/2030",
-            "enddate":"01/01/2030","ingame":{"exaltation_overload":"october_2026"}}]}"#,
-    )
-    .map_err(super::debug)
+#[test]
+fn exaltation_overload_awards_fifty_percent_base_xp_per_fiendish_stack_through_real_kill()
+-> TestResult {
+    party_xp_fixtures::run(Case::ExaltationOverload)
 }
 
 #[test]
@@ -117,6 +114,60 @@ fn event_runtime(harness: &super::Harness) -> TestResult<super::ChannelRuntimeV1
         .install_companion_policies(&mut runtime)
         .map_err(debug)?;
     Ok(runtime)
+}
+
+#[test]
+fn exaltation_overload_january_profile_triggers_onslaught_on_an_untiered_swing() -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::attack::equipped_offence::{attacker_offence, critical_swing};
+    use oteryn_gameplay_combat_rules::resolution::{equipped_offence::FATAL_ROLL_MAX, swing_draw};
+    use oteryn_gameplay_foundation::scheduled_events::test_clock;
+
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("overload-onslaught", || {
+        let fixture = super::all_charms_contracts_fixtures::fixture()?;
+        let command_id = CommandId::new(1).map_err(super::debug)?;
+        let command = CommandRef::new(fixture.session, command_id);
+        let ordinal = (0..u16::MAX)
+            .find(|ordinal| {
+                swing_draw(
+                    &fixture.root,
+                    fixture.actor.placement_identity(),
+                    (*fixture.session.as_bytes(), 1),
+                    *ordinal,
+                    b"fatal-hit",
+                    "attack.fatal-hit",
+                    0,
+                    FATAL_ROLL_MAX,
+                )
+                .is_some_and(|roll| roll < 400)
+            })
+            .ok_or("eligible fatal-hit draw")?;
+        let swing = || {
+            let offence = attacker_offence(
+                &fixture.states,
+                &fixture.runtime,
+                fixture.actor,
+                fixture.session,
+            );
+            assert_eq!(offence.weapon_tier, 0);
+            critical_swing(&offence, &fixture.root, fixture.actor, command, ordinal, 100, 10_000)
+        };
+        {
+            let _clock = test_clock::set(schedule()?, START);
+            assert_eq!(swing(), Some((100, false)));
+        }
+        let january = Schedule::parse(
+            r#"{"events":[{"name":"Exaltation Overload","startdate":"01/01/2030",
+                "enddate":"01/01/2030","ingame":{"exaltation_overload":"january_2026"}}]}"#,
+        )
+        .map_err(super::debug)?;
+        let _clock = test_clock::set(january, START);
+        assert_eq!(swing(), Some((160, true)));
+        Ok(())
+    })
 }
 
 #[test]
