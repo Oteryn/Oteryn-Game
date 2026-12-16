@@ -1,5 +1,5 @@
 //! M06: carried key custody through production USE wire, replay and reconnect.
-use super::m06_keys_fixtures::{scenario};
+use super::m06_keys_fixtures::scenario;
 
 use super::TestResult;
 

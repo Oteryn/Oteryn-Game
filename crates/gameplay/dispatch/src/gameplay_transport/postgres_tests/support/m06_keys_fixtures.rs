@@ -60,6 +60,9 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
 }
 
 pub(super) fn holder_contention(action: u16) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     scenario_inner(None, Some(action))
 }
 
