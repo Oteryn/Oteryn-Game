@@ -52,6 +52,7 @@ impl DeferredReceiptOmissions {
 #[derive(Debug, Clone)]
 struct Receipt {
     sequence: u64,
+    received_at: Duration,
     race: Option<NonZeroU32>,
     items: VecDeque<(u32, Qualification)>,
     personal: bool,
@@ -214,16 +215,18 @@ fn cancel_pending_automatic(panel: &mut Panel, item: Option<u32>) {
 pub(super) fn receive(
     panel: &mut Panel,
     sequence: u64,
+    now: Duration,
     race: Option<NonZeroU32>,
     items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
     tracked_entries: &mut TrackedEntries,
 ) {
-    receive_drop(panel, sequence, race, items, tracked_entries, true);
+    receive_drop(panel, sequence, now, race, items, tracked_entries, true);
 }
 
 pub(super) fn receive_drop(
     panel: &mut Panel,
     sequence: u64,
+    now: Duration,
     race: Option<NonZeroU32>,
     items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
     tracked_entries: &mut TrackedEntries,
@@ -242,13 +245,14 @@ pub(super) fn receive_drop(
     }
     let mut receipt = Receipt {
         sequence,
+        received_at: now,
         race,
         items,
         personal,
         counted: false,
         alert_epoch: panel.pending_drop_alerts.epoch(),
     };
-    if panel.pending_drop_groups.is_empty() && advance(panel, &mut receipt, tracked_entries) {
+    if panel.pending_drop_groups.is_empty() && advance(panel, &mut receipt, tracked_entries, now) {
         return;
     }
     let queue = Arc::make_mut(&mut panel.pending_drop_groups.0);
@@ -261,12 +265,18 @@ pub(super) fn receive_drop(
     panel.pending_drop_values.0 = panel.pending_drop_values.0.saturating_add(1);
 
     let mut deferred = std::mem::take(&mut panel.pending_drop_groups);
-    drain(panel, Arc::make_mut(&mut deferred.0), tracked_entries);
+    drain(panel, Arc::make_mut(&mut deferred.0), tracked_entries, now);
     panel.pending_drop_groups = deferred;
 }
 
 /// Consume a contiguous prefix of the head. An incomplete receipt stays in the same queue slot.
-fn advance(panel: &mut Panel, receipt: &mut Receipt, tracked_entries: &mut TrackedEntries) -> bool {
+fn advance(
+    panel: &mut Panel,
+    receipt: &mut Receipt,
+    tracked_entries: &mut TrackedEntries,
+    now: Duration,
+) -> bool {
+    let expired = now >= receipt.received_at.saturating_add(TRACKED_DROP_LIFETIME);
     while let Some(&(item, qualification)) = receipt.items.front() {
         // A preceding automatic claim can qualify subsequent FIFO entries for that item.
         let earned = if matches!(qualification, Qualification::Earned)
@@ -288,7 +298,7 @@ fn advance(panel: &mut Panel, receipt: &mut Receipt, tracked_entries: &mut Track
         receipt.items.pop_front();
         if earned {
             tracked_entries.insert((receipt.sequence, item));
-            if !receipt.personal {
+            if !receipt.personal || expired {
                 continue;
             }
             if !receipt.counted {
@@ -307,9 +317,14 @@ fn advance(panel: &mut Panel, receipt: &mut Receipt, tracked_entries: &mut Track
     true
 }
 
-fn drain(panel: &mut Panel, queue: &mut VecDeque<Receipt>, tracked_entries: &mut TrackedEntries) {
+fn drain(
+    panel: &mut Panel,
+    queue: &mut VecDeque<Receipt>,
+    tracked_entries: &mut TrackedEntries,
+    now: Duration,
+) {
     while let Some(receipt) = queue.front_mut() {
-        if !advance(panel, receipt, tracked_entries) {
+        if !advance(panel, receipt, tracked_entries, now) {
             break;
         }
         queue.pop_front();
@@ -322,7 +337,13 @@ pub(super) fn resolve_pending(panel: &mut Panel) {
     }
     let mut deferred = std::mem::take(&mut panel.pending_drop_groups);
     let mut tracked_entries = TrackedEntries::new();
-    drain(panel, Arc::make_mut(&mut deferred.0), &mut tracked_entries);
+    let now = panel.clock.elapsed();
+    drain(
+        panel,
+        Arc::make_mut(&mut deferred.0),
+        &mut tracked_entries,
+        now,
+    );
     panel.pending_drop_groups = deferred;
     update_deadlines(panel, &tracked_entries);
 }

@@ -2520,3 +2520,6 @@ pub trait FreshAdmissionAuthority {
         async { GraceExpiryResult::NotApplicable }
     }
 }
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) use composed::{TRANSFER_GUARD_BARRIER, TransferGuard};

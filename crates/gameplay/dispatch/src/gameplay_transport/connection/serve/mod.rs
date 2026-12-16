@@ -365,6 +365,7 @@ impl Drop for ServeState {
 pub(crate) enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
+    CommandFailure(CommandFailure),
     FrameReadFailed(std::io::ErrorKind),
     CommandRecovery(&'static str),
     ControlLost(&'static str),
@@ -372,7 +373,29 @@ pub(crate) enum ServeEnd {
     Closed(FoundationProtocolError),
 }
 
+pub(crate) struct CommandFailure {
+    stage: &'static str,
+    kind: String,
+}
+
 impl ServeEnd {
+    fn log_command_close(&self, admitted: AdmittedSession, command: Option<u32>) {
+        let (stage, kind) = match self {
+            Self::CommandFailure(failure) => (failure.stage, failure.kind.clone()),
+            Self::CommandRecovery(stage) => (*stage, "OutcomeUnavailable".into()),
+            Self::ControlLost(stage) => (*stage, "ControlLost".into()),
+            Self::Disconnected => ("command", "OutcomeUnavailable".into()),
+            Self::Closed(error) => ("command", format!("{error:?}")),
+            Self::FrameReadFailed(error) => ("command", format!("{error:?}")),
+            Self::LoggedOut | Self::Transferred(_) => return,
+        };
+        let command = command.map_or_else(|| "unknown".into(), |kind| kind.to_string());
+        operator_event(&format!(
+            "event=serve_command_close stage={stage} kind={kind} command={command} next_command_id={}",
+            admitted.continuity.next_command_id,
+        ));
+    }
+
     fn command_recovery(woken: bool, reason: &'static str) -> Self {
         if woken {
             Self::ControlLost(reason)
@@ -405,7 +428,7 @@ impl ServeEnd {
         }
         let reason = match &self {
             Self::Transferred(_) => "transferred",
-            Self::Disconnected => "disconnected",
+            Self::Disconnected | Self::CommandFailure(_) => "disconnected",
             Self::FrameReadFailed(_) => "frame_read_failed",
             Self::CommandRecovery(_) => "command_recovery",
             Self::ControlLost(_) => "control_lost",
@@ -425,7 +448,7 @@ impl ServeEnd {
         ));
         match self {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
-            Self::Disconnected | Self::CommandRecovery(_) => {
+            Self::Disconnected | Self::CommandFailure(_) | Self::CommandRecovery(_) => {
                 ConnectionEnd::AdmittedThenDisconnected(admitted)
             }
             Self::FrameReadFailed(kind) => {
@@ -1001,6 +1024,14 @@ where
                     );
                 }
             };
+            let command = decode_wire_envelope(&input.frame)
+                .ok()
+                .and_then(|envelope| {
+                    envelope
+                        .client_command(session.generation)
+                        .ok()
+                        .map(|command| command.command_type)
+                });
             if let Err(end) = observed(
                 "command",
                 Box::pin(command::execute_after_probe(
@@ -1025,6 +1056,7 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
+                end.log_command_close(session.admitted, command);
                 operator_event(&format!(
                     "event=serve_command_end next_command_id={}",
                     session.admitted.continuity.next_command_id,

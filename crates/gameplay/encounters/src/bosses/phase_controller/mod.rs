@@ -20,6 +20,7 @@ mod library_forms;
 mod library_oberon;
 pub mod mimar;
 pub mod secret_library;
+pub mod staged_damage;
 #[cfg(test)]
 mod tests;
 pub mod timed;

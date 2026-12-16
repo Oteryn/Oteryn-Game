@@ -681,7 +681,7 @@ mod tests {
     #[test]
     fn global_june_weekend_lists_both_active_events() -> Result<(), ScheduleError> {
         let schedule = Schedule::parse(SCHEDULE)?;
-        let start = utc_instant("06/05/2026", "04:00").expect("server save");
+        let start = utc_instant("06/05/2026", "08:00").expect("server save");
         assert_eq!(
             schedule
                 .active_events_at(start)
@@ -689,7 +689,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Rapid Respawn", "Double Skill"]
         );
-        let loot = utc_instant("10/04/2024", "04:00").expect("server save");
+        let loot = utc_instant("10/04/2024", "08:00").expect("server save");
         assert_eq!(schedule.rates_at(loot - 1).loot, 100);
         assert_eq!(schedule.rates_at(loot).loot, 200);
         assert_eq!(schedule.rates_at(loot + 3 * 86400).loot, 100);
@@ -697,22 +697,22 @@ mod tests {
     }
 
     #[test]
-    fn committed_bonus_weekends_apply_only_between_server_saves() -> Result<(), ScheduleError> {
-        let schedule = Schedule::parse(SCHEDULE)?;
+    fn committed_bonus_weekends_apply_only_between_server_saves()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let schedule = Schedule::parse(SCHEDULE).map_err(|error| format!("{error:?}"))?;
         for (start, end, hour, experience, spawn, skill) in [
-            ("02/06/2026", "02/09/2026", "05:00", 100, 500, 100),
+            ("02/06/2026", "02/09/2026", "09:00", 100, 500, 100),
             ("03/06/2026", "03/09/2026", "05:00", 200, 100, 200),
             ("05/01/2026", "05/04/2026", "04:00", 200, 100, 200),
+            ("06/05/2026", "06/08/2026", "08:00", 100, 500, 200),
             ("07/03/2026", "07/06/2026", "04:00", 200, 100, 200),
-            ("06/05/2026", "06/08/2026", "04:00", 100, 500, 200),
-            ("08/07/2026", "08/10/2026", "04:00", 100, 500, 100),
-            ("09/04/2026", "09/07/2026", "04:00", 200, 100, 200),
-            ("11/20/2026", "11/23/2026", "05:00", 200, 100, 200),
+            ("08/07/2026", "08/10/2026", "08:00", 100, 500, 100),
+            ("09/04/2026", "09/07/2026", "08:00", 200, 100, 200),
+            ("11/20/2026", "11/23/2026", "09:00", 200, 100, 200),
             ("12/04/2026", "12/07/2026", "05:00", 100, 500, 100),
         ] {
-            // The World reset calendar uses 06:00 Europe/Berlin.
-            let start = utc_instant(start, hour).expect("start");
-            let end = utc_instant(end, hour).expect("end");
+            let start = utc_instant(start, hour).ok_or("invalid start")?;
+            let end = utc_instant(end, hour).ok_or("invalid end")?;
             let expected = EventRates {
                 experience,
                 spawn,
@@ -724,6 +724,16 @@ mod tests {
             assert_eq!(schedule.rates_at(end - 1), expected);
             assert_eq!(schedule.rates_at(end), EventRates::default());
         }
+        let start = utc_instant("10/04/2024", "08:00").ok_or("invalid start")?;
+        let end = utc_instant("10/07/2024", "08:00").ok_or("invalid end")?;
+        let expected = EventRates {
+            loot: 200,
+            ..EventRates::default()
+        };
+        assert_eq!(schedule.rates_at(start - 1), EventRates::default());
+        assert_eq!(schedule.rates_at(start), expected);
+        assert_eq!(schedule.rates_at(end - 1), expected);
+        assert_eq!(schedule.rates_at(end), EventRates::default());
         Ok(())
     }
 

@@ -22,6 +22,7 @@ pub(super) enum Case {
     DailyBoostAfterRelog,
     DepotDetail,
     DepotSearch,
+    DepotSearchRollback,
     E01,
     E02,
     E03,
@@ -739,7 +740,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DailyBoost | Case::DailyBoostAfterRelog => {
                 wire::daily_boost::CAPABILITY_DAILY_BOOST_V1
             }
-            Case::DepotDetail | Case::DepotSearch | Case::E08 => {
+            Case::DepotDetail | Case::DepotSearch | Case::DepotSearchRollback | Case::E08 => {
                 wire::depot_search::CAPABILITY_DEPOT_SEARCH_V1
             }
             Case::E01 | Case::E02 => wire::npc_service::CAPABILITY_NPC_SERVICE_V1,
@@ -936,7 +937,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
             Case::DailyBoostAfterRelog => super::daily_boost::exercise_relog(&owner, admitted).await?,
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
-            Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
+            Case::DepotSearch | Case::DepotSearchRollback => {
+                super::depot_search::exercise(&h, &owner, &mut admitted, matches!(case, Case::DepotSearchRollback)).await?
+            }
             Case::E01 => super::e01::exercise(&h, &owner, admitted).await?,
             Case::E02 => super::e02::exercise(&h, &owner, admitted).await?,
             Case::E03 => super::e03::exercise(&h, &owner, admitted).await?,
