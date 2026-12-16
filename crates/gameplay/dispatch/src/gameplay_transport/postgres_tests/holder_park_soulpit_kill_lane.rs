@@ -57,20 +57,20 @@ fn refused_soulpit_animus_checkout_parks_the_task_board_lane_postgres() -> TestR
             maintain_ready(&h.root).await?;
 
             let (lane, refusal) = {
-            let barrier = Arc::new((Notify::new(), Notify::new()));
-            let mut drive = std::pin::pin!(SOULPIT_ANIMUS_CHECKOUT.scope(
-                Arc::clone(&barrier),
-                owner.task_board_lane_after_kills(),
-            ));
-            tokio::select! {
-                () = barrier.0.notified() => {}
-                _ = &mut drive => return Err("Soulpit lane ended before the Animus checkout".into()),
-            }
-            let held = h.root.issue_ready_semantic_pass().await?;
-            barrier.1.notify_one();
-            let (lane, refusal) = crate::durability::observe_checkout_refusal(drive).await;
-            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-            (lane, refusal)
+                let barrier = Arc::new((Notify::new(), Notify::new()));
+                let mut drive = std::pin::pin!(
+                    SOULPIT_ANIMUS_CHECKOUT
+                        .scope(Arc::clone(&barrier), owner.task_board_lane_after_kills(),)
+                );
+                tokio::select! {
+                    () = barrier.0.notified() => {}
+                    _ = &mut drive => return Err("Soulpit lane ended before the Animus checkout".into()),
+                }
+                let held = h.root.issue_ready_semantic_pass().await?;
+                barrier.1.notify_one();
+                let (lane, refusal) = crate::durability::observe_checkout_refusal(drive).await;
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                (lane, refusal)
             };
             let parked = matches!(lane, CheckoutOutcome::Busy(_));
             let failed = matches!(lane, CheckoutOutcome::Failed(_));
@@ -86,7 +86,10 @@ fn refused_soulpit_animus_checkout_parks_the_task_board_lane_postgres() -> TestR
             drop(authority);
             drop(seal);
             h.cleanup().await?;
-            assert!(refusal.is_some(), "the Animus checkout must meet the held pass");
+            assert!(
+                refusal.is_some(),
+                "the Animus checkout must meet the held pass"
+            );
             assert!(
                 !failed,
                 "a refused Animus checkout must not defer or refuse the command"
