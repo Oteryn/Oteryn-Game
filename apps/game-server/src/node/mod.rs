@@ -180,5 +180,5 @@ mod cancellation;
 pub mod guild_jobs;
 mod guild_scheduler;
 mod house_rent_scheduler;
-mod market_scheduler;
+pub(crate) mod market_scheduler;
 pub(crate) mod raid_scheduler;

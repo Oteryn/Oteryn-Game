@@ -194,6 +194,7 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
                 ..
             }
             | wire::HouseAction::Door {
+                ordered: false,
                 revision: actual,
                 members,
                 ..
@@ -448,6 +449,7 @@ fn house_acl_editor_loads_guild_selectors_and_saves_its_revision()
     assert_eq!(
         intent.action,
         wire::HouseAction::Door {
+                ordered: false,
             x: 6,
             y: 0,
             floor: 7,
@@ -488,6 +490,7 @@ fn door_editor_saves_guild_and_rank_selectors() -> Result<(), Box<dyn std::error
     let intent = wire::decode_house_intent_selected(&command.payload, true)
         .map_err(|error| format!("{error:?}"))?;
     let wire::HouseAction::Door {
+                ordered: false,
         x,
         y,
         floor,

@@ -17,7 +17,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         map: &mut crate::movement::monster_map::CurrentMonsterMap<'_, '_>,
         runtime: &mut ChannelRuntimeV1,
-        states: &ChannelSpellStates,
+        states: &mut ChannelSpellStates,
         attack: &mut super::attack::ChannelAttackStates,
         native: &crate::content::native_gameplay::NativeGameplayState,
         now: u64,

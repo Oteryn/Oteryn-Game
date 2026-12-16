@@ -39,13 +39,17 @@ impl Stepper for Peer {
     }
     async fn guild(&mut self, command: &GuildCommand) -> Result<GuildReply, SessionError> {
         match command {
-            GuildCommand::Query(query) => {
+            GuildCommand::Query(_) | GuildCommand::ChatOwn => {
+                let query = match command {
+                    GuildCommand::Query(query) => *query,
+                    _ => guild::GuildQuery::Own,
+                };
                 if self.close_after_leave && !self.member {
-                    assert_eq!(*query, guild::GuildQuery::Own);
+                    assert_eq!(query, guild::GuildQuery::Own);
                     return Err(SessionError::SessionUnusable);
                 }
                 let bytes =
-                    guild::encode_guild_query(query).map_err(|_| SessionError::SessionUnusable)?;
+                    guild::encode_guild_query(&query).map_err(|_| SessionError::SessionUnusable)?;
                 let decoded =
                     guild::decode_guild_query(&bytes).map_err(|_| SessionError::SessionUnusable)?;
                 let result = match decoded {
@@ -93,6 +97,16 @@ impl Stepper for Peer {
                         guild::decode_guild_query_result(&reply)
                             .map_err(|_| SessionError::SessionUnusable)?,
                     ),
+                })
+            }
+            GuildCommand::SetMessage(edit) => {
+                let bytes = guild::encode_guild_text_intent(edit).map_err(|_| SessionError::SessionUnusable)?;
+                let edit = guild::decode_guild_text_intent(&bytes).map_err(|_| SessionError::SessionUnusable)?;
+                Ok(GuildReply::Intent {
+                    status: CommandStatus::Accepted,
+                    result: Some(guild::GuildIntentResult {
+                        code: 2, guild: edit.guild, revision: Some(edit.expected_revision),
+                    }),
                 })
             }
             GuildCommand::Intent(intent) => {

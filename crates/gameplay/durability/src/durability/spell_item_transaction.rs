@@ -106,9 +106,10 @@ pub struct WorldItemTraining {
 
 impl DurabilityRoot {
     /// One source-owned due pass; no caller event, caster cost or synthetic command.
-    /// The live runtime scope owner must remain held around this await. A successful
-    /// return proves the actual SQL COMMIT; an unknown COMMIT is reconciled by
-    /// the same immutable source schedule on the next pass.
+    /// The live runtime scope owner must remain held around this await. Field
+    /// progress can commit before the ordinary Item timers run. An error can
+    /// therefore leave committed field progress, which the immutable receipts
+    /// reconcile on the next pass.
     pub async fn drain_spell_item_deadlines(
         &self,
         permit: &SpellLanePermit,
@@ -117,6 +118,32 @@ impl DurabilityRoot {
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<usize> {
+        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 0)
+            .await
+            .map(|(changed, _)| changed)
+    }
+
+    pub async fn drain_spell_item_deadlines_with_next(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Result<(usize, Option<u64>)> {
+        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 1_000)
+            .await
+    }
+
+    async fn drain_spell_item_deadlines_inner(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+        lookahead_ms: i64,
+    ) -> Result<(usize, Option<u64>)> {
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("due pass recovery authority"))?;
@@ -127,49 +154,62 @@ impl DurabilityRoot {
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let permit: &SpellLanePermit = permit;
+                    const LIMIT: usize = 500;
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    let outcome: Result<usize> = async {
+                    let field_outcome: Result<_> = async {
                         let authority = assert_spell_item_scope_with_recovery(
                             &mut tx, permit, &record, &node, scope, generation,
                         )
                         .await?;
-                        if authority.channel_bytes().is_none() {
-                            // Crystal 201189f data/items/items.xml:73328-73347:
-                            // the Primal corpse has the same absolute source chain
-                            // inside its exact Instance, never its origin Channel.
-                            return super::spell_item_temporal::drain_due_field_chains_in_transaction(
-                                &mut tx, &authority, 500,
-                            ).await;
+                        let mut field_changes = 0;
+                        if authority.channel_bytes().is_some() {
+                            field_changes =
+                                super::field_removal::retire_restarted_fields(&mut tx, &authority, LIMIT)
+                                    .await?;
+                            field_changes += expire_due_spell_items_bounded(
+                                &mut tx, &authority, LIMIT - field_changes,
+                            ).await?.len();
                         }
-                        let restarted =
-                            super::field_removal::retire_restarted_fields(&mut tx, &authority, 500)
-                                .await?;
-                        let fields =
-                            expire_due_spell_items_bounded(&mut tx, &authority, 500 - restarted)
-                                .await?;
-                        let temporal = super::spell_item_temporal::drain_due_items_in_transaction(
-                            &mut tx,
-                            &authority,
-                            500 - restarted - fields.len(),
-                        )
-                        .await?;
-                        let chained =
-                            super::spell_item_temporal::drain_due_field_chains_in_transaction(
+                        // Crystal 201189f data/items/items.xml:73328-73347:
+                        // the Primal corpse uses the same absolute chain inside
+                        // its exact Instance.
+                        let (chained, next_ms) =
+                            super::spell_item_temporal::drain_field_chains_in_transaction(
                                 &mut tx,
                                 &authority,
-                                500 - restarted - fields.len() - temporal,
+                                LIMIT - field_changes,
+                                lookahead_ms,
                             )
                             .await?;
-                        Ok(restarted + fields.len() + temporal + chained)
+                        Ok((authority, field_changes + chained, next_ms))
                     }
                     .await;
-                    match outcome {
-                        Ok(changed) => {
+                    let (mut authority, mut changed, next_ms) = match field_outcome {
+                        Ok(outcome) => outcome,
+                        Err(error) => return Ok(Err(error)),
+                    };
+                    if authority.channel_bytes().is_some() && changed < LIMIT {
+                        if changed > 0 {
+                            // A refused or slow ordinary timer cannot roll back
+                            // field receipts. The same holder budget still applies.
                             super::db::commit_semantic_transaction(tx, deadline).await?;
-                            Ok(Ok(changed))
+                            tx = begin_spell_owner_transaction(holder, deadline).await?;
+                            authority = match assert_spell_item_scope_with_recovery(
+                                &mut tx, permit, &record, &node, scope, generation,
+                            ).await {
+                                Ok(authority) => authority,
+                                Err(error) => return Ok(Err(error)),
+                            };
                         }
-                        Err(error) => Ok(Err(error)),
+                        changed += match super::spell_item_temporal::drain_due_items_in_transaction(
+                            &mut tx, &authority, LIMIT - changed,
+                        ).await {
+                            Ok(count) => count,
+                            Err(error) => return Ok(Err(error)),
+                        };
                     }
+                    super::db::commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Ok((changed, next_ms)))
                 })
             })
             .await?

@@ -592,7 +592,7 @@ struct Material {
     evidence: FreshEvidenceSource,
     intents: ProducerDescriptor,
     platform_client_leaves: Vec<CertificateDer<'static>>,
-    store: ProducerDescriptor,
+    store: Option<ProducerDescriptor>,
     prey_store_v2: Option<ProducerDescriptor>,
     coins: std::sync::Mutex<Option<[crate::native_admission_source::coins::CoinClient; 2]>>,
     /// Reporting credentials and their shared assignment epoch.
@@ -642,19 +642,27 @@ fn leaf_spki(chain: &[CertificateDer<'_>]) -> Option<Vec<u8>> {
         .map(|parsed| parsed.subject_public_key_info().as_ref().to_vec())
 }
 
+pub fn store_client(
+    store: &ProducerDescriptor,
+) -> crate::native_admission_source::store::StoreClient {
+    use crate::native_admission_source::store::{MtlsStoreTransport, StoreClient};
+    StoreClient::new(
+        Box::new(MtlsStoreTransport::new(store.clone())),
+        store.source_authority().to_owned(),
+    )
+}
 const STORE_CLIENT_CERTIFICATE: &str = "platform.store.client_certificate_file";
 const PREY_STORE_CLIENT_CERTIFICATE: &str = "platform.prey_store_v2.client_certificate_file";
 
-fn store_descriptor(
+pub fn store_descriptor(
     config: &NodeConfig,
-    evidence: &ProducerDescriptor,
     endpoint: &(String, u16),
     roots: &[CertificateDer<'static>],
     gameplay_chain: &[CertificateDer<'static>],
     secret: impl Fn(&'static str, &Path, usize) -> Result<Vec<u8>, StartupError>,
-) -> Result<(ProducerDescriptor, Option<CertificateDer<'static>>), BootError> {
+) -> Result<(Option<ProducerDescriptor>, Option<CertificateDer<'static>>), BootError> {
     let Some(store) = &config.platform.store else {
-        return Ok((evidence.clone(), None));
+        return Ok((None, None));
     };
     dedicated_store_descriptor(
         config,
@@ -666,7 +674,7 @@ fn store_descriptor(
         "platform.store",
         secret,
     )
-    .map(|(descriptor, leaf)| (descriptor, Some(leaf)))
+    .map(|(descriptor, leaf)| (Some(descriptor), Some(leaf)))
 }
 
 /// A Store client identity of its own: distinct from the listener and every other
@@ -1250,14 +1258,8 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
             .iter()
             .filter_map(|material| material.client_leaf.clone()),
     );
-    let (store, store_leaf) = store_descriptor(
-        &config,
-        &evidence,
-        &endpoint,
-        &roots,
-        &gameplay_chain,
-        secret,
-    )?;
+    let (store, store_leaf) =
+        store_descriptor(&config, &endpoint, &roots, &gameplay_chain, secret)?;
     let prey_store_v2 = platform
         .prey_store_v2
         .as_ref()
@@ -2983,6 +2985,35 @@ struct Readiness<'a> {
     config: &'a NodeConfig,
 }
 
+struct BootReadiness<'a> {
+    channel: Readiness<'a>,
+    activity: Option<Readiness<'a>>,
+}
+
+impl BootReadiness<'_> {
+    async fn publish(&self) -> Result<AdmissionAuthorityPublicationV1, BootError> {
+        if let Some(activity) = &self.activity {
+            activity.publish(true, None).await?;
+        }
+        self.channel.publish(true, None).await
+    }
+
+    async fn withdraw(
+        &self,
+        budget: tokio::time::Instant,
+    ) -> (
+        Result<AdmissionAuthorityPublicationV1, BootError>,
+        Result<(), BootError>,
+    ) {
+        let channel = self.channel.publish(false, Some(budget)).await;
+        let activity = match &self.activity {
+            Some(activity) => activity.publish(false, Some(budget)).await.map(|_| ()),
+            None => Ok(()),
+        };
+        (channel, activity)
+    }
+}
+
 impl Readiness<'_> {
     fn holder_deadline(&self, budget: Option<tokio::time::Instant>) -> tokio::time::Instant {
         let cap = tokio::time::Instant::now()
@@ -3166,7 +3197,8 @@ impl Readiness<'_> {
                             .publish_runtime_readiness_for_activation(
                                 self.proof,
                                 &publication,
-                                ready.then_some(self.activation_sequence),
+                                (ready && self.scope.channel_id().is_some())
+                                    .then_some(self.activation_sequence),
                             )
                             .await
                     }
@@ -3180,10 +3212,12 @@ impl Readiness<'_> {
                         GuardPublicationDisposition::Applied
                         | GuardPublicationDisposition::Existing,
                     )) => {
-                        event(&format!(
-                            "event=readiness ready={ready} ownership_generation={}",
-                            self.generation
-                        ));
+                        if matches!(self.scope, RuntimeScopeRefV1::Channel { .. }) {
+                            event(&format!(
+                                "event=readiness ready={ready} ownership_generation={}",
+                                self.generation
+                            ));
+                        }
                         return Ok(publication);
                     }
                     Ok(Some(
@@ -3763,6 +3797,14 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
     // D3 step 1: everything is read and checked before a socket is bound.
     boot_report::start(Step::Configuration);
     let material = boot_report::complete(Step::Configuration, load(config_path))?;
+    if material.store.is_none() {
+        use oteryn_error_codes::{FieldValue, Level, Line};
+        emit(
+            PROCESS,
+            &Line::new(Level::Warn, "node", "platform_store_disabled")
+                .field("reason", FieldValue::Token("missing_platform_store")),
+        );
+    }
     boot_report::start(Step::NpcCatalogue);
     let npc_catalogue = npc_data
         .map(|(root, digest)| crate::content::load_data_only_npc_catalogue(root, digest))
@@ -4985,6 +5027,46 @@ async fn boot_and_serve(
         stopped_before_ready();
         return Ok(());
     }
+    // The operator assigns this single-use scope with the ordinary control
+    // writer. This node can only publish readiness for its own incarnation.
+    let activity_readiness = match std::env::var_os("OTERYN_ACTIVITY_INSTANCE_ID") {
+        None => None,
+        Some(raw) => {
+            let instance = raw
+                .to_str()
+                .and_then(super::uuid_bytes)
+                .and_then(|id| RuntimeScopeRefV1::instance(material.world, id).ok())
+                .ok_or(BootError::Readiness("invalid activity instance id"))?;
+            if soulpit_template.is_none() {
+                return Err(BootError::Readiness("Soulpit template unavailable"));
+            }
+            let Some(allocation) = first(
+                await_assignment(
+                    root,
+                    &proof,
+                    instance,
+                    Duration::from_millis(config.scope.assignment_wait_ms),
+                ),
+                signalled.cancelled(),
+            )
+            .await
+            else {
+                stopped_before_ready();
+                return Ok(());
+            };
+            Some(Readiness {
+                root,
+                proof: &proof,
+                scope: instance,
+                generation: allocation?.ownership_generation,
+                activation_sequence: active_content
+                    .active()
+                    .ok_or(BootError::ContentActivation("active generation"))?
+                    .activation_sequence(),
+                config,
+            })
+        }
+    };
     // D3 step 7: bind configured listeners before publishing readiness.
     boot_report::start(Step::Bind);
     let metrics_listener = match &config.metrics {
@@ -5015,16 +5097,19 @@ async fn boot_and_serve(
         .map_err(|_| BootError::Bind("gameplay listener address"))?;
     event(&format!("event=listener_bound address={bound_address}"));
     boot_report::ok(Step::Bind);
-    let readiness = Readiness {
-        root,
-        proof: &proof,
-        scope,
-        generation,
-        activation_sequence: active_content
-            .active()
-            .ok_or(BootError::ContentActivation("active generation"))?
-            .activation_sequence(),
-        config,
+    let readiness = BootReadiness {
+        channel: Readiness {
+            root,
+            proof: &proof,
+            scope,
+            generation,
+            activation_sequence: active_content
+                .active()
+                .ok_or(BootError::ContentActivation("active generation"))?
+                .activation_sequence(),
+            config,
+        },
+        activity: activity_readiness,
     };
     // A signal while binding: never publish ready after shutdown was requested.
     if signalled.is_cancelled() {
@@ -5033,16 +5118,17 @@ async fn boot_and_serve(
         return Ok(());
     }
     boot_report::start(Step::Readiness);
-    let committed = match first(readiness.publish(true, None), signalled.cancelled()).await {
+    let committed = match first(readiness.publish(), signalled.cancelled()).await {
         Some(Ok(publication)) => publication,
         failure => {
             // Cancellation or a lost response can follow a committed ready=true.
             // Withdraw even when the publication's outcome is still unknown.
-            let withdrawn = readiness
-                .publish(false, Some(tokio::time::Instant::now() + SHUTDOWN_BUDGET))
+            let (channel, activity) = readiness
+                .withdraw(tokio::time::Instant::now() + SHUTDOWN_BUDGET)
                 .await;
             let _ = std::fs::remove_file(&config.control.socket_path);
-            withdrawn?;
+            channel?;
+            activity?;
             if let Some(Err(error)) = failure {
                 return Err(error);
             }
@@ -5214,18 +5300,11 @@ async fn boot_and_serve(
         soulpit_template: soulpit_template.as_ref(),
         gameplay_idle_policy: config.gameplay_idle,
         store_purchases: config.store_purchases,
-        store: Some(
-            crate::native_admission_source::store::StoreClient::new(
-                Box::new(
-                    crate::native_admission_source::store::MtlsStoreTransport::new(
-                        material.store.clone(),
-                    ),
-                ),
-                material.store.source_authority().to_owned(),
-            )
-            .with_coins(coins)
-            .with_prey_v2(prey_store()),
-        ),
+        store: material
+            .store
+            .as_ref()
+            .map(|store| store_client(store).with_prey_v2(prey_store())),
+        coins,
         emit,
         root,
         character: &authority,
@@ -5324,31 +5403,24 @@ async fn boot_and_serve(
         // enforcement-owner exit authoritative while this auxiliary worker is idle.
         std::future::pending::<()>().await;
     };
-    let receipts = crate::gameplay_transport::run_store_receipt_outbox(
-        root,
-        authority,
-        crate::native_admission_source::store::StoreClient::new(
-            Box::new(
-                crate::native_admission_source::store::MtlsStoreTransport::new(
-                    material.store.clone(),
-                ),
-            ),
-            material.store.source_authority().to_owned(),
-        )
-        .with_prey_v2(prey_store()),
-    );
+    let receipts = async {
+        if let Some(store) = &material.store {
+            crate::gameplay_transport::run_store_receipt_outbox(
+                root,
+                authority,
+                store_client(store).with_prey_v2(prey_store()),
+            )
+            .await;
+        }
+        std::future::pending::<()>().await;
+    };
     let delivery_status = async {
-        if config.store_delivery_status_reconciliation {
+        if config.store_delivery_status_reconciliation
+            && let Some(store) = &material.store
+        {
             crate::gameplay_transport::run_store_delivery_status_reconciliation(
                 root,
-                crate::native_admission_source::store::StoreClient::new(
-                    Box::new(
-                        crate::native_admission_source::store::MtlsStoreTransport::new(
-                            material.store.clone(),
-                        ),
-                    ),
-                    material.store.source_authority().to_owned(),
-                ),
+                store_client(store),
             )
             .await;
         }
@@ -6721,7 +6793,8 @@ client_key_file = "/etc/oteryn/node/store.key"
         store: &rcgen::Certificate,
         key: &rcgen::KeyPair,
         status: Option<&rcgen::Certificate>,
-    ) -> Result<ProducerDescriptor, BootError> {
+        remote: Option<(u16, &rcgen::Certificate)>,
+    ) -> Result<Option<ProducerDescriptor>, BootError> {
         use super::super::config::tests::NODE;
         use base64::Engine as _;
         let pem = |label: &str, der: &[u8]| {
@@ -6741,24 +6814,15 @@ assignment_epoch = 1
         };
         let config = NodeConfig::parse(format!("{NODE}{section}{status_section}").as_bytes())
             .expect("Store node config");
-        let endpoint = ("127.0.0.1".to_owned(), 8443);
-        let roots = vec![evidence.cert.der().clone()];
-        let descriptor = ProducerDescriptor::new(
-            "fixture-evidence".into(),
-            endpoint.clone(),
-            "localhost".into(),
-            "localhost".into(),
-            roots.clone(),
-            roots.clone(),
-            PrivateKeyDer::Pkcs8(evidence.signing_key.serialize_der().into()),
-        )
-        .expect("evidence descriptor");
+        let (port, root) = remote.unwrap_or((8443, &evidence.cert));
+        let endpoint = ("127.0.0.1".to_owned(), port);
+        let roots = [root.der().clone()];
+        let gameplay_chain = [evidence.cert.der().clone()];
         store_descriptor(
             &config,
-            &descriptor,
             &endpoint,
             &roots,
-            &roots,
+            &gameplay_chain,
             |config_key, _, _| {
                 match config_key {
                     "platform.client_certificate_file" => Some(certificate(&evidence.cert)),
@@ -6776,12 +6840,20 @@ assignment_epoch = 1
     }
 
     #[test]
-    fn store_section_absent_keeps_evidence_identity() {
+    fn store_section_absent_disables_the_store_descriptor() {
         let evidence = issue_client_certificate();
-        let descriptor =
-            select_store_descriptor("", &evidence, &evidence.cert, &evidence.signing_key, None)
-                .expect("evidence fallback");
-        assert_eq!(descriptor.source_authority(), "fixture-evidence");
+        assert!(
+            select_store_descriptor(
+                "",
+                &evidence,
+                &evidence.cert,
+                &evidence.signing_key,
+                None,
+                None
+            )
+            .expect("unconfigured Store")
+            .is_none()
+        );
     }
 
     #[test]
@@ -6789,8 +6861,10 @@ assignment_epoch = 1
         let evidence = issue_client_certificate();
         let key = rcgen::KeyPair::generate().expect("Store key");
         let store = store_certificate(&key);
-        let descriptor = select_store_descriptor(STORE_SECTION, &evidence, &store, &key, None)
-            .expect("distinct Store identity");
+        let descriptor =
+            select_store_descriptor(STORE_SECTION, &evidence, &store, &key, None, None)
+                .expect("valid Store configuration")
+                .expect("distinct Store identity");
         assert_eq!(
             descriptor.source_authority(),
             "urn:oteryn:platform:game-auth"
@@ -6801,12 +6875,130 @@ assignment_epoch = 1
                 &evidence,
                 &store,
                 &evidence.signing_key,
-                None
+                None,
+                None,
             ),
             Err(BootError::Startup(StartupError::Invalid {
                 key: "platform.store"
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn store_catalogue_balance_presents_the_configured_store_identity()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::native_admission_source::store::BALANCE_PATH;
+        use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
+        use std::sync::Arc;
+        use tokio::io::{AsyncBufReadExt, BufReader};
+
+        let balance = include_str!(
+            "../../../../crates/gameplay/native-admission-source/tests/fixtures/store-wire-v1/balance-response.valid.json"
+        );
+        let expected: serde_json::Value = serde_json::from_str(balance)?;
+        let account = expected["account_id"].as_str().ok_or("fixture account")?;
+        // This fixture has no whitespace inside strings. Keep its contract member order.
+        let balance: String = balance.split_ascii_whitespace().collect();
+        let mut ca_params = CertificateParams::new(Vec::<String>::new())?;
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = CertifiedIssuer::self_signed(ca_params, KeyPair::generate()?)?;
+        let server_key = KeyPair::generate()?;
+        let server = CertificateParams::new(vec!["game-auth.internal".to_owned()])?
+            .signed_by(&server_key, &ca)?;
+        let store_key = KeyPair::generate()?;
+        let mut params = CertificateParams::new(Vec::<String>::new())?;
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "Fixture Store");
+        let store = params.signed_by(&store_key, &ca)?;
+        let evidence = issue_client_certificate();
+
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(ca.der().clone())?;
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots),
+            provider.clone(),
+        )
+        .build()?;
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(
+            rustls::ServerConfig::builder_with_provider(provider)
+                .with_protocol_versions(&[&rustls::version::TLS13])?
+                .with_client_cert_verifier(verifier)
+                .with_single_cert(
+                    vec![server.der().clone()],
+                    PrivateKeyDer::Pkcs8(server_key.serialize_der().into()),
+                )?,
+        ));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let descriptor = select_store_descriptor(
+            STORE_SECTION,
+            &evidence,
+            &store,
+            &store_key,
+            None,
+            Some((listener.local_addr()?.port(), ca.as_ref())),
+        )
+        .expect("configured Store descriptor")
+        .expect("Store enabled");
+        let mut client = store_client(&descriptor);
+        let peer = async {
+            let (socket, _) = listener.accept().await?;
+            let tls = acceptor.accept(socket).await?;
+            let peer = tls
+                .get_ref()
+                .1
+                .peer_certificates()
+                .ok_or("missing Store peer")?;
+            assert_eq!(peer.first(), Some(store.der()));
+            let mut stream = BufReader::new(tls);
+            let mut line = String::new();
+            stream.read_line(&mut line).await?;
+            assert_eq!(line, format!("POST {BALANCE_PATH} HTTP/1.1\r\n"));
+            let mut length = None;
+            loop {
+                line.clear();
+                if stream.read_line(&mut line).await? == 0 {
+                    return Err("Store request ended before its headers".into());
+                }
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.strip_prefix("Content-Length: ") {
+                    length = Some(value.trim().parse::<usize>()?);
+                }
+            }
+            let mut body = vec![0; length.ok_or("missing Store request content length")?];
+            stream.read_exact(&mut body).await?;
+            let request: serde_json::Value = serde_json::from_slice(&body)?;
+            assert_eq!(request["account_id"], account);
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{balance}",
+                balance.len()
+            );
+            stream.write_all(reply.as_bytes()).await?;
+            stream.shutdown().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (page, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::try_join!(
+                async {
+                    client
+                        .balance(account)
+                        .await
+                        .map_err(|error| format!("{error:?}").into())
+                },
+                peer
+            )
+        })
+        .await??;
+        assert_eq!(page.account_id, account);
+        assert_eq!(page.balances.len(), 1);
+        assert_eq!(
+            page.balances[0].available,
+            expected["balances"][0]["available"]
+        );
+        Ok(())
     }
 
     #[test]
@@ -6819,7 +7011,8 @@ assignment_epoch = 1
                 &evidence,
                 &reissued,
                 &evidence.signing_key,
-                None
+                None,
+                None,
             ),
             Err(BootError::Startup(StartupError::Invalid {
                 key: "platform.store"
@@ -6836,7 +7029,8 @@ assignment_epoch = 1
                 &evidence,
                 &store.cert,
                 &store.signing_key,
-                None
+                None,
+                None,
             ),
             Err(BootError::Startup(StartupError::Invalid {
                 key: "platform.store"
@@ -6853,7 +7047,8 @@ assignment_epoch = 1
                 &evidence,
                 &status.cert,
                 &status.signing_key,
-                Some(&status.cert)
+                Some(&status.cert),
+                None,
             ),
             Err(BootError::Startup(StartupError::Invalid {
                 key: "platform.store"
@@ -7806,9 +8001,7 @@ assignment_epoch = 1
             .expect("boot entry")
             .1;
         let boot = boot.split_once("#[cfg(test)]").expect("test boundary").0;
-        let publication = boot
-            .find("readiness.publish(true,")
-            .expect("ready publication");
+        let publication = boot.find("readiness.publish()").expect("ready publication");
         let stream_preflight = boot
             .find("prepare_platform_stream_clients(")
             .expect("preflight prepares Premium and stream clients");
@@ -7842,6 +8035,7 @@ assignment_epoch = 1
             "prepare_platform_stream_clients(",
             "CastRuntimeConfig::from_env(",
             "material.coins.lock()",
+            "OTERYN_ACTIVITY_INSTANCE_ID",
         ] {
             assert!(
                 boot.find(loader).expect("serving configuration loader") < publication,
