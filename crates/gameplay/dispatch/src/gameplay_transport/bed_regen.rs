@@ -121,7 +121,7 @@ mod tests {
                     (0, 0),
                     now,
                     None,
-                    Some([5, 1_200_001, 0, 0]),
+                    Some([5, 65_535_001, 0, 0]),
                     None,
                 )
                 .is_none()
