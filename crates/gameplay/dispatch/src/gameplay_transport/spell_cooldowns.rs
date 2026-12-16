@@ -508,6 +508,10 @@ impl ChannelSpellStates {
         );
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Publish the authoritative deadlines and their command provenance in one mailbox update"
+    )]
     pub(super) fn record_cooldown_changes(
         &self,
         runtime: &ChannelRuntimeV1,
