@@ -52,3 +52,8 @@ fn value_command_guard() -> TestResult {
 fn player_trade_postgres_accept_rechecks_range_after_admission_lock() -> TestResult {
     super::player_trade_fixtures::run_accept_during_movement()
 }
+
+#[test]
+fn player_trade_postgres_recovery_settles_frozen_exchange_after_movement() -> TestResult {
+    super::player_trade_fixtures::run_recover_after_movement()
+}

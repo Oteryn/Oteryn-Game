@@ -74,10 +74,14 @@ pub(super) enum CapacityCase {
 }
 
 #[derive(Clone, Copy)]
-enum ReadCase { Priority, AcceptDuringMovement }
+enum ReadCase { Priority, AcceptDuringMovement, RecoverAfterMovement }
 
 pub(super) fn run_accept_during_movement() -> TestResult {
     run_trade_case(false, false, Some(ReadCase::AcceptDuringMovement), false, false, None)
+}
+
+pub(super) fn run_recover_after_movement() -> TestResult {
+    run_trade_case(false, false, Some(ReadCase::RecoverAfterMovement), false, false, None)
 }
 
 pub(super) fn run_capacity_interleaving(case: CapacityCase) -> TestResult {
@@ -777,7 +781,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         None
     };
     if let Some(case) = read_priority {
-        return read_priority_case(h, &owner, &admitted, &targets, matches!(case, ReadCase::AcceptDuringMovement)).await;
+        return read_priority_case(h, &owner, &admitted, &targets, case).await;
     }
 
     if let Some(drive) = client {
@@ -1753,7 +1757,7 @@ async fn read_priority_case(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &[AdmittedSession],
     targets: &[EntityRef],
-    accept_during_movement: bool,
+    case: ReadCase,
 ) -> TestResult {
     use crate::gameplay_transport::session_ingress::SessionCommandStream;
     for session in admitted {
@@ -1826,7 +1830,7 @@ async fn read_priority_case(
         .ok_or("ready trade")?;
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
-    if accept_during_movement {
+    if matches!(case, ReadCase::AcceptDuringMovement) {
         let mut locker = h.pool.begin().await?;
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *locker).await?;
         sqlx::query("LOCK TABLE game_durability_admission_account_guards IN ACCESS EXCLUSIVE MODE")
@@ -1885,6 +1889,44 @@ async fn read_priority_case(
         .await?,
         ResultCode::Accepted,
     );
+    if matches!(case, ReadCase::RecoverAfterMovement) {
+        let mut locker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *locker).await?;
+        sqlx::query("LOCK TABLE game_player_trades IN SHARE MODE")
+            .execute(&mut *locker)
+            .await?;
+        {
+            let mut accept = std::pin::pin!(reserved_trade_command(
+                owner, admitted[1], &mut streams[1], 2, Intent::Accept { trade_id }, None,
+            ));
+            tokio::select! {
+                result = &mut accept => return Err(format!("accept ended before its exchange was interrupted: {:?}", result?).into()),
+                result = wait_for_trade_sql_lock(&h.pool, pid) => result?,
+            }
+            // This lock blocks the INSERT, after both accepts have frozen the request.
+            // Dropping the in-flight command here rolls back its writer.
+        }
+        {
+            let mut runtime = owner.runtime.try_lock().map_err(|_| "exchange held the runtime during SQL")?;
+            move_trade_partner_away(&mut runtime, admitted[1])?;
+        }
+        locker.rollback().await?;
+        // A cancelled writer returns its PostgreSQL connection asynchronously.
+        // Start recovery when the holder is idle to exercise the absent-receipt path.
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            h.root.await_ready().await
+        })
+        .await??;
+        let _permit = owner.try_spell_lane_permit().await?;
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
+                .fetch_one(&h.pool)
+                .await?,
+            1,
+            "a frozen exchange must settle even after the participants move"
+        );
+        return Ok(());
+    }
     assert_eq!(
         trade_command_handoff(
             h,
