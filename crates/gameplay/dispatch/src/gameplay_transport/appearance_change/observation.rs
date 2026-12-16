@@ -677,7 +677,7 @@ async fn observe_once(
             && target_session != session
             && (admission.states.staff_world.invisible(*actor)
                 && admission.states.staff_world.group(observer) < 4
-                || player.equipped_invisible()
+                || player.equipped_invisible(now)
                 || spell.invisible_at(now)
                 || owned.invisible_at(now))
         {
@@ -735,9 +735,12 @@ fn temporary(
             // Committed movement owns this built-in outfit. Other temporary selections
             // still require membership in the pinned spell appearance registry.
             if look_type != SWIMMING_LOOK_TYPE || *selection != swimming_selection() {
-                let registry = generation.native_gameplay()?.spell_appearances()?;
-                let member = registry.for_selection(look_type, selection)?;
-                if member.source_digest() != content.source_digest() {
+                let native = generation.native_gameplay()?;
+                let registry = native.spell_appearances()?;
+                if !registry.for_selection(look_type, selection)
+                    .is_some_and(|member| member.source_digest() == content.source_digest())
+                    && !super::super::quest_disguise::qualified_carried_disguise(native, look_type, selection)
+                {
                     return None;
                 }
             }

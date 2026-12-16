@@ -156,8 +156,10 @@ mod tests {
         let price = rules
             .pick_again_price(100, "oteryn:creature.ghastly_dragon")
             .map_err(|error| format!("{error:?}"))?;
-        // Derived from prey-model-results regenerated in strain-4.
-        assert_eq!(price, 124_353);
+        // Derived from prey-model-results regenerated in strain-4. q115 train 2 adds 184
+        // NPC sell prices to prey_rules, which raises loot per kill; the regenerated
+        // rules give 135,842 (124,353 before).
+        assert_eq!(price, 135_842);
         Ok(())
     }
 

@@ -41,16 +41,22 @@ def append_world_items(packet):
                                 'achievements': ['oteryn:achievement/engine_driver',
                                                  'oteryn:achievement/natural_born_cowboy'],
                             }]})
-    donor = 'https://tibia.fandom.com/wiki/Demon_in_a_Golden_Box'
-    grant = 'oteryn:item-grant.mount.239'
-    packet['grants'].append({'key': grant, 'kind': 'mount', 'mount_id': 239,
-                             'look_type': 1827, 'donor': donor})
-    packet['rules'].append({'item_id': 50063, 'donor': donor, 'mode': 'direct',
-                            'premium': False, 'choices': [{
-                                'grants': [grant], 'owned': grant, 'required': [], 'cues': [],
-                                'achievements': ['oteryn:achievement/alpha_rider',
-                                                 'oteryn:achievement/natural_born_cowboy'],
-                            }]})
+    # Crystal mounts.xml:267-268 binds the two Global Demonosaur rewards.
+    for item, mount, look, achievement, donor in (
+        (50062, 238, 1826, 'hell_rider', 'https://www.tibiawiki.com.br/?oldid=424599'),
+        (50063, 239, 1827, 'alpha_rider', 'https://tibia.fandom.com/wiki/Demon_in_a_Golden_Box'),
+        # Crystal 201189f mounts.xml:280 and the Global mount's direct bottle use.
+        (54651, 251, 1975, 'radiant_nimbus', 'https://www.tibiawiki.com.br/?oldid=441507'),
+    ):
+        grant = f'oteryn:item-grant.mount.{mount}'
+        packet['grants'].append({'key': grant, 'kind': 'mount', 'mount_id': mount,
+                                 'look_type': look, 'donor': donor})
+        packet['rules'].append({'item_id': item, 'donor': donor, 'mode': 'direct',
+                                'premium': False, 'choices': [{
+                                    'grants': [grant], 'owned': grant, 'required': [], 'cues': [],
+                                    'achievements': [f'oteryn:achievement/{achievement}',
+                                                     'oteryn:achievement/natural_born_cowboy'],
+                                }]})
     packet['grants'].sort(key=lambda row: row['key'])
     packet['rules'].sort(key=lambda row: row['item_id'])
 
@@ -108,6 +114,18 @@ def populate(root, inputs, looks, source, item_packet):
         mount = definition(row, key, source)
         admitted[int(row['id'])] = mount['key']
         mounts.append(mount)
+    # Summer mount ordinals can overlap the retained acquisition source (Reliable
+    # Ram was 250). Resolve Summer grants by their exact ordinal and client look.
+    raw = inputs[CATALOGUE_INPUT]
+    catalogue_source = {'reference': 'crystal:' + MOUNTS_XML, 'revision': CATALOGUE_REVISION,
+                        'sha256': hashlib.sha256(raw).hexdigest()}
+    catalogue_rows = {row.get('name'): row.attrib for row in ET.fromstring(raw)}
+    summer_mounts = {}
+    for name in ('Jaracal', 'Radiant Nimbus'):
+        row = catalogue_rows[name]
+        mount = definition(row, identities.get(name_key(name)), catalogue_source)
+        mounts.append(mount)
+        summer_mounts[int(row['id']), int(row['clientid'])] = mount['key']
     taming_mappings = {}
     for rule in rules:
         mapping = {'grant_key': rule['grant_key'],
@@ -119,19 +137,15 @@ def populate(root, inputs, looks, source, item_packet):
     for grant in item_packet['grants']:
         if grant['kind'] != 'mount':
             continue
-        row = by_id[grant['mount_id']]
-        if int(row['clientid']) != grant['look_type']:
+        mount_id, look = grant['mount_id'], grant['look_type']
+        row = by_id.get(mount_id)
+        key = (admitted[mount_id] if row is not None and int(row['clientid']) == look
+               else summer_mounts.get((mount_id, look)))
+        if key is None:
             raise ValueError('item acquisition mount identity drift')
         mappings.append({'grant_key': grant['key'],
-                         'target': {'kind': 'Mount', 'mount_key': admitted[grant['mount_id']]},
+                         'target': {'kind': 'Mount', 'mount_key': key},
                          'compatible_provenance': [item_packet['provenance']]})
-    # The current ordinals overlap retained acquisition inputs (Reliable Ram was 250).
-    raw = inputs[CATALOGUE_INPUT]
-    catalogue_source = {'reference': 'crystal:' + MOUNTS_XML, 'revision': CATALOGUE_REVISION,
-                        'sha256': hashlib.sha256(raw).hexdigest()}
-    catalogue_rows = {row.get('name'): row.attrib for row in ET.fromstring(raw)}
-    for name in ('Jaracal', 'Radiant Nimbus'):
-        mounts.append(definition(catalogue_rows[name], identities.get(name_key(name)), catalogue_source))
     # Crystal 201189f data/scripts/lib/task_board_shop.lua:95-126. The existing
     # shop owner resolves the look in the admitted catalogue before it spends points.
     for offer, mount_id, look, slug in (

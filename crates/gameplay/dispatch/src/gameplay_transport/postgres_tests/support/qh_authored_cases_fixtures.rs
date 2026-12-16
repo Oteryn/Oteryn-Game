@@ -15,6 +15,9 @@ use oteryn_protocol_oteryn::world_object::{
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
+#[path = "qh_authored_cases_fixtures/small_ruby.rs"]
+pub(super) mod small_ruby;
+
 pub(super) const SMALL_SAPPHIRE: &str = "authored-qh-small-sapphire";
 const SMALL_SAPPHIRE_CHEST: TilePos = TilePos {
     x: 32962,
@@ -94,6 +97,13 @@ pub(super) fn is_case(name: &str) -> bool {
 /// The registered production binding, parsed from the same committed document the server embeds.
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
     let (document, key) = match name {
+        small_ruby::NAME => (
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/quests/authored-bindings/small_ruby_quest.json"
+            )),
+            "oteryn:quest-callback/authored-small-ruby-field",
+        ),
         SMALL_SAPPHIRE => (
             include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -148,6 +158,22 @@ pub(super) fn world(
         );
     }
     let (minimum, maximum, start) = match name {
+        small_ruby::NAME => {
+            return super::source_world_crop::compiled_region(
+                TilePos {
+                    x: 32435,
+                    y: 32173,
+                    floor: -15,
+                },
+                TilePos {
+                    x: 32439,
+                    y: 32178,
+                    floor: -15,
+                },
+                tile(small_ruby::START),
+                native,
+            );
+        }
         SMALL_SAPPHIRE => (
             TilePos {
                 x: 32958,

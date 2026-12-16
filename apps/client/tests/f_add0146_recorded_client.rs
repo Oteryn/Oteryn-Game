@@ -9,9 +9,16 @@ use tokio::io::DuplexStream;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const CAPS: &[u32] = &[4, 6, 12, 14, 146];
 const TIMEOUT: Duration = Duration::from_secs(5);
-// These frames are frozen output from the protocol-oteryn encoders.
-const FIRST_SORT: &[u8] = &[8, 7, 16, 1, 34, 11, 8, 1, 16, 168, 1, 34, 4, 0, 4, 0, 0];
-const NEXT_SORT: &[u8] = &[8, 7, 16, 1, 34, 11, 8, 2, 16, 168, 1, 34, 4, 0, 4, 0, 0];
+// These frames are frozen output from the protocol-oteryn encoders. Each command ends with
+// field 16, the admitted GameSession id `id(1)` that `admit_peer` accepts.
+const FIRST_SORT: &[u8] = &[
+    8, 7, 16, 1, 34, 30, 8, 1, 16, 168, 1, 34, 4, 0, 4, 0, 0, 130, 1, 16, 1, 1, 1, 1, 1, 1, 112, 1,
+    128, 1, 1, 1, 1, 1, 1, 1,
+];
+const NEXT_SORT: &[u8] = &[
+    8, 7, 16, 1, 34, 30, 8, 2, 16, 168, 1, 34, 4, 0, 4, 0, 0, 130, 1, 16, 1, 1, 1, 1, 1, 1, 112, 1,
+    128, 1, 1, 1, 1, 1, 1, 1,
+];
 const REFUSED: &[u8] = &[8, 8, 16, 1, 24, 2, 34, 7, 8, 1, 16, 2, 42, 1, 2];
 const ACCEPTED: &[u8] = &[8, 8, 16, 1, 24, 3, 34, 7, 8, 2, 16, 1, 42, 1, 1];
 // Container 10, capacity 20, entries 12 (1 item) then 11 (9 items).

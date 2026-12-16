@@ -34,6 +34,7 @@ pub(super) mod momentum;
 mod monk_shrines;
 mod perfect_shot;
 pub(super) mod player_block;
+pub(super) use player_block::PvpBlock;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;
 pub(super) mod skill_training;
@@ -198,6 +199,16 @@ struct WeaponFacts {
     read_at: SemanticTimeMicros,
 }
 
+impl WeaponFacts {
+    // Levelling can unlock an earlier quiver entry even when the selected arrow remains legal.
+    fn matches_level(&self, level: Option<u32>) -> bool {
+        self.ranged
+            .as_ref()
+            .and_then(|ranged| ranged.ammunition_selection_level)
+            .is_none_or(|selected| Some(selected) == level)
+    }
+}
+
 /// The swing weapon of equipped hands, resolved by the pure Combat Rules owner.
 pub fn swing_weapon(content: &NativeGameplayState, items: &[EquippedItem]) -> Option<SwingWeapon> {
     oteryn_gameplay_combat_rules::resolution::swing_weapon(content, |slot| {
@@ -227,6 +238,8 @@ struct ActorAttack {
     target_set_at: SemanticTimeMicros,
     /// The swing ordinal of the next swing of the held target's lineage.
     next_ordinal: u16,
+    target_selection_revision: u64,
+    finished_primary: Option<(ExactActorRef, CommandRef)>,
     /// CHASE-1: the chase route towards the held target (runtime-only).
     chase: ChaseState,
     /// The last swing weapon read; a swing waits while it is missing or stale.
@@ -289,9 +302,15 @@ impl ActorAttack {
     }
 
     fn clear_target(&mut self) {
+        self.finished_primary = None;
         self.state.clear_target();
         self.target_ref = None;
         self.chase.reset();
+    }
+    fn finish_primary(&mut self) {
+        let finished = self.state.held_target_lineage();
+        self.clear_target();
+        self.finished_primary = finished;
     }
 }
 
@@ -333,6 +352,38 @@ pub struct ChannelAttackStates {
 }
 
 impl ChannelAttackStates {
+    pub(super) fn holds_swing(
+        &self,
+        (runtime, states): (&ChannelRuntimeV1, &super::actor_spell::ChannelSpellStates),
+        actor: ExactActorRef,
+        session: GameSessionId,
+        target: ExactActorRef,
+        lineage: CommandRef,
+        secondary: bool,
+    ) -> bool {
+        self.index(actor, session).is_some_and(|index| {
+            let entry = &self.entries[index];
+            let swing = Some((target, lineage));
+            (entry.state.held_target_lineage() == swing
+                || (secondary && entry.finished_primary == swing))
+                && !pacified_applied_since(runtime, states, actor, session, entry.target_set_at)
+        })
+    }
+
+    pub(super) fn target_selection_revision(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> u64 {
+        self.index(actor, session)
+            .map_or(0, |index| self.entries[index].target_selection_revision)
+    }
+
+    #[cfg(test)]
+    pub(super) fn pending_pvp_count(&self) -> usize {
+        self.pending_pvp.len()
+    }
+
     #[cfg(test)]
     pub(super) fn test_creature_blocks(&self, actor: ExactActorRef) -> Option<u8> {
         self.blocks
@@ -650,12 +701,14 @@ impl ChannelAttackStates {
         actor: ExactActorRef,
         session: GameSessionId,
         digest: &[u8; 32],
+        level: Option<u32>,
         now: SemanticTimeMicros,
     ) -> Option<u64> {
         let entry = &self.entries[self.index(actor, session)?];
         entry.state.target()?;
         let fresh = entry.weapon.as_ref().is_some_and(|facts| {
             &facts.content_digest == digest
+                && facts.matches_level(level)
                 && now
                     .elapsed_since(facts.read_at)
                     .is_ok_and(|age| age < WEAPON_REFRESH_MICROS)
@@ -680,13 +733,6 @@ impl ChannelAttackStates {
     }
 
     /// An equipment move of `actor`: its swing weapon must be read again.
-    /// Clear the held target of `actor` in `session`, if it has an entry.
-    fn clear_target_of(&mut self, actor: ExactActorRef, session: GameSessionId) {
-        if let Some(index) = self.index(actor, session) {
-            self.entries[index].clear_target();
-        }
-    }
-
     pub fn forget_weapon(&mut self, actor: ExactActorRef, session: GameSessionId) {
         if let Some(index) = self.index(actor, session) {
             let entry = &mut self.entries[index];
@@ -731,6 +777,8 @@ impl ChannelAttackStates {
                     target_ref: None,
                     target_set_at: SemanticTimeMicros::from_micros(0),
                     next_ordinal: 0,
+                    target_selection_revision: 0,
+                    finished_primary: None,
                     chase: ChaseState::default(),
                     weapon: None,
                     weapon_epoch: 0,
@@ -786,6 +834,7 @@ impl ChannelAttackStates {
         };
         let Some(target_ref) = target else {
             entry.clear_target();
+            entry.target_selection_revision = entry.target_selection_revision.wrapping_add(1);
             return AttackIntentDisposition::Ok;
         };
         // CONDITIONS-0 §3.5: `pacified` refuses setting a target before every other check.
@@ -847,6 +896,8 @@ impl ChannelAttackStates {
             .set_target(creature, CommandRef::new(session, command), &facts)
         {
             Ok(()) => {
+                entry.target_selection_revision = entry.target_selection_revision.wrapping_add(1);
+                entry.finished_primary = None;
                 entry.target_ref = Some(target_ref);
                 entry.target_set_at = now;
                 entry.next_ordinal = 0;
@@ -1112,6 +1163,82 @@ impl ChannelAttackStates {
         now: SemanticTimeMicros,
     ) {
         self.record_in_fight(runtime, actor, session, now);
+    }
+
+    pub(super) fn record_committed_pve_spell_hit(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        batch: &crate::spell::combat_batch::OwnerCombatBatch,
+        receipt: &crate::spell::combat_batch::CombatBatchReceipt,
+        resisted_pve_hit: bool,
+    ) {
+        use crate::spell::combat_batch::OwnerCombatChange;
+
+        if let Some(at) = batch.now_us
+            && receipt.applied
+            && (resisted_pve_hit
+                || batch.effects.iter().any(|effect| {
+                    matches!(
+                        effect.change,
+                        OwnerCombatChange::Damage { .. }
+                            | OwnerCombatChange::DamageWithHealing { .. }
+                    ) && receipt.effects.iter().any(|result| {
+                        result.target == effect.target
+                            && result.sub_ordinal == effect.sub_ordinal
+                            && result.health.is_some()
+                    }) && runtime
+                        .companion_snapshot_including_dead(effect.target)
+                        .is_ok_and(|target| {
+                            target.state.master.is_none() && !target.state.policy.is_familiar
+                        })
+                }))
+        {
+            self.record_in_fight(runtime, batch.caster, batch.command.game_session_id(), at);
+        }
+    }
+
+    /// Credit the live source of each accepted creature condition hit, including
+    /// contact reduced to zero damage by resistance.
+    pub(super) fn record_committed_creature_periodic_hits(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        states: &super::actor_spell::ChannelSpellStates,
+        receipt: &crate::foundation::CreaturePeriodicReceipt,
+        at: SemanticTimeMicros,
+    ) {
+        if !receipt.impacts.is_empty()
+            && runtime
+                .companion_snapshot_including_dead(receipt.actor)
+                .is_ok_and(|target| {
+                    target.state.master.is_none()
+                        && !target.state.policy.is_familiar
+                        && target.state.policy.flags.attackable
+                })
+        {
+            for impact in &receipt.impacts {
+                if let Some(source) = impact.source
+                    && let Some((_, session, state)) =
+                        states.actors.iter().find(|(actor, _, _)| *actor == source)
+                    && state.vitals().health > 0
+                    && !states.is_dead(source)
+                    && runtime
+                        .player_control_facts(source, *session)
+                        .is_ok_and(|facts| facts.control_loss.is_none())
+                    && let Some(tick) = receipt.ticks.get(impact.tick_index)
+                    && runtime
+                        .bound_attacker_lease(source, *session)
+                        .is_ok_and(|lease| {
+                            tick.provenance.lineage.as_ref().is_none_or(|lineage| {
+                                lineage.source_session == *session.as_bytes()
+                                    && lineage.source_lease_generation == lease.generation()
+                                    && lineage.source_character == *lease.character_id().as_bytes()
+                            })
+                        })
+                {
+                    self.record_in_fight(runtime, source, *session, at);
+                }
+            }
+        }
     }
 
     pub(super) fn record_aggressive_spell(
@@ -1565,19 +1692,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let requested_at = now.unwrap_or_else(|| self.owner_now());
-        let digest = self
-            .runtime
-            .lock()
-            .await
-            .content_pin()
-            .server_artifact_digest();
-        let Some(epoch) =
-            self.states
-                .attack
-                .lock()
-                .await
-                .weapon_read_due(actor, session, &digest, requested_at)
-        else {
+        let (digest, level) = {
+            let runtime = self.runtime.lock().await;
+            let level = self.states.spell_states.try_lock().ok().and_then(|states| {
+                states
+                    .get(&runtime, actor, session)
+                    .map(|state| state.character_facts().level)
+            });
+            (runtime.content_pin().server_artifact_digest(), level)
+        };
+        let Some(epoch) = self.states.attack.lock().await.weapon_read_due(
+            actor,
+            session,
+            &digest,
+            level,
+            requested_at,
+        ) else {
             return;
         };
         let Some(equipment) = super::equipment_move::read_current_equipment(self, session).await
@@ -1625,19 +1755,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
-        let level = if quiver_entries.is_empty() {
-            0
-        } else {
-            let runtime = self.runtime.lock().await;
-            let Ok(states) = self.states.spell_states.try_lock() else {
-                return;
-            };
-            let Some(state) = states.get(&runtime, actor, session) else {
-                return;
-            };
-            state.character_facts().level
-        };
-        let Some(ranged) = ranged::loadout(content, &equipment, &quiver_entries, level) else {
+        if !quiver_entries.is_empty() && level.is_none() {
+            return;
+        }
+        let Some(ranged) = ranged::loadout(
+            content,
+            &equipment,
+            &quiver_entries,
+            level.unwrap_or_default(),
+        ) else {
             return;
         };
         let Some(weapon) = swing_weapon(content, &equipment.items) else {
@@ -1744,6 +1870,7 @@ mod weapon_tests {
 
     fn item(slot: u8, tibia_id: u32) -> EquippedItem {
         EquippedItem {
+            wear: None,
             tier: 0,
             slot,
             item_instance_id: [slot; 16],

@@ -110,6 +110,7 @@ fn one_think_reports_abilities_and_summons_and_changed_path_conflicts_without_re
         },
         eligible: true,
         invisible: false,
+        recifar_disguise: false,
         health: 100,
         damage: 0,
     }];

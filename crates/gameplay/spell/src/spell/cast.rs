@@ -109,6 +109,7 @@ pub struct PlayerSpellState {
     pub(super) regen_health_carry: u32,
     pub(super) regen_mana_carry: u32,
     /// Runtime-only clock, anchored when admission makes this actor playable.
+    pub(super) seasonal_regeneration_multiplier: u8,
     pub(super) regeneration_next_tick_us: Option<u64>,
     /// Owner-qualified daily streak for the current resting tile; runtime-only.
     pub(super) resting_streak: u32,
@@ -147,7 +148,8 @@ pub struct PlayerSpellState {
     /// ENERGY-RING-1: the active equipment form from the last fenced equipment read.
     pub(super) equipped_mana_shield: bool,
     /// I05-r2: a worn item's active form grants invisibility (Crystal CONDITION_INVISIBLE per slot).
-    pub(super) equipped_invisible: bool,
+    pub(super) equipped_invisible: Vec<[u8; 16]>,
+    pub(super) equipped_wear: Vec<EquippedWear>,
     /// SHIELD-DEFENCE-1: what the hands of the last committed equipment read defend with.
     pub(super) equipped_defence:
         Option<oteryn_gameplay_combat_rules::resolution::player_defence::HandDefence>,
@@ -195,6 +197,11 @@ fn solo() -> SoloParty {
 }
 
 impl PlayerSpellState {
+    /// Set the current Channel's native HP and mana regeneration factor.
+    pub fn set_seasonal_regeneration_multiplier(&mut self, multiplier: u8) {
+        self.seasonal_regeneration_multiplier = multiplier.clamp(1, 4);
+    }
+
     /// A new runtime actor starts at its maxima (SPELL-D2), with the durable Harmony and remaining
     /// forced Serene time the Character owner loaded (§8.2; both 0 for any other vocation).
     /// Maxima above the SPELL-D8 wire bounds, and corrupt Harmony values, are refused.
@@ -220,6 +227,7 @@ impl PlayerSpellState {
                 regen_mana_ms: 0,
                 regen_health_carry: 0,
                 regen_mana_carry: 0,
+                seasonal_regeneration_multiplier: 1,
                 regeneration_next_tick_us: None,
                 resting_streak: 0,
                 equipped_regeneration: Vec::new(),
@@ -252,7 +260,8 @@ impl PlayerSpellState {
                 imbuement_skills: [0; 8],
                 imbuement_speed: 0,
                 equipped_mana_shield: false,
-                equipped_invisible: false,
+                equipped_invisible: Vec::new(),
+                equipped_wear: Vec::new(),
                 equipped_defence: None,
                 equipped_physical_protection: None,
                 equipped_ice_protection: None,
@@ -274,6 +283,7 @@ mod drome;
 mod equipped_armor;
 pub use equipped_armor::{TimedEquipment, TimedEquipmentSource, TimedEquipmentValues};
 mod equipped_invisibility;
+pub use equipped_invisibility::EquippedWear;
 mod equipped_regeneration;
 mod gate;
 mod level_up_vitals;

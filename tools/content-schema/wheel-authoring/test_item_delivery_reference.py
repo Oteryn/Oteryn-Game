@@ -76,12 +76,18 @@ class ItemDeliveryReferenceTests(unittest.TestCase):
             self.assertCountEqual(corrected_offers, corrected_prices.items(), key)
             flags = row["client_flags_observed"]
             if flags.get("flags.skillwheel_gem"):
-                expected = {
-                    (
-                        "BuyFromPlayer",
-                        (2500, 5000, 10000)[flags["skillwheel_gem.gem_quality_id"]],
-                    )
-                }
+                quality = flags["skillwheel_gem.gem_quality_id"]
+                expected = {("BuyFromPlayer", (2500, 5000, 10000)[quality])}
+                # The Lootmonger's loot shop buys lesser gems for 1000 gold: Crystal
+                # 201189f8 data/scripts/lib/shops.lua:1365-1368 (LootShopConfigTable,
+                # opened by data-global/npc/the_lootmonger.lua:55). Its regular and
+                # greater gem prices equal the ones above. The table lists only the
+                # four lesser gems below, not the lesser monk gem i49371.
+                if key in {
+                    f"oteryn:item.tibia.i{item_id}"
+                    for item_id in (44602, 44605, 44608, 44611)
+                }:
+                    expected.add(("BuyFromPlayer", 1000))
             else:
                 expected = {
                     (

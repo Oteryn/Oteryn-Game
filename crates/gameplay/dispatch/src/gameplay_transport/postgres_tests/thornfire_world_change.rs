@@ -163,6 +163,7 @@ async fn exercise(h: &Harness) -> TestResult {
             intent: vec![91, id],
             enchanting: None,
             gathering: Some(GatheringCraft {
+                fishing_credit: None,
                 scope: TerrainScope {
                     map_revision: format!("sha256:{}", "00".repeat(32)),
                     content_generation: native.source_digest(),

@@ -101,7 +101,7 @@ implementation, repair or any other Codex use.
 Owner decision 2026-11-11 (fix of confirmed findings): the review run itself stays
 read-only and never edits code. Findings the coordinator has verified against the
 code may then be handed, as one list, to a single code-writing Codex run,
-model `gpt-6.3-astra` at reasoning effort `low` for every fix (owner decision
+model `gpt-6.2-sol` at reasoning effort `medium` for every fix (owner decision
 2026-12-15, replacing the efforts of 2026-11-18 and 2026-11-25), launched as a
 Codex Cloud task from the review owner's chat session. That run writes a red test per finding before any fix,
 reports a finding it cannot reproduce without changing code, changes no existing

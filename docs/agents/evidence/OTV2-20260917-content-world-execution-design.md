@@ -341,6 +341,7 @@ All state is in memory; atomicity, durability, fencing and bounded storage are
 assumptions of the model, NOT properties this script verifies in production.
 Identifiers, quantities and capacities are synthetic fixture values only.
 """
+
 from copy import deepcopy
 from dataclasses import dataclass
 import json
@@ -430,9 +431,9 @@ def ascii_fixture_encoding(value):
 
 class DesignWitnesses(unittest.TestCase):
     def test_desired_state_alone_does_not_prevent_aba(self):
-        opened = True       # original EnsureOpen
-        opened = False      # another accepted Close
-        opened = True       # blind replay of EnsureOpen: WRONG for a replay
+        opened = True  # original EnsureOpen
+        opened = False  # another accepted Close
+        opened = True  # blind replay of EnsureOpen: WRONG for a replay
         self.assertTrue(opened)
 
     def test_occurrence_replay_preserves_later_close(self):
@@ -520,23 +521,31 @@ class DesignWitnesses(unittest.TestCase):
         self.assertEqual(ledger.value, 2)
 
     def test_world_scoped_source_is_not_multiplied_by_channel(self):
-        keys = {claim_key("w", "world-once", "source-a", "reward-a")
-                for _channel in ("channel-a", "channel-b")}
+        keys = {
+            claim_key("w", "world-once", "source-a", "reward-a")
+            for _channel in ("channel-a", "channel-b")
+        }
         self.assertEqual(len(keys), 1)
 
     def test_declared_per_channel_eligibility_remains_distinct(self):
-        keys = {claim_key("w", channel, "source-a", "reward-a")
-                for channel in ("channel-a", "channel-b")}
+        keys = {
+            claim_key("w", channel, "source-a", "reward-a")
+            for channel in ("channel-a", "channel-b")
+        }
         self.assertEqual(len(keys), 2)
 
     def test_new_source_occurrence_is_not_suppressed(self):
-        self.assertNotEqual(claim_key("w", "world-once", "a", "slot"),
-                            claim_key("w", "world-once", "b", "slot"))
+        self.assertNotEqual(
+            claim_key("w", "world-once", "a", "slot"),
+            claim_key("w", "world-once", "b", "slot"),
+        )
 
     def test_unselected_unknown_definition_does_not_block_closure(self):
         graph = {"door": ("appearance",), "appearance": (), "future": ("missing",)}
-        self.assertEqual(selected_closure(graph, ["door"], {"door", "appearance"}),
-                         frozenset({"door", "appearance"}))
+        self.assertEqual(
+            selected_closure(graph, ["door"], {"door", "appearance"}),
+            frozenset({"door", "appearance"}),
+        )
 
     def test_selected_missing_reference_fails(self):
         with self.assertRaises(ValueError):
@@ -547,16 +556,22 @@ class DesignWitnesses(unittest.TestCase):
             selected_closure({"door": ()}, ["door"], set())
 
     def test_reference_cycle_terminates_without_implying_execution_safety(self):
-        self.assertEqual(selected_closure({"a": ("b",), "b": ("a",)}, ["a"], {"a", "b"}),
-                         frozenset({"a", "b"}))
+        self.assertEqual(
+            selected_closure({"a": ("b",), "b": ("a",)}, ["a"], {"a", "b"}),
+            frozenset({"a", "b"}),
+        )
 
     def test_map_member_order_is_not_semantic_order(self):
-        self.assertEqual(ascii_fixture_encoding({"a": 1, "b": 2}),
-                         ascii_fixture_encoding({"b": 2, "a": 1}))
+        self.assertEqual(
+            ascii_fixture_encoding({"a": 1, "b": 2}),
+            ascii_fixture_encoding({"b": 2, "a": 1}),
+        )
 
     def test_placement_array_order_must_be_preserved(self):
-        self.assertNotEqual(ascii_fixture_encoding(["ground", "object"]),
-                            ascii_fixture_encoding(["object", "ground"]))
+        self.assertNotEqual(
+            ascii_fixture_encoding(["ground", "object"]),
+            ascii_fixture_encoding(["object", "ground"]),
+        )
 
     def test_unchanged_local_field_accepts_upstream_change(self):
         self.assertEqual(merge_field("old", "new", "old"), "new")

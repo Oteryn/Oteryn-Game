@@ -532,6 +532,7 @@ impl ChannelActorCarrier {
             CurrentOwnerExactActorCommit {
                 owner_cycle: None,
                 content: None,
+                raid_spawns: None,
                 carrier: self,
                 continuity,
                 now_ms,

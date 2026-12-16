@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RaidScheduleParams",
+  "type": "object",
+  "properties": {
+    "expected_bundle_digest": {
+      "$ref": "#/$defs/Digest32"
+    },
+    "expected_channel_set_digest": {
+      "$ref": "#/$defs/Digest32"
+    },
+    "expected_raid_state_digest": {
+      "$ref": "#/$defs/Digest32"
+    },
+    "preview_digest": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Digest32"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "raid_key": {
+      "$ref": "#/$defs/RaidKey"
+    },
+    "scheduled_at_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1
+    },
+    "start_before_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "raid_key",
+    "expected_bundle_digest",
+    "expected_raid_state_digest",
+    "expected_channel_set_digest",
+    "scheduled_at_ms",
+    "start_before_ms"
+  ],
+  "$defs": {
+    "Digest32": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![\\s\\S])"
+    },
+    "RaidKey": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^raid:[a-z0-9_.-]+(?![\\s\\S])"
+    }
+  }
+}

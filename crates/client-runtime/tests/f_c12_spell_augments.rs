@@ -14,7 +14,9 @@ use oteryn_session::{
     read_frame, write_frame,
 };
 use std::{num::NonZeroU32, time::Duration};
-use support::{BoxError, OWN, envelope, field, handle, inventory, message, run, scalar};
+use support::{
+    BoxError, GAME_SESSION, OWN, envelope, field, handle, inventory, message, run, scalar,
+};
 use tokio::io::DuplexStream;
 
 #[test]
@@ -145,7 +147,12 @@ async fn expect_command(
     kind: u32,
     payload: &[u8],
 ) -> Result<(), BoxError> {
-    let command = message(&[scalar(1, id), scalar(2, u64::from(kind)), field(4, payload)]);
+    let command = message(&[
+        scalar(1, id),
+        scalar(2, u64::from(kind)),
+        field(4, payload),
+        field(16, &GAME_SESSION),
+    ]);
     assert_eq!(read_frame(peer).await?, envelope(7, 1, 0, &command));
     Ok(())
 }
@@ -184,7 +191,7 @@ async fn joined() -> Result<(Session<DuplexStream>, DuplexStream), BoxError> {
     };
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let mut accepted = message(&[
-        field(1, &uuid(1)),
+        field(1, &GAME_SESSION),
         field(2, &uuid(2)),
         field(3, &uuid(3)),
         scalar(4, 1),

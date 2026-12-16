@@ -1,0 +1,78 @@
+{
+  "request": {
+    "window_id": "0d000000-0000-7000-8000-000000000001",
+    "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+    "node_id": null
+  },
+  "world_snapshot": {
+    "outcome": "snapshot",
+    "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+    "node_id": null,
+    "window": {
+      "window_id": "0d000000-0000-7000-8000-000000000001",
+      "starts_at_unix_us": "4070908800000000",
+      "ends_at_unix_us": "4070995200000000"
+    },
+    "channels": [
+      {
+        "outcome": "snapshot",
+        "scope": {
+          "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+          "channel_id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+          "node_id": "01020304-0506-7008-800a-0b0c0d0e0f01",
+          "registration_revision": "1",
+          "scope_ownership_generation": "1"
+        },
+        "game_admission": {
+          "state": "open",
+          "revision": null
+        },
+        "runtime": {
+          "ready": true,
+          "publication_revision": "1"
+        },
+        "resident_sessions": {
+          "active": 0,
+          "reconnecting": 1
+        }
+      },
+      {
+        "outcome": "snapshot",
+        "scope": {
+          "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+          "channel_id": "2c020304-0506-7008-800a-0b0c0d0e0f2c",
+          "node_id": "02020304-0506-7008-800a-0b0c0d0e0f02",
+          "registration_revision": "2",
+          "scope_ownership_generation": "1"
+        },
+        "game_admission": {
+          "state": "open",
+          "revision": null
+        },
+        "runtime": null,
+        "resident_sessions": {
+          "active": 0,
+          "reconnecting": 0
+        }
+      }
+    ]
+  },
+  "refusals": [
+    {
+      "outcome": "not_issued",
+      "code": "ADM_INVALID_PARAMS"
+    },
+    {
+      "outcome": "not_issued",
+      "code": "ADM_PRECONDITION_FAILED"
+    },
+    {
+      "outcome": "not_issued",
+      "code": "ADM_TARGET_UNAVAILABLE"
+    },
+    {
+      "outcome": "not_issued",
+      "code": "ADM_LIMIT_EXCEEDED"
+    }
+  ]
+}

@@ -67,7 +67,7 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
         if let Some(limits) = limits.as_ref() {
             let (month, day) = limits.date;
             // Only the fixture's typed calendar date enters the trigger definition.
-            let clock_sql = format!("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2024-{month:02}-{day:02} 06:00 Europe/Berlin'; NEW.reset_month=to_char(NEW.activated_at AT TIME ZONE 'Europe/Berlin','YYYY-MM'); RETURN NEW; END $$");
+            let clock_sql = format!("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2024-{month:02}-{day:02} 10:00 Europe/Berlin'; NEW.reset_month=to_char(NEW.activated_at AT TIME ZONE 'Europe/Berlin','YYYY-MM'); RETURN NEW; END $$");
             sqlx::query(sqlx::AssertSqlSafe(clock_sql)).execute(&h.pool).await?;
             sqlx::query("CREATE TRIGGER seasonal_fixture_clock BEFORE INSERT ON game_world_reset_epochs FOR EACH ROW EXECUTE FUNCTION seasonal_fixture_clock()")
                 .execute(&h.pool).await?;
@@ -78,28 +78,31 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
                 // Business clock matches the historical epoch fixture. T94's
                 // actual observation clock remains current: terminal native
                 // evidence must not claim a future decision (native.rs:483-484).
-                sqlx::query("CREATE OR REPLACE FUNCTION game_cake_now_ms() RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT floor(extract(epoch FROM TIMESTAMPTZ '2026-02-21 06:00 Europe/Berlin')*1000)::bigint $$")
+                sqlx::query("CREATE OR REPLACE FUNCTION game_cake_now_ms() RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT floor(extract(epoch FROM TIMESTAMPTZ '2026-02-21 10:00 Europe/Berlin')*1000)::bigint $$")
                     .execute(&h.pool).await?;
-                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2026-02-21 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$")
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2026-02-21 10:00 Europe/Berlin'; NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM'); RETURN NEW; END $$")
                     .execute(&h.pool).await?;
             } else if matches!(clock, Some("QworldGrimvaleActive" | "QworldGrimvaleInactive")) {
                 let clock_sql = if clock == Some("QworldGrimvaleActive") {
-                    "CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2026-10-13 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$"
+                    "CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2026-10-13 10:00 Europe/Berlin'; NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM'); RETURN NEW; END $$"
                 } else {
-                    "CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2026-10-12 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$"
+                    "CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2026-10-12 10:00 Europe/Berlin'; NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM'); RETURN NEW; END $$"
                 };
                 sqlx::query(clock_sql).execute(&h.pool).await?;
             } else if matches!(clock, Some("The Lightbearer" | "Fafnar")) {
-                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-11-11 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$")
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-11-11 10:00 Europe/Berlin'; NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM'); RETURN NEW; END $$")
                     .execute(&h.pool).await?;
             } else if clock == Some("Christmas with three changes") {
-                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-13 06:00 Europe/Berlin'; NEW.reset_month='2025-12'; RETURN NEW; END $$")
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-13 10:00 Europe/Berlin'; NEW.reset_month='2025-12'; RETURN NEW; END $$")
+                    .execute(&h.pool).await?;
+            } else if clock == Some("Q115PirateLighthouse") {
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=CASE WHEN NEW.reset_epoch=1 THEN TIMESTAMPTZ '2026-12-18 06:00 Europe/Berlin' ELSE TIMESTAMPTZ '2026-12-19 06:00 Europe/Berlin' END; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$")
                     .execute(&h.pool).await?;
             } else if clock == Some("Christmas") {
-                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-12 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$")
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-12 10:00 Europe/Berlin'; NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM'); RETURN NEW; END $$")
                     .execute(&h.pool).await?;
             } else {
-                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2026-10-31 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$")
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2026-10-31 10:00 Europe/Berlin'; NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM'); RETURN NEW; END $$")
                     .execute(&h.pool).await?;
             }
             sqlx::query("CREATE TRIGGER seasonal_fixture_clock BEFORE INSERT ON game_world_reset_epochs FOR EACH ROW EXECUTE FUNCTION seasonal_fixture_clock()")
@@ -157,6 +160,14 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
                      WHERE world_id=encode($1,'hex')::uuid AND event_key=$2")
                     .bind(world.as_bytes().as_slice()).bind(EVENT).execute(&h.pool).await?;
             }
+        }
+        if clock == Some("Q115PirateLighthouse") {
+            let rows: Vec<(bool, i64)> = sqlx::query_as(
+                "SELECT active,counter FROM game_world_change_states WHERE world_id=encode($1,'hex')::uuid AND change_key='pirate_lighthouse' ORDER BY reset_epoch LIMIT 3",
+            ).bind(world.as_bytes().as_slice()).fetch_all(&h.pool).await?;
+            assert_eq!(rows, [(true, 0), (false, 0)]);
+            assert!(!h.root.world_change_active(world, "pirate_lighthouse").await?);
+            return Ok(());
         }
         // The reset decision owns the calendar across every Channel and restart.
         let calendar = h.root.world_change_calendar(world, epochs).await?;
@@ -278,7 +289,11 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
             owner.states.spell_states.lock().await.replace_cooldown_transport(
                 actor, admitted.game_session_id, admitted.continuity.connection_generation,
             );
-            super::qworld_native_deaths_fixtures::exercise(&h, &mut owner, &mut admitted, creature, active).await?;
+            if creature == "spider_nest" {
+                super::spider_nest_fixtures::exercise(&h, &owner, &mut admitted, active).await?;
+            } else {
+                super::qworld_native_deaths_fixtures::exercise(&h, &mut owner, &mut admitted, creature, active).await?;
+            }
         }
         owner
             .runtime

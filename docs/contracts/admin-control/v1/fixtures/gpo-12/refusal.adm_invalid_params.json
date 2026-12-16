@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  "result": null
+}

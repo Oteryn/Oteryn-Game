@@ -93,7 +93,7 @@ use super::spell_owner_commit::SpellLanePermit;
 use super::{CheckoutOutcome, CheckoutResult, DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::domain::CharacterId;
-use crate::foundation::{ChannelId, CommandRef, WorldId};
+use crate::foundation::{ChannelId, CommandRef, RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 
@@ -735,41 +735,6 @@ impl DurabilityRoot {
         ).await
     }
 
-    /// Read the current Channel's committed removal for this item-move command.
-    pub async fn read_parchment_removal(
-        &self,
-        fence: CurrentCharacterItemFence,
-        command: CommandRef,
-        map_digest: [u8; 32],
-        epoch: u64,
-    ) -> Result<Option<[u8; 16]>> {
-        let (world, channel) = scope_of(&fence).map_err(|_| MapItemMintError::AuthorityRejected)?;
-        let removed = self.try_issue_semantic_pass()?.run(move |holder, deadline| {
-            Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                let removed: Option<String> = sqlx::query_scalar(
-                    "SELECT p.move_transaction_id::text FROM game_parchment_removals p \
-                     JOIN game_item_loop_move_receipts r ON r.transaction_id=p.move_transaction_id \
-                     JOIN game_map_item_mint_receipts m ON m.transaction_id=p.mint_transaction_id \
-                     WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric \
-                     AND r.character_id=encode($3,'hex')::uuid AND r.world_id=encode($4,'hex')::uuid \
-                     AND r.channel_id=encode($5,'hex')::uuid AND r.scope_generation=$6::text::numeric \
-                     AND m.base_bundle_digest=$7 AND m.reset_epoch=$8::text::numeric \
-                     AND p.reset_at>statement_timestamp()",
-                ).bind(command.game_session_id().as_bytes().as_slice())
-                  .bind(command.command_id().get().to_string())
-                  .bind(fence.character_id.as_bytes().as_slice())
-                  .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
-                  .bind(fence.scope_ownership_generation.get().to_string())
-                  .bind(map_digest.as_slice()).bind(epoch.to_string())
-                  .fetch_optional(&mut *tx).await?;
-                commit_semantic_read(tx, deadline).await?;
-                Ok(removed)
-            })
-        }).await?;
-        Ok(removed.as_deref().map(uuid_text).transpose()?)
-    }
-
     /// Read only the placements whose authored blocker has been retired.
     pub async fn checkout_retired_map_cask_placements(
         &self,
@@ -806,6 +771,53 @@ impl DurabilityRoot {
         })
     }
 
+    pub async fn read_parchment_wave(
+        &self,
+        node: &NodeIncarnationProof,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+        map_digest: [u8; 32],
+        content_digest: [u8; 32],
+        epoch: u64,
+    ) -> Result<Option<[u8; 16]>> {
+        let RuntimeScopeRefV1::Channel { world_id, channel_id } = scope else {
+            return Err(MapItemMintError::AuthorityRejected);
+        };
+        let node = node.clone();
+        let removed = self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                lock_admission_relations(&mut tx).await?;
+                if !super::character_progression::assert_runtime_scope_fence(
+                    &mut tx, scope, generation, &node,
+                ).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let removed: Option<String> = sqlx::query_scalar(
+                    "SELECT p.move_transaction_id::text FROM game_parchment_wave_intents w \
+                     JOIN game_parchment_removals p USING(move_transaction_id) \
+                     JOIN game_map_item_mint_receipts m ON m.transaction_id=p.mint_transaction_id \
+                     JOIN game_runtime_scope_assignments a \
+                       ON a.scope_key=decode('01','hex')||uuid_send(m.world_id)||uuid_send(m.channel_id) \
+                     WHERE m.world_id=encode($1,'hex')::uuid AND m.channel_id=encode($2,'hex')::uuid \
+                     AND a.ownership_generation=$3::text::numeric AND a.state=1 \
+                     AND m.base_bundle_digest=$4 AND m.reset_epoch=$5::text::numeric \
+                     AND game_world_reset_map_epoch_current(m.world_id,m.reset_epoch) \
+                     AND m.content_revision='sha256:'||encode($6,'hex') \
+                     AND p.reset_at>statement_timestamp() \
+                     ORDER BY m.committed_at DESC,m.transaction_id DESC LIMIT 1",
+                ).bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
+                  .bind(generation.get().to_string())
+                  .bind(map_digest.as_slice()).bind(epoch.to_string()).bind(content_digest.as_slice())
+                  .fetch_optional(&mut *tx).await?;
+                commit_semantic_transaction(tx, deadline).await?;
+                Ok(removed)
+            })
+        }).await?;
+        Ok(removed.as_deref().map(uuid_text).transpose()?)
+    }
+
+    /// Take the hidden origins and the next seal reset from one database snapshot.
     async fn read_placement_states(
         pass: super::IssuedSemanticPass,
         world_id: WorldId,
@@ -1535,10 +1547,8 @@ fn intent_binding(
         canonical.extend_from_slice(b"captured-map-key-v1");
         canonical.extend_from_slice(&number.to_be_bytes());
     }
-    if let Some(text) = &request.seal_text {
-        canonical.extend_from_slice(b"parchment-seal-text-v1");
-        push_text(&mut canonical, text.as_bytes()).map_err(from_transfer_input)?;
-    }
+    // The pinned base bundle and placement already bind the seal's authored text.
+    // Keep the pre-merge intent encoding so existing MINT receipts can replay.
     let mut out = [0_u8; 33];
     out[0] = INTENT_BINDING_VERSION;
     out[1..].copy_from_slice(&Sha256::digest(&canonical));

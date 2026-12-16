@@ -415,7 +415,7 @@ async fn experience(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT total_experience FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?)
 }
 
-async fn arrive_near(
+pub(super) async fn arrive_near(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     at: TilePos,

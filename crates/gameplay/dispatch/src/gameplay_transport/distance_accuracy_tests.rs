@@ -38,6 +38,7 @@ fn distance_accuracy_adds_fifty_only_below_level_twenty() {
         ]
         .into_iter()
         .map(|(slot, production_key)| EquippedItem {
+            wear: None,
             tier: 0,
             slot,
             item_instance_id: uuid(slot),

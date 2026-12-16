@@ -160,6 +160,9 @@ impl Peer {
         Ok(wire::decode_result(&payload).map_err(debug)?)
     }
 
+    // Only the Lapse case of team_finder_members/cases.rs calls this; f_s14c_refusals.rs
+    // includes this file with a stub Lapse case.
+    #[allow(dead_code)]
     pub(super) async fn wait_for_probe(&mut self) -> TestResult {
         loop {
             let frame = read_frame(&mut self.stream).await?;

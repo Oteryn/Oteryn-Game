@@ -232,6 +232,7 @@ pub(super) fn reward_request(
         revision_ref: "definition-r1".into(),
     };
     Ok(RewardClaimMintRequest {
+        cooldown_hours: None,
         additional_items: Vec::new(),
         backpack_outputs: false,
         command: CommandRef::new(

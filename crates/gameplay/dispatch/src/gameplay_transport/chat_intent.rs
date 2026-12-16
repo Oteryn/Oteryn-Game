@@ -1612,6 +1612,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .encounter_phases
                 .answer_oberon(&mut runtime, actor, session, text);
         }
+        if outcome.disposition == ChatDisposition::Ok
+            && let ChatIntent::Say {
+                mode: ChatSpeechMode::Say,
+                text,
+            } = intent
+        {
+            let _ = runtime.open_protected_boss(actor, session, text, now.get());
+        }
         let Some(greeting) = source_greeting else {
             return outcome;
         };

@@ -290,6 +290,17 @@ fn w16_radiant_scraps_require_difficulty_five_on_real_boss_reward_collection() -
     Ok(())
 }
 
+#[test]
+fn phosphorus_radiant_scraps_require_difficulty_five_on_native_reward_collection() -> TestResult {
+    for level in [4, 5] {
+        run_scenario(Case::RadiantScraps(summer_scraps::Fight {
+            creature: "oteryn:creature.phosphorus",
+            level,
+        }))?;
+    }
+    Ok(())
+}
+
 const ENDGAME_PROGRESSION_WITHOUT_PERSONAL_LOOT: &[&str] = &[
     "oteryn:creature.goshnar_s_spite",
     "oteryn:creature.goshnar_s_megalomania_green",
@@ -743,7 +754,14 @@ fn scenario(case: Case) -> TestResult {
             .and_then(oteryn_gameplay_encounters::bosses::endgame_entry::source_entry_policy)
             .map_or(20, |source| source.retry_seconds),
         )?;
-        sqlx::query("INSERT INTO game_boss_room_catalogue(boss_key,content_revision,boss_creature_key,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,lever_positions,room_template_key,reward_key,enabled,template_revision,entry_positions,exit_position,boss_position,after_kill_seconds) VALUES($1,'content-1',$2,1,1,1,$9,$8,$3,$4,'fixture:reward',true,'fixture-r1',$5,$6,$7,1)")
+        sqlx::query("INSERT INTO game_boss_room_catalogue(boss_key,content_revision,boss_creature_key,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,lever_positions,room_template_key,reward_key,enabled,template_revision,entry_positions,exit_position,boss_position,after_kill_seconds) VALUES($1,'content-1',$2,1,1,1,$9,$8,$3,$4,'fixture:reward',true,'fixture-r1',$5,$6,$7,1) ON CONFLICT (boss_key) DO UPDATE SET
+            content_revision=EXCLUDED.content_revision,boss_creature_key=EXCLUDED.boss_creature_key,
+            minimum_players=EXCLUDED.minimum_players,maximum_players=EXCLUDED.maximum_players,
+            minimum_level=EXCLUDED.minimum_level,cooldown_seconds=EXCLUDED.cooldown_seconds,
+            time_limit_seconds=EXCLUDED.time_limit_seconds,lever_positions=EXCLUDED.lever_positions,
+            room_template_key=EXCLUDED.room_template_key,reward_key=EXCLUDED.reward_key,enabled=EXCLUDED.enabled,
+            template_revision=EXCLUDED.template_revision,entry_positions=EXCLUDED.entry_positions,
+            exit_position=EXCLUDED.exit_position,boss_position=EXCLUDED.boss_position,after_kill_seconds=EXCLUDED.after_kill_seconds")
             .bind(&boss_key).bind(&policy.definition_key).bind(serde_json::json!([cell_json(source_cell)]))
             .bind(TEMPLATE).bind(serde_json::json!([cell_json(entry)]))
             .bind(cell_json(source_cell)).bind(cell_json(boss_cell)).bind(if late || matches!(case, Case::Entry | Case::OfflineDeathDeadline) { 1_i32 } else if case == Case::NonRewardDefeat { 5 } else { 900 }).bind(cooldown_seconds).execute(&h.pool).await?;

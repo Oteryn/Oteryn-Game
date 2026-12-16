@@ -346,6 +346,51 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3648-3653",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_ladder.lua:1-18"
       ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-coordinates-notes",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 57743,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33519,
+            "y": 31308,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 2472
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "The chest is empty.",
+      "item_reward": {
+        "item": "oteryn:item.tibia.i14176",
+        "count": 1,
+        "contents": []
+      },
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_notescoordinates.lua:3-16",
+        "Crystal, Global silent on numeric binding and storage: data-global/startup/tables/chest.lua:3569-3573"
+      ]
     }
   ]
 }

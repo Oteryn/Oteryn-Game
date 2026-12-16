@@ -32,6 +32,7 @@ from lower_global_item_admissions import (
     NATIVE_PROVIDERS,
     NAVIGATION_PROOFS,
     QUEST_REWARDS,
+    TASK_BOARD_PROFILES,
     WRITABLE_PROFILES,
     WRITING_ADMISSION,
 )
@@ -71,6 +72,8 @@ def native_admission_inputs(root, records=()):
     write(root, QUEST_REWARDS, {"records": [], "custody_promotions": []})
     write(root, WRITABLE_PROFILES, {"records": []})
     write(root, WRITING_ADMISSION, {"records": []})
+    # The Global header holds exclude the task board's pinned cohort (#4070).
+    write(root, TASK_BOARD_PROFILES, {"canonical_inputs": []})
 
 
 def files(root):
@@ -234,6 +237,11 @@ def input_helpers(root, *, real_conditional=False):
         ("boss_movement_item_profiles", "extend_records"),
         ("boss_corpse_terminal_reference", "extend_records"),
         ("qready1_cradle_item_profiles", "extend_records"),
+        # The Cook quest and Magnolia torch constructors read the real client capture.
+        ("cook_quest_items", "extend_references"),
+        ("magnolia_torch", "extend_references"),
+        # The W4 corpse constructors read the real canary capture.
+        ("w4_content", "extend_corpses"),
         ("cake_bridge_reference", "extend_records"),
         ("nrwicked_profiles", "extend_records"),
         ("encounter_loot_item_admissions", "apply_admissions"),
@@ -249,7 +257,8 @@ def input_helpers(root, *, real_conditional=False):
         apply_reference=lambda *_: None
     )
     modules["quest_callback_profiles"] = SimpleNamespace(
-        _requested_inputs=lambda _: (set(), set(), [])
+        # The header holds also ask for the cohort without the Beregar railway.
+        _requested_inputs=lambda _root, railway=True: (set(), set(), [])
     )
     with ExitStack() as stack:
         native_tools = TOOL.parents[2] / "tools/content-schema/native-gameplay"

@@ -1,0 +1,212 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/shared-offering/nrwicked/gralvalon",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33809,
+          "y": 32295,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 49407,
+        "ordinal": 2
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "You must wait before summoning this boss again.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i50055",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.gralvalon",
+              "position": {
+                "x": 33808,
+                "y": 32293,
+                "floor": -10
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33808,
+            "y": 32293,
+            "floor": -10
+          },
+          "room_max": {
+            "x": 33808,
+            "y": 32293,
+            "floor": -10
+          },
+          "timing": {
+            "spawn_after_ms": 10000,
+            "reset_after_ms": 3600000,
+            "shared_offerings": {
+              "threshold": 10,
+              "despawn_after_ms": 600000
+            }
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/no_rest_for_the_wicked/miniboss.lua:3-61"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/shared-offering/nrwicked/malvaroth",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33770,
+          "y": 32393,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4403,
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "You must wait before summoning this boss again.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i50101",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.malvaroth",
+              "position": {
+                "x": 33768,
+                "y": 32391,
+                "floor": -8
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33768,
+            "y": 32391,
+            "floor": -8
+          },
+          "room_max": {
+            "x": 33768,
+            "y": 32391,
+            "floor": -8
+          },
+          "timing": {
+            "spawn_after_ms": 10000,
+            "reset_after_ms": 3600000,
+            "shared_offerings": {
+              "threshold": 10,
+              "despawn_after_ms": 600000
+            }
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/no_rest_for_the_wicked/miniboss.lua:3-61"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/shared-offering/nrwicked/twisterror",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33824,
+          "y": 32295,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 49407,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "You must wait before summoning this boss again.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i50054",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.twisterror",
+              "position": {
+                "x": 33825,
+                "y": 32294,
+                "floor": -9
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33825,
+            "y": 32294,
+            "floor": -9
+          },
+          "room_max": {
+            "x": 33825,
+            "y": 32294,
+            "floor": -9
+          },
+          "timing": {
+            "spawn_after_ms": 10000,
+            "reset_after_ms": 3600000,
+            "shared_offerings": {
+              "threshold": 10,
+              "despawn_after_ms": 600000
+            }
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/no_rest_for_the_wicked/miniboss.lua:3-61"
+      ]
+    }
+  ]
+}

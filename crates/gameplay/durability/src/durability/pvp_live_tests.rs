@@ -32,8 +32,8 @@ async fn target(tx: &mut Transaction<'_, Postgres>) -> TestResult {
     Ok(())
 }
 
-fn facts() -> LivePvpFacts {
-    LivePvpFacts {
+fn facts() -> TestResult<LivePvpFacts> {
+    Ok(LivePvpFacts {
         world: WorldPvpType::Open,
         protection_level: 8,
         relation: PvpRelation {
@@ -53,7 +53,9 @@ fn facts() -> LivePvpFacts {
         world_id: id(WORLD),
         actor_placement: id(71),
         target_placement: id(72),
-    }
+        target_session: GameSessionId::decode(&id(73)).map_err(debug)?,
+        target_connection: crate::foundation::ConnectionGeneration::new(1).map_err(debug)?,
+    })
 }
 
 async fn authority(
@@ -128,7 +130,7 @@ fn expired_or_frag_complete_war_cannot_award_a_frag_or_bypass_exiva_privacy() ->
             .await?;
         seed_war(&mut tx).await?;
         let (_permit, authority) = authority(&mut tx, h, 903).await?;
-        let facts = facts();
+        let facts = facts()?;
         record_live_pvp_harm_in_transaction(&mut tx, &authority, &facts, 0, [6; 32], 10)
             .await
             .map_err(debug)?;
@@ -221,7 +223,7 @@ fn active_war_harm_does_not_assign_white_skull_or_unjustified_receipt() -> TestR
         let mut tx = h.pool.begin().await?;
         target(&mut tx).await?;
         let (_permit, authority) = authority(&mut tx, h, 900).await?;
-        let mut facts = facts();
+        let mut facts = facts()?;
         facts.relation.war_between = true;
         sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
             .execute(&mut *tx)
@@ -271,7 +273,7 @@ fn defensive_retaliation_preserves_original_aggressor() -> TestResult {
         let mut tx = h.pool.begin().await?;
         target(&mut tx).await?;
         let (_permit, authority) = authority(&mut tx, h, 901).await?;
-        let mut facts = facts();
+        let mut facts = facts()?;
         facts.relation.target_aggressor_of_actor = true;
         facts.marked = true;
         sqlx::query("INSERT INTO game_character_pvp_aggression(attacker,target,until_at,scope_generation,attacker_placement,target_placement) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,clock_timestamp()+interval '70 seconds',1,$3,$4)")
@@ -300,4 +302,24 @@ fn defensive_retaliation_preserves_original_aggressor() -> TestResult {
         tx.rollback().await?;
         Ok(())
     })
+}
+
+#[test]
+fn pvp_equipment_requires_the_same_target_session_and_connection() -> TestResult {
+    let facts = facts()?;
+    let mut fence = harness::item_fence()?;
+    fence.character_id = crate::domain::CharacterId::from_bytes(facts.target).map_err(debug)?;
+    fence.game_session_id = facts.target_session;
+    fence.connection_generation = facts.target_connection;
+    assert!(facts.matches_equipment_fence(&fence));
+    let mut changed = fence;
+    changed.character_id = crate::domain::CharacterId::from_bytes(facts.attacker).map_err(debug)?;
+    assert!(!facts.matches_equipment_fence(&changed));
+    changed = fence;
+    changed.game_session_id = GameSessionId::decode(&id(74)).map_err(debug)?;
+    assert!(!facts.matches_equipment_fence(&changed));
+    changed = fence;
+    changed.connection_generation = crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
+    assert!(!facts.matches_equipment_fence(&changed));
+    Ok(())
 }

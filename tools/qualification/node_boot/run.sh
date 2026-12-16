@@ -577,6 +577,34 @@ interrupted() {
   evidence "interrupted signal=$1 stage=$ACTIVE_STAGE world_bundle=$NODE_BOOT_WORLD"
   exit "$2"
 }
+report_holder_tag_summary() {
+  # Prefer the node's exact totals. A live failure snapshot can use completed windows.
+  [[ -r $1 ]] || return 0
+  awk '
+    / event=holder_tag_(summary|window) tag=/ {
+      for (i = 1; i <= NF; i++) {
+        if ($i ~ /^event=holder_tag_/) break
+      }
+      tag = substr($(i + 1), 5)
+      if ($i == "event=holder_tag_summary") {
+        summary[tag] = $(i + 1) " " $(i + 2) " " $(i + 3) " " $(i + 4) " " $(i + 5)
+      } else {
+        passes[tag] += substr($(i + 2), 8)
+        refused[tag] += substr($(i + 3), 9)
+        held[tag] += substr($(i + 4), 9)
+        top = substr($(i + 5), 8) + 0
+        if (top > max[tag]) max[tag] = top
+      }
+    }
+    END {
+      for (tag in summary) print "HOLDER_TAG_SUMMARY " summary[tag]
+      for (tag in passes) {
+        if (!(tag in summary))
+          printf "HOLDER_TAG_SUMMARY tag=%s passes=%d refused=%d held_ms=%d max_ms=%d source=completed_windows\n", tag, passes[tag], refused[tag], held[tag], max[tag]
+      }
+    }
+  ' "$1" | sort
+}
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
@@ -613,6 +641,9 @@ cleanup() {
       sudo rm -rf "$BASE" || true
       [[ -z "${REUSE_STATE:-}" ]] || rm -f -- "$REUSE_STATE"
     fi
+  fi
+  if [[ -r "$node_log" && ${STATUS[graceful_shutdown]:-} != PASS ]]; then
+    report_holder_tag_summary "$node_log"
   fi
   if [[ $rc != 0 && -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" ]]; then
     mkdir -p "$NODE_BOOT_FAILURE_LOG_DIR"
@@ -1183,7 +1214,19 @@ events = {'serve_end', 'serve_command_end', 'command_guard_failed',
           'session_durability_failed', 'logout_unknown', 'logout_busy',
           'control_loss_reconcile_pending', 'control_loss_result',
           'control_loss_publication', 'control_loss_grace', 'character_authority_check_failed',
-          'appearance_initial_failed', 'appearance_observation_failed'}
+          'appearance_initial_failed', 'appearance_observation_failed',
+          'qualification_spawn_refused', 'join_progress', 'fresh_admission_pending',
+          'admission_entry_decision'}
+held_join_phases = {'held_unplayable', 'held_no_baseline'}
+spell_repair_phases = {'spell_repair_returned_false', 'spell_repair_deadline_expired'}
+entry_phases = {'resolve_session', 'reserve_precondition', 'conditions', 'gourmet',
+                'daily_streak', 'cast_facts', 'known_spells', 'monk', 'build', 'stamina',
+                'stance', 'equipment', 'familiar_group', 'spell_lane', 'revalidate_character',
+                'revalidate_session', 'authority_guard', 'death_items', 'home_town',
+                'tutorial_position', 'premium_temple', 'equipment_effects', 'channel_owner',
+                'premium_relocation', 'party_presence', 'progression', 'familiar_login',
+                'interpretation', 'starter_backpack', 'starter_kit', 'starting_loadout',
+                'hazard', 'newhaven_arrival', 'loop_training', 'prey'}
 legacy = {'DURABILITY_PASS_SLOW', 'DURABILITY_PASS_RETIRED',
           'DURABILITY_HOLDER_STUCK', 'DURABILITY_ROOT_REESTABLISHED'}
 labels = {
@@ -1221,14 +1264,27 @@ labels = {
                       'proficiency_history', 'familiar_chain', 'spell_familiar_group',
                       'spell_item_chain', 'audit_payload'},
     'reason': {'transferred', 'disconnected', 'control_lost', 'logged_out',
-               'protocol_error', 'commit_outcome_unknown', 'closed', 'no_evidence'},
+               'protocol_error', 'commit_outcome_unknown', 'closed', 'no_evidence',
+               'fence', 'no_free_tile', 'session_unknown', 'unknown_creature',
+               'stale_authority', 'entry_unavailable', 'channel_refused', 'runtime_actor_missing',
+               'baseline_unavailable', 'spell_repair_actor_missing', 'repair_returned_false',
+               'repair_deadline_expired'},
+    'entry_phase': entry_phases,
+    'entry_stage': entry_phases | {'spell_repair'},
+    'cause': {'repair_returned_false', 'repair_deadline_expired', 'RootNotReady'},
+    'outcome': {'playable', 'retries_exhausted', 'unplayable'},
+    'first_entry': {'NotApplicable', 'Positioned', 'Reconciled', 'RefusedStaleAuthority',
+                    'RefusedUnavailable', 'AwaitingSpellRepair', 'RefusedByChannel'},
     'path': {'server_message_timeout', 'liveness_missed', 'probe_write_timeout',
              'updates_timeout', 'activity_transfer', 'house_transfer'},
     'guard': {'house_transfer_input', 'activity_transfer_input'},
     'phase': {'activity_scope', 'initial', 'items', 'sessions', 'world',
               'trade_open', 'trade_observation', 'inventory', 'visibility', 'appearances',
               'frame', 'frame_error', 'held', 'step_due', 'probe', 'server_message',
-              'serene', 'quest_log', 'chat', 'combat', 'chase', 'target_move', 'npc'},
+              'serene', 'quest_log', 'chat', 'combat', 'chase', 'target_move', 'npc',
+              'baseline', 'snapshot_encode', 'snapshot_write', 'snapshot_flushed',
+              'live_sounds', 'live_movement_effects', 'live_ready', 'automatic_spells',
+              'spell_facts'} | entry_phases | held_join_phases | spell_repair_phases,
     'deadline_exceeded': {'true', 'false'},
     'ready': {'true', 'false'},
 }
@@ -1237,7 +1293,7 @@ authority_stages = {'recovery_fence', 'offline_training', 'npc_purchase', 'creat
                     'proficiency_history', 'familiar_chain', 'spell_familiar_group',
                     'spell_item_chain', 'audit_payload'}
 numbers = {'ts', 'next_command_id', 'server_sequence', 'command_type', 'command_id',
-           'ms', 'connections', 'lifecycles', 'held_ms'}
+           'ms', 'connections', 'lifecycles', 'held_ms', 'attempts', 'elapsed_ms'}
 counts = collections.Counter()
 event_counts = collections.Counter()
 emitted = 0
@@ -1280,14 +1336,23 @@ def report(line):
              'logout_busy': 16, 'control_loss_reconcile_pending': 16,
              'control_loss_grace': 16,
              'character_authority_check_failed': 16}.get(event, 8)
-    if event_counts[event] >= limit or emitted >= 128:
-        if event not in limited:
+    # Successful joins and ordinary closes can fill their event quotas before a refusal.
+    phase = fields.get('phase')
+    held_close = event == 'serve_end' and phase in held_join_phases
+    join_refusal = event == 'join_progress' and phase in held_join_phases | spell_repair_phases
+    terminal_join = held_close or join_refusal
+    bucket = (event, phase) if terminal_join else event
+    # Each terminal phase has at most eight records even after the normal global cap.
+    if terminal_join:
+        limit = 8
+    if event_counts[bucket] >= limit or (emitted >= 128 and not terminal_join):
+        if bucket not in limited:
             print(f'NODE_BOOT_RUNTIME_LIMIT stage={stage} world_bundle={world} '
-                  f'event={event} records={event_counts[event]}')
-            limited.add(event)
+                  f'event={event} records={event_counts[bucket]}')
+            limited.add(bucket)
         return
     counts[identity] += 1
-    event_counts[event] += 1
+    event_counts[bucket] += 1
     for key in sorted(numbers):
         if re.fullmatch(r'[0-9]{1,20}', fields.get(key, '')):
             safe.append((key, fields[key]))
@@ -1390,6 +1455,12 @@ stage() { # name prerequisite... -- function
     ! cp -R -- "$capture_dir/." "$capture_output/"; then
     rc=1
   fi
+  case "$name" in
+    seam_stages|spell_scenarios)
+      echo "--- holder phases and Soulpit retries by tag"
+      grep -oE 'event=holder_tag_window .*' "$node_log" 2>/dev/null || true
+      ;;
+  esac
   pg_observability_dump "$name" "$rc"
   set -e
   evidence "stage=$name state=finish world_bundle=$NODE_BOOT_WORLD exit=$rc"
@@ -1861,6 +1932,7 @@ graceful_shutdown() { # ready=false first, socket removed
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "no clean shutdown"
   [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after graceful shutdown"
   [[ "$(echo 'SELECT ready FROM game_durability_admission_runtime_guards' | psql_admin oteryn_node_boot)" == f ]] || fail "guard still ready"
+  report_holder_tag_summary "$node_log"
   evidence "shutdown ready=false socket=removed"
 }
 
@@ -2068,6 +2140,7 @@ pvp_world_shutdown() { # the Open PvP World's node ends cleanly before the lifec
   for _ in $(seq 1 30); do node_signal -0 "$PVP_NODE_PID" 2>/dev/null || break; sleep 1; done
   grep -q "event=shutdown .*state=complete" "$WORK/pvp-node.log" || pvp_fail "PvP node did not shut down cleanly"
   [[ ! -e "$PVP_BASE/run/control.sock" ]] || fail "PvP socket left after graceful shutdown"
+  report_holder_tag_summary "$WORK/pvp-node.log"
   evidence "pvp_world shutdown=complete socket=removed"
 }
 
