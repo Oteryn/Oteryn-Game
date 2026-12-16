@@ -1465,6 +1465,25 @@ fn operator_event(line: &str) {
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
 }
 
+// Keep timing coupled to production join traces; skip uncorrelated/background work.
+fn record_slow_join_phase(phase: &'static str, started: tokio::time::Instant) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    if elapsed_ms < 50 {
+        return;
+    }
+    let Some(trace) = connection::diagnostic_connection_trace().map(format_connection_trace) else {
+        return;
+    };
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(Level::Info, "gameplay_transport", "join_phase_timing")
+            .field("phase", FieldValue::Token(phase))
+            .field("elapsed_ms", FieldValue::U64(elapsed_ms))
+            .trace(&trace),
+    );
+}
+
 fn log_monster_target_protection_start(kind: &'static str, started_owner_us: u64) {
     use oteryn_error_codes::{FieldValue, Level, Line};
     let Some(trace) = connection::diagnostic_connection_trace() else {

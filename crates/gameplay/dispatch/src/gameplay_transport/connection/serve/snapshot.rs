@@ -22,7 +22,10 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     domains: &mut Vec<OwnedDomain>,
 ) -> Result<InitialSnapshot, ServeEnd> {
-    super::analyser::snapshot(authority, admitted, domains).await?;
+    let started = tokio::time::Instant::now();
+    let result = super::analyser::snapshot(authority, admitted, domains).await;
+    crate::gameplay_transport::record_slow_join_phase("initial_analyser", started);
+    result?;
     if admitted
         .continuity
         .selected_capabilities
@@ -45,7 +48,9 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         .continuity
         .selected_capabilities
         .domain_selected(STATE_DOMAIN_WORLD_OBJECT_OVERLAY);
+    let started = tokio::time::Instant::now();
     let overlay = authority.observe_world_object_overlay().await;
+    crate::gameplay_transport::record_slow_join_phase("initial_overlay", started);
     match (&overlay, admitted.continuity.overlay_revision) {
         // Overlay state for a session with 18 has no domain 17 form: fail closed rather than
         // send domain 2 or drop the state.
@@ -59,7 +64,9 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         _ => {}
     }
     // Spell cast §3/§4: the own actor's `ACTOR_VITALS`, when it has them, in the same snapshot.
+    let started = tokio::time::Instant::now();
     let (vitals, cooldowns) = authority.observe_join_vitals(actor, *admitted, false).await;
+    crate::gameplay_transport::record_slow_join_phase("initial_vitals", started);
     let vitals_payload;
     // ACHIEVEMENT-0 §5: with capability 8, the account's watermark at the current revision. A
     // join, resync or reconnect sends this snapshot and never re-sends a delta. A selected
@@ -78,12 +85,10 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         .contains(oteryn_protocol_oteryn::tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1);
     let observation =
         if notice_revision.is_some() || (status_selected && admitted.controller.is_some()) {
-            Some(
-                authority
-                    .observe_achievement_notice_facts(*admitted)
-                    .await
-                    .ok_or(ServeEnd::Disconnected)?,
-            )
+            let started = tokio::time::Instant::now();
+            let result = authority.observe_achievement_notice_facts(*admitted).await;
+            crate::gameplay_transport::record_slow_join_phase("initial_achievement_facts", started);
+            Some(result.ok_or(ServeEnd::Disconnected)?)
         } else {
             None
         };
@@ -151,9 +156,15 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
             payload,
         });
     }
-    let tracker_revision = cyclopedia_tracker::snapshot(authority, *admitted, domains).await?;
+    let started = tokio::time::Instant::now();
+    let tracker_revision = cyclopedia_tracker::snapshot(authority, *admitted, domains).await;
+    crate::gameplay_transport::record_slow_join_phase("initial_tracker", started);
+    let tracker_revision = tracker_revision?;
+    let started = tokio::time::Instant::now();
     let spell_catalog =
-        super::spell_catalog::SessionCatalog::initial(authority, actor, admitted, domains).await?;
+        super::spell_catalog::SessionCatalog::initial(authority, actor, admitted, domains).await;
+    crate::gameplay_transport::record_slow_join_phase("initial_spell_catalog", started);
+    let spell_catalog = spell_catalog?;
     Ok(InitialSnapshot {
         tracker_revision,
         cooldowns,

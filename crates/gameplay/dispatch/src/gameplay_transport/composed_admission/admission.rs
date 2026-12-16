@@ -568,8 +568,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             connection::join_recovery::retain_channel_entry_started();
             let admitted = self.finish_channel_entry(source, &request).await?;
             connection::join_recovery::retain_committed_session(admitted);
-            self.admit_promotion(admitted.game_session_id, admitted.item_fence)
-                .await?;
+            let started = tokio::time::Instant::now();
+            let promotion = self
+                .admit_promotion(admitted.game_session_id, admitted.item_fence)
+                .await;
+            crate::gameplay_transport::record_slow_join_phase("promotion", started);
+            promotion?;
+            let started = tokio::time::Instant::now();
             tokio::join!(
                 self.refresh_login_titles(character_id, admitted.item_fence),
                 connection::join_optional_stage(async {
@@ -581,6 +586,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 })
             );
+            crate::gameplay_transport::record_slow_join_phase("login_decorations", started);
             Ok(admitted)
         };
         let admitted = finish.await?;
@@ -597,7 +603,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = source.runtime_actor.ok_or(Unavailable)?;
         let controller = source.controller.ok_or(Unavailable)?;
         let character_id = source.item_fence.ok_or(Unavailable)?.character_id;
+        let started = tokio::time::Instant::now();
         Box::pin(super::super::store::recover_at_login(self, source)).await;
+        crate::gameplay_transport::record_slow_join_phase("store_recovery", started);
         // #935: only after both COMMITs, revalidate current authority and let
         // the Channel owner write the first-entry position. A failure here
         // writes nothing and fabricates no rollback: the committed actor stays
@@ -609,6 +617,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // NODEBOOT-1: the committed actor's entry steps share a window of their own, from the
         // commit, and a busy holder is retried under it; stale authority keeps its round bound.
         let mut budget = AdmissionRetryBudget::for_root(&source.game_session_id, self.root);
+        let started = tokio::time::Instant::now();
         let (first_entry, item_fence, decided) = self
             .enter_committed_actor(
                 &budget,
@@ -618,6 +627,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
             )
             .await;
+        crate::gameplay_transport::record_slow_join_phase("first_entry", started);
         if first_entry == FirstEntryOutcome::RefusedUnavailable {
             connection::join_recovery::retain_primary_entry_refusal();
         }
@@ -643,6 +653,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             budget = budget.for_post_entry();
         }
+        let post_entry_started = tokio::time::Instant::now();
         // Hazard, arrival, training and prey share the post-entry recovery window.
         if matches!(
             admitted.first_entry,
@@ -762,9 +773,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) {
                     admitted.first_entry = FirstEntryOutcome::AwaitingSpellRepair;
                 }
+                crate::gameplay_transport::record_slow_join_phase("post_entry", post_entry_started);
                 return Ok(admitted);
             };
             let Some((facts, character_revision)) = loaded else {
+                crate::gameplay_transport::record_slow_join_phase("post_entry", post_entry_started);
                 return Ok(admitted);
             };
             if spell_budget
@@ -796,6 +809,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+        crate::gameplay_transport::record_slow_join_phase("post_entry", post_entry_started);
         Ok(admitted)
     }
 
