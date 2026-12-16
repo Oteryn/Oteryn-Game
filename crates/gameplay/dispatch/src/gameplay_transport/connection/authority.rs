@@ -2481,3 +2481,6 @@ pub trait FreshAdmissionAuthority {
         async { GraceExpiryResult::NotApplicable }
     }
 }
+
+#[cfg(test)]
+pub(super) use composed::{TRANSFER_GUARD_BARRIER, TransferGuard};

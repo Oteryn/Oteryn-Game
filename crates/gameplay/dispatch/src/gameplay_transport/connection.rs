@@ -5,7 +5,7 @@
 pub(super) mod appearance_change;
 mod authority;
 #[cfg(test)]
-pub(super) use authority::HOUSE_MOVE_PROBE_BUSY;
+pub(super) use authority::{HOUSE_MOVE_PROBE_BUSY, TRANSFER_GUARD_BARRIER, TransferGuard};
 
 pub use super::item_look::LookReply;
 pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};

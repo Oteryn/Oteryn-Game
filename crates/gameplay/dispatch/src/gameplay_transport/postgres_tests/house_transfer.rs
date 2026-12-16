@@ -990,7 +990,7 @@ async fn drive_frames(
     Ok((end, output))
 }
 
-async fn drive(
+pub(super) async fn drive(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     exit: bool,
