@@ -118,3 +118,42 @@ fn event_runtime(harness: &super::Harness) -> TestResult<super::ChannelRuntimeV1
         .map_err(debug)?;
     Ok(runtime)
 }
+
+#[test]
+fn exaltation_overload_october_profile_dodges_a_native_attack_without_armor_tier() -> TestResult {
+    use crate::gameplay_transport::attack::{
+        ChannelAttackStates, charm_combat::source_vitals::CharmSourceVitals,
+    };
+    use crate::player_lethal::PlayerLethalVitals;
+    use oteryn_gameplay_foundation::scheduled_events::test_clock;
+
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("overload-ruse", || {
+        let (mut fixture, source) =
+            super::all_charms_contracts_fixtures::enrage_fixture_with_identity(1_000, None)?;
+        let mut attack = ChannelAttackStates::default();
+        let vitals = CharmSourceVitals {
+            states: &mut fixture.states,
+            attack: &mut attack,
+            catalogue: &fixture.catalogue,
+            root: fixture.root,
+        };
+        let dodges = |occurrence: &str| {
+            vitals.dodge_source_attack(
+                &fixture.runtime, source, fixture.actor, fixture.session, occurrence,
+            )
+        };
+        let occurrence = {
+            let _clock = test_clock::set(schedule()?, START);
+            (0..10_000)
+                .map(|ordinal| format!("overload-incoming-{ordinal}"))
+                .find(|occurrence| dodges(occurrence))
+                .ok_or("October's event bonus must enable Ruse without armor tier")?
+        };
+        let _clock = test_clock::set(schedule()?, START - 1);
+        assert!(!dodges(&occurrence));
+        Ok(())
+    })
+}
