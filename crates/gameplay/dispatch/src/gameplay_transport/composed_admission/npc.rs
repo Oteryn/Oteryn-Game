@@ -8,6 +8,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         chat: bool,
         npc: bool,
     ) -> Result<oteryn_protocol_oteryn::chat::ChatRoomSet, AdmissionRefusal> {
+        let report = |stage: &'static str| {
+            crate::gameplay_transport::operator_event(&format!("event=join_chat_refused stage={stage}"));
+        };
         let session = admitted.game_session_id;
         let (speaker, sex) = if self.states.chat.knows(session) {
             let sex = if npc {
@@ -18,10 +21,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (None, sex)
         } else {
             let retry = AdmissionRetryBudget::for_foreground_command(self.root)
-                .map_err(|_| AdmissionRefusal::Unavailable)?;
+                .map_err(|_| {
+                    report("foreground_demand");
+                    AdmissionRefusal::Unavailable
+                })?;
             let (facts, limiter) = Box::pin(self.chat_admission_details(session, &retry))
                 .await
-                .map_err(|_| AdmissionRefusal::Unavailable)?;
+                .map_err(|reason| {
+                    report(match reason {
+                        AdmissionRefusal::Rejected => "speaker_rejected",
+                        AdmissionRefusal::Unavailable => "speaker_unavailable",
+                        _ => "speaker_other",
+                    });
+                    AdmissionRefusal::Unavailable
+                })?;
             let sex = if npc { facts.sex } else { None };
             (
                 Some((
@@ -38,9 +51,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _transport = self
             .await_current_join_transport(actor, admitted)
             .await
-            .ok_or(AdmissionRefusal::Rejected)?;
+            .ok_or_else(|| {
+                report("transport");
+                AdmissionRefusal::Rejected
+            })?;
         if !self.states.chat.knows(session) {
-            let (name, character, level, limiter) = speaker.ok_or(AdmissionRefusal::Unavailable)?;
+            let (name, character, level, limiter) = speaker.ok_or_else(|| {
+                report("speaker_missing");
+                AdmissionRefusal::Unavailable
+            })?;
             self.states
                 .chat
                 .admit_limiter(session, &name, Some(character), limiter);
