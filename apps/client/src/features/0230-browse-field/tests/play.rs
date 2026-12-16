@@ -411,11 +411,14 @@ fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error
         return Err("expected two live dropped stacks".into());
     };
     assert!(matches!(native::item_command(&mut panel, 105, "0", "0"),
-        Some(crate::combat_input::PlayCommand::BrowseFieldMove(intent))
+        Some(native::ItemAction::Move(intent))
             if intent == live_move && intent.source == entry.handle && intent.destination == item_view::ItemMoveDestination::MainBackpack));
     link.browse_field_move(entry.handle, item_view::ItemMoveDestination::MainBackpack);
-    assert!(matches!(commands.try_recv(),
-        Ok(crate::combat_input::PlayCommand::BrowseFieldMove(intent)) if intent == live_move));
+    let marker = commands.try_recv()?;
+    let queued = outbox.fixture_item_move(&marker).ok_or("missing queued Browse Field move")?;
+    assert_eq!(queued.source, live_move.source);
+    assert_eq!(queued.destination, live_move.destination);
+    assert_eq!(queued.count, None);
     assert!(link.browse_field_panel().pending);
     let (payload, detail) = if flags[4] == 1 {
         refusal_detail::split_refusal_detail(pickup.payload)
