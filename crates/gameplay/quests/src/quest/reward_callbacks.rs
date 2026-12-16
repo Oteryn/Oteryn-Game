@@ -179,8 +179,8 @@ impl ItemReward {
 }
 
 mod reward_text;
-mod weighted_exchange;
 mod sinatuki;
+mod weighted_exchange;
 
 impl RewardCallback {
     pub fn consumes_fish_stack(&self) -> bool {
@@ -3982,7 +3982,10 @@ pub fn primary_transition(callback: &RewardCallback) -> Result<QuestTransition, 
         .or_else(|| (!callback.storage.is_empty()).then_some(0));
     let stamp_binding = binding.filter(|_| temporal_payment::guarded(callback));
     Ok(QuestTransition {
-        world_change: callback.weighted_exchange.as_ref().and_then(|exchange| exchange.world_change.clone()),
+        world_change: callback
+            .weighted_exchange
+            .as_ref()
+            .and_then(|exchange| exchange.world_change.clone()),
         key: callback.key.clone(),
         quest: callback.quest.clone(),
         effects: callback
