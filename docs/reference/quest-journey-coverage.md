@@ -6,7 +6,7 @@ The 390 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 113 selected journeys, 118
+Server evidence covers 114 selected journeys, 117
 slices and 2 quests assigned to other lanes.
 The remaining 119 definitions have no linked server evidence in this census.
 A source hold describes definition data and may coexist with an admitted
@@ -83,7 +83,7 @@ the indexed Quest definitions.
 | `oteryn:quest.authored.rootwalker_outfits_quest` | Rootwalker Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.royal_bounacean_advisor_outfits_quest` | Royal Bounacean Advisor Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.shards_of_a_broken_moon_quest` | Shards of a Broken Moon Quest | Journey | [`shards_research_journey::shards_of_a_broken_moon_runs_from_sarakis_opening_to_amatis_echo`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/shards_research_journey.rs#L4) | One character completes Saraki’s opening, laboratory research, Rakesh, four seals, Magnolia’s escape and Nilavarna’s reward. |
-| `oteryn:quest.authored.small_ruby_quest` | Small Ruby Quest | Slice | [`l6_world_pickups::l6_small_ruby_native_pickup_replay_and_shared_custody`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/l6_world_pickups.rs#L10) | Staging covers the physical ruby pickup, shared custody and replay. A separate case checks replenishment after reset. |
+| `oteryn:quest.authored.small_ruby_quest` | Small Ruby Quest | Journey | [`small_ruby_journey::small_ruby_fire_field_is_personal_and_survives_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/small_ruby_journey.rs#L5) | Walk to the Mintwallin fire field, claim once, reload and refuse replay, then claim independently on a second character. |
 | `oteryn:quest.authored.small_sapphire_quest` | Small Sapphire Quest | Slice | [`qh_authored_cases::qh_small_sapphire_premium_chest_mints_bag_once_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qh_authored_cases.rs#L47) | Premium chest and its once claim from the island approach. |
 | `oteryn:quest.authored.spider_nest_mini_world_change` | Spider Nest Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.spirit_grounds_mini_world_change` | Spirit Grounds Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
