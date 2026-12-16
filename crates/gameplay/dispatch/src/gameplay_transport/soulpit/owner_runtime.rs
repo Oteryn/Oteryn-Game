@@ -106,7 +106,7 @@ struct VisibleSurvivor {
     observed: CurrentVisibleActorObservation,
 }
 
-fn durable(error: crate::durability::soulpit::SoulpitWriteError) -> SoulpitRuntimeError {
+pub(super) fn durable(error: crate::durability::soulpit::SoulpitWriteError) -> SoulpitRuntimeError {
     match error {
         crate::durability::soulpit::SoulpitWriteError::StaleState => {
             SoulpitRuntimeError::AdapterUnavailable
@@ -490,11 +490,11 @@ impl<'a, 'o, 'f, 's> ActivityHandoffOwnerRuntime for Owner<'a, 'o, 'f, 's> {
                 })
         })
     }
-    fn return_participants(
-        &mut self,
-        _: EncounterPhase,
-    ) -> impl std::future::Future<Output = Result<(), SoulpitRuntimeError>> {
-        return_members(self.admission.clone(), self.members.to_vec())
+    async fn return_participants(&mut self, phase: EncounterPhase) -> Result<(), SoulpitRuntimeError> {
+        if phase == EncounterPhase::Completed {
+            self.admission.queue_committed_soulpit_completion(self.binding).await?;
+        }
+        return_members(self.admission.clone(), self.members.to_vec()).await
     }
 }
 
@@ -665,6 +665,11 @@ pub(super) async fn leave_registered<'a, 'f, 's>(
         visible: Vec::new(),
     };
     let stored = owner.read_encounter().await?;
+    if stored.encounter.snapshot().phase == EncounterPhase::Completed {
+        let member = members.iter().find(|member| member.slot == slot)
+            .ok_or(SoulpitRuntimeError::InvalidState)?;
+        return view.queue_soulpit_completion_for(&stored, Some(member.session));
+    }
     if stored.encounter.snapshot().phase.is_terminal()
         || !stored.encounter.snapshot().surviving_slots.contains(&slot)
     {

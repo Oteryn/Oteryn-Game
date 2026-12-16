@@ -139,6 +139,7 @@ impl Owner {
             stored: SoulpitStoredEncounter {
                 revision: 1,
                 species: "oteryn:creature.rat".into(),
+                completion: None,
                 encounter: SoulpitEncounter::new(250_000, &[0]).map_err(debug)?,
             },
             calls: Vec::new(),
