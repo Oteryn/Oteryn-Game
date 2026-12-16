@@ -1,6 +1,8 @@
 //! Publish only the pinned source Primal recipe under current native authority.
 use super::*;
 impl ActivityHandoffOwner {
+    // The World origin pair joins the existing private-lobby proof inputs.
+    #[allow(clippy::too_many_arguments)]
     pub async fn activate_primal_boss_catalogue(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
