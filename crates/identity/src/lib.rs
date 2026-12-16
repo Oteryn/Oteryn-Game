@@ -250,6 +250,9 @@ impl LoopbackRedirect {
                     tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
                     continue;
                 };
+                // `JoinSet::len` also counts finished tasks that were not joined yet: reap the
+                // connections that ended while this loop waited in `accept`.
+                while connections.try_join_next().is_some() {}
                 if connections.len() >= MAX_LOOPBACK_CONNECTIONS {
                     drop(stream);
                     continue;
@@ -612,7 +615,6 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
-            .start_paused(true)
             .build()?;
         runtime.block_on(async {
             let redirect = LoopbackRedirect::bind().await?;
@@ -638,6 +640,36 @@ mod tests {
             let uri = format!("http://{address}{CALLBACK_PATH}");
             let response = get(&uri, "/callback?code=abc&state=state-1").await?;
             assert!(response.starts_with("HTTP/1.1 200"));
+            assert_eq!(waiting.await??.expose().expose(), "abc");
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn loopback_redirect_serves_the_callback_after_capped_preconnects_close()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let redirect = LoopbackRedirect::bind().await?;
+            let address = redirect.address;
+            let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(3600));
+            let waiting =
+                tokio::spawn(
+                    async move { redirect.await_code(&flow, CancellationToken::new()).await },
+                );
+            let mut idle = Vec::new();
+            for _ in 0..MAX_LOOPBACK_CONNECTIONS {
+                idle.push(TcpStream::connect(address).await?);
+                tokio::task::yield_now().await;
+            }
+            // Every preconnect closes and its task finishes while the loop waits in `accept`.
+            drop(idle);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let uri = format!("http://{address}{CALLBACK_PATH}");
+            let response = get(&uri, "/callback?code=abc&state=state-1").await?;
+            assert!(response.starts_with("HTTP/1.1 200"), "{response:?}");
             assert_eq!(waiting.await??.expose().expose(), "abc");
             Ok(())
         })
