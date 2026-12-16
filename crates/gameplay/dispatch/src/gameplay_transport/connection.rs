@@ -25,7 +25,8 @@ pub(super) async fn test_quick_loot_route(
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     items: &super::item_view::SessionItemView,
 ) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
-    match routing::quick_loot::route(owner, admitted, command, Some(items)).await? {
+    let work = routing::quick_loot::route(owner, admitted, command, Some(items));
+    match routing::receipt::after_probe(admitted.game_session_id, command, work).await? {
         routing::Dispatch::Reply(status, payload) => Some((status, payload)),
         _ => None,
     }
