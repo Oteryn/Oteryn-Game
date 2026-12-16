@@ -8,7 +8,7 @@ use crate::durability::{
 use crate::foundation::{CommandId, CommandRef, CommandStatus, GameSessionId};
 use crate::gameplay_transport::{HolderBusy, ReceiptOutcome, ReceiptReadFailure, checkout_outcome};
 use oteryn_protocol_oteryn::{
-    ClientCommandView, house_rotation, item_forge,
+    ClientCommandView, house_rotation, item_forge, quick_loot,
     world_object::{
         CAPABILITY_POTION_UTTERANCE_V1, UseDisposition, encode_use_result_with_utterance,
     },
@@ -105,6 +105,16 @@ pub(in crate::gameplay_transport::connection) fn replay<'a>(
             || !selected.command_selected(command.command_type)
         {
             return Ok(ReceiptOutcome::not_issued());
+        }
+        if command.command_type == quick_loot::COMMAND_TYPE_QUICK_LOOT_V2 {
+            let Ok((version, _)) = quick_loot::decode_quick_loot_target_request(command.payload) else {
+                return Ok(ReceiptOutcome::not_issued());
+            };
+            if version == quick_loot::QuickLootTargetVersion::V2
+                && !selected.contains(quick_loot::CAPABILITY_QUICK_LOOT_V2)
+            {
+                return Ok(ReceiptOutcome::not_issued());
+            }
         }
         // One checkout per turn. The serve loop owns the ordinal and the
         // holder ticket and can process ACKs before the next attempt.

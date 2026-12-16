@@ -3,7 +3,7 @@ use super::{
     ComposedFreshAdmission,
     capabilities::OfferedCapability,
     connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand},
-    item_view::ItemViewSnapshotDomain,
+    item_view::{ItemKey, ItemViewSnapshotDomain, SessionItemView},
 };
 use crate::durability::item_loop_move::QuickLootCommand;
 use crate::durability::item_loop_move::QuickLootInput;
@@ -78,6 +78,23 @@ macro_rules! authority_methods {
         ) -> impl std::future::Future<Output = Option<(u64, Vec<u8>)>> {
             async { None }
         }
+        fn quick_loot_targets(
+            &self,
+            _admitted: AdmittedSession,
+            _command: UseCommand,
+            _payload: &[u8],
+            _request: oteryn_protocol_oteryn::quick_loot::QuickLootRequest,
+            _view: Option<&crate::gameplay_transport::item_view::SessionItemView>,
+        ) -> impl std::future::Future<Output = Option<(crate::foundation::CommandStatus, Vec<u8>)>>
+        {
+            async {
+                use oteryn_protocol_oteryn::quick_loot as wire;
+                Some((
+                    crate::foundation::CommandStatus::Rejected,
+                    wire::encode_quick_loot_refusal(wire::QuickLootRefusal::NotSupported),
+                ))
+            }
+        }
         fn quick_loot_destinations(
             &self,
             _admitted: AdmittedSession,
@@ -138,6 +155,26 @@ macro_rules! composed_methods {
             admitted: connection::AdmittedSession,
         ) -> Option<(u64, Vec<u8>)> {
             self.read_quick_loot_filter_snapshot(admitted).await
+        }
+        async fn quick_loot_targets(
+            &self,
+            admitted: connection::AdmittedSession,
+            command: connection::UseCommand,
+            payload: &[u8],
+            request: oteryn_protocol_oteryn::quick_loot::QuickLootRequest,
+            view: Option<&crate::gameplay_transport::item_view::SessionItemView>,
+        ) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+            self.execute_quick_loot_with_view(
+                admitted,
+                command,
+                crate::durability::item_loop_move::QuickLootInput::Managed {
+                    command_type: oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_V2,
+                    payload,
+                    request: Some(request),
+                },
+                view,
+            )
+            .await
         }
         async fn quick_loot_destinations(
             &self,
@@ -251,6 +288,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         input: QuickLootInput<'_>,
     ) -> Option<(CommandStatus, Vec<u8>)> {
+        self.execute_quick_loot_with_view(admitted, command, input, None).await
+    }
+
+    pub(super) async fn execute_quick_loot_with_view(
+        &self,
+        admitted: AdmittedSession,
+        command: UseCommand,
+        input: QuickLootInput<'_>,
+        view: Option<&SessionItemView>,
+    ) -> Option<(CommandStatus, Vec<u8>)> {
         use wire::QuickLootRefusal as Refusal;
         let refused = |reason| {
             let server_sequence = admitted.continuity.server_sequence.saturating_add(1);
@@ -338,6 +385,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return refused(Refusal::Stale);
         };
+        let input = match input {
+            QuickLootInput::Managed {
+                command_type: wire::COMMAND_TYPE_QUICK_LOOT_V2,
+                payload,
+                request: Some(request),
+            } => {
+                let Some(request) = resolve_targets(view, request, |identity| {
+                    runtime.bound_corpse(identity).map(|corpse| corpse.item.item_instance_id)
+                }) else {
+                    return refused(Refusal::Stale);
+                };
+                QuickLootInput::Managed { command_type, payload, request: Some(request) }
+            }
+            other => other,
+        };
         // D85 corpse identity and the durable instance have different lifetimes.
         // Keep the incoming bytes for replay, and move only from the bound item.
         let corpse = match &input {
@@ -356,9 +418,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|request| request.corpse),
         }
         .map(|identity| {
-            runtime
-                .bound_corpse(identity)
-                .map_or(identity, |corpse| corpse.item.item_instance_id)
+            if command_type == wire::COMMAND_TYPE_QUICK_LOOT_V2 {
+                identity
+            } else {
+                runtime
+                    .bound_corpse(identity)
+                    .map_or(identity, |corpse| corpse.item.item_instance_id)
+            }
         });
         let Ok(position) = runtime.read_actor_position(actor) else {
             return refused(Refusal::Stale);
@@ -456,6 +522,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => None,
         }
     }
+}
+
+fn resolve_targets(
+    view: Option<&SessionItemView>,
+    mut request: wire::QuickLootRequest,
+    bound_corpse: impl FnOnce([u8; 16]) -> Option<[u8; 16]>,
+) -> Option<wire::QuickLootRequest> {
+    if let Some(target) = request.corpse {
+        let handle = wire::decode_target_handle(target)?;
+        request.corpse = Some(match view?.table().resolve_ground_use(handle)? {
+            ItemKey::Entity(identity) => bound_corpse(identity)?,
+            // Durable Ground custody, reach and loot rights survive projection eviction.
+            ItemKey::Instance(instance) => instance,
+            _ => return None,
+        });
+    }
+    if let Some(target) = request.recipient_id {
+        let handle = wire::decode_target_handle(target)?;
+        request.recipient_id = Some(view?.table().resolve_inventory(handle)?);
+    }
+    Some(request)
 }
 
 #[cfg(test)]

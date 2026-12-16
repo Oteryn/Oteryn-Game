@@ -373,6 +373,14 @@ impl ItemHandleTable {
         admitted.then_some(slot.key)
     }
 
+    pub(super) fn resolve_inventory(&self, handle: ItemHandle) -> Option<[u8; 16]> {
+        let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
+        match slot.key {
+            ItemKey::Instance(id) if slot.views & (1 << View::Inventory as u8) != 0 => Some(id),
+            _ => None,
+        }
+    }
+
     pub fn handle(&self, key: &ItemKey) -> Option<ItemHandle> {
         let slot = *self.by_key.get(key)?;
         Some(self.slots[slot as usize].handle)
