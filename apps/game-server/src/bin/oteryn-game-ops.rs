@@ -727,11 +727,15 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                 .begin_recovery(request.expected_predecessor, event_id, request.issued_at)
                 .map_err(|error| Failure::Rejected(format!("restore fence: {error:?}")))?;
             let policy = restore_notice::RetryPolicy::default();
-            let initial = match operator.root.reconcile_character_restore(
-                transition,
-                &notice,
-                restore_notice::publish_until_recorded(&descriptor, &notice, policy),
-            ).await {
+            let initial = match operator
+                .root
+                .reconcile_character_restore(
+                    transition,
+                    &notice,
+                    restore_notice::publish_until_recorded(&descriptor, &notice, policy),
+                )
+                .await
+            {
                 Ok(report) => report,
                 Err(CharacterAuthorityError::Conflict) => {
                     return Err(Failure::Rejected(
@@ -754,27 +758,32 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             };
             let report = if recorded && let Some(mut client) = store_client {
                 let mut prey = client.take_prey_v2();
-                let seal = if prey.is_some() {
-                    Some(store.seal_current().map_err(|error| {
-                        Failure::Rejected(format!("restore fence: {error:?}"))
-                    })?)
-                } else {
-                    None
-                };
-                let authority = if let Some(seal) = &seal {
-                    Some(operator.root.open_character_authority(seal).await.map_err(
-                        |error| Failure::Unavailable(format!("restore authority: {error:?}")),
-                    )?)
-                } else {
-                    None
-                };
+                let seal =
+                    if prey.is_some() {
+                        Some(store.seal_current().map_err(|error| {
+                            Failure::Rejected(format!("restore fence: {error:?}"))
+                        })?)
+                    } else {
+                        None
+                    };
+                let authority =
+                    if let Some(seal) = &seal {
+                        Some(operator.root.open_character_authority(seal).await.map_err(
+                            |error| Failure::Unavailable(format!("restore authority: {error:?}")),
+                        )?)
+                    } else {
+                        None
+                    };
                 let reconcile_prey = async {
                     let (Some(peer), Some(authority)) = (prey.as_mut(), authority.as_ref()) else {
                         return std::future::pending::<()>().await;
                     };
                     oteryn_gameplay_dispatch::gameplay_transport::run_prey_store_recovery(
-                        &operator.root, authority, peer,
-                    ).await;
+                        &operator.root,
+                        authority,
+                        peer,
+                    )
+                    .await;
                 };
                 let report = tokio::select! {
                     report = publish => report,
@@ -787,10 +796,17 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                     && let (Some(peer), Some(authority)) = (prey.as_mut(), authority.as_ref())
                 {
                     oteryn_gameplay_dispatch::gameplay_transport::drain_prey_store_recovery(
-                        &operator.root, authority, peer,
-                    ).await.map_err(|_| Failure::Unavailable(
-                        "Prey Store receipts remain unresolved; re-run with the same request".into()
-                    ))?;
+                        &operator.root,
+                        authority,
+                        peer,
+                    )
+                    .await
+                    .map_err(|_| {
+                        Failure::Unavailable(
+                            "Prey Store receipts remain unresolved; re-run with the same request"
+                                .into(),
+                        )
+                    })?;
                 }
                 report
             } else {

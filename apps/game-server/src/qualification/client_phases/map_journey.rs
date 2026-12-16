@@ -194,9 +194,7 @@ async fn check(
         }
         client.take_events();
         match exit {
-            ShovelExit::Walk(path) => {
-                walk_map_route(client, model.world, &path, bounds).await?
-            }
+            ShovelExit::Walk(path) => walk_map_route(client, model.world, &path, bounds).await?,
             ShovelExit::Rope(path) => {
                 walk_map_route(client, model.world, &path, bounds).await?;
                 rope_home(client, model, landed, bounds, Some(target)).await?;

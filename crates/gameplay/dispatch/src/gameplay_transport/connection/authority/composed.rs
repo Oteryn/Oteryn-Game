@@ -877,7 +877,6 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.ack_guild_war_chat_notice(admitted, notice).await;
     }
 
-
     async fn chat_delivered(&self, session: GameSessionId) {
         self.states.chat.delivered(session);
     }

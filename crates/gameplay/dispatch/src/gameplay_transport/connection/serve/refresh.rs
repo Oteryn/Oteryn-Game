@@ -295,7 +295,9 @@ where
         }
         // A marker takes no slot, so only a real line frees one.
         if let Some(notice) = war_notice {
-            authority.guild_war_notice_written(session.admitted, notice).await;
+            authority
+                .guild_war_notice_written(session.admitted, notice)
+                .await;
         } else if !matches!(line, ChatLine::Dropped) {
             authority
                 .chat_delivered(session.admitted.game_session_id)

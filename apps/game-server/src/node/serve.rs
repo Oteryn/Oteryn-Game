@@ -5337,7 +5337,9 @@ async fn boot_and_serve(
                     map_revision: bundle.map_revision(),
                     content_digest: qualified_room.compiled().server_digest(),
                 },
-            }.run(bundle, &shutdown).await;
+            }
+            .run(bundle, &shutdown)
+            .await;
         }
         std::future::pending::<()>().await;
     };
@@ -5373,7 +5375,12 @@ async fn boot_and_serve(
     };
     let result = first(
         first(
-            first(first(serving, enforcement_owner), Box::pin(async { first(catalogue, auctions).await; })),
+            first(
+                first(serving, enforcement_owner),
+                Box::pin(async {
+                    first(catalogue, auctions).await;
+                }),
+            ),
             Box::pin(receipts),
         ),
         Box::pin(delivery_status),

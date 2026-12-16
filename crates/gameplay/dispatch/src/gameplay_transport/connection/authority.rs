@@ -1952,7 +1952,6 @@ pub trait FreshAdmissionAuthority {
         async {}
     }
 
-
     /// CHAT-WIRE-1: the oldest line queued for the session, if any.
     fn chat_next(&self, _session: GameSessionId) -> impl Future<Output = Option<ChatLine>> {
         async { None }
