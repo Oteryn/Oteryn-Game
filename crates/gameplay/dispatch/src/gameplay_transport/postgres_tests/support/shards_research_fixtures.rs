@@ -881,6 +881,13 @@ pub(super) async fn investigate_asuri(
     talk_expecting(owner, admitted, tarun, 3601, "asuri", NpcIntentDisposition::Rejected).await?;
     talk_expecting(owner, admitted, tarun, 3602, "yes", NpcIntentDisposition::Rejected).await?;
     assert_eq!(quantity(h, owner, 639).await?, 0);
+    let premature_receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_quest_receipts
+         WHERE quest_key='oteryn:quest.within_the_tides_quest'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(premature_receipts, 0);
 
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         h, owner, admitted, &[(LOST_BROTHER.into(), 3)], 120,
