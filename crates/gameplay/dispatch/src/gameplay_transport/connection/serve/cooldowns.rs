@@ -235,8 +235,8 @@ mod tests {
     use super::*;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
     use crate::foundation::{CharacterId, CharacterLease, ConnectionGeneration};
-    use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAttempt};
     use crate::gameplay_transport::actor_spell::{self, ChannelSpellStates};
+    use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAttempt};
     use oteryn_simulation_determinism::SemanticTimeMicros;
 
     const COMMIT_US: u64 = 2_000_123;
