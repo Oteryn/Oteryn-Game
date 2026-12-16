@@ -321,6 +321,19 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "corpse_use_observation_stale",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "actor_scope_generation",
+        "scope_generation",
+        "corpse_revision"
+      ],
+      "codes": [],
+      "note": "Corpse target observation refusal. Records the command actor scope generation, the current scope generation and the corpse projection revision when available. Correlate with item_use_view_stale using the connection trace."
+    },
+    {
       "event": "daily_reward_refused",
       "level": "info",
       "span": false,
