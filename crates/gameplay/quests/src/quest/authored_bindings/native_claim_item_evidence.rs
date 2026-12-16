@@ -268,7 +268,10 @@ fn dreamer_auxiliary_proofs() -> Vec<Proof> {
     let Ok(source) = serde_json::from_str::<Value>(SOURCE) else {
         return Vec::new();
     };
-    let digest = format!("{:x}", Sha256::digest(SOURCE.as_bytes()));
+    let digest: String = Sha256::digest(SOURCE.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     let mut proofs = Vec::new();
     for (_, document) in super::NATIVE_CLAIM_SHARDS {
         let Ok(shard) = serde_json::from_str::<Value>(document) else {
