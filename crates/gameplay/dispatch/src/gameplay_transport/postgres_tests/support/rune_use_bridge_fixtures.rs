@@ -18,7 +18,7 @@ use crate::foundation::{
 };
 
 use crate::gameplay_transport::capabilities::{
-    RUNE_USE_OFFERED, SelectedCapabilities, test_command,
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, RUNE_USE_OFFERED, SelectedCapabilities, test_command,
 };
 
 use crate::gameplay_transport::connection::{
@@ -40,6 +40,9 @@ use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory,
 };
 
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
+};
 use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, UseDisposition, UseIntent, UseTarget, decode_use_result,
     encode_item_use_intent,
@@ -65,6 +68,7 @@ pub(super) const VICTIM: MovementLocalPosition = MovementLocalPosition {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Case {
+    CrossFloor { detail: bool },
     ClosedSuddenDeath,
     EngencTraining,
     IntenseHealingOwnSummon,
@@ -114,6 +118,7 @@ impl Case {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Expected {
     Result(UseDisposition),
+    FloorRefusal(Option<RefusalDetail>),
     Replay,
     Disconnect,
 }
@@ -162,6 +167,19 @@ async fn send_use(
                     result.payload
                 );
                 assert_eq!(decode_use_result(result.payload).map_err(debug)?, expected);
+            }
+            Expected::FloorRefusal(detail) => {
+                assert_eq!(result.status, CommandStatus::Accepted);
+                let (payload, actual) = if detail.is_some() {
+                    split_refusal_detail(result.payload).map_err(debug)?
+                } else {
+                    (result.payload, None)
+                };
+                assert_eq!(
+                    decode_use_result(payload).map_err(debug)?,
+                    UseDisposition::TargetIllegal
+                );
+                assert_eq!(actual, detail);
             }
             Expected::Replay => {
                 assert_eq!(result.status, CommandStatus::DuplicateReplay);
@@ -274,19 +292,21 @@ async fn client_cast(
 ) -> TestResult<UseIntent> {
     let mut source = None;
     let mut own_summon_visible = false;
+    let mut own_position = None;
     loop {
         let frame = read_frame(client).await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         if envelope.message_type() == MessageType::SnapshotChunk {
             let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
             for domain in domains {
-                if case == Case::IntenseHealingOwnSummon
+                if matches!(case, Case::IntenseHealingOwnSummon | Case::CrossFloor { .. })
                     && domain.domain_id == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
                 {
                     use oteryn_protocol_oteryn::world_spatial_entities as wire;
                     assert_eq!(domain.snapshot_type, wire::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2);
                     let spatial = wire::decode_world_spatial_entities_snapshot(domain.payload)
                         .map_err(debug)?;
+                    own_position = Some(spatial.actor_position);
                     own_summon_visible = spatial.entities.iter().any(|entry| {
                         entry.entity == victim && entry.kind == wire::EntityKind::Creature
                     });
@@ -363,6 +383,30 @@ async fn client_cast(
         None => 0,
     };
     match case {
+        Case::CrossFloor { detail } => {
+            let position = own_position.ok_or("snapshot exposes the caster's wire position")?;
+            for (id, offset, direction) in [
+                (first_id, -1, RefusalDetail::FirstGoUpstairs),
+                (first_id + 1, 1, RefusalDetail::FirstGoDownstairs),
+            ] {
+                let aimed = UseIntent {
+                    use_with: None,
+                    use_with_position: Some(SpellTargetPosition {
+                        x: position.x,
+                        y: position.y,
+                        floor: position.floor + offset,
+                    }),
+                    ..intent.clone()
+                };
+                send_use(
+                    client,
+                    id,
+                    &aimed,
+                    Expected::FloorRefusal(detail.then_some(direction)),
+                )
+                .await?;
+            }
+        }
         Case::IntenseHealingOwnSummon => {
             assert!(
                 own_summon_visible,
@@ -1221,11 +1265,15 @@ async fn run_fixture(
     }
     assert!(owner.offered_capabilities().iter().all(|c| c.id != 22));
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        RUNE_USE_OFFERED,
-        if case == Case::NoCapability {
-            &[4, 6, 15]
+        if matches!(case, Case::CrossFloor { .. }) {
+            BUNDLE_WORLD_OFFERED_CAPABILITIES
         } else {
-            &[4, 6, 15, 22]
+            RUNE_USE_OFFERED
+        },
+        match case {
+            Case::NoCapability => &[4, 6, 15],
+            Case::CrossFloor { detail: true } => &[4, 6, 15, 22, CAPABILITY_REFUSAL_DETAIL_V1],
+            _ => &[4, 6, 15, 22],
         },
     )
     .ok_or("injected selection")?;
