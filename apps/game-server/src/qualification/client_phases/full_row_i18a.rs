@@ -10,6 +10,9 @@ use oteryn_dev_client::{
     native_session::{Admission, Session},
 };
 use oteryn_protocol_oteryn::item_view::ItemEntry;
+use oteryn_protocol_oteryn::inventory_capacity::{
+    CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
+};
 use oteryn_protocol_oteryn::world_spatial_entities::{
     EntityFields, decode_world_spatial_entities_delta_with_sidecar,
 };
@@ -187,6 +190,11 @@ async fn connect_browse(
     .await??;
     let stream = Arc::new(Mutex::new(stream));
     let observed = Arc::new(Mutex::new(SpatialFrames::default()));
+    let capabilities: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
+        .iter()
+        .copied()
+        .filter(|id| *id != CAPABILITY_INVENTORY_CAPACITY_V1)
+        .collect();
     let session = Session::admit(
         ObservedStream {
             stream: Arc::clone(&stream),
@@ -199,7 +207,7 @@ async fn connect_browse(
             character_id: crate::foundation::CharacterId::decode(character)?,
             admission_material: token.as_bytes(),
             client_build_id: "oteryn-dev-client/world-qualification",
-            supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+            supported_capabilities: &capabilities,
             deadline,
         },
     )
@@ -348,7 +356,14 @@ async fn logout(
         .take()
         .ok_or("logout wire capture missing")?;
     let mut tail = wire.as_slice();
-    harness_support::drain_through_logout(&mut tail, command_id, &[])
+    // This row checks item and spatial evidence. The capacity sidecar is unnegotiated.
+    let mut capacity = harness_support::CapacityAssertions::new(
+        client.selected_capabilities(),
+        InventoryCapacity { capacity: 0, free: 0 },
+        0,
+        0,
+    )?;
+    harness_support::drain_through_logout(&mut tail, command_id, &[], &mut capacity, None)
         .await
         .map_err(|error| format!("step=logout phase={phase} {error}"))?;
     if !tail.is_empty() {
