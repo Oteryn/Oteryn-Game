@@ -63,6 +63,10 @@ fn insectoid_outfits_earned_war_experience_unlocks_native_claims_once() -> TestR
     )
 }
 
+pub(super) fn fire_spell_batch_scenario() -> TestResult {
+    scenario("fire_spell_batch", "volcano", "volcano", "dragon", 2)
+}
+
 fn scenario(
     program: &'static str,
     entry_name: &'static str,
@@ -75,7 +79,12 @@ fn scenario(
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("engworldchg-journal", move || {
         let outfits = program == "insectoid_outfits";
-        let program = if outfits { "hive_born" } else { program };
+        let spell_batch = program == "fire_spell_batch";
+        let program = match program {
+            "insectoid_outfits" => "hive_born",
+            "fire_spell_batch" => "fire_from_the_earth",
+            _ => program,
+        };
         let callbacks = oteryn_gameplay_quests::quest::world_callbacks::load()?;
         let outfit = if outfits {
             Some(
@@ -280,6 +289,17 @@ fn scenario(
             native
                 .install_companion_policies(&mut *owner.runtime.lock().await)
                 .map_err(debug)?;
+            if spell_batch {
+                let result = super::engworldchg_fire::spell_batch_notices(
+                    &owner, &mut admitted, &h, &entry_callback,
+                ).await;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                let cleanup = h.cleanup().await;
+                result?;
+                return cleanup;
+            }
             let phase = format!("oteryn:quest-progress/world-change-journal/{program}/phase");
             let kills = format!("oteryn:quest-progress/world-change-journal/{program}/kills");
             let mut journal_command_override = None;
