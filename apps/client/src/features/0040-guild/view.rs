@@ -46,18 +46,29 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                     ),
                     None => member.name.clone(),
                 })
-                .chain(panel.invitations.iter().map(|invitation| invitation.name.clone()));
+                .chain(
+                    panel
+                        .invitations
+                        .iter()
+                        .map(|invitation| invitation.name.clone()),
+                );
             for (index, name) in rows.enumerate() {
                 text.push_str(&format!("{}. {name}\n", index + 1));
             }
             text.push_str(&panel_text(panel));
-            (panel.open, panel.pending || opening_pending(mailbox), vec![String::new(); 3], text)
+            (
+                panel.open,
+                panel.pending || opening_pending(mailbox),
+                vec![String::new(); 3],
+                text,
+            )
         },
         set_open: |mailbox, value| mailbox.guild.open = value,
         submit: |mailbox, commands, action, values| {
             use crate::play::feature_0115_mail::view::form::field;
             if action == 11 {
-                if !crate::play::feature_0036_chat_guild_room::input::open_locked(mailbox) {
+                if !crate::play::feature_0036_chat_guild_room::input::open_locked(mailbox, commands)
+                {
                     mailbox.guild.feedback =
                         Some(tr!("Guild chat unavailable or waiting for the server").into());
                 }
@@ -115,7 +126,6 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
         },
     }
 }
-
 
 fn opening_pending(mailbox: &crate::play::mailbox::Mailbox) -> bool {
     use crate::play::activity_scope::PanelRead;

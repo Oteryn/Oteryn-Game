@@ -96,6 +96,14 @@ fn enqueue_message(
     recipient: &str,
     completion: Option<&ChatCompletion>,
 ) -> bool {
+    if let Some(queued) =
+        super::super::feature_0036_chat_guild_room::input::setmotd(mailbox, commands)
+    {
+        if let Some(completion) = completion {
+            completion.finish(queued);
+        }
+        return queued;
+    }
     // A selected channel tab receives the composer text; the fixed tabs use the speech modes.
     let intent = if mailbox.chat.console.current.is_some() {
         oteryn_client_ui::chat::channel_request(&mut mailbox.chat)

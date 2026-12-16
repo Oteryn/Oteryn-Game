@@ -20,6 +20,7 @@ pub enum Intent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GuildPanel {
     pub selected: bool,
+    pub text_selected: bool,
     pub open: bool,
     pub pending: bool,
     pub feedback: Option<String>,

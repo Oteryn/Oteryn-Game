@@ -204,6 +204,9 @@ pub(super) fn initialize<T: Stepper>(
     );
     outbox.vip_initialize(session.vip_selected());
     outbox.guild_initialize(session.guild_selected());
+    outbox.guild_text_selected(
+        session.feature_selected(oteryn_session::guild::CAPABILITY_GUILD_TEXT_V1),
+    );
     let party_selected = session.party_selected();
     let party_chat_selected = session.feature_selected(oteryn_session::CAPABILITY_CHAT_V1);
     let party_icons_selected = session

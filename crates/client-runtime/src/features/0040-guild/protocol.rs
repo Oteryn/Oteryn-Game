@@ -6,6 +6,7 @@ use oteryn_session::{Session, SessionError, SessionStream};
 pub enum GuildCommand {
     Intent(guild::GuildIntent),
     Query(guild::GuildQuery),
+    Text(guild::GuildTextIntent),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,23 +30,28 @@ pub async fn send<S: SessionStream>(
             guild::COMMAND_TYPE_GUILD_INTENT,
             guild::encode_guild_intent(value),
         ),
+        GuildCommand::Text(value) => (
+            guild::COMMAND_TYPE_GUILD_TEXT_INTENT,
+            guild::encode_guild_text_intent(value),
+        ),
         GuildCommand::Query(value) => (
             guild::COMMAND_TYPE_GUILD_QUERY,
             guild::encode_guild_query(value),
         ),
     };
-    let payload = payload.map_err(|_| SessionError::CapabilityNotSelected {
-        capability: guild::CAPABILITY_GUILD_V1,
-    })?;
-    let reply = session
-        .gated_command(guild::CAPABILITY_GUILD_V1, kind, &payload)
-        .await?;
+    let capability = if matches!(command, GuildCommand::Text(_)) {
+        guild::CAPABILITY_GUILD_TEXT_V1
+    } else {
+        guild::CAPABILITY_GUILD_V1
+    };
+    let payload = payload.map_err(|_| SessionError::CapabilityNotSelected { capability })?;
+    let reply = session.gated_command(capability, kind, &payload).await?;
     let accepted = matches!(
         reply.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     );
     match command {
-        GuildCommand::Intent(_) => Ok(GuildReply::Intent {
+        GuildCommand::Intent(_) | GuildCommand::Text(_) => Ok(GuildReply::Intent {
             status: reply.status,
             result: accepted
                 .then(|| guild::decode_guild_intent_result(&reply.payload))

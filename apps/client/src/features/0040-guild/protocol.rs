@@ -12,6 +12,10 @@ impl Outbox {
         mailbox.chat.guild = oteryn_session::GuildRoomState::Unavailable;
     }
 
+    pub(in crate::play) fn guild_text_selected(&self, selected: bool) {
+        lock(&self.0).guild.text_selected = selected;
+    }
+
     /// Refresh membership views after opening or an accepted membership change.
     pub(in crate::play) async fn guild_run(
         &self,
@@ -25,7 +29,12 @@ impl Outbox {
         let own = matches!(command, GuildCommand::Query(guild::GuildQuery::Own));
         let mut replies = vec![reply];
         if refresh {
-            if matches!(command, GuildCommand::Intent(guild::GuildIntent::Join { .. } | guild::GuildIntent::Leave { .. })) {
+            if matches!(
+                command,
+                GuildCommand::Intent(
+                    guild::GuildIntent::Join { .. } | guild::GuildIntent::Leave { .. }
+                )
+            ) {
                 lock(&self.0).connection.notices.confirm(
                     crate::play::mailbox::logout::ExchangeSlot::Guild,
                     tr!("Guild action accepted"),
@@ -65,15 +74,29 @@ impl Outbox {
         let mut refusal = None;
         for reply in &replies {
             oteryn_client_ui::guild::apply_result(&mut mailbox.guild, reply);
-            if matches!(reply, GuildReply::Query { result: Some(guild::GuildQueryResult::Own(None)), .. }) {
+            if matches!(
+                reply,
+                GuildReply::Query {
+                    result: Some(guild::GuildQueryResult::Own(None)),
+                    ..
+                }
+            ) {
                 let selected = mailbox.chat.guild_selected;
-                oteryn_client_ui::chat_guild_room::replace_state(&mut mailbox.chat, selected, oteryn_session::GuildRoomState::Absent);
+                oteryn_client_ui::chat_guild_room::replace_state(
+                    &mut mailbox.chat,
+                    selected,
+                    oteryn_session::GuildRoomState::Absent,
+                );
             }
             if matches!(reply, GuildReply::Query { result: None, .. }) {
                 refusal.clone_from(&mailbox.guild.feedback);
             }
         }
         crate::play::feature_0036_chat_guild_room::protocol::refresh_membership(&mut mailbox);
+        if matches!(command, GuildCommand::Text(_)) {
+            mailbox.chat.feedback = mailbox.guild.feedback.clone();
+            mailbox.chat.pending = false;
+        }
         if refusal.is_some() {
             mailbox.guild.feedback = refusal;
         } else if refresh && mailbox.guild.feedback.is_none() {
@@ -96,20 +119,43 @@ mod session_tests {
             mailbox.guild.pending = true;
             mailbox.guild.open = true;
             mailbox.guild.own = Some(oteryn_client_ui::guild::guild::GuildSummary {
-                guild: [1;16], name: "Old guild".into(), state: 1, revision: 3,
-                own_rank: 1, title: String::new(), message: String::new(), ranks: vec!["Leader".into()],
+                guild: [1; 16],
+                name: "Old guild".into(),
+                state: 1,
+                revision: 3,
+                own_rank: 1,
+                title: String::new(),
+                message: String::new(),
+                ranks: vec!["Leader".into()],
             });
-            mailbox.guild.next = Some(oteryn_client_ui::guild::guild::GuildRosterCursor { guild: [1;16], level: 1, character: [1;16] });
-            mailbox.guild.roster.push(oteryn_client_ui::guild::guild::GuildMember {
-                character: [1;16], name: "Old member".into(), level: 1, title: String::new(),
-                channel: None,
+            mailbox.guild.next = Some(oteryn_client_ui::guild::guild::GuildRosterCursor {
+                guild: [1; 16],
+                level: 1,
+                character: [1; 16],
             });
-            mailbox.guild.invitations.push(oteryn_client_ui::guild::guild::GuildInvitation {
-                guild: [1;16], name: "Old guild".into(), expires_at_unix_ms: 10,
-            });
+            mailbox
+                .guild
+                .roster
+                .push(oteryn_client_ui::guild::guild::GuildMember {
+                    character: [1; 16],
+                    name: "Old member".into(),
+                    level: 1,
+                    title: String::new(),
+                    channel: None,
+                });
+            mailbox
+                .guild
+                .invitations
+                .push(oteryn_client_ui::guild::guild::GuildInvitation {
+                    guild: [1; 16],
+                    name: "Old guild".into(),
+                    expires_at_unix_ms: 10,
+                });
             mailbox.party.pending = Some(oteryn_client_runtime::party::PartyCommand::query());
             mailbox.party.open = true;
-            mailbox.party.state = Some(oteryn_client_ui::party::party::PartyResult::refused(oteryn_client_ui::party::party::PartyDisposition::Ok));
+            mailbox.party.state = Some(oteryn_client_ui::party::party::PartyResult::refused(
+                oteryn_client_ui::party::party::PartyDisposition::Ok,
+            ));
             mailbox.party.selected_member = Some(1);
             mailbox.party.selected_invitation = Some(2);
             mailbox.party.awaiting_shared_feedback = true;
@@ -123,7 +169,10 @@ mod session_tests {
             assert!(mailbox.guild.own.is_none() && mailbox.guild.next.is_none());
             assert!(mailbox.party.pending.is_none() && !mailbox.party.open);
             assert!(mailbox.party.state.is_none() && mailbox.party.received_at.is_none());
-            assert!(mailbox.party.selected_member.is_none() && mailbox.party.selected_invitation.is_none());
+            assert!(
+                mailbox.party.selected_member.is_none()
+                    && mailbox.party.selected_invitation.is_none()
+            );
             assert!(!mailbox.party.awaiting_shared_feedback && !mailbox.party.chat_selected);
         }
         link.guild_request(oteryn_client_ui::guild::Intent::RefreshOwn);

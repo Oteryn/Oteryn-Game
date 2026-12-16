@@ -95,6 +95,20 @@ impl Stepper for Peer {
                     ),
                 })
             }
+            GuildCommand::Text(intent) => {
+                let bytes = guild::encode_guild_text_intent(intent)
+                    .map_err(|_| SessionError::SessionUnusable)?;
+                let request = guild::decode_guild_text_intent(&bytes)
+                    .map_err(|_| SessionError::SessionUnusable)?;
+                Ok(GuildReply::Intent {
+                    status: CommandStatus::Accepted,
+                    result: Some(guild::GuildIntentResult {
+                        code: 1,
+                        guild: request.guild,
+                        revision: request.expected_revision.checked_add(1),
+                    }),
+                })
+            }
             GuildCommand::Intent(intent) => {
                 let bytes = guild::encode_guild_intent(intent)
                     .map_err(|_| SessionError::SessionUnusable)?;
@@ -145,7 +159,11 @@ async fn ready(link: &PlayLink, text: &str) -> Result<(), Error> {
             let p = link.guild_panel();
             // Session initialization publishes the guild panel before the chat
             // room state and chat selection; wait for both before asserting.
-            if p.selected && !p.pending && panel_text(&p).contains(text) && link.chat_panel().selected {
+            if p.selected
+                && !p.pending
+                && panel_text(&p).contains(text)
+                && link.chat_panel().selected
+            {
                 break;
             }
             tokio::task::yield_now().await;
@@ -173,7 +191,10 @@ fn guild_controls_use_real_codecs_and_apply_server_state() -> Result<(), Error> 
                         outbox,
                     ));
                     ready(&link, "No guild").await?;
-                    assert_eq!(oteryn_client_ui::chat_guild_room::available(&link.chat_panel()), login_member);
+                    assert_eq!(
+                        oteryn_client_ui::chat_guild_room::available(&link.chat_panel()),
+                        login_member
+                    );
                     let key = oteryn_input_actions::KeyCode::new(10)?;
                     assert!(
                         link.guild_input(&[oteryn_input_actions::NormalizedInputEvent::Key {
@@ -186,7 +207,9 @@ fn guild_controls_use_real_codecs_and_apply_server_state() -> Result<(), Error> 
                         }])
                     );
                     ready(&link, "Guild Name invitation").await?;
-                    assert!(!oteryn_client_ui::chat_guild_room::available(&link.chat_panel()));
+                    assert!(!oteryn_client_ui::chat_guild_room::available(
+                        &link.chat_panel()
+                    ));
                     link.guild_request(Intent::Join(id()));
                     assert!(link.guild_panel().open);
                     ready(&link, "Alice").await?;
@@ -206,7 +229,11 @@ fn guild_controls_use_real_codecs_and_apply_server_state() -> Result<(), Error> 
                     ready(&link, "No guild").await?;
                     assert!(link.guild_panel().roster.is_empty());
                     let console = link.chat_panel().console.clone();
-                    assert!(!console.channels.contains(&oteryn_client_ui::chat::ChannelTab::Guild));
+                    assert!(
+                        !console
+                            .channels
+                            .contains(&oteryn_client_ui::chat::ChannelTab::Guild)
+                    );
                     assert!(console.current.is_none() && console.mirror.is_none());
                     assert!(!oteryn_client_ui::chat_guild_room::available(
                         &link.chat_panel()
@@ -234,10 +261,8 @@ fn recovered_guild_membership_refreshes_own_invitations_and_roster_after_lost_re
         login_member: true,
         close_after_leave: false,
     };
-    runtime.block_on(outbox.guild_run(
-        &mut peer,
-        &GuildCommand::Query(guild::GuildQuery::Own),
-    ))??;
+    runtime
+        .block_on(outbox.guild_run(&mut peer, &GuildCommand::Query(guild::GuildQuery::Own)))??;
     let panel = recovered.guild_panel();
     assert_eq!(panel.own.as_ref().map(|own| own.guild), Some(id()));
     assert!(panel.invitations.is_empty());
