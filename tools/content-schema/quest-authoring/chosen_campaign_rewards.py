@@ -126,8 +126,6 @@ if __name__ == "__main__":
         }
     else:
         outputs = generate()
-        if "--trader" in sys.argv:
-            outputs = dict(refresh_trader(outputs))
         if "--wrath" in sys.argv:
             # Other programmes in the shared registry have independent authors.
             name = "content/quests/chosen-reward-callbacks.json"
@@ -153,6 +151,8 @@ if __name__ == "__main__":
                         index = next((i for i, row in enumerate(rows) if row["npc"] == "oteryn:npc.elane"), len(rows))
                         rows.insert(index, offer)
             outputs = {name: document, greetings: outputs[greetings], offers: offer_document}
+        if "--trader" in sys.argv:
+            outputs = dict(refresh_trader(outputs))
     for name, data in outputs.items():
         raw = json.dumps(data, indent=2) + "\n"
         path = ROOT / name

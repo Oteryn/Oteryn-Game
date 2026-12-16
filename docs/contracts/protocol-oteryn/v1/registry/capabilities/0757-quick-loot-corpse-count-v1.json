@@ -1,0 +1,14 @@
+{
+  "id": 757,
+  "name": "QUICK_LOOT_CORPSE_COUNT_V1",
+  "owner_decision": "Salvage train 2 port of the quick-loot committed corpse count",
+  "owner": "Character quick-loot item loop",
+  "requires": [
+    4,
+    98
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": true,
+  "offer_gate": "Extends capability 98 and command 114. A finished quick-loot run carries QuickLootResult field 2, the number of corpses with at least one committed item, only when selected; legacy result bytes are unchanged. The native client loot notice is the consumer."
+}

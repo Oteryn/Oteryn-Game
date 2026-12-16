@@ -1,0 +1,31 @@
+{
+  "schema": "OTERYN_AUTHORED_STATIC_ITEM_CONSTRUCTORS/v1",
+  "basis": "CHOSEN_OTERYN_APPROXIMATION",
+  "recipes": {
+    "path": "tools/content-schema/quest-authoring/samples/authored68/recipes.json",
+    "sha256": "7927f67d7680f6801c5cb2a9ab0fd7fee8bc1db0260d8a4aaf03f0d91f57e3fc"
+  },
+  "constructors": [
+    {
+      "item": "oteryn:item.tibia.i44525",
+      "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+      "recipe_title": "20 Years a Cook Quest",
+      "role": "Fryclops Axe",
+      "weight": 1800
+    },
+    {
+      "item": "oteryn:item.tibia.i44527",
+      "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+      "recipe_title": "20 Years a Cook Quest",
+      "role": "Spirit Container (Ratha-Empty)",
+      "weight": 600
+    },
+    {
+      "item": "oteryn:item.tibia.i44528",
+      "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+      "recipe_title": "20 Years a Cook Quest",
+      "role": "Spirit Container (Ratha-Empty)",
+      "weight": 600
+    }
+  ]
+}

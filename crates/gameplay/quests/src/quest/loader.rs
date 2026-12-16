@@ -205,10 +205,10 @@ pub fn load_embedded_quest_state(
     super::reward_callbacks::retain_cyclops_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
-    super::published_quest_pins::retain_quest_slice_predecessors(&mut lowered.catalogue);
     super::top_of_the_city::retain_predecessor(&mut lowered.catalogue);
     super::published_quest_pins::retain_source_route_predecessors(&mut lowered.catalogue);
     super::authored_bindings::retain_horse_station_predecessor(&mut lowered.catalogue);
+    super::published_quest_pins::retain_quest_slice_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
 
@@ -267,7 +267,6 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
-    retain_quest_binding_predecessors(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::world_callbacks::retain_tinder_box_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     lowered.catalogue =
@@ -275,6 +274,7 @@ fn admit_native_bindings(
     super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
     super::reward_callbacks::retain_shadows_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    retain_quest_binding_predecessors(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
     super::npc_rules::retain_kilmaresh_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
@@ -282,30 +282,50 @@ fn admit_native_bindings(
         .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     super::published_quest_pins::retain_daily_predecessors(&mut lowered.catalogue);
+    super::targuna_arrival::retain_predecessor(&mut lowered.catalogue);
     Ok(lowered)
 }
 
 // Reconstruct the staging definitions for saves that were already in progress
 // before these bindings. Only the changed tracks and writer keys differ.
-fn retain_quest_binding_predecessors(catalogue: &mut QuestStateCatalogue) -> Result<(), String> {
+pub(crate) fn retain_quest_binding_predecessors(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
     use super::{NpcDefinitionPredecessor, definition_hash, reward_callbacks};
 
     let rewards = reward_callbacks::load()?;
-    for (quest, new_track, world, npcs) in [(
-        "oteryn:quest.no_rest_for_the_wicked_quest",
-        Some(
-            "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+    for (quest, new_track, world, npcs) in [
+        (
+            "oteryn:quest.liquid_black_quest",
+            None,
+            Some("oteryn:quest-callback/liquid-black-coordinates-notes"),
+            &[][..],
         ),
-        None::<&str>,
-        &[
-            "nrwicked-fernlor-investigation",
-            "nrwicked-lai-initial-essences",
-        ][..],
-    )] {
+        (
+            "oteryn:quest.machinery_of_war_quest",
+            Some("oteryn:quest-progress/m07/machinery_of_war/war_plans"),
+            Some("oteryn:quest-callback/authored-machinery-war-plans"),
+            &[
+                "machinery-war-plans-commission",
+                "machinery-war-plans-report",
+            ][..],
+        ),
+        (
+            "oteryn:quest.no_rest_for_the_wicked_quest",
+            Some(
+                "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+            ),
+            None,
+            &[
+                "nrwicked-fernlor-investigation",
+                "nrwicked-lai-initial-essences",
+            ][..],
+        ),
+    ] {
         if catalogue.definition_hash(quest).is_none() {
             continue;
         }
-        let tracks: std::collections::BTreeMap<_, _> = catalogue
+        let mut tracks: std::collections::BTreeMap<_, _> = catalogue
             .tracks
             .iter()
             .filter(|(key, track)| track.quest == quest && Some(key.as_str()) != new_track)
@@ -325,6 +345,17 @@ fn retain_quest_binding_predecessors(catalogue: &mut QuestStateCatalogue) -> Res
                 .ok_or("quest reward")?;
             transitions.remove(&key);
             transitions.remove(&reward_callbacks::reward_rule_key(callback)?);
+        }
+        if quest == "oteryn:quest.makeshift_warrior_outfits_quest" {
+            let track = tracks
+                .get_mut("oteryn:quest-progress/quest/makeshift_warrior/qualification")
+                .ok_or("makeshift qualification")?;
+            track.max = 2;
+            let second = transitions
+                .get_mut("oteryn:quest-reward/l11-makeshift-second")
+                .ok_or("makeshift second addon")?;
+            second.completes = false;
+            second.effects.clear();
         }
         let hash = definition_hash(quest, &tracks, &transitions);
         catalogue
@@ -425,6 +456,8 @@ pub(super) fn lower_embedded_quest_state(
                 .or_insert_with(|| callback.sources.join(";"));
         }
     }
+    // The Outfit NPC and reward predecessors were published before q115 Griffinclaw.
+    let late_outfit = take_late_outfit_transitions(&mut lowered.catalogue)?;
     let before_npc_rewards = lowered.catalogue.clone();
     lowered.catalogue = super::npc_rules::extend(lowered.catalogue, &lowered.source_tracks)
         .map_err(QuestLoadError::Json)?;
@@ -433,16 +466,23 @@ pub(super) fn lower_embedded_quest_state(
         &mut lowered.catalogue,
     )
     .map_err(QuestLoadError::Json)?;
+    restore_late_outfit_transitions(&mut lowered.catalogue, late_outfit);
     // Complete NPC reward activations and counters before validating native goals.
     lowered.catalogue =
         super::reward_callbacks::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_golden_reward_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_oramond_civic_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_unnatural_selection_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::last_creep_native::retain_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_warrior_reward_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_arito_reward_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::native_kill_goals::validate_closed(&lowered.catalogue).map_err(QuestLoadError::Json)?;
     // Crystal 201189f, data-global/scripts/lib/register_actions.lua:921-926.
@@ -491,6 +531,8 @@ pub(super) fn lower_embedded_quest_state(
     retain_wrath_payback_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::bewitched::retain_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
+    super::source_deaths::retain_computed_predecessors(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
@@ -541,6 +583,48 @@ fn retain_wrath_payback_predecessor(catalogue: &mut QuestStateCatalogue) -> Resu
             defaults: BTreeMap::new(),
         });
     Ok(())
+}
+
+const OUTFIT_QUEST: &str = "oteryn:quest.outfit_and_addon_quests";
+/// World callbacks added to the Outfit quest after its NPC and reward predecessors
+/// were published (q115 Druid Griffinclaw, 16fbd31e55).
+const LATE_OUTFIT_TRANSITIONS: [&str; 1] = ["oteryn:quest-callback/druid-griffinclaw"];
+
+fn take_late_outfit_transitions(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<Vec<QuestTransition>, QuestLoadError> {
+    let mut late = Vec::new();
+    for key in LATE_OUTFIT_TRANSITIONS {
+        if catalogue
+            .transitions
+            .get(key)
+            .is_none_or(|transition| transition.quest != OUTFIT_QUEST)
+        {
+            return Err(QuestLoadError::Json(format!(
+                "late Outfit transition {key}"
+            )));
+        }
+        late.extend(catalogue.transitions.remove(key));
+    }
+    rehash_outfit(catalogue);
+    Ok(late)
+}
+
+fn restore_late_outfit_transitions(
+    catalogue: &mut QuestStateCatalogue,
+    late: Vec<QuestTransition>,
+) {
+    for transition in late {
+        catalogue
+            .transitions
+            .insert(transition.key.clone(), transition);
+    }
+    rehash_outfit(catalogue);
+}
+
+fn rehash_outfit(catalogue: &mut QuestStateCatalogue) {
+    let hash = super::definition_hash(OUTFIT_QUEST, &catalogue.tracks, &catalogue.transitions);
+    catalogue.hashes.insert(OUTFIT_QUEST.into(), hash);
 }
 
 fn restrict_runtime_scope(
@@ -1489,6 +1573,7 @@ mod tests {
             include_str!(
                 "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
             ),
+            include_str!("../../../../../content/quests/world-callbacks/demon-oak.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/gnome-dailies.json"),
@@ -1498,7 +1583,9 @@ mod tests {
             ),
             include_str!("../../../../../content/quests/world-callbacks/great-dragon-hunt.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
+            include_str!("../../../../../content/quests/world-callbacks/ice-islands-ritual.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
+            include_str!("../../../../../content/quests/world-callbacks/insectoid-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-lion-offerings.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-machinery-burn.json"),
@@ -1513,6 +1600,9 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/m07-too-hot-columns.json"),
             include_str!("../../../../../content/quests/world-callbacks/m09-treasure.json"),
             include_str!("../../../../../content/quests/world-callbacks/m39-stories.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/n4-yalahar-mechanisms.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/oramond-native-roots.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/podzilla-room-actions.json"
@@ -1553,6 +1643,7 @@ mod tests {
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/feaster-phase-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/q115-feaster.json"),
+            include_str!("../../../../../content/quests/world-callbacks/targuna-arrival.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
@@ -1567,6 +1658,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
             include_str!("../../../../../content/quests/world-callbacks/the-first-dragon.json"),
             include_str!("../../../../../content/quests/world-callbacks/cartography-101.json"),
+            include_str!("../../../../../content/quests/world-callbacks/troll-sabotage.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
             ),
@@ -1638,6 +1730,15 @@ mod tests {
             assert!(expected.insert(format!("oteryn:quest-callback/elvenbane/{suffix}")));
         }
         assert_eq!(expected.len() - before_elvenbane, 2);
+        // Nimmersatt's Lair publishes its authored World cohort natively.
+        for key in [
+            crate::quest::nimmersatt::CLAIM,
+            crate::quest::nimmersatt::RETURN,
+            crate::quest::nimmersatt::SNOW,
+            crate::quest::nimmersatt::WALL,
+        ] {
+            assert!(expected.insert(key.to_owned()));
+        }
         let before_qmech_native = expected.len();
         for suffix in [
             "barbarian-test-mead",
@@ -1854,6 +1955,16 @@ mod tests {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
         assert_eq!(expected.len() - before_lightbearer, 16);
+        // q115 ports: the Orcsoberfest ferry pair and the shared NRWicked offerings.
+        for suffix in [
+            "orcsoberfest/ferry",
+            "orcsoberfest/return",
+            "shared-offering/nrwicked/gralvalon",
+            "shared-offering/nrwicked/malvaroth",
+            "shared-offering/nrwicked/twisterror",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
+        }
         for task in [
             "blue-djinns",
             "green-djinns",
@@ -1865,11 +1976,37 @@ mod tests {
                 "oteryn:quest-callback/hunting-tasks/{task}/boss-entry"
             )));
         }
-        for key in ["shadows-m02-cannon", "shadows-m02-dispenser"] {
+        for key in [
+            "shadows-m02-cannon",
+            "shadows-m02-dispenser",
+            // Seasonal gate derived from the Tinder Box summit (world_callbacks/seasonal.rs).
+            "tinder-box-summit-entry",
+        ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{key}")));
         }
         for callback in crate::quest::world_callbacks::parse(include_str!(
             "../../../../../content/quests/world-callbacks/rathleton-civic.json"
+        ))? {
+            assert!(expected.insert(callback.key));
+        }
+        for suffix in ["forest-entry", "forest-return"] {
+            assert!(expected.insert(format!(
+                "oteryn:quest-callback/royal-bounacean-advisor/{suffix}"
+            )));
+        }
+        // q115 ports: the Calassa comb door, the Last Creep native winner and the
+        // Down the Drain mini World change passage.
+        for suffix in [
+            "calassa-comb-door",
+            "last-creep-native-winner",
+            "worldchg-m31/down_the_drain/egress",
+            "worldchg-m31/down_the_drain/entry",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
+        }
+        // q115 train 3: the Isle of Evil journey's World callbacks.
+        for callback in crate::quest::world_callbacks::parse(include_str!(
+            "../../../../../content/quests/world-callbacks/isle-of-evil.json"
         ))? {
             assert!(expected.insert(callback.key));
         }
@@ -2026,7 +2163,11 @@ mod tests {
                 let effects = document["quests"][quest]["transitions"][index]["effects"]
                     .as_array()
                     .expect("effects");
-                effects.iter().any(|effect| effect["from_exact"] == false)
+                // Source death rules refine their inexact guards to exact ones.
+                document["quests"][quest]["transitions"][index]["key"]
+                    .as_str()
+                    .is_some_and(|key| super::super::source_deaths::rule(key).is_none())
+                    && effects.iter().any(|effect| effect["from_exact"] == false)
                     && effects
                         .iter()
                         .all(|effect| effect["effect"]["kind"] != "COMPUTED")

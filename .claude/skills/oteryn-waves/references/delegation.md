@@ -56,7 +56,7 @@ Write it as one self-contained file. Include, in this order:
    whole-diff run, chunks only above about 1500 lines,
    every finding with no cap, pattern sweep, one batch fix)"; for a Codex lane, "no review, the coordinator
    reviews". Every content train PR and every PR with code in a risk class
-   gets that review at effort high, also when it carries `heavy-tests`.
+   gets that review at effort medium, also when it carries `heavy-tests`.
 8. **Report:** at most 15 lines: result, head SHA or diff name, commands run
    with pass/fail counts, open questions with options and a recommendation,
    what is still PARTIAL, and the line `Codex review <head SHA>: ...`.
@@ -78,25 +78,24 @@ values taken from the source and the test for each step, and leaves open only
 what any competent engineer would choose the same way. Point at repository
 files (`AGENTS.md`, task card, README of a directory) instead of pasting them.
 State what to do rather than what to avoid; a prohibition belongs only in the
-limits below. Send Codex work to Codex Cloud with model `gpt-6.2-sol` and
-name the effort by risk (owner decision 2026-11-25): `high` for a risk class
-(persistence, session fencing, protocol, durable value, migrations, several
-consumers), `medium` for data, content, tests and simple slices. Start each
-packet with "Reasoning effort: <high|medium>."; a Codex lane on the PC that
-writes code uses the same setting. Codex review runs in Codex Cloud,
-read-only, with `gpt-6.2-sol` at reasoning effort `high`, plus
-the `gpt-6.2-astra` runs at `high` that the run-selection table
-(`oteryn-review` `references/batch-review.md` §1) names, never at `medium` and
-never `codex exec` on the PC (`oteryn-review` §5). Its verified findings are
-fixed by a separate run (`oteryn-review` §5) at `high` for a P0/P1 in a risk
-class and at `medium` for any other fix. Owner rule 2026-11-17 moved review
-to Codex Cloud; the calibration decision of 2026-11-25 sets the review models
-above and effort by risk for writing.
+limits below. Send Codex work (implementation packets, fix runs, any
+code-writing run or work session) to Codex Cloud with model `gpt-6.2-sol` at
+reasoning effort `medium` (owner decision 2026-12-15). Start each packet with
+"Reasoning effort: medium."; a Codex lane on the PC that writes code uses the same
+setting. Codex review runs in Codex Cloud, read-only, with `gpt-6.3-astra` only,
+at effort `low` for a simple PR and `medium` for a complex one as the
+run-selection table (`oteryn-review` `references/batch-review.md` §1) names,
+never `high` and never `codex exec` on the PC (`oteryn-review` §5). Its
+verified findings are fixed by a separate code-writing run (`oteryn-review` §5),
+`gpt-6.2-sol` at `medium`.
+Owner rule 2026-11-17 moved review to Codex Cloud; the owner decision of
+2026-12-15 replaces every earlier Codex model and effort rule.
 
 **Launch route (owner rule 2026-11-25).** Every session that needs Codex
 Cloud (the coordinator, a lane, a child session) launches, polls and reads
 its tasks from its own chat session with `scripts/codex-cloud.mjs`, using
-that session's own `codex login`. The owner's PC is not a launch relay: no
+that session's own login (`codex login --device-auth` in that cloud
+session, never through the owner's PC). The owner's PC is not a launch relay: no
 `cxnew`, `cxrev`, `cxgo` or other PC wrapper submits a task for a cloud
 session. A session without a login reports that to the coordinator, which
 launches for it from its own chat.
@@ -126,11 +125,14 @@ found"). It needs an existing `codex login` and the environment variable
 coordinator if it is missing). It reads the login file itself; never open that
 file. Commands: `node .claude/skills/oteryn-waves/scripts/codex-cloud.mjs`
 `check` (environment ready), `submit --prompt-file <packet> --branch <ref>
---title <tag> --model <model> --effort <high|medium|low>` (prints the thread id;
-always pass the model and effort explicitly), `poll <thread>`, `status <thread>`,
-`send <thread> --prompt-file <follow-up> --model <thread's model> --effort
-<high|medium|low>` (without `--model` or `--effort` a run defaults to `gpt-6.3-astra` at
-effort `low`, owner 2026-12-12; reviews pass `--effort high` explicitly), `list`. It calls the desktop
+--title <tag> --model <gpt-6.2-sol|gpt-6.3-astra> --effort <low|medium>` (prints
+the thread id; always pass the model and effort explicitly: `gpt-6.2-sol` `medium` to
+write code, `gpt-6.3-astra` `low` or `medium` to review), `poll <thread>`, `status <thread>`,
+`send <thread> --prompt-file <follow-up> --model <model> --effort <effort>` (without
+`--model` or `--effort` a run defaults to `gpt-6.2-sol` at effort `medium`, the
+code-writing setting; a review always passes `--model gpt-6.3-astra --effort <low|medium>`), `list`. The `codex
+cloud exec` command cannot choose a model or effort, so it never starts a
+task; use it only for `list`, `status` and `diff`. It calls the desktop
 client's internal RPC, not an official API: if it fails, report the error
 verbatim and do not retry a submit blindly.
 
@@ -150,8 +152,9 @@ compiled. Paste these into every risk-class packet and every fix packet:
   in other crates or languages included, plus the class guard test. Instances
   outside the packet's owned paths are reported `OUT OF SCOPE` for their
   owner, never left silent.
-- Self-check before the push: review the diff at effort high against
-  `docs/agents/review/CODEX-CHECKLIST.md` and put the result in the report
+- Self-check before the push: review the diff against
+  `docs/agents/review/CODEX-CHECKLIST.md` (a Codex worker at its packet
+  effort, `gpt-6.2-sol` medium; a Claude worker at effort high) and put the result in the report
   (`oteryn-coding` *Before you push*, item 5).
 - Never push an unbuilt crate. Route the pre-push build by dependency, not
   only by changed crate: `cargo check --tests` in Codex Cloud covers changed

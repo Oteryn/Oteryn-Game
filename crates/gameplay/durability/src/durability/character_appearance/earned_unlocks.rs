@@ -6,7 +6,7 @@ use sqlx::PgConnection;
 
 type SourcedUnlock = ((String, String), Source);
 
-pub(super) async fn read(
+pub(in crate::durability) async fn read(
     connection: &mut PgConnection,
     character: CharacterId,
     grant_keys: &[String],

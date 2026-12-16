@@ -1327,6 +1327,10 @@ mod connection {
                 *authority.target_reads.borrow(),
                 [corpse(7), corpse(7), corpse(7), instance(0), instance(0)]
             );
+            // The serve loop binds every decoded plain USE of a backpack item before
+            // dispatch (legacy replay binding, whatever the disposition): the last is 5.
+            mirror.remember_plain_use(4, backpack);
+            mirror.remember_plain_use(5, backpack);
             let ended = ended(end)?;
             assert_eq!(ended.item_view, mirror.continuity());
             assert_eq!(ended.item_view.container_revision, 4);

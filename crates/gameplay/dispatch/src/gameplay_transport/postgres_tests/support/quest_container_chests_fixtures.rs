@@ -471,6 +471,7 @@ fn scenario_case(
             match unique {
                 6038 | 6113 | 6155 | 6196 => (chest.0, chest.1 + 1),
                 5008 | 6171 | 6176 | 6178 => (chest.0 + 1, chest.1),
+                6299 | 6300 | 6308 => (chest.0, chest.1 + 1),
                 _ => (chest.0 - 1, chest.1),
             }
         } else {
@@ -1231,6 +1232,7 @@ fn scenario_case(
             };
             for (index, (item, quantity)) in burdens.into_iter().enumerate() {
                 let request = RewardClaimMintRequest {
+                    cooldown_hours: None,
                     backpack_outputs: false,
                     additional_items: Vec::new(),
                     command: CommandRef::new(
@@ -1797,19 +1799,9 @@ async fn enter_crossbow_room(
 ) -> TestResult {
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
     let [elane] = super::classic_quests_fixtures::install_with_offsets(
-        owner,
-        admitted,
-        ["oteryn:npc.elane"],
-        Some([(1, 0)]),
-    )
-    .await?;
-    for (id, word) in [
-        (9000, "hi"),
-        (9001, "addon"),
-        (9002, "task"),
-        (9003, "yes"),
-        (9004, "yes"),
-    ] {
+        owner, admitted, ["oteryn:npc.elane"], Some([(1, 0)]),
+    ).await?;
+    for (id, word) in [(9000, "hi"), (9001, "addon"), (9002, "task"), (9003, "yes"), (9004, "yes")] {
         assert_eq!(
             super::qengine_rewards_fixtures::talk(owner, admitted, elane, id, word).await?,
             NpcIntentDisposition::Ok,
@@ -1818,32 +1810,20 @@ async fn enter_crossbow_room(
     }
     let map = owner.bundle_map().ok_or("crossbow map")?;
     let mut placement = map.overlay.base().digest().to_vec();
-    let key =
-        oteryn_world_bundle::bundle::placement_key(-10, 32369, 32796, 2).ok_or("crossbow door")?;
+    let key = oteryn_world_bundle::bundle::placement_key(-10, 32369, 32796, 2)
+        .ok_or("crossbow door")?;
     placement.extend_from_slice(&key.to_be_bytes());
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|_| "quest fence")?
-        .ok_or("quest fence")?;
-    let result = owner
-        .use_object(
-            admitted.runtime_actor.ok_or("actor")?,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: 9005,
-                item_fence: Some(fence.item_fence()),
-            },
-            WorldObjectTarget {
-                placement,
-                expected_revision: 0,
-            },
-        )
-        .await;
-    assert_eq!(
-        result.disposition,
-        UseDisposition::Committed,
-        "crossbow door"
-    );
+    let fence = owner.current_quest_fence(admitted.game_session_id).await
+        .map_err(|_| "quest fence")?.ok_or("quest fence")?;
+    let result = owner.use_object(
+        admitted.runtime_actor.ok_or("actor")?,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 9005,
+            item_fence: Some(fence.item_fence()),
+        },
+        WorldObjectTarget { placement, expected_revision: 0 },
+    ).await;
+    assert_eq!(result.disposition, UseDisposition::Committed, "crossbow door");
     Ok(())
 }

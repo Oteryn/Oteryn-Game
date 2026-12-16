@@ -59,6 +59,24 @@ impl ChannelRuntimeV1 {
             _ => None,
         }
     }
+    pub fn same_tibiadrome_run(&self, source: ExactActorRef, target: ExactActorRef) -> bool {
+        self.is_tibiadrome(source)
+            && self.is_tibiadrome(target)
+            && self.drome_actor_modifiers(source).is_some_and(|caster| {
+                self.drome_actor_modifiers(target)
+                    .is_some_and(|victim| caster.run == victim.run)
+            })
+    }
+
+    pub fn tibiadrome_combat_compatible(
+        &self,
+        source: ExactActorRef,
+        target: ExactActorRef,
+    ) -> bool {
+        (!self.is_tibiadrome(source) && !self.is_tibiadrome(target))
+            || self.same_tibiadrome_run(source, target)
+    }
+
     pub fn tibiadrome_incoming_damage(
         &self,
         target: ExactActorRef,

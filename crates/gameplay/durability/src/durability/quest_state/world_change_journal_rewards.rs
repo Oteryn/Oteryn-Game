@@ -138,6 +138,8 @@ mod tests {
         native_kills::CounterRef {
             death_area: None,
             encounter_source: None,
+            outfit_reward: None,
+            prerequisite_checkpoint: false,
             transition: "oteryn:quest-transition/native-kills/m31/fire_from_the_earth/dragon",
             creature: "oteryn:creature.dragon",
             quest: "oteryn:quest.authored.fire_from_the_earth_mini_world_change",

@@ -317,6 +317,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.holder,
                     request.clone(),
                     saved.clone(),
+                    self.bundle_map().map(|map| map.overlay.base().digest()),
                     capabilities.current_check(),
                     &mut check,
                     move |read, check| {

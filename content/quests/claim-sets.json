@@ -299,6 +299,14 @@
       ]
     ]
   },
+  "oteryn:quest.panpipe_quest": {
+    "groups": [
+      [
+        "kv/panpipe"
+      ]
+    ],
+    "mint_only": true
+  },
   "oteryn:quest.skull_of_ratha_quest": {
     "groups": [
       [

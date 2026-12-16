@@ -7,6 +7,9 @@ pub struct ActorAdmission {
     pub minimum_level: u32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub premium: bool,
+    /// A quest with a late Premium purchase binds its gate to that transition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub premium_at: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prerequisites: Vec<QuestPrerequisite>,
 }

@@ -52,7 +52,45 @@ struct NativeTransform {
     donor: String,
     #[serde(default)]
     noop: bool,
+    requires_progress: Option<Vec<ProgressRequirement>>,
 }
+#[derive(Debug, Deserialize)]
+struct ProgressRequirement {
+    track: String,
+    minimum: i64,
+}
+
+pub(in crate::durability) async fn transform_allowed(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+    key: &str,
+) -> Result<bool, DurabilityError> {
+    let Some(id) = item_id(key) else {
+        return Ok(false);
+    };
+    let rules = catalogue()?;
+    let Some(requirements) = rules.native_transforms.iter()
+        .find(|rule| rule.item_id == id && rule.kind == "USE")
+        .and_then(|rule| rule.requires_progress.as_ref())
+    else {
+        return Ok(true);
+    };
+    let tracks: Vec<_> = requirements.iter().map(|rule| rule.track.as_str()).collect();
+    let minima: Vec<_> = requirements.iter().map(|rule| rule.minimum).collect();
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks t
+         JOIN unnest($2::text[], $3::bigint[]) AS r(track, minimum)
+         ON t.track_key = r.track AND t.value >= r.minimum
+         WHERE t.character_id = encode($1,'hex')::uuid LIMIT 1)",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(tracks)
+    .bind(minima)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(Into::into)
+}
+
 #[derive(Debug, Deserialize)]
 struct BedKit {
     item_id: u32,
@@ -62,6 +100,12 @@ struct BedKit {
     effect_id: u16,
     effect_binding: String,
 }
+#[derive(Debug, Deserialize)]
+struct CompletionKit {
+    quest: String,
+    target: u32,
+}
+
 #[derive(Debug, Deserialize)]
 struct Catalogue {
     schema: String,
@@ -76,6 +120,7 @@ struct Catalogue {
     magic_trees: Vec<Tree>,
     bed_kits: Vec<BedKit>,
     native_transforms: Vec<NativeTransform>,
+    completion_kits: Vec<CompletionKit>,
 }
 
 fn catalogue() -> Result<&'static Catalogue, DurabilityError> {
@@ -88,8 +133,44 @@ fn catalogue() -> Result<&'static Catalogue, DurabilityError> {
     }).as_ref().ok_or(DurabilityError::InvalidStoredState)
 }
 
+pub(in crate::durability) fn completion_kit(quest: &str) -> Result<Option<u32>, DurabilityError> {
+    Ok(catalogue()?.completion_kits.iter().find(|rule| rule.quest == quest).map(|rule| rule.target))
+}
+
 fn item_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
+}
+
+fn placed_transform(rules: &Catalogue, id: u32, rotate: bool) -> Option<&NativeTransform> {
+    static DORMANT_DRACOYLE_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
+    static DRAWER_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
+    static VERDANT_HEAD_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
+    let special = match (rotate, id) {
+        // Global requires an enchanted emerald to charge either dormant form.
+        // The inverse dormant pair is explicit in Crystal XML.
+        (true, 9040) => Some((&DORMANT_DRACOYLE_ROTATION, 9035, "data/items/items.xml:24109-24129")),
+        (true, 17358) => Some((&DRAWER_ROTATION, 17356, "data/items/items.xml:35424-35427")),
+        (true, 26096) => Some((&VERDANT_HEAD_ROTATION, 23398, "data/items/items.xml:51333-51342")),
+        _ => None,
+    };
+    if let Some((rule, target, donor)) = special {
+        return Some(rule.get_or_init(|| NativeTransform {
+            item_id: id,
+            target,
+            kind: "ROTATE".into(),
+            donor: donor.into(),
+            noop: false,
+            requires_progress: None,
+        }));
+    }
+    let kind = if rotate { "ROTATE" } else { "USE" };
+    rules.native_transforms.iter().find(|rule| rule.item_id == id && rule.kind == kind)
+}
+
+pub fn is_placed_house_rotatable(key: &str) -> bool {
+    catalogue().ok().zip(item_id(key)).is_some_and(|(rules, id)| {
+        placed_transform(rules, id, true).is_some()
+    })
 }
 
 pub(in crate::durability) fn native_rotation_key(key: &str) -> Option<String> {
@@ -405,15 +486,12 @@ pub(super) async fn plan(
         family = "window";
         donor = &rule.donor;
         target = rule.target;
-    } else if let Some(rule) = rules.native_transforms.iter().find(|rule| {
-        rule.item_id == id
-            && rule.kind
-                == if context.rotation.is_some() {
-                    "ROTATE"
-                } else {
-                    "USE"
-                }
-    }) {
+    } else if let Some(rule) = placed_transform(rules, id, context.rotation.is_some()) {
+        if context.rotation.is_none()
+            && !transform_allowed(tx, context.fence.character_id, &definition.production_key).await?
+        {
+            return Ok(Some(Err(UseDisposition::NotPossible)));
+        }
         // Crystal Game::transformItem game.cpp:3054-3057 returns the original
         // item for an unavailable target. Do not invent a canonical identity,
         // receipt mutation, revision bump or item audit for that source NOOP.
@@ -446,11 +524,16 @@ pub(super) async fn plan(
         else {
             return Ok(Some(Err(UseDisposition::NotPossible)));
         };
-        house_container_capacity = before.container_capacity;
-        // Native rotations retain their existing container graph and metadata.
-        if before.container_capacity != after.container_capacity {
+        // Crystal game.cpp:3084-3148 updates the container in place, keeping the
+        // maxSize assigned by Container::Container (containers/container.cpp:25-45).
+        let drawer = (id, target, before.container_capacity, after.container_capacity)
+            == (17358, 17356, Some(8), Some(10));
+        if before.container_capacity != after.container_capacity && !drawer {
             return Ok(Some(Err(UseDisposition::NotPossible)));
         }
+        house_container_capacity = crate::durability::item_loop_move::rotated_drawer_capacity(
+            tx, request.source, definition,
+        ).await?.or(before.container_capacity);
         if before.decay.is_some() || after.decay.is_some() {
             let after_ref = TypedDefinitionRef {
                 family: definition.family.clone(),
@@ -496,4 +579,29 @@ pub(super) async fn plan(
         effects,
         extra_inputs: Vec::new(),
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::catalogue;
+
+    #[test]
+    fn golden_display_has_independent_gated_use_cycles() -> Result<(), Box<dyn std::error::Error>> {
+        let rules = &catalogue()?.native_transforms;
+        let golden = |id, kind| rules.iter().find(|row| row.item_id == id && row.kind == kind);
+        for start in 31509..=31512 {
+            let mut current = start;
+            for step in 1..=4 {
+                let rule = golden(current, "USE").ok_or("missing display USE")?;
+                assert_eq!(rule.requires_progress.as_ref().map(Vec::len), Some(2));
+                assert_ne!(
+                    rule.target,
+                    golden(current, "ROTATE").ok_or("missing orientation")?.target
+                );
+                current = rule.target;
+                assert_eq!(current == start, step == 4);
+            }
+        }
+        Ok(())
+    }
 }

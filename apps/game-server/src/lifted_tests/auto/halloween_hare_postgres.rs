@@ -89,6 +89,7 @@ async fn exercise(h: &Harness, after_midnight: bool) -> TestResult {
     );
     let room = crate::content::qualify_native_entry_room(world)?;
     let mut scheduler = RaidScheduler {
+        npc_talk: None,
         root: &h.root,
         character: &authority,
         node: &h.node,
@@ -104,7 +105,7 @@ async fn exercise(h: &Harness, after_midnight: bool) -> TestResult {
         active_layers: Vec::new(),
     };
     let (previous_save, halloween_save, midnight, next_save): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT (extract(epoch FROM TIMESTAMPTZ '2026-10-30 06:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-10-31 06:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-11-01 00:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-11-01 06:00 Europe/Berlin')*1000)::bigint",
+        "SELECT (extract(epoch FROM TIMESTAMPTZ '2026-10-30 10:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-10-31 10:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-11-01 00:00 Europe/Berlin')*1000)::bigint,                 (extract(epoch FROM TIMESTAMPTZ '2026-11-01 10:00 Europe/Berlin')*1000)::bigint",
     )
     .fetch_one(&h.pool)
     .await?;
@@ -275,6 +276,7 @@ async fn bundle_gate_after_real_reset(h: &Harness) -> TestResult {
         .map_err(debug)?,
     );
     let scheduler = RaidScheduler {
+        npc_talk: None,
         root: &h.root, character: &authority, node: &h.node, runtime: &runtime, map: None,
         movement_cells: room.movement_cells(), world, channel,
         generation: assignment.ownership_generation, reset_epoch: epoch,

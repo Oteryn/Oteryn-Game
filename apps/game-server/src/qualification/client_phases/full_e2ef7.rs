@@ -4849,7 +4849,7 @@ fn carried(client: &DevClientSession, definition: std::num::NonZeroU32) -> TestR
             format!("required direct-backpack item absent:definition-ref={definition}").into()
         })
 }
-fn units(client: &DevClientSession, definition: std::num::NonZeroU32) -> u64 {
+pub(super) fn units(client: &DevClientSession, definition: std::num::NonZeroU32) -> u64 {
     client.inventory().map_or(0, |i| {
         i.entries
             .iter()
@@ -6110,7 +6110,7 @@ async fn pvp_name(client: &mut PvpClient) -> TestResult<String> {
         .ok_or_else(|| "PvP victim ranking omitted own name".into())
 }
 
-async fn player_gold(client: &mut DevClientSession) -> TestResult<u64> {
+pub(super) async fn player_gold(client: &mut DevClientSession) -> TestResult<u64> {
     use native::atelier::resources as money;
     let reply = client
         .session_mut()

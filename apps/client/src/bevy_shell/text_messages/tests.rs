@@ -186,7 +186,9 @@ fn otc_textmsg_routes_real_server_delivery_and_keeps_chat() -> TestResult {
             ServerMessage::StatusText(text)
             | ServerMessage::Warning(text)
             | ServerMessage::Advance(text) => text,
-            ServerMessage::BossDefeated(_) | ServerMessage::LeaderMonsterKilled { .. } => {
+            ServerMessage::BossDefeated(_)
+            | ServerMessage::PartyLoot(_)
+            | ServerMessage::LeaderMonsterKilled { .. } => {
                 return Err("expected a text message".into());
             }
         };

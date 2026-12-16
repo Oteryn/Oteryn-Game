@@ -101,7 +101,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             _ => return entered,
         };
-        self.commit_callback_portal(permit, actor, session, entered, (at, to), || true)
+        self.commit_callback_portal(permit, actor, session, entered, (at, to), None, || true)
             .await
     }
 

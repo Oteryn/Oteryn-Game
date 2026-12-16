@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GPO-1 Game Channel impact v1",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/snapshot"
+    },
+    {
+      "$ref": "#/$defs/not_issued"
+    }
+  ],
+  "$defs": {
+    "uuid_v7": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "positive_revision": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,19}$",
+      "description": "Canonical decimal from 1 through 18446744073709551615. The Game owner checks the upper bound."
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "world_id",
+        "channel_id",
+        "node_id",
+        "registration_revision",
+        "scope_ownership_generation"
+      ],
+      "properties": {
+        "world_id": {
+          "$ref": "#/$defs/uuid_v7"
+        },
+        "channel_id": {
+          "$ref": "#/$defs/uuid_v7"
+        },
+        "node_id": {
+          "$ref": "#/$defs/uuid_v7"
+        },
+        "registration_revision": {
+          "$ref": "#/$defs/positive_revision"
+        },
+        "scope_ownership_generation": {
+          "$ref": "#/$defs/positive_revision"
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "scope",
+        "game_admission",
+        "runtime",
+        "resident_sessions"
+      ],
+      "properties": {
+        "outcome": {
+          "const": "snapshot"
+        },
+        "scope": {
+          "$ref": "#/$defs/request"
+        },
+        "game_admission": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "revision"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "open",
+                "closed",
+                "maintenance"
+              ]
+            },
+            "revision": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        },
+        "runtime": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "ready",
+                "publication_revision"
+              ],
+              "properties": {
+                "ready": {
+                  "type": "boolean"
+                },
+                "publication_revision": {
+                  "$ref": "#/$defs/positive_revision"
+                }
+              }
+            }
+          ]
+        },
+        "resident_sessions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "active",
+            "reconnecting"
+          ],
+          "properties": {
+            "active": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "reconnecting": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            }
+          }
+        }
+      }
+    },
+    "not_issued": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "code"
+      ],
+      "properties": {
+        "outcome": {
+          "const": "not_issued"
+        },
+        "code": {
+          "enum": [
+            "ADM_INVALID_PARAMS",
+            "ADM_TARGET_UNAVAILABLE",
+            "ADM_LIMIT_EXCEEDED"
+          ]
+        }
+      }
+    }
+  }
+}

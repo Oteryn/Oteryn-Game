@@ -31,6 +31,7 @@ pub struct NpcEligibility {
     pub level: u32,
     pub vocation: String,
     pub premium_current: bool,
+    pub completed_areas: Option<std::collections::BTreeSet<u32>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -297,12 +298,14 @@ fn evaluate_source(
     };
     if hot_cuisine_m42::owns(request) {
         hot_cuisine_m42::plan(source, &input)
+    } else if inventory.is_some() && inventory::uses_winterberry_gate(request) {
+        source.plan_winterberry_refusal(&input)
     } else if inventory.is_some() && marlin_trophy::owns(request) {
         source.plan_marlin_items(&input)
     } else if inventory.is_some() && fathers_burden::owns(request) {
         source.plan_father_items(&input)
     } else if inventory.is_some() && source.outfit_exchange_keys(&request.npc).is_some() {
-        source.plan_outfit_exchange(&input)
+        source.plan_outfit_exchange_with_areas(&input, facts.eligibility.completed_areas.as_ref())
     } else if inventory.is_some() && source.equipped_storage_requirements(&request.npc).is_some() {
         source.plan_equipped_storage(&input)
     } else if inventory.is_some() {
@@ -319,7 +322,10 @@ fn evaluate_source(
             .and_then(|draw| u8::try_from(draw).ok())
         })
     } else {
-        source.plan_storage_with_soul_melody(&input, |note| {
+        source.plan_storage_with_soul_melody(
+            &input,
+            facts.eligibility.completed_areas.as_ref(),
+            |note| {
             // The command and note index bind the same draw in preview and under lock.
             oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
                 *request.command.game_session_id().as_bytes(),
@@ -494,7 +500,8 @@ impl DurabilityRoot {
             let generic_items = !cooking_items && !father_items && !marlin_items && plain_keys.is_some();
             let equipped_storage = source.equipped_storage_requirements(&request.npc).is_some();
             let olrik = request.npc == postman_olrik::NPC;
-            let inventory_owned = cooking_items || father_items || marlin_items || generic_items || equipped_storage;
+            let cellar = inventory::uses_winterberry_gate(&request);
+            let inventory_owned = cooking_items || father_items || marlin_items || generic_items || equipped_storage || cellar;
             let inventory = if olrik {
                 Some(postman_olrik::inventory(&mut tx, fence).await?)
             } else if cooking_items {
@@ -506,6 +513,9 @@ impl DurabilityRoot {
                 Some(fathers_burden::inventory_for(&mut tx, fence, &[marlin_trophy::FISH.into()]).await?)
             } else if father_items {
                 Some(fathers_burden::inventory(&mut tx, fence).await?)
+            } else if cellar {
+                let berry = oteryn_gameplay_quests::quest::npc_rules::teleport::WINTERBERRY_BUNCH;
+                Some(fathers_burden::inventory_for(&mut tx, fence, &[berry.into()]).await?)
             } else if let Some(keys) = plain_keys.filter(|_| generic_items) {
                 Some(fathers_burden::inventory_for(&mut tx, fence, &keys).await?)
             } else { None };
@@ -524,6 +534,13 @@ impl DurabilityRoot {
                 level: u32::try_from(state.try_get::<i64,_>("level")?).map_err(|_| DurabilityError::InvalidStoredState)?,
                 vocation: format!("oteryn:vocation.{vocation}"),
                 premium_current: content.wheel_premium_current(account),
+                completed_areas: if source.needs_cyclopedia(&request.npc) {
+                    if let Some(membership) = content.npc_cyclopedia_membership() {
+                        Some(super::super::character_cyclopedia::discovery::completed_areas(
+                            &mut tx, character, membership,
+                        ).await?)
+                    } else { None }
+                } else { None },
             };
             let native = content.npc_outfit_content();
             if native.is_some_and(|native| native.source_digest() != content.loop_content_digest()) {
@@ -554,7 +571,7 @@ impl DurabilityRoot {
             } else { None };
             let facts = NpcEvaluationFacts { eligibility: &eligibility, player_name: player_name.as_deref(), appearance: (&outfits,sex) };
             let teleport_plan = if teleport.is_some() {
-                match teleport::evaluate(&source, &request, &effective_tracks, now, facts) {
+                match teleport::evaluate(&source, &request, &effective_tracks, now, facts, inventory.as_ref()) {
                     Ok(Some(plan)) => Some(plan),
                     _ => return Ok(Ok(refused(QuestRefusal::StageMismatch))),
                 }

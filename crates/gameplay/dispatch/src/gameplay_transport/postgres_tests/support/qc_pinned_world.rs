@@ -263,7 +263,20 @@ pub(super) async fn seed_saved_progress(
     Ok(())
 }
 
-pub(super) async fn seed_unfinished_state(h: &super::fixture::Harness, quest: &str, hash: &str) -> TestResult {
+pub(super) async fn seed_unfinished_state(
+    h: &super::fixture::Harness,
+    quest: &str,
+    hash: &str,
+) -> TestResult {
+    seed_unfinished_state_for(h, super::fixture::id(41), quest, hash).await
+}
+
+pub(super) async fn seed_unfinished_state_for(
+    h: &super::fixture::Harness,
+    character: [u8; 16],
+    quest: &str,
+    hash: &str,
+) -> TestResult {
     let mut tx = h.pool.begin().await?;
     // Install the legacy row that would already exist before admission.
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -272,7 +285,7 @@ pub(super) async fn seed_unfinished_state(h: &super::fixture::Harness, quest: &s
     let installed = sqlx::query(
         "INSERT INTO game_character_quest_states(character_id,quest_key,pinned_content_revision,definition_hash,started_character_revision,committed_character_revision) SELECT character_id,$2,'content-1',decode($3,'hex'),character_revision,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
     )
-    .bind(super::fixture::id(41).as_slice())
+    .bind(character.as_slice())
     .bind(quest)
     .bind(hash)
     .execute(&mut *tx)

@@ -15,10 +15,11 @@ use crate::content::{
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::reward_claim_mint::{
     RewardClaimAchievement, RewardClaimMintContent, RewardClaimMintError, RewardClaimMintOutcome,
-    RewardClaimMintRequest,
+    RewardClaimMintRequest, RewardClaimRefusal,
 };
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::interaction_chest_use::{ChestUseError, chest_use_disposition, entry_chest};
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 pub(super) fn outcome(disposition: UseDisposition) -> UseOutcome {
@@ -274,16 +275,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) else {
                     return outcome(UseDisposition::Rejected);
                 };
-                let Ok(Some(bag)) = self
+                let command_ref = CommandRef::new(command.game_session_id, command_id);
+                let claim_ref = TypedDefinitionRef {
+                    family: "RewardClaim".into(),
+                    production_key: claim.key.as_str().into(),
+                    revision_ref: claim.revision.as_str().into(),
+                };
+                let bag = match self
                     .root
-                    .read_character_backpack(self.character, fence.character_id)
+                    .reward_claim_backpack_for_use(
+                        self.character,
+                        self.holder,
+                        fence,
+                        command_ref,
+                        claim_ref.clone(),
+                    )
                     .await
-                else {
-                    return outcome(UseDisposition::Rejected);
+                {
+                    Ok(bag) => bag,
+                    Err(error) => return mint_refusal(error),
                 };
                 let (Ok(item), Ok(backpack)) = (
                     generation_item_facts(native, &item_ref(&reward.item)),
-                    generation_item_facts(native, &bag.backpack.definition),
+                    generation_item_facts(native, &bag),
                 ) else {
                     return outcome(UseDisposition::Rejected);
                 };
@@ -338,14 +352,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return outcome(UseDisposition::Rejected);
                 };
                 let request = RewardClaimMintRequest {
+                    cooldown_hours: claim.cooldown_hours,
                     backpack_outputs: false,
                     additional_items,
-                    command: CommandRef::new(command.game_session_id, command_id),
-                    claim: TypedDefinitionRef {
-                        family: "RewardClaim".into(),
-                        production_key: claim.key.as_str().into(),
-                        revision_ref: claim.revision.as_str().into(),
-                    },
+                    command: command_ref,
+                    claim: claim_ref,
                     source_placement: bound.placement.placement.as_str().into(),
                     item,
                     quantity: reward.count,
@@ -389,7 +400,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 self.holder,
                                 fence,
                                 request,
-                                &NativeItemWeights(native).with_suspended_imbuements(self, None),
+                                &NativeItemWeights(native)
+                                    .with_suspended_imbuements(self, self.premium_coordinator),
                             )
                             .await?;
                         // A freeze refusal leaves the claim untouched. Arm recovery only
@@ -404,7 +416,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 fence,
                                 &mut candidate,
                                 Some(self.achievements.len()),
-                                &NativeItemWeights(native).with_suspended_imbuements(self, None),
+                                &NativeItemWeights(native)
+                                    .with_suspended_imbuements(self, self.premium_coordinator),
                             )
                             .await
                     },
@@ -456,7 +469,16 @@ pub(super) fn reward_occurrence(mint: RewardClaimMintOutcome) -> [u8; 16] {
 }
 
 fn mint_refusal(error: RewardClaimMintError) -> UseOutcome {
-    outcome(chest_use_disposition(&ChestUseError::Mint(error)))
+    match error {
+        RewardClaimMintError::Refused(
+            RewardClaimRefusal::NoMainBackpack | RewardClaimRefusal::MainBackpackFull,
+        ) => outcome(UseDisposition::NoRoom),
+        RewardClaimMintError::Refused(RewardClaimRefusal::CarryingCapacity) => UseOutcome {
+            refusal_detail: Some(RefusalDetail::NotEnoughCapacity),
+            ..outcome(UseDisposition::Rejected)
+        },
+        _ => outcome(chest_use_disposition(&ChestUseError::Mint(error))),
+    }
 }
 
 fn validate_direct_reward_fluids<'a>(

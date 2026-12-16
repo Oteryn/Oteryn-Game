@@ -752,6 +752,7 @@ async fn production_fanfare_collection(
     assert!(catalogue.transition(transition_key).is_some());
     for (ordinal, number) in [(80_u32, 3519_u16), (81, 3520)] {
         let request = RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             root_charges_remaining: None,
             root_fluid_subtype: None,
@@ -906,6 +907,7 @@ async fn level_admission_fixture(
         quest.admission = Some(ActorAdmission {
             minimum_level: minimum,
             premium: false,
+            premium_at: None,
             prerequisites: Vec::new(),
         });
         let bindings = Bindings {
@@ -988,6 +990,7 @@ async fn production_black_knight_collection(
     assert_eq!(admission.minimum_level, 50);
     for (ordinal, number) in [(90_u32, 5009_u16), (91, 5010)] {
         let request = RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             root_charges_remaining: None,
             root_fluid_subtype: None,
@@ -1553,6 +1556,7 @@ async fn production_grimvale_hunt(
                     death.clone(),
                     Arc::clone(catalogue),
                     premium,
+                    None,
                 )
                 .await
                 .map_err(f::debug)?;

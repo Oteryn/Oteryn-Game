@@ -103,6 +103,7 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_stack.rs", "matches"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_stack.rs", "read_requirements"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_stack.rs", "require"),
+    ("crates/gameplay/durability/src/durability/quest_world_callback/portable_output.rs", "write"),
     ("crates/gameplay/durability/src/durability/reward_claim_mint/quest_corpse.rs", "record"),
     ("crates/gameplay/durability/src/durability/reward_claim_mint/quest_corpse.rs", "transform"),
     ("crates/gameplay/durability/src/durability/spell_item_temporal.rs", "drain_due_field_chains_in_transaction"),
@@ -111,6 +112,7 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/spell_item_transaction.rs", "apply_physical_item_line"),
     ("crates/gameplay/durability/src/durability/spell_item_transaction.rs", "expire_due_spell_items_bounded"),
     ("crates/gameplay/durability/src/durability/spell_item_transaction.rs", "lock_ground_scope"),
+    ("crates/gameplay/durability/src/durability/torch_lifecycle.rs", "use_torch"),
 ];
 
 /// Non-lane readers use key 33 to stabilize custody, never to write a key-33 table.
@@ -702,7 +704,8 @@ fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
     let lock = text
         // LOOP-PROGRESS-1: the guard is `mut` because the committed batch also records
         // shared-experience activity under it; the lock order this pins is unchanged.
-        .find("letmutattack=owner.states.attack.lock().await;")
+        // Animate Dead hands in the guard it already holds; otherwise the pass takes it here.
+        .find("letmutattack=matchanimate_attack{Some(attack)=>attack,None=>owner.states.attack.lock().await,};")
         .expect("native takes the attack guard");
     let install = text
         .find("letmutattempt=window.install();")

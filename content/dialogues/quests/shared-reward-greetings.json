@@ -167,6 +167,28 @@
       ]
     },
     {
+      "npc": "oteryn:npc.barazbaz",
+      "greet": "Oh, hello there!",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barazbaz.lua:93:sha256:9a046702f78dc2351c2345061fee6c4dc8697cea1c7d73b899da9599042c2812",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:82:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "greet": "Welcome to my humble abode. If you come for new sorcerer {spells}, you have come to the right place.",
+      "farewell": "Take care, child",
+      "walkaway": "'The impetuosity of youth', as my friend Mordecai would say.",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:393:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:394:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:395:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae"
+      ]
+    },
+    {
       "npc": "oteryn:npc.bloodshade_rotten",
       "greet": "Mortal! If you are on a {quest} to serve the blood god, my master - be greeted! I can also cleanse you from rotten {taints} that burden your soul.",
       "farewell": "Bye, |PLAYERNAME|.",
@@ -354,6 +376,17 @@
       ]
     },
     {
+      "npc": "oteryn:npc.doubleday",
+      "greet": "Hello there, hmm just... just wait right there, I'll be with you in a second. Just getting this {experiment} done...",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/doubleday.lua:157:sha256:c0dff3c79ef282bbffb5594f4bab8aea5a2bb86a89f27774404d6969fabddf6c",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:82:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
+      ]
+    },
+    {
       "npc": "oteryn:npc.dream_butterfly",
       "greet": "Greetings, |PLAYERNAME|.",
       "farewell": "Good bye, |PLAYERNAME|.",
@@ -384,6 +417,28 @@
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:328:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:329:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:330:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.elliott",
+      "greet": "<nods>",
+      "farewell": "<nods> Yeah.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elliott.lua:129:sha256:542a009f0eb6775ed8c5680ff6fbd20801d7847f3b99bf3cc445e6223a77baa0",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elliott.lua:130:sha256:542a009f0eb6775ed8c5680ff6fbd20801d7847f3b99bf3cc445e6223a77baa0",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.emperor_kruzak",
+      "greet": "Greetings, |PLAYERNAME|.",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Farewell, |PLAYERNAME|, my child!",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:81:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:82:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:182:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08"
       ]
     },
     {
@@ -684,6 +739,28 @@
       ]
     },
     {
+      "npc": "oteryn:npc.jacob",
+      "greet": "<nods> Hi.",
+      "farewell": "<nods> See ya.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/jacob.lua:132:sha256:ebbfee8d5058bdfec0e01a79d4eb86a004b3f3a22db564e4782109eb8a1efcd9",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/jacob.lua:133:sha256:ebbfee8d5058bdfec0e01a79d4eb86a004b3f3a22db564e4782109eb8a1efcd9",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.jondrin",
+      "greet": "Hi!",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/jondrin.lua:76:sha256:9b78488af490e1af850c0c965f87724a51db0bf503a28b764a6921b6aa431425",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:82:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
+      ]
+    },
+    {
       "npc": "oteryn:npc.jorge",
       "greet": "Greetings, |PLAYERNAME|.",
       "farewell": "Good bye, |PLAYERNAME|.",
@@ -789,6 +866,17 @@
       "walkaway": "Good bye.",
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/marina.lua:128:sha256:8574dd5721f258bef8d649657ed428537e3e351e540a990fe72bcc21c89b8682",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:82:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "greet": "Ah, you come just in time for the special voting about the most recent {funding} project. I guess you want to participate in it.",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/marvin.lua:92:sha256:589a9cd84890871da5a75b74d2ebac733a2b2d63f0368329ed53ce56307720fb",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:82:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
       ]
@@ -959,6 +1047,17 @@
       ]
     },
     {
+      "npc": "oteryn:npc.queen_eloise",
+      "greet": "Greetings, |PLAYERNAME|.",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Farewell, |PLAYERNAME|!",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:81:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:82:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:247:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e"
+      ]
+    },
+    {
       "npc": "oteryn:npc.quentin",
       "greet": "Welcome, young |PLAYERNAME|! If you are heavily wounded or poisoned, I can {heal} you for free or you want the {adventurer stone}?",
       "farewell": "May the gods bless you, |PLAYERNAME|!",
@@ -1080,6 +1179,17 @@
       ]
     },
     {
+      "npc": "oteryn:npc.sholley",
+      "greet": "Hi!",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sholley.lua:83:sha256:c3a8a9d2d485f06ea92e6fd18088b50fbf4d6d852cc422fa1c6aab70eb7cb6b6",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:82:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
+      ]
+    },
+    {
       "npc": "oteryn:npc.simon_the_beggar",
       "greet": "Hello |PLAYERNAME|. I am a poor man. Please help me.",
       "farewell": "Have a nice day.",
@@ -1099,6 +1209,17 @@
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/skjaar.lua:89:sha256:b5174d99af285953f0a4fb5eab85b6a61fb1168d9d189915a13859c246c2dad2",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/skjaar.lua:90:sha256:b5174d99af285953f0a4fb5eab85b6a61fb1168d9d189915a13859c246c2dad2",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/skjaar.lua:91:sha256:b5174d99af285953f0a4fb5eab85b6a61fb1168d9d189915a13859c246c2dad2"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.the_beggar_king",
+      "greet": "Hi! You look like someone on a {mission}.",
+      "farewell": "Good bye!",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_beggar_king.lua:103:sha256:e53a642fd569eea72ed3f400a1f4779a083a9ebfaa6c6cea268cc53b5da7296e",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_beggar_king.lua:104:sha256:e53a642fd569eea72ed3f400a1f4779a083a9ebfaa6c6cea268cc53b5da7296e",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
       ]
     },
     {

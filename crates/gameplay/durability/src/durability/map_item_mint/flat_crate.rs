@@ -1,4 +1,4 @@
-//! One empty crate on a flat immutable map tile; no nested-map expansion.
+//! Empty native containers on flat immutable map tiles.
 use super::super::item_transfer::ItemStackClass;
 use super::{ItemDefinitionFacts, MapItemPlacement};
 
@@ -6,14 +6,20 @@ use super::{ItemDefinitionFacts, MapItemPlacement};
 pub struct FlatMapCrateProof {
     bundle: [u8; 32],
     placement: u64,
+    capacity: u32,
 }
-fn native_crate(item: &ItemDefinitionFacts) -> bool {
-    item.definition.family == "Item"
-        && item.definition.production_key == "oteryn:item.tibia.i2471"
+fn admitted_capacity(item: &ItemDefinitionFacts) -> Option<u32> {
+    let capacity = match item.definition.production_key.as_str() {
+        "oteryn:item.tibia.i2471" => 15,
+        "oteryn:item.tibia.i2523" => 25,
+        _ => return None,
+    };
+    (item.definition.family == "Item"
         && item.definition.revision_ref == "definition-r1"
-        && item.container_capacity == Some(15)
+        && item.container_capacity == Some(capacity)
         && !item.container_slot_equip_pattern
-        && item.stack == ItemStackClass::NonStackable
+        && item.stack == ItemStackClass::NonStackable)
+        .then_some(capacity)
 }
 impl FlatMapCrateProof {
     /// Depths come from the current qualified B3 tile, never client data.
@@ -25,12 +31,12 @@ impl FlatMapCrateProof {
         depths: &[u8],
     ) -> Option<Self> {
         let at = MapItemPlacement::of_key(placement)?;
-        (native_crate(item)
-            && !depths.is_empty()
+        let capacity = admitted_capacity(item)?;
+        (!depths.is_empty()
             && depths.len() <= 64
             && usize::from(at.ordinal) < depths.len()
             && depths.iter().all(|depth| *depth == 0))
-        .then_some(Self { bundle, placement })
+        .then_some(Self { bundle, placement, capacity })
     }
     pub(super) fn matches(
         &self,
@@ -38,7 +44,9 @@ impl FlatMapCrateProof {
         bundle: [u8; 32],
         placement: u64,
     ) -> bool {
-        native_crate(item) && self.bundle == bundle && self.placement == placement
+        admitted_capacity(item) == Some(self.capacity)
+            && self.bundle == bundle
+            && self.placement == placement
     }
     pub(super) fn append_binding(&self, bytes: &mut Vec<u8>) {
         bytes.extend_from_slice(b"oteryn:flat-map-crate/v1:");

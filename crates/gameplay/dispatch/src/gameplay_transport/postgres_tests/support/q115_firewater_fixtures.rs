@@ -105,6 +105,7 @@ pub(super) async fn exercise(
         let fence = current().await?.item_fence();
         let request = RewardClaimMintRequest {
             backpack_outputs: false,
+            cooldown_hours: None,
             root_charges_remaining: None,
             root_fluid_subtype: None,
             additional_items: Vec::new(),

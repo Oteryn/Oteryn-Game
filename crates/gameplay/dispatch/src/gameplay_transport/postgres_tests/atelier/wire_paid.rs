@@ -1,4 +1,5 @@
 //! Real command 424 -> the existing Atelier owner -> asset custody and receipt replay.
+use super::super::premium_test_producer::producer as premium_test_producer;
 use super::super::antidup;
 use super::*;
 use crate::gameplay_transport::atelier::checkout_probe::{BUSY, Read};
@@ -1711,12 +1712,213 @@ fn scenario_with_retry(
         );
         assert_eq!(footprint(&h).await?, unchanged);
         assert_eq!(scope_footprint(&h).await?, unchanged_custody);
+        if matches!(case, Case::GradeUp) {
+            let live = restarted
+                .observe_actor_vitals(deps.actor, session)
+                .await
+                .ok_or("graded vitals")?
+                .1;
+            let fence = restarted
+                .current_quest_fence(session)
+                .await
+                .map_err(debug)?
+                .ok_or("graded character fence")?;
+            let crate::gameplay_transport::CastFactsLoad::Ready { facts, .. } =
+                crate::gameplay_transport::load_character_cast_facts(
+                    &h.root,
+                    &authority,
+                    fence.character_id,
+                )
+                .await
+            else {
+                return Err("graded Character base vitals".into());
+            };
+            assert_eq!(
+                (live.max_health, live.max_mana),
+                (facts.max_health + 5, facts.max_mana + 5),
+            );
+            let (cold_gate, client, producer) = cold_premium(&h).await?;
+            let mut restored = Vec::new();
+            let mut blocked_entry = None;
+            let partial = Some((live.max_health - 1, live.max_mana - 1));
+            for (saved, gate, client) in [
+                (partial, &gate, None),
+                (None, &gate, None),
+                (partial, &cold_gate, Some(client)),
+            ] {
+                let (mut checkpoint, pin) = {
+                    let runtime = deps.runtime.lock().await;
+                    let cell = runtime
+                        .read_actor_position(deps.actor)
+                        .map_err(debug)?
+                        .position();
+                    (
+                        restarted.placed_record(&runtime, cell),
+                        runtime.content_pin().clone(),
+                    )
+                };
+                if let Some((health, mana)) = saved {
+                    checkpoint.record.vitals = Some(
+                        crate::durability::character_last_position::LastVitals::new(health, mana)
+                            .ok_or("valid saved pools")?,
+                    );
+                }
+                assert_eq!(
+                    h.root
+                        .write_character_last_position(
+                            &authority,
+                            &h.node,
+                            fence,
+                            checkpoint.write_sequence,
+                            checkpoint.record,
+                        )
+                        .await?,
+                    crate::durability::character_last_position::LastPositionWrite::Written,
+                );
+                let cold_deps = Dependencies::with_content(
+                    pin,
+                    deps.room.clone(),
+                    crate::spell::cast::v1_spell_book().map_err(debug)?,
+                )?;
+                let mut cold = cold_deps.owner(&h, &authority);
+                cold.active_generation = generation.active();
+                cold.wheel_ruleset = restarted.wheel_ruleset.clone();
+                cold.premium_coordinator = Some(gate);
+                cold.premium = crate::premium::refresh::PremiumRefresher::new(
+                    gate.consumer(),
+                    h.root.clone(),
+                    client,
+                );
+                let transport = crate::foundation::AuthenticatedTransportRefV1::decode(&[9; 16])
+                    .map_err(debug)?;
+                if std::ptr::eq(gate, &cold_gate) {
+                    assert!(!gate.premium_gate(id(40)).await.premium_current());
+                } else if saved.is_some() {
+                    // Make only the Atelier read unavailable. Use the root's short lock
+                    // budget to get a real failed read without using up the admission window.
+                    let mut blocked = h.pool.begin().await?;
+                    sqlx::query("LOCK TABLE game_character_atelier_state IN ACCESS EXCLUSIVE MODE")
+                        .execute(&mut *blocked)
+                        .await?;
+                    let (outcome, _, _) = cold
+                        .root
+                        .with_periodic_lock_budget(Box::pin(cold.initialize_first_entry(
+                            &admission_request,
+                            session,
+                            transport,
+                            cold_deps.actor,
+                        )))
+                        .await;
+                    blocked.rollback().await?;
+                    blocked_entry = Some(outcome);
+                }
+                let budget =
+                    crate::gameplay_transport::AdmissionRetryBudget::for_root(&session, &h.root);
+                let (outcome, _, _) = Box::pin(cold.enter_committed_actor(
+                    &budget,
+                    &admission_request,
+                    session,
+                    transport,
+                    cold_deps.actor,
+                ))
+                .await;
+                assert!(
+                    matches!(
+                        outcome,
+                        FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
+                    ),
+                    "{outcome:?}"
+                );
+                if cold.session_account(session).is_none() {
+                    cold.admit_premium(id(40), session);
+                }
+                if std::ptr::eq(gate, &cold_gate) {
+                    // Observe after the real pull succeeds even on BASE, where it starts
+                    // after placement and therefore only raises the maxima.
+                    tokio::time::timeout(Duration::from_secs(4), async {
+                        while !gate.premium_gate(id(40)).await.premium_current() {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                    })
+                    .await?;
+                }
+                cold.admit_wheel_session(session).await;
+                let vitals = cold
+                    .observe_actor_vitals(cold_deps.actor, session)
+                    .await
+                    .ok_or("cold Channel vitals")?
+                    .1;
+                restored.push((vitals.health, vitals.mana));
+            }
+            assert_eq!(
+                (blocked_entry, restored),
+                (
+                    Some(FirstEntryOutcome::RefusedUnavailable),
+                    vec![
+                        (live.max_health - 1, live.max_mana - 1),
+                        (live.max_health, live.max_mana),
+                        (live.max_health - 1, live.max_mana - 1),
+                    ]
+                ),
+                "cold admission restores both explicit pools and NULL full pools at graded maxima",
+            );
+            assert!(
+                producer.requests().len() >= 2,
+                "retried the first failed pull"
+            );
+            eprintln!("WHEEL_COLD_VITALS POSTGRES_CASE_COMPLETED");
+        }
         drop(restarted);
         drop(owner);
         drop(authority);
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn cold_premium(
+    h: &Harness,
+) -> TestResult<(
+    SpellPremiumCoordinator,
+    crate::premium::client::PremiumSnapshotClient,
+    premium_test_producer::TestProducer,
+)> {
+    use crate::premium::client::{PremiumClientConfig, PremiumSnapshotClient};
+    use premium_test_producer::{Reply, TestPki, TestProducer, snapshot};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let (_, clock, activation, _) = purchase_fixture::current(id(40));
+    let gate = SpellPremiumCoordinator::new(
+        Default::default(),
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
+    assert!(!gate.premium_gate(id(40)).await.premium_current());
+    let pki = TestPki::new();
+    let first = AtomicBool::new(true);
+    let producer = TestProducer::start(&pki, move |request| {
+        if first.swap(false, Ordering::Relaxed) {
+            Reply::status(503)
+        } else {
+            Reply::json(snapshot(
+                request,
+                7,
+                &[
+                    ("authority_issued_at", "2026-10-01T00:00:00Z".into()),
+                    ("authority_valid_until", "2026-10-01T01:00:00Z".into()),
+                    ("refresh_after", "2026-10-01T00:40:00Z".into()),
+                ],
+            ))
+        }
+    })
+    .await;
+    let client = PremiumSnapshotClient::new(&PremiumClientConfig {
+        origin: producer.origin.clone(),
+        identity_pem: pki.client_identity_pem.into_bytes(),
+        platform_ca_pem: pki.ca_pem.into_bytes(),
+    })?;
+    Ok((gate, client, producer))
 }
 
 async fn reconnect(

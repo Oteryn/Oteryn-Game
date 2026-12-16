@@ -189,6 +189,15 @@ impl Bindings {
             }
             if let Some(admission) = &quest.admission {
                 admission.validate(&quest.quest)?;
+                if let Some(key) = &admission.premium_at
+                    && !(admission.premium && quest.stages.iter().any(|stage| {
+                        matches!(&stage.trigger, Trigger::NpcDialogue { callback, alternatives }
+                            if alternatives.is_empty() && callback.key == *key
+                                && callback.requires_premium && callback.blessing_purchase.is_some())
+                    }))
+                {
+                    return Err("scoped Premium admission requires its exact NPC blessing purchase".into());
+                }
             }
             let mut tracks = BTreeSet::new();
             for track in &quest.tracks {
@@ -509,10 +518,60 @@ impl Bindings {
                 catalogue.npc_legacy.remove(&quest.quest);
             }
             catalogue.predecessors.remove(&quest.quest);
+            if quest.quest == "oteryn:quest.pilgrimage_of_ashes" {
+                // The visit-only route used the same track and stage values.
+                // Preserve completed saves and let unfinished pilgrims retain their stops.
+                catalogue.predecessors.insert(
+                    quest.quest.clone(),
+                    vec![super::NpcDefinitionPredecessor {
+                        hash: super::published_quest_pins::hash(
+                            b"0ade3e6fa8048134c119ece949eb80c9807bc4a8b6131d131a48c59125ee1790",
+                        ),
+                        defaults: Default::default(),
+                    }],
+                );
+            }
             if let Some(previous) = stampede_predecessor {
                 catalogue
                     .predecessors
                     .insert(quest.quest.clone(), vec![previous]);
+            }
+            if quest.quest == "oteryn:quest.authored.a_pirate_s_death_to_me" {
+                let starter = quest
+                    .stages
+                    .iter()
+                    .find(|stage| stage.key == "s1")
+                    .ok_or("published Pirate starter missing")?;
+                let transition = starter.transition(&quest.quest)?;
+                let track_key = transition
+                    .effects
+                    .first()
+                    .ok_or("Pirate starter track")?
+                    .track
+                    .clone();
+                let track = catalogue.track(&track_key).ok_or("Pirate starter track")?;
+                let mut predecessor = quest.clone();
+                predecessor.stages.retain(|stage| stage.key == "s1");
+                predecessor.tracks.retain(|track| track.key == track_key);
+                let definition = super::definition_hash(
+                    &quest.quest,
+                    &[(track_key.clone(), track.clone())].into(),
+                    &[(transition.key.clone(), transition)].into(),
+                );
+                let mut digest = Sha256::new()
+                    .chain_update(definition)
+                    .chain_update(b"authored-native-bindings-v1");
+                if let Some(previous) = base.definition_hash(&quest.quest) {
+                    digest.update(previous);
+                }
+                digest.update(serde_json::to_vec(&predecessor).map_err(|error| error.to_string())?);
+                catalogue.predecessors.insert(
+                    quest.quest.clone(),
+                    vec![super::NpcDefinitionPredecessor {
+                        hash: digest.finalize().into(),
+                        defaults: [(track_key.clone(), track.initial)].into(),
+                    }],
+                );
             }
             // The first Threatened Dreams bindings extend the published NPC
             // route. Shared-track and transition validation above preserves its

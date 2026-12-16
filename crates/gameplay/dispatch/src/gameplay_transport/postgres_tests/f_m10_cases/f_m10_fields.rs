@@ -148,7 +148,7 @@ async fn scenario(admin: String, field: Field, action: FieldAction) -> TestResul
         Field::SafeFire => (
             "m10_safe_fire",
             3188,
-            "oteryn:item.tibia.i21465",
+            "oteryn:item.tibia.i2118",
             1_i16,
             StepDisposition::Moved,
         ),

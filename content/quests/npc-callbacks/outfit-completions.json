@@ -68,7 +68,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
           "minimum": 27,
-          "maximum": 27,
+          "maximum": 29,
           "set": 27,
           "preserve": true
         },
@@ -135,7 +135,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
           "minimum": 27,
-          "maximum": 27,
+          "maximum": 29,
           "set": 27,
           "preserve": true
         },

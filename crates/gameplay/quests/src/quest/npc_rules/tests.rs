@@ -991,7 +991,11 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.bigfoot_s_burden_quest"
     );
     // Kilmaresh binds a second programme (the q115 investigation handoff).
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 5);
+    // q115 train 2 adds the schema 2 Annual Autumn Vintage cellar programme.
+    // The distinct quest set counts Gnomus once; its second source programme
+    // and the separately checked authored programmes each add a runtime owner.
+    // Train 3 adds its three programmes.
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 9);
     assert_eq!(
         runtime
             .programs()
@@ -999,7 +1003,12 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .filter(|program| program.document.schema == 2)
             .map(|program| program.document.quest.as_str())
             .collect::<std::collections::BTreeSet<_>>(),
-        std::collections::BTreeSet::from(["oteryn:quest.authored.mystery_of_the_valley_quest"])
+        std::collections::BTreeSet::from([
+            "oteryn:quest.authored.annual_autumn_vintage",
+            "oteryn:quest.authored.measuring_tibia_quest",
+            "oteryn:quest.authored.mystery_of_the_valley_quest",
+            "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+        ])
     );
     assert!(
         !active
@@ -1427,6 +1436,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             Some("oteryn:quest-npc-program.draconia"),
         ),
         ("oteryn:quest.the_order_of_the_stag_quest", None),
+        // The Isle of Evil journey programme (isle-of-evil.json) has no program key.
+        (super::super::isle_of_evil::QUEST, None),
         (crate::quest::sea_serpent::QUEST, None),
         (
             questpc2_gnomus_source::QUEST,
@@ -2654,6 +2665,168 @@ fn beginning_carlos_outfit_branch_completes_the_tutorial() -> Result<(), NpcRule
         plan.track_changes
             .iter()
             .any(|change| change.key == log && change.after == 7)
+    );
+    Ok(())
+}
+
+#[test]
+fn royal_bounacean_john_requires_preservation_base_entitlement_and_night()
+-> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let inventory = NpcInventorySnapshot::default();
+    let track = "oteryn:quest-progress/royal-bounacean-advisor/stage".to_owned();
+    let owned = BTreeMap::from([(1436, 0)]);
+    let empty = BTreeMap::new();
+    for (stage, minute, outfits, eligible) in [
+        (2, 59, &owned, false),
+        (3, 59, &empty, false),
+        (3, 44, &owned, false),
+        (3, 45, &owned, true),
+        (3, 14, &owned, true),
+        (3, 15, &owned, false),
+        (4, 59, &owned, false),
+    ] {
+        let plan = catalogue.plan_outfit_exchange(&NpcRuleInput {
+            npc: "oteryn:npc.john_bounac",
+            trigger: NpcRuleTrigger::Say,
+            message: "Yselda",
+            player_name: None,
+            topic: 0,
+            tracks: &BTreeMap::from([(track.clone(), stage)]),
+            inventory: &inventory,
+            now_epoch_seconds: minute * 60,
+            calendar_month: 1,
+            premium_current: true,
+            level: 250,
+            vocation: "",
+            sex: 1,
+            outfits,
+        })?;
+        assert_eq!(plan.is_some(), eligible, "stage={stage} minute={minute}");
+        if let Some(plan) = plan {
+            assert!(
+                plan.effects
+                    .iter()
+                    .any(|effect| matches!(effect, NpcRuleEffect::OutfitAddon { addon: 1, .. }))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn measuring_tibia_reports_require_distinct_named_completed_areas() -> Result<(), NpcRuleError> {
+    use std::collections::BTreeSet;
+    const QUEST: &str = "oteryn:quest.authored.measuring_tibia_quest";
+    let source = NpcRuleCatalog::runtime()?;
+    let program = source
+        .program(QUEST)
+        .ok_or_else(|| NpcRuleError::Invalid(QUEST.into()))?;
+    let track = &program.document.tracks[0].key;
+    let inventory = NpcInventorySnapshot::default();
+    let outfits = BTreeMap::new();
+    let plan = |stage, completed_areas: Option<&BTreeSet<u32>>| {
+        source
+            .plan_outfit_exchange_with_areas(
+                &NpcRuleInput {
+                    npc: "oteryn:npc.charos",
+                    trigger: NpcRuleTrigger::Say,
+                    message: "report",
+                    player_name: None,
+                    topic: 0,
+                    tracks: &BTreeMap::from([(track.clone(), stage)]),
+                    inventory: &inventory,
+                    now_epoch_seconds: 0,
+                    calendar_month: 1,
+                    premium_current: true,
+                    level: 1,
+                    vocation: "oteryn:vocation.none",
+                    sex: 0,
+                    outfits: &outfits,
+                },
+                completed_areas,
+            )?
+            .ok_or_else(|| NpcRuleError::Invalid("missing Charos report branch".into()))
+    };
+    assert_eq!(plan(0, None)?.track_changes[0].after, 1);
+    for (stage, minimum) in [(1, 10), (2, 15), (3, 20)] {
+        let areas = program
+            .document
+            .rules
+            .iter()
+            .flat_map(|rule| &rule.guards)
+            .find_map(|guard| match guard {
+                NpcRuleGuard::CyclopediaAreas {
+                    areas,
+                    minimum: required,
+                } if *required == minimum => Some(areas),
+                _ => None,
+            })
+            .ok_or_else(|| NpcRuleError::Invalid("missing area milestone".into()))?;
+        assert!(plan(stage, None)?.track_changes.is_empty());
+        let mut completed: BTreeSet<_> = areas[..minimum - 1].iter().copied().collect();
+        completed.insert(1024);
+        assert!(plan(stage, Some(&completed))?.track_changes.is_empty());
+        completed.insert(areas[minimum - 1]);
+        let report = plan(stage, Some(&completed))?;
+        assert_eq!(report.track_changes[0].after, stage + 1);
+        assert_eq!(report.completes, minimum == 20);
+        assert_eq!(
+            report
+                .effects
+                .iter()
+                .filter(|effect| matches!(
+                    effect,
+                    NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. }
+                ))
+                .count(),
+            2
+        );
+        assert!(plan(4, Some(&completed))?.effects.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn santiago_damage_lesson_requires_the_health_confirmation() -> Result<(), NpcRuleError> {
+    let loaded = super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| NpcRuleError::Invalid(format!("{error:?}")))?;
+    let native = loaded.catalogue();
+    let quest = "oteryn:quest.the_beginning_quest";
+    let old = [
+        0xe7, 0x26, 0x25, 0x52, 0x55, 0x8e, 0x41, 0xf8, 0x21, 0x3c, 0x5f, 0x4a, 0x8d, 0xd3, 0x8f,
+        0x9b, 0x97, 0x6f, 0x77, 0x26, 0x06, 0xb0, 0x6d, 0xf3, 0xba, 0x25, 0x8b, 0x3f, 0xd5, 0x45,
+        0xe0, 0xec,
+    ];
+    assert_ne!(native.definition_hash(quest), Some(old));
+    assert!(legacy_defaults(native, quest, &old).is_some_and(BTreeMap::is_empty));
+    let mut facts = Facts::empty();
+    let track = "oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_npc_greet_storage";
+    let npc = "oteryn:npc.santiago";
+    let catalogue = NpcRuleCatalog::runtime()?
+        .admitted_for_npc(npc, native)?
+        .ok_or_else(|| NpcRuleError::Invalid("missing Santiago programme".into()))?;
+    facts.tracks.insert(track.into(), 9);
+    for answer in ["yes", "hurt"] {
+        let plan = catalogue
+            .plan_item_exchange(&facts.input(npc, answer, 6))?
+            .ok_or_else(|| NpcRuleError::Invalid("missing health lesson".into()))?;
+        assert!(plan.effects.contains(&NpcRuleEffect::DamagePlayer {
+            amount: 20,
+            tutorial_hint: Some(19),
+        }));
+        assert_eq!(plan.next_topic, 7);
+        assert!(
+            plan.reply
+                .iter()
+                .any(|line| line.contains("status bar again"))
+        );
+    }
+    facts.tracks.insert(track.into(), 10);
+    assert!(
+        catalogue
+            .plan_item_exchange(&facts.input(npc, "hurt", 6))?
+            .is_none()
     );
     Ok(())
 }

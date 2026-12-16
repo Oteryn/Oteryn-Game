@@ -19,6 +19,7 @@ use sqlx::Row;
 use std::collections::BTreeSet;
 
 mod milestones;
+pub(super) mod discovery;
 mod respawn;
 mod raid_warnings;
 mod speed;

@@ -107,6 +107,7 @@ pub(super) async fn move_map_item(
         pos,
         ordinal,
         nested,
+        historical_fixture,
         mint,
     } = match prepare_map_item_mint(
         at.map,
@@ -133,6 +134,9 @@ pub(super) async fn move_map_item(
             },
         );
     }
+    let seal_text = (placement_key == oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT)
+        .then(|| at.map.facts.base_text(placement_key))
+        .flatten();
     // Redispatch classifies the durable MINT before any fallible preflight or Ground read.
     // Once committed, this command must resume that write rather than be terminalized as a
     // precommit rejection because a later read happens to fail.
@@ -152,6 +156,9 @@ pub(super) async fn move_map_item(
         super::super::CheckoutOutcome::Busy(busy) => return LoopMoveResult::HolderBusy(busy),
         super::super::CheckoutOutcome::Failed(error) => return first_mint_probe_error(error),
     };
+    if historical_fixture && committed_mint.is_none() {
+        return refused(LoopMoveRefusal::Stale);
+    }
     let ground = match loop_ground_in_lane(admission, permit, base, index).await {
         Ok(ground) => ground,
         Err(LaneGroundError::HolderBusy(busy)) => return LoopMoveResult::HolderBusy(busy),
@@ -287,7 +294,20 @@ pub(super) async fn move_map_item(
             mint: candidate.request().clone(),
         })),
     };
-    if let LoopTarget::Ground(entry) = request.target {
+    let basin_target = match request.target {
+        LoopTarget::Ground(to)
+            if teleport_hops.is_none()
+                && (to.x, to.y, to.floor)
+                    != (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)) =>
+        {
+            ground_add::rule_at(to).map(|_| to)
+        }
+        _ => None,
+    };
+    if let LoopTarget::Ground(entry) = request.target
+        && seal_text.is_none()
+        && basin_target.is_none()
+    {
         let proof = ground_teleport::GroundDropProof {
             actor,
             fence,
@@ -398,12 +418,13 @@ pub(super) async fn move_map_item(
             .await
             .checkout_outcome()
     } else {
-        let commit = admission.root.commit_map_item_mint(
+        let commit = admission.root.commit_map_item_mint_with_seal_text(
             permit,
             admission.character,
             admission.holder,
             fence,
             &mut candidate,
+            seal_text,
         );
         #[cfg(not(test))]
         let result = commit.await;
@@ -533,6 +554,16 @@ pub(super) async fn move_map_item(
         }
     };
     #[cfg(test)]
+    if placement_key == oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT
+        && admission
+            .states
+            .loop_ground
+            .interrupt_after_parchment_mint
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+    {
+        return LoopMoveResult::Unknown;
+    }
+    #[cfg(test)]
     if let Ok(Some(barrier)) = AFTER_MAP_MINT.try_with(std::cell::RefCell::take) {
         barrier.0.notify_one();
         barrier.1.notified().await;
@@ -573,36 +604,46 @@ pub(super) async fn move_map_item(
         destination,
     };
     // Capability 510: the picked-up entry takes the requested container slot.
-    let result = match request.slot {
-        Some(slot) => {
-            admission
-                .root
-                .commit_item_loop_move_to_slot(
-                    permit,
-                    admission.character,
-                    admission.holder,
-                    &fence,
-                    candidate.request().command,
-                    &weights,
-                    pickup,
-                    slot,
-                )
-                .await
+    let command_ref = candidate.request().command;
+    let offering = match basin_target {
+        Some(to) => {
+            ground_add::commit(admission, permit, fence, command_ref, &weights, &pickup, to).await
         }
-        None => {
-            admission
-                .root
-                .commit_item_loop_move(
-                    permit,
-                    admission.character,
-                    admission.holder,
-                    &fence,
-                    candidate.request().command,
-                    &weights,
-                    pickup,
-                )
-                .await
-        }
+        None => None,
+    };
+    let result = match offering {
+        Some(receipt) => receipt,
+        None => match request.slot {
+            Some(slot) => {
+                admission
+                    .root
+                    .commit_item_loop_move_to_slot(
+                        permit,
+                        admission.character,
+                        admission.holder,
+                        &fence,
+                        candidate.request().command,
+                        &weights,
+                        pickup,
+                        slot,
+                    )
+                    .await
+            }
+            None => {
+                admission
+                    .root
+                    .commit_item_loop_move(
+                        permit,
+                        admission.character,
+                        admission.holder,
+                        &fence,
+                        candidate.request().command,
+                        &weights,
+                        pickup,
+                    )
+                    .await
+            }
+        },
     };
     if matches!(result, Ok(Ok(_))) {
         super::super::record_committed();
@@ -614,6 +655,12 @@ pub(super) async fn move_map_item(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
+    if seal_text.is_some()
+        && matches!(result, Ok(Ok(_)))
+        && !parchment::publish(admission, fence).await
+    {
+        return LoopMoveResult::Unknown;
+    }
     match result {
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(reason)) => refused(reason),
@@ -627,6 +674,8 @@ pub(in crate::gameplay_transport) struct PreparedMapItemMint {
     pos: TilePos,
     ordinal: u8,
     nested: Option<crate::map::facts::CapturedMapItem>,
+    // A fixed reward fixture can only finish the transfer of an exact pre-upgrade mint.
+    pub(in crate::gameplay_transport) historical_fixture: bool,
     pub(in crate::gameplay_transport) mint: MapItemMintRequest,
 }
 
@@ -669,7 +718,7 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         return Err(stale);
     };
     let nested = map.facts.captured_map_item(placement_key);
-    let (reference, quantity, key_number) = if let Some(node) = &nested {
+    let (reference, quantity, key_number, historical_fixture) = if let Some(node) = &nested {
         let attrs = &node.attrs;
         if map.facts.house_id(pos).is_some()
             || !node.facts.pickupable
@@ -687,7 +736,7 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         let MapDefinition::Item(reference) = node.facts.definition else {
             return Err(stale);
         };
-        (reference, node.facts.count, attrs.action)
+        (reference, node.facts.count, attrs.action, false)
     } else {
         let Some(id) = tile
             .ids()
@@ -712,11 +761,11 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
             return Err(stale);
         };
         if let Some(number) = map.facts.loose_source_key(placement_key) {
-            (reference, 1, Some(number))
+            (reference, 1, Some(number), false)
         } else {
             let entry = map.facts.pickup_entry(pos, ordinal, id).or_else(|reason| {
                 if matches!(destination, LoopDestination::Ground(_)) {
-                    map.facts.empty_amphora_push_entry(
+                    map.facts.flat_ground_push_entry(
                         pos,
                         ordinal,
                         id,
@@ -727,10 +776,19 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
                     Err(reason)
                 }
             });
-            let Ok(entry) = entry else {
-                return Err(stale);
-            };
-            (reference, entry.quantity, None)
+            match entry {
+                Ok(entry) => (reference, entry.quantity, None, false),
+                Err(_) => {
+                    if door_origin.is_some() {
+                        return Err(stale);
+                    }
+                    let Some(entry) = map.facts.historical_reward_fixture_entry(pos, ordinal, id)
+                    else {
+                        return Err(stale);
+                    };
+                    (reference, entry.quantity, None, true)
+                }
+            }
         }
     };
     let Some(definition) = crate::gameplay_transport::item_look::typed_definition(index, reference)
@@ -783,6 +841,7 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         pos,
         ordinal,
         nested,
+        historical_fixture,
         mint,
     })
 }

@@ -30,10 +30,25 @@ pub async fn read_current_fresh(
     {
         return Ok(None);
     }
+    if original_fresh_race(tx, item, race, race_revision, maximum_age_ms).await? {
+        Ok(Some(decoded_definition(top)?))
+    } else {
+        Ok(None)
+    }
+}
+
+/// The caller holds the exact Item and its Ground custody lock.
+pub(crate) async fn original_fresh_race(
+    tx: &mut Transaction<'_, Postgres>,
+    item: [u8; 16],
+    race: &str,
+    race_revision: &str,
+    maximum_age_ms: NonZeroU32,
+) -> std::result::Result<bool, sqlx::Error> {
     // A shared appearance is not Creature identity. Only the original atomic
     // corpse MINT supplies the race. Neither a generous age limit nor a delayed
     // decay sweep can make an already transformed/spent corpse fresh again.
-    let current: bool = sqlx::query_scalar(
+    sqlx::query_scalar(
         "WITH instant AS MATERIALIZED (
            SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms
          ) SELECT EXISTS(
@@ -64,10 +79,5 @@ pub async fn read_current_fresh(
     .bind(race_revision)
     .bind(i64::from(maximum_age_ms.get()))
     .fetch_one(&mut **tx)
-    .await?;
-    if current {
-        Ok(Some(decoded_definition(top)?))
-    } else {
-        Ok(None)
-    }
+    .await
 }

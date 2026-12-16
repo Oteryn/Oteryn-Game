@@ -3,9 +3,7 @@
 //! The owning client seam is
 //! `crates/client-ui/src/features/0199-cyclopedia-character/protocol.rs`:
 //! `request` builds command 388 and `apply_result` consumes its raw result payload into the
-//! panel text. The expected numbers come from the server-observed reply (the capture phase
-//! decodes the payload with the wire codec and writes them to `c03-expected.txt`), never from
-//! the client's own rendering of the same payload.
+//! panel text. The live replay runs in the Node Boot qualification test binary.
 
 use super::{CyclopediaCharacterPanel, Intent, apply_result, panel_text, request};
 use oteryn_client_runtime::{
@@ -108,20 +106,10 @@ fn apply(payload: Vec<u8>, tab: CharacterTab) -> Result<CyclopediaCharacterPanel
 }
 
 #[test]
-fn e2e_c03_replays_combat_pages_with_server_observed_numbers() -> TestResult {
-    let (offence, defence, expected) =
-        if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-            let directory = std::path::Path::new(&directory);
-            (
-                std::fs::read(directory.join("c03-offence.bin"))?,
-                std::fs::read(directory.join("c03-defence.bin"))?,
-                std::fs::read_to_string(directory.join("c03-expected.txt"))?,
-            )
-        } else {
-            let (offence, offence_text) = fixture(CharacterTab::Offence)?;
-            let (defence, defence_text) = fixture(CharacterTab::Defence)?;
-            (offence, defence, format!("{offence_text}{defence_text}"))
-        };
+fn c03_fixture_checks_exact_numbers_and_cross_tab_refusal() -> TestResult {
+    let (offence, offence_text) = fixture(CharacterTab::Offence)?;
+    let (defence, defence_text) = fixture(CharacterTab::Defence)?;
+    let expected = format!("{offence_text}{defence_text}");
     let lines: Vec<&str> = expected.lines().collect();
     let split = lines
         .iter()
@@ -140,7 +128,7 @@ fn e2e_c03_replays_combat_pages_with_server_observed_numbers() -> TestResult {
         expected_text(CharacterTab::Defence, &lines[split..])?
     );
 
-    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
+    {
         // Fixture mode: pin exact literals so the formatter above cannot mirror a client bug.
         let offence_text = panel_text(&offence_panel);
         assert!(offence_text.contains("Observed at: 1234 ms\nCharacter revision: 2\n"));

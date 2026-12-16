@@ -8,12 +8,16 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
     court_warlock::CourtWarlock,
     cults::{self, CultsEncounter},
     interactions::{Action, InteractionEncounter, Rules},
+    king_zelos::{self, KingZelosEncounter},
     secret_library::LibraryEncounter,
 };
 use oteryn_gameplay_quests::quest::podzilla;
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
-use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
+use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
 use std::sync::Mutex;
+
+mod rebirth;
+mod shared_deaths;
 
 mod waves;
 use waves::WaveFight;
@@ -55,6 +59,8 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    Rebirth(Box<rebirth::Rebirth>),
+    KingZelos(Box<KingZelosEncounter>),
     SecretLibrary(Box<LibraryEncounter>),
     Waves(Box<WaveFight>),
     Timed(Box<TimedFight>),
@@ -75,6 +81,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::Rebirth(fight) => fight.is_current(runtime),
+            Self::KingZelos(fight) => fight.is_current(runtime),
             Self::SecretLibrary(fight) => fight.is_current(runtime),
             Self::Waves(fight) => fight.is_current(runtime),
             Self::Timed(fight) => fight.is_current(runtime),
@@ -94,6 +102,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::Rebirth(fight) => fight.contains(actor),
+            Self::KingZelos(fight) => fight.contains(actor),
             Self::SecretLibrary(fight) => fight.contains(actor),
             Self::Waves(fight) => fight.contains(actor),
             Self::Timed(fight) => fight.contains(actor),
@@ -111,6 +121,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::Rebirth(fight) => fight.is_boss(actor),
+            Self::KingZelos(fight) => fight.contains_terminal(actor),
             Self::SecretLibrary(fight) => fight.contains_terminal(actor),
             Self::Waves(fight) => fight.contains_terminal(actor),
             Self::Timed(fight) => fight.contains(actor),
@@ -133,6 +145,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::Rebirth(fight) => Ok(fight.projected_death(actor)),
+            Self::KingZelos(fight) => fight.projected_death(runtime, actor, now_us / 1_000),
             Self::SecretLibrary(fight) => fight.projected_death(runtime, actor),
             Self::Waves(fight) => Ok(fight.projected_death(actor)),
             Self::Timed(fight) => fight.projected_death(runtime, actor),
@@ -160,6 +174,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::Rebirth(fight) => fight.victors(runtime),
+            Self::KingZelos(fight) => fight.victors(runtime),
             Self::SecretLibrary(fight) => fight.victors(runtime),
             Self::Waves(fight) => Ok(fight.victors()),
             Self::Timed(fight) => fight.victors(runtime),
@@ -181,6 +197,7 @@ impl Fight {
 #[derive(Default, Debug)]
 pub(super) struct Registry {
     pub(super) active: Mutex<Vec<ActivePhase>>,
+    pub(super) shared_deaths: shared_deaths::SharedDeaths,
 }
 
 impl Registry {
@@ -191,6 +208,54 @@ impl Registry {
             .iter()
             .filter_map(|phase| phase.pending_fire_due_us(runtime))
             .min()
+    }
+
+    pub(super) fn zelos_gate_destination(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        tile: MovementLocalPosition,
+        now_ms: u64,
+    ) -> Option<MovementLocalPosition> {
+        self.active
+            .lock()
+            .ok()?
+            .iter()
+            .find_map(|phase| {
+                let Fight::KingZelos(fight) = &phase.fight else {
+                    return None;
+                };
+                fight.gate_destination(runtime, actor, session, tile, now_ms)
+            })
+            .flatten()
+    }
+
+    pub(super) fn zelos_active(&self, runtime: &ChannelRuntimeV1) -> bool {
+        self.active.lock().map_or(true, |phases| {
+            phases.iter().any(|phase| {
+                matches!(phase.fight, Fight::KingZelos(_)) && phase.fight.is_current(runtime)
+            })
+        })
+    }
+
+    pub(super) fn zelos_participants(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+    ) -> Option<Vec<(ExactActorRef, GameSessionId)>> {
+        self.active.lock().ok()?.iter().find_map(|phase| {
+            let Fight::KingZelos(fight) = &phase.fight else {
+                return None;
+            };
+            fight.contains_terminal(target).then(|| {
+                fight
+                    .victors(runtime)
+                    .ok()
+                    .flatten()
+                    .map_or_else(Vec::new, <[_]>::to_vec)
+            })
+        })
     }
 
     pub(super) fn blocks_channel_switch(
@@ -235,6 +300,8 @@ impl Registry {
             if matches!(
                 phase.fight,
                 Fight::CourtWarlock(_)
+                    | Fight::KingZelos(_)
+                    | Fight::Rebirth(_)
                     | Fight::RoomDeaths(_)
                     | Fight::SecretLibrary(_)
                     | Fight::WardWaves(_)
@@ -366,6 +433,9 @@ impl Registry {
                             "encounter_linked_death_refused reason={error:?}"
                         )),
                     }
+                }
+                Fight::Rebirth(fight) if !fight.is_boss(actor) => {
+                    let _ = fight.advance(runtime, &phase.room, &phase.cells, now_us);
                 }
                 _ => {}
             }
@@ -520,7 +590,10 @@ impl Registry {
             // captured by quest_batch3_c, including non-damaging participants.
             if matches!(
                 phase.fight,
-                Fight::CourtWarlock(_) | Fight::RoomDeaths(_) | Fight::SecretLibrary(_)
+                Fight::CourtWarlock(_)
+                    | Fight::KingZelos(_)
+                    | Fight::RoomDeaths(_)
+                    | Fight::SecretLibrary(_)
             ) {
                 return;
             }
@@ -594,6 +667,22 @@ pub(super) fn bind(
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if let Some(EncounterPhase::Rebirth(plan)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::Rebirth(Box::new(rebirth::Rebirth::bind(
+                runtime, actors, players, plan, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
     if let Some(EncounterPhase::WaveSequence(sequence)) = &encounter.phase {
         return Ok(ActivePhase {
             key,
@@ -751,6 +840,21 @@ pub(super) fn bind(
                     .checked_add(ARBAZILOTH_ATTEMPT_US)
                     .ok_or(CarrierError::CapacityArithmeticOverflow)?,
             ),
+        });
+    }
+    if encounter.phase == Some(EncounterPhase::KingZelos) {
+        let fight = KingZelosEncounter::bind(runtime, players, actors, now_us / 1_000)?;
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::KingZelos(Box::new(fight)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
         });
     }
     if encounter.phase == Some(EncounterPhase::CourtWarlock) {
@@ -956,7 +1060,39 @@ pub(super) fn bind(
     })
 }
 
-fn placement(
+pub(super) fn tick_linked_waves(
+    runtime: &mut ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+) {
+    let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+        cells.index()
+    else {
+        return;
+    };
+    if cells.scope().world_id != runtime.content_pin().world_id()
+        || cells.scope().generation_digest != runtime.content_pin().server_artifact_digest()
+    {
+        return;
+    }
+    let map = index.map();
+    if let Err(error) = runtime.tick_linked_waves(|at| {
+        let (Ok(x), Ok(y), Some(floor)) = (
+            u16::try_from(at.x),
+            u16::try_from(at.y),
+            i8::try_from(at.floor).ok().and_then(i8::checked_neg),
+        ) else {
+            return false;
+        };
+        map.overlay.base().tile(x, y, floor).is_some()
+            && !map
+                .facts
+                .house_tile(crate::map::overlay::TilePos { x, y, floor })
+    }) {
+        super::operator_event(&format!("linked_encounter_wave_deferred reason={error:?}"));
+    }
+}
+
+pub(super) fn placement(
     cells: &crate::content::NativeEntryMovementCells,
     runtime: &ChannelRuntimeV1,
     at: MovementLocalPosition,
@@ -1195,7 +1331,61 @@ pub(super) fn tick(
     states: &ChannelSpellStates,
     now_us: u64,
 ) -> Vec<(GameSessionId, &'static str)> {
+    states.encounter_phases.shared_deaths.tick(now_us);
     tick_phases(runtime, states, now_us, true)
+}
+
+/// Dispatch source life-drain through the existing player-vitals and lethal owner.
+pub(super) fn dispatch_shard_explosions(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    now: crate::foundation::owner_timer::SemanticTimeMicros,
+) {
+    let Ok(mut registry) = states.encounter_phases.active.lock() else {
+        return;
+    };
+    let explosions: Vec<_> = registry
+        .iter_mut()
+        .filter_map(|phase| {
+            let Fight::KingZelos(fight) = &mut phase.fight else {
+                return None;
+            };
+            let explosions = fight.take_shard_explosions();
+            (!explosions.is_empty()).then(|| (explosions, phase.participants.clone()))
+        })
+        .collect();
+    drop(registry);
+    for (explosions, participants) in explosions {
+        for (shard, center) in explosions {
+            let occurrence = format!(
+                "magnor-shard:{:x?}:{}",
+                shard.placement_identity(),
+                shard.actor_local_generation()
+            );
+            for &(actor, session) in &participants {
+                if runtime.read_actor_position(actor).is_ok_and(|p| {
+                    let p = p.position();
+                    p.floor == center.floor
+                        && p.x.abs_diff(center.x) <= 2
+                        && p.y.abs_diff(center.y) <= 2
+                }) && !states.is_dead(actor)
+                    && !states.has_pending_spell_commit(actor, session)
+                    && runtime.assert_actor_spell_unreserved(actor).is_ok()
+                {
+                    let _ = states.apply_typed_attack_damage_from(
+                        runtime,
+                        actor,
+                        session,
+                        2_000,
+                        crate::player_lethal::PlayerHitKind::LifeDrain,
+                        &occurrence,
+                        now,
+                        oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
+                    );
+                }
+            }
+        }
+    }
 }
 
 pub(super) fn tick_due_fire(
@@ -1290,6 +1480,50 @@ fn tick_phases(
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },
+            Fight::Rebirth(fight) => {
+                match fight.advance(runtime, &phase.room, &phase.cells, now_us) {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
+            }
+            Fight::KingZelos(fight) => {
+                let occupied = phase.participants.iter().any(|&(actor, session)| {
+                    !states.is_dead(actor)
+                        && runtime.player_control_facts(actor, session).is_ok()
+                        && runtime.read_actor_position(actor).is_ok_and(|at| {
+                            super::quest_callbacks::room_contains(&phase.room, at.position())
+                        })
+                });
+                if occupied && !fight.exit_due(now_ms) {
+                    if let Err(error) = fight.advance(runtime, now_ms, |runtime, at| {
+                        placement(&phase.cells, runtime, at)
+                    }) {
+                        super::operator_event(&format!(
+                            "encounter_phase_deferred key={} reason={error:?}",
+                            phase.key
+                        ));
+                    }
+                    return true;
+                }
+                let players = runtime.positioned_melee_census().map(|census| {
+                    census
+                        .into_iter()
+                        .filter(|(_, at, session)| {
+                            session.is_some()
+                                && super::quest_callbacks::room_contains(&phase.room, at.position())
+                        })
+                        .collect::<Vec<_>>()
+                });
+                match players
+                    .and_then(|players| {
+                        eject_room(runtime, &phase.cells, players, king_zelos::EXIT)
+                    })
+                    .and_then(|()| fight.retire(runtime))
+                {
+                    Ok(()) => return false,
+                    Err(error) => Err(error),
+                }
+            }
             Fight::Arbaziloth(fight) => fight
                 .advance(runtime, now_ms, |runtime, at| {
                     placement(&phase.cells, runtime, at)
