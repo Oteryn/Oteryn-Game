@@ -1,7 +1,6 @@
 //! CHARACTER-INFO-1 transport seam. Native owners resolve identity and facts.
 use crate::durability::character_title::{CharacterInfoReadError, TitleSelection};
 use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterInfoRefusal, CharacterTitle, PageRequest};
-use crate::durability::character_title::TitleSelection;
 
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 
@@ -31,7 +30,6 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CharacterInfoReply {
     Payload(Vec<u8>),
-    TitleIneligible(CharacterTitle),
     Refused(CharacterInfoRefusal),
     TitleIneligible(CharacterTitle),
     Rejected,

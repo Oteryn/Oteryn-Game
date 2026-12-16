@@ -296,7 +296,6 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     // Perfect-shot marker on ValueText field 7 (758, requires 23).
     oteryn_protocol_oteryn::presentation::CAPABILITY_PERFECT_SHOT_PRESENTATION_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1,
-    property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
     guild::CAPABILITY_GUILD_TEXT_V1,
 ];
 
