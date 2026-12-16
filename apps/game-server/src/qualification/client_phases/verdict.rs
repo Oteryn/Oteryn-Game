@@ -307,7 +307,21 @@ impl Watch {
         deadline: impl Into<String>,
         journey: impl Future<Output = TestResult<T>>,
     ) -> TestResult<T> {
-        self.run(Some(budget), deadline, journey).await
+        self.run(Some(budget), self.harness.no_progress, deadline, journey)
+            .await
+    }
+
+    /// Allow a row with a slower observable cadence to retain the watchdog
+    /// without altering its wall-clock deadline or enabling a disabled watchdog.
+    pub(super) async fn bound_with_min_progress_window<T>(
+        &self,
+        budget: Duration,
+        minimum: Duration,
+        deadline: impl Into<String>,
+        journey: impl Future<Output = TestResult<T>>,
+    ) -> TestResult<T> {
+        let no_progress = self.harness.no_progress.map(|limit| limit.max(minimum));
+        self.run(Some(budget), no_progress, deadline, journey).await
     }
 
     /// Walk between a row's journey and its NPC or entry tile outside the
@@ -319,12 +333,14 @@ impl Watch {
         stalled: impl Into<String>,
         journey: impl Future<Output = TestResult<T>>,
     ) -> TestResult<T> {
-        self.run(None, stalled, journey).await
+        self.run(None, self.harness.no_progress, stalled, journey)
+            .await
     }
 
     async fn run<T>(
         &self,
         budget: Option<Duration>,
+        no_progress_limit: Option<Duration>,
         deadline: impl Into<String>,
         journey: impl Future<Output = TestResult<T>>,
     ) -> TestResult<T> {
@@ -340,7 +356,7 @@ impl Watch {
         let _active = Active::enter(self);
         self.touch("start");
         let watchdog = async {
-            let Some(limit) = self.harness.no_progress else {
+            let Some(limit) = no_progress_limit else {
                 return std::future::pending().await;
             };
             loop {
@@ -1152,6 +1168,70 @@ mod verdict_tests {
             assert_eq!(
                 result.err().map(|error| error.to_string()).as_deref(),
                 Some("world-clock deadline")
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn slow_observations_keep_the_watchdog_and_absolute_deadline() -> TestResult {
+        let harness = harness(true, Some(90));
+        paused()?.block_on(async {
+            let minimum = Duration::from_secs(181);
+            let budget = Duration::from_secs(400);
+            let allowed = Row::with_harness("E2EF7", "W20a", &["night"], harness);
+            let started = tokio::time::Instant::now();
+            allowed
+                .watch()
+                .bound_with_min_progress_window(budget, minimum, "clock deadline", async {
+                    tokio::time::sleep(Duration::from_secs(150)).await;
+                    harness.progress("clock-frame-advanced");
+                    tokio::time::sleep(Duration::from_secs(150)).await;
+                    Ok(())
+                })
+                .await?;
+            assert_eq!(started.elapsed(), Duration::from_secs(300));
+            assert!(!allowed.complete(), "clock progress isn't a night receipt");
+
+            let stopped = Row::with_harness("E2EF7", "W20a", &["night"], harness);
+            let started = tokio::time::Instant::now();
+            let result: TestResult = stopped
+                .watch()
+                .bound_with_min_progress_window(
+                    budget,
+                    minimum,
+                    "clock deadline",
+                    std::future::pending(),
+                )
+                .await;
+            assert_eq!(started.elapsed(), minimum);
+            assert_eq!(
+                stopped
+                    .cause(result.as_ref().err().map(|error| &**error))
+                    .0
+                    .kind(),
+                "no-progress"
+            );
+
+            let timed = Row::with_harness("E2EF7", "W20a", &["night"], harness);
+            let budget = Duration::from_secs(120);
+            let started = tokio::time::Instant::now();
+            let result: TestResult = timed
+                .watch()
+                .bound_with_min_progress_window(
+                    budget,
+                    minimum,
+                    "clock deadline",
+                    std::future::pending(),
+                )
+                .await;
+            assert_eq!(started.elapsed(), budget);
+            assert_eq!(
+                timed
+                    .cause(result.as_ref().err().map(|error| &**error))
+                    .0
+                    .kind(),
+                "deadline"
             );
             Ok(())
         })

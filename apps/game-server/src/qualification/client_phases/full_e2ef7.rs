@@ -871,13 +871,23 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, groups: &verdict::Grou
     }
 }
 
+const CLOCK_OBSERVATION_MAX_GAP: Duration = Duration::from_secs(180);
+
 async fn clock_packet(clients: &SeamClients<'_>) {
     let mut row = ClockRow::default();
     let mut client = None;
     let watch = row.verdict.watch();
+    // A real clock can legitimately send no delta between hourly publications
+    // (150s). Use the existing observation limit plus one receive window.
+    let progress_window = if std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_some() {
+        Duration::ZERO
+    } else {
+        CLOCK_OBSERVATION_MAX_GAP + Duration::from_secs(1)
+    };
     let result = watch
-        .bound(
+        .bound_with_min_progress_window(
             qualification_deadline(3_750),
+            progress_window,
             "world-clock deadline: full cycle not observed within wall-time budget",
             async {
                 Ok(tokio::time::timeout(
@@ -1007,7 +1017,9 @@ impl ClockRow {
             // every 90 seconds. Allow 10s for transport/snapshot pacing, never a
             // reversed, frozen or accelerated clock. Long gaps fail closed.
             let expected_ms = u128::from(forward) * 2_500;
-            if elapsed_ms > 180_000 || expected_ms.abs_diff(elapsed_ms) > 10_000 {
+            if elapsed_ms > CLOCK_OBSERVATION_MAX_GAP.as_millis()
+                || expected_ms.abs_diff(elapsed_ms) > 10_000
+            {
                 return Err(format!(
                     "world-clock rate/discontinuity: previous={previous:?} current={clock:?} gap_ms={elapsed_ms}"
                 )
@@ -1287,7 +1299,11 @@ async fn service_clock_advance(
         let received_elapsed = started.elapsed();
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::WorldClock(delta) = event {
+                let elapsed_before = row.elapsed_minutes;
                 epochs.observe(row, delta.value, received_elapsed)?;
+                if !accelerated && row.elapsed_minutes > elapsed_before {
+                    verdict::Harness::global().progress("clock-frame-advanced");
+                }
                 row.pass("clock-delta");
             }
         }
@@ -1327,10 +1343,14 @@ async fn clock_journey(
         let clock = admitted_clock(client)?;
         let admitted_offset = qualification_offset();
         let mut epochs = ClockEpochs::new(offset, admitted_offset);
+        let elapsed_before = row.elapsed_minutes;
         row.observe(
             clock,
             started.elapsed() + admitted_offset.saturating_sub(offset),
         )?;
+        if !accelerated && row.elapsed_minutes > elapsed_before {
+            verdict::Harness::global().progress("clock-snapshot-advanced");
+        }
         row.pass("snapshot");
         if previous_session.is_some() {
             row.pass("fresh-admission");

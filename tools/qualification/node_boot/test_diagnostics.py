@@ -162,6 +162,44 @@ class RuntimeEvidenceTests(unittest.TestCase):
             self.assertIn(f"event={event} failure_stage={stage}", result.stdout)
         self.assertNotIn("secret", result.stdout)
 
+    def test_logout_retry_leaves_survive_bounded_monitor(self):
+        monitor = function("start_runtime_diagnostics").split(
+            "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
+        )[1]
+        prefix = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0]
+        expected = [
+            ("logout_busy", "release_retry_lifted"),
+            ("logout_busy", "release_drome_sync"),
+            ("logout_busy", "release_death_save"),
+            ("logout_busy", "release_timed_equipment"),
+            ("logout_busy", "release_item_effects"),
+            ("logout_busy", "release_fence_wait"),
+            ("logout_busy", "release_wheel_or_monk_save"),
+            ("logout_busy", "release_spell_training"),
+            ("logout_busy", "release_gourmet_checkpoint"),
+            ("logout_busy", "release_condition_save"),
+            ("logout_busy", "release_kill_rewards"),
+            ("logout_busy", "release_familiar_save"),
+            ("logout_busy", "release_offline_training"),
+            ("logout_busy", "release_commit_holder"),
+            ("logout_busy", "release_retry_unfenced"),
+        ]
+        lines = [
+            f"oteryn-game-server event={event} stage={stage} account=secret"
+            for event, stage in expected
+        ]
+        lines.append("oteryn-game-server event=logout_busy stage=unexpected_release_secret")
+        script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines)
+        result = subprocess.run(
+            [sys.executable, "-c", script, "unused", "test", "1", "0"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        for event, stage in expected:
+            self.assertIn(f"event={event} failure_stage={stage}", result.stdout)
+        self.assertNotIn("secret", result.stdout)
+
     def test_loss_publication_and_grace_keep_only_fixed_results_and_stages(self):
         monitor = function("start_runtime_diagnostics").split(
             "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1

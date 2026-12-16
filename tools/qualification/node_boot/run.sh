@@ -738,16 +738,18 @@ fi
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
   seed_mp_accounts
   # I07.full uses the second core account. P19 and W15c use the packet pair.
+  # W20b casts Ultimate Light with the dedicated Light account.
   # Seed these disposable accounts at the Platform snapshot authority before admission.
   platform_db="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")"
   [[ "$platform_db" =~ ^portal_e2e_[0-9a-f]{12}$ ]] || fail "invalid Premium fixture database"
   docker exec -i "$GP_PG_CONTAINER" psql -Xq -v ON_ERROR_STOP=1 \
     -U game_platform_admin -d "$platform_db" \
     -v core_second="$SECOND_ACCOUNT_ID" -v packet_first="$PACKET_ACCOUNT_ID" \
-    -v packet_second="$SECOND_PACKET_ACCOUNT_ID" <<'SQL_PREMIUM_FIXTURE'
+    -v packet_second="$SECOND_PACKET_ACCOUNT_ID" -v light="$LIGHT_ACCOUNT_ID" <<'SQL_PREMIUM_FIXTURE'
 WITH accounts AS (
     INSERT INTO premium_authority (account_id)
-    VALUES (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid)
+    VALUES (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid),
+           (:'light'::uuid)
     RETURNING account_id
 ), grants AS (
     INSERT INTO premium_ledger (
@@ -1210,6 +1212,13 @@ labels = {
                       'release_attempt', 'release_commit', 'release_fence',
                       'release_not_applicable', 'release_not_expired', 'release_retry_lifted',
                       'release_settle',
+                      'release_drome_sync', 'release_death_save',
+                      'release_timed_equipment', 'release_item_effects',
+                      'release_fence_wait', 'release_wheel_or_monk_save',
+                      'release_spell_training', 'release_gourmet_checkpoint',
+                      'release_condition_save', 'release_kill_rewards',
+                      'release_familiar_save', 'release_offline_training',
+                      'release_commit_holder', 'release_retry_unfenced',
                       'resting_stamina_readback', 'retire', 'retire_session',
                       'soul_war_source_use', 'spell_reconcile', 'staff_release',
                       'stamina_character', 'stamina_session',
