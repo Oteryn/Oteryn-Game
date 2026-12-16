@@ -312,7 +312,7 @@ async fn hunt_entry(
                 .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, 11);
         }
     };
-    if message.is_none() {
+    if message.is_none() && !reward {
         effect(origin.position());
     }
     effect(destination);

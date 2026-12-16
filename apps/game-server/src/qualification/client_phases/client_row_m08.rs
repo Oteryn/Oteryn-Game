@@ -332,15 +332,7 @@ async fn use_tool(
         .session_mut()
         .world_context_use(&payload)
         .await?;
-    let disposition =
-        decode_use_result(&reply.payload).map_err(|e| format!("tool-result:{e:?}"))?;
-    if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
-        return Err(format!(
-            "step=use-{} observed=status:{:?},reply:{disposition:?} need=Committed",
-            object.appearance, reply.status
-        )
-        .into());
-    }
+    super::full_row_m08::require_committed_tool_reply(&reply, object.appearance)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let events = client.take_events();
@@ -378,6 +370,7 @@ async fn use_tool(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let path = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -398,46 +391,49 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let object = approach(&mut client, world, &objects, before).await?;
     let (snapshot_revision, snapshot, delta) =
         use_tool(&mut client, world, item, object, after).await?;
-    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let snapshot_payload =
-            oteryn_protocol_oteryn::world_map::encode_world_map_snapshot(&snapshot)
-                .map_err(|error| format!("capture-snapshot:{error:?}"))?;
-        let delta_payload = oteryn_protocol_oteryn::world_map::encode_world_map_delta(
-            &snapshot.header,
-            &delta.value,
-        )
-        .map_err(|error| format!("capture-delta:{error:?}"))?;
-        let writes = [
-            ("m08-snapshot.bin", snapshot_payload),
-            ("m08-delta.bin", delta_payload),
-            (
-                "m08-revisions.txt",
-                format!(
-                    "{} {} {} {}",
-                    snapshot_revision,
-                    delta.base_revision,
-                    delta.new_revision,
-                    delta.server_sequence
-                )
-                .into_bytes(),
-            ),
-            (
-                "m08-expected.txt",
-                format!(
-                    "{} {} {} {} {}\n",
-                    object.at.x, object.at.y, object.at.floor, object.ordinal, after
-                )
-                .into_bytes(),
-            ),
-        ];
-        for (name, bytes) in writes {
-            if let Err(error) = std::fs::write(std::path::Path::new(&path).join(name), bytes) {
-                evidence(&format!(
-                    "M08_CAPTURE_WRITE_ERROR file={name} error={}",
-                    clean(&error.to_string())
-                ));
-            }
-        }
+    if snapshot_revision != delta.base_revision {
+        return Err(format!(
+            "step=capture incomplete-map-chain snapshot_revision={snapshot_revision} delta_base={} server_sequence={}",
+            delta.base_revision, delta.server_sequence
+        ).into());
+    }
+    let snapshot_payload =
+        oteryn_protocol_oteryn::world_map::encode_world_map_snapshot(&snapshot)
+            .map_err(|error| format!("capture-snapshot:{error:?}"))?;
+    let delta_payload = oteryn_protocol_oteryn::world_map::encode_world_map_delta(
+        &snapshot.header,
+        &delta.value,
+    )
+    .map_err(|error| format!("capture-delta:{error:?}"))?;
+    let writes = [
+        ("m08-snapshot.bin", snapshot_payload),
+        ("m08-delta.bin", delta_payload),
+        (
+            "m08-revisions.txt",
+            format!(
+                "{} {} {} {}",
+                snapshot_revision,
+                delta.base_revision,
+                delta.new_revision,
+                delta.server_sequence
+            )
+            .into_bytes(),
+        ),
+        (
+            "m08-expected.txt",
+            format!(
+                "{} {} {} {} {}\n",
+                object.at.x, object.at.y, object.at.floor, object.ordinal, after
+            )
+            .into_bytes(),
+        ),
+    ];
+    for (name, bytes) in writes {
+        use std::io::Write as _;
+        let mut file = std::fs::File::create_new(path.join(name))
+            .map_err(|error| format!("capture-create {name}: {error}"))?;
+        file.write_all(&bytes)
+            .map_err(|error| format!("capture-write {name}: {error}"))?;
     }
     Ok(())
 }

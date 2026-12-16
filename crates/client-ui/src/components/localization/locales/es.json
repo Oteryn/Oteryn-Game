@@ -1,4 +1,6 @@
 {
+ "Message of the Day: {motd}": "Mensaje del día: {motd}",
+ "The Guild changed. Send !setmotd again to retry": "El gremio ha cambiado. Vuelve a enviar !setmotd para reintentar",
  "VIP contact removed.": "Contacto VIP eliminado.",
  "Hireling checkout answered. The purchase outcome is unknown.": "Se registró la selección del sirviente. Se desconoce el resultado de la compra.",
  "Hireling purchase confirmed.": "Compra del sirviente confirmada.", "VIP contact added.": "Contacto VIP añadido.", "Bounty Talisman updated.": "Talismán de recompensas actualizado.", "Cast consent updated.": "Consentimiento de retransmisión actualizado.",
@@ -825,6 +827,8 @@
  "Subarea {} (region {})": "Subzona {} (región {})",
  "That item cannot be equipped or removed right now.": "Ese objeto no se puede equipar ni quitar en este momento.",
  "The Forge action result expired. Check Forge history before retrying.": "El resultado de la forja caducó. Consulta el historial de la forja antes de volver a intentarlo.",
+ "Wait before using the Forge again.": "Espera antes de volver a usar la forja.",
+ "You have reached the Forge capacity limit.": "Has alcanzado el límite de capacidad de la forja.",
  "The Forge is busy.": "La forja está ocupada.",
  "The Forge is busy. Retry the same attempt.": "La forja está ocupada. Repite el mismo intento.",
  "The Forge outcome is unconfirmed. Retry the same attempt.": "El resultado de la forja sigue sin confirmarse. Repite el mismo intento.",

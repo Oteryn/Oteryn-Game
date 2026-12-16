@@ -323,6 +323,24 @@ pub async fn read_prepared_live_pvp(
     .bind(&actors.placements)
     .fetch_one(&mut **tx)
     .await?;
+    let friendly_fire = group
+        && sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_character_pvp_aggression a \
+             JOIN game_character_pvp_aggression b USING (target, target_placement, scope_generation) \
+             WHERE a.attacker=encode($1,'hex')::uuid AND b.attacker=encode($2,'hex')::uuid \
+             AND a.scope_generation=$3::text::numeric \
+             AND a.attacker_placement=$4 AND b.attacker_placement=$5 \
+             AND a.target_placement=ANY($6::bytea[]) \
+             AND a.until_at>statement_timestamp() AND b.until_at>statement_timestamp())",
+        )
+        .bind(attacker.as_slice())
+        .bind(target_id.as_slice())
+        .bind(authority.scope_generation().to_string())
+        .bind(actor.placement_identity().as_slice())
+        .bind(target.placement_identity().as_slice())
+        .bind(&actors.placements)
+        .fetch_one(&mut **tx)
+        .await?;
     #[cfg(feature = "test-support")]
     let login_clock = login_protection_clock::sample();
     #[cfg(not(feature = "test-support"))]
@@ -336,7 +354,7 @@ pub async fn read_prepared_live_pvp(
         relation: PvpRelation {
             war_between,
             same_party_or_guild: Some(group),
-            friendly_fire: false,
+            friendly_fire,
             target_aggressor_of_actor: retaliation,
             target_aggressor_of_actor_group: group_aggressor,
         },
@@ -443,20 +461,21 @@ async fn record_harm_in_transaction(
     if damage > 0 {
         ledger::record(tx, facts, damage).await?;
     }
+    let ally = facts.same_party || facts.relation.friendly_fire;
     let unjustified = facts.world.uses_frag_penalties()
         && !facts.relation.war_between
-        && !facts.same_party
+        && !ally
         && !(facts.world == WorldPvpType::RetroOpen
             && facts.relation.same_party_or_guild == Some(true))
         && !facts.marked
         && !facts.relation.target_aggressor_of_actor;
     for id in ids {
         sqlx::query("UPDATE game_character_pvp_state SET logout_block_until=GREATEST(logout_block_until,clock_timestamp()+interval '60 seconds'), pz_block_until=CASE WHEN $5 OR (character_id=encode($2,'hex')::uuid AND NOT $4) THEN GREATEST(pz_block_until,clock_timestamp()+interval '60 seconds') ELSE pz_block_until END, white_skull_until=CASE WHEN character_id=encode($2,'hex')::uuid AND $3 THEN GREATEST(white_skull_until,clock_timestamp()+interval '60 seconds') ELSE white_skull_until END, adventurer_forfeited=adventurer_forfeited OR (character_id=encode($2,'hex')::uuid AND NOT $4 AND NOT $6), revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")
-            .bind(id.as_slice()).bind(facts.attacker.as_slice()).bind(unjustified).bind(facts.relation.target_aggressor_of_actor || facts.same_party)
+            .bind(id.as_slice()).bind(facts.attacker.as_slice()).bind(unjustified).bind(facts.relation.target_aggressor_of_actor || ally)
             .bind(facts.relation.war_between || facts.world == WorldPvpType::RetroOpen).bind(facts.world.is_retro()).execute(&mut **tx).await?;
     }
     // Defensive hits must not grant the initiator a reverse retaliation right.
-    if !facts.same_party && !facts.relation.target_aggressor_of_actor {
+    if !ally && !facts.relation.target_aggressor_of_actor {
         sqlx::query("DELETE FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target IN(SELECT target FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND (until_at<=clock_timestamp() OR attacker_placement<>$2 OR scope_generation<>$3::text::numeric) ORDER BY until_at LIMIT 64 FOR UPDATE)")
         .bind(facts.attacker.as_slice()).bind(facts.actor_placement.as_slice()).bind(authority.scope_generation().to_string()).execute(&mut **tx).await?;
         let full:bool=sqlx::query_scalar("SELECT (SELECT count(*) FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid)>=64 AND NOT EXISTS(SELECT 1 FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target=encode($2,'hex')::uuid)")

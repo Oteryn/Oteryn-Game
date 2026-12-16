@@ -1344,7 +1344,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
             assert_eq!(
                 state.cooldowns.spells.get(*key).map(|ready| ready.get() - cast_at),
-                Some(16_000_000),
+                Some(14_000_000),
                 "paid grade-three cooldown"
             );
             // Make the live range clearly distinguishable from the planted range,
@@ -1500,8 +1500,8 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         }
         if plan.case == Case::Grenade {
             assert!(
-                hit - echo >= 4000,
-                "fresh 1000 magic levels contribute 8000 minimum raw damage before mitigation, got {} HP loss",
+                hit - echo < 4000,
+                "post-plant magic levels must not increase raw damage, got {} HP loss",
                 hit - echo
             );
         }

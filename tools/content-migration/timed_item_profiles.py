@@ -206,6 +206,12 @@ def equip_expiry_updates(root, records, pairs=EQUIP_EXPIRY_PAIRS):
         if worn_id not in existing:
             for group in ("equipment", "stack", "container", "physical"):
                 worn_semantics[group] = copy.deepcopy(base_semantics[group])
+            if base_id == STAR_RING and worn_semantics.get("classification") == known({
+                "item_type": {"state": "NOT_APPLICABLE"},
+                "capabilities": {"state": "UNKNOWN"},
+            }):
+                # The existing Star Ring overlay carries no classification claim.
+                worn_semantics.pop("classification")
         if base_id in PLASMA:
             _, modifiers = canary_modifiers(
                 {key: value for key, value in attrs.items() if key not in REGENERATION}
