@@ -50,4 +50,4 @@ verify all character proficiency histories	crates/gameplay/durability/src/durabi
 verify character audit payloads	crates/gameplay/durability/src/durability/character_authority.rs:1486	Walks an audit cut within one authority validation. Needs a caller-level recovery case.
 verify familiar chain	crates/gameplay/durability/src/durability/character_familiar.rs:1085	Validates one Character familiar chain. Needs a caller-level recovery case.
 verify familiar group	crates/gameplay/durability/src/durability/spell_familiar_group.rs:255	Validates one familiar group history. Needs a caller-level recovery case.
-verify spell item chain	crates/gameplay/durability/src/durability/spell_item_transaction.rs:3208	Validates one spell item history. Needs a caller-level recovery case.
+verify spell item chain	crates/gameplay/durability/src/durability/spell_item_transaction.rs:3210	Validates one spell item history. Needs a caller-level recovery case.
