@@ -71,7 +71,7 @@ dead_archer_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_0
 deeper_fibula_quest	Journey	questpc6_fibula_completion::questpc6_fibula_complete_native_path_level_claims_replay_and_paid_repurchase	Native portal, source key, caches, kills and completion.
 demon_helmet_quest	Slice	quest_container_chests::quest_demon_helmet_chests_demon_helmet_once_and_replay	Staging covers each of the three rewards in separate cases. Chamber access and claiming all three have no continuous case.
 demon_outfits_quest	Slice	qengine_outfit_stories::qengine_l3_demon_whole_outfit_story	Staging covers the source outfit dialogue with prepared reward predecessors.
-demona_ring_quest	Journey	demona_ring_journey::demona_ring_from_demona_gate_through_both_ring_chests	Demona level door, the ring room via the z15 stairs, both once-only ring claims and claim-set completion.
+demona_ring_quest	Journey	demona_ring_journey::demona_ring_from_demona_gate_through_both_ring_chests	Expertise door refusal below the required level, source stairs, both ring claims with durable completion, and replay after relog.
 desert_dungeon_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_05_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 devil_helmet_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_05_use_replay_and_refusal	Staging exercises 5 mapped reward claims through dispatch. The entry route has no continuous case.
 double_hero_quest	Journey	double_hero_journey::double_hero_from_hero_cave_through_both_chests	Both Hero Cave chests, once-only claims and claim-set completion.
@@ -88,9 +88,9 @@ edron_goblin_quest	Journey	edron_goblin_journey::edron_goblin_from_cave_hole_thr
 elementalist_outfits_quest	Slice	qengine_outfit_stories::qengine_l2_elementalist_whole_outfit_story	Staging covers the outfit programme with prepared predecessors.
 elephant_tusk_quest	Journey	elephant_tusk_journey::elephant_tusk_from_surface_through_tusk_chest	Surface walk to the chest and the once-only claim of both tusks.
 emperor_s_cookies_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_12_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
-explorer_brooch_quest	Journey	explorer_brooch_journey::explorer_brooch_from_sewer_through_dead_explorer	Sewer grate descent and the once-only brooch on the dead explorer.
+explorer_brooch_quest	Journey	explorer_brooch_journey::explorer_brooch_from_sewer_through_dead_explorer	Sewer grate descent, native rat combat and XP, the hidden journal, and a once-only corpse claim that survives relog.
 falconer_outfits_quest	Slice	task_board::task_board_stock_falconer_and_feral_trapper_outfits_debit_and_unlock	Staging covers the Task Board purchase, debit and unlock.
-fanfare_quest	Journey	fanfare_journey::fanfare_runs_from_the_carlin_key_through_the_crypt_to_the_reward	One character takes the Carlin key, walks through the cemetery into the crypt and claims the native chest.
+fanfare_quest	Journey	fanfare_journey::fanfare_runs_from_the_carlin_key_through_the_crypt_to_the_reward	Carlin key, cemetery doors and crypt descent, durable completion and carried rewards, with replay after relog.
 feaster_of_souls_quest	Slice	questpc7_feaster::questpc7_feaster_native_sampling_prefix	Native sampling prefix only.
 feral_trappers_quest	Slice	task_board::task_board_stock_falconer_and_feral_trapper_outfits_debit_and_unlock	Staging covers the Task Board purchase, debit and unlock.
 ferumbras_ascension_quest	Journey	questpc7_ferumbras::questpc7_ferumbras_linked_final_fight_earns_seal_and_reward_bundle	Selected seal route and atomic reward bundle.
