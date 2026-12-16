@@ -159,12 +159,8 @@ async fn journey(h: &Harness) -> TestResult {
         room.map_revision_digest(),
         start,
     );
-    let deps = Dependencies::with_content_and_capacity(
-        channel_pin,
-        pin.qualified_room().clone(),
-        native.spell_book().clone(),
-        4,
-    )?;
+    let deps =
+        Dependencies::with_content_and_capacity(channel_pin, room, native.spell_book().clone(), 4)?;
     let source = RecoverySource::start(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -175,7 +171,7 @@ async fn journey(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.evidence = &source.evidence;
     owner.movement_cells = (&cells).into();
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
     owner.active_generation = Some(active);
     let quest_state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;

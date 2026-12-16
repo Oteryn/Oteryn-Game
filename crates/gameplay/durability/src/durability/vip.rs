@@ -10,7 +10,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::domain::premium::PremiumStatus;
-use oteryn_protocol_oteryn::vip::{Operation, Request};
+use oteryn_protocol_oteryn::vip::{self as wire, Operation, Request};
 use serde_json::{Value, json};
 use sqlx::{Acquire, Postgres, Row, Transaction};
 
@@ -60,6 +60,21 @@ fn canonical(request: &Request) -> Value {
 fn rejected() -> Value {
     json!({"code":10,"revision":0,"number":0,"wait":0})
 }
+/// Produce the normal VIP wire payload from an immutable durable result.
+pub fn encode_receipt(result: &Value) -> Option<Vec<u8>> {
+    wire::encode_result(
+        u8::try_from(result.get("code")?.as_u64()?).ok()?,
+        result.get("revision")?.as_u64()?,
+        result.get("number")?.as_u64()?,
+        u8::try_from(result.get("wait")?.as_u64()?).ok()?,
+        &result
+            .get("view")
+            .map(serde_json::Value::to_string)
+            .unwrap_or_default(),
+    )
+    .ok()
+}
+
 async fn replay(
     tx: &mut Transaction<'_, Postgres>,
     fence: &CurrentCharacterItemFence,
@@ -103,7 +118,7 @@ impl DurabilityRoot {
         reference: crate::foundation::CommandRef,
         request: Request,
     ) -> Result<Option<Value>> {
-        if reference.game_session_id() != fence.game_session_id || request.operation.is_query() {
+        if reference.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
         let recovery = authority
@@ -153,9 +168,8 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    if !operation.is_query()
-                        && let Some(result) =
-                            account::replay_account(&mut tx, &fence, command, &request).await?
+                    if let Some(result) =
+                        account::replay_account(&mut tx, &fence, command, &request).await?
                     {
                         commit_semantic_transaction(tx, deadline).await?;
                         return Ok(VipPrepared::Replayed(result));
@@ -256,7 +270,7 @@ impl VipWrite {
         unavailable: bool,
     ) -> Result<Value> {
         assert_recovery_fence(tx, &self.recovery).await?;
-        if !self.operation.is_query() {
+        {
             lock_command(tx, self.fence.game_session_id, self.command).await?;
             if let Some(result) =
                 account::replay_account(tx, &self.fence, self.command, &self.request).await?
@@ -321,7 +335,7 @@ impl VipWrite {
         } else {
             vip_caps(premium)
         };
-        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        let result = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT game_vip_{function}($1,$2,$3::text::numeric,$4,$5,$6)"
         )))
         .bind(recovery)
@@ -331,8 +345,11 @@ impl VipWrite {
         .bind(cap)
         .bind(groups)
         .fetch_one(&mut **tx)
-        .await
-        .map_err(Into::into)
+        .await?;
+        if self.operation.is_query() {
+            account::retain_result(tx, self, &result).await?;
+        }
+        Ok(result)
     }
 }
 fn uuid(bytes: &[u8; 16]) -> String {

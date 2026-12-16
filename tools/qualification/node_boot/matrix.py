@@ -33,8 +33,6 @@ from pathlib import Path
 import re
 import sys
 
-from row_selection import ROUTED_ROWS
-
 ROOT = Path(__file__).resolve().parents[3]
 NODE_BOOT_RUN = Path("tools/qualification/node_boot/run.sh")
 GAME_PLATFORM_RUN = Path("tools/qualification/game_platform/run.sh")
@@ -90,9 +88,7 @@ def row_indices(root: Path = ROOT) -> list[int]:
         raise PlanError("no e2e_row_selected(N) call sites found")
     if len(set(indices)) != len(indices):
         raise PlanError("a row index is selected by two call sites")
-    if ROUTED_ROWS.keys() & set(indices):
-        raise PlanError("a routed capture shares a live row index")
-    return sorted([*indices, *ROUTED_ROWS])
+    return sorted(indices)
 
 
 def pinned_sha(root: Path, relative: Path, variable: str) -> str:

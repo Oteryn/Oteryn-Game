@@ -81,7 +81,12 @@ async fn command<S: SessionStream>(
     Ok(send(client, &command).await?)
 }
 
-fn applied(reply: &PlayerTradeResponse, expected: ResultCode, phase: u8, reason: u8) -> Result {
+fn applied(
+    reply: &PlayerTradeResponse,
+    expected: ResultCode,
+    phase: u8,
+    reason: u8,
+) -> Result<State> {
     require(
         reply.status == CommandStatus::Accepted && reply.result == expected,
         format_args!("trade expected {expected:?}, got {reply:?}"),
@@ -102,7 +107,10 @@ fn applied(reply: &PlayerTradeResponse, expected: ResultCode, phase: u8, reason:
             "trade panel expected phase {phase} reason {reason}, got {:?}",
             panel.state
         ),
-    )
+    )?;
+    panel
+        .state
+        .ok_or_else(|| "missing applied trade state".into())
 }
 
 async fn peer<S: SessionStream>(client: &mut Session<S>) -> Result<State> {
@@ -129,10 +137,9 @@ async fn open<S: SessionStream>(
         item: carried(b, take)?.handle.get(),
     };
     let reply = command(a, offer).await?;
-    applied(&reply, ResultCode::Offered, 1, 0)?;
-    let initial = reply.state.ok_or("initial offer omitted trade state")?;
+    let state = applied(&reply, ResultCode::Offered, 1, 0)?;
     require(
-        initial.trade_id.is_none(),
+        state.trade_id.is_none(),
         "initial offer already had a paired ID",
     )?;
     let seen = |state: &State| {
@@ -142,10 +149,9 @@ async fn open<S: SessionStream>(
         require(seen(&peer(b).await?), "peer did not see the initial offer")?;
     }
     let reply = command(b, counter).await?;
-    applied(&reply, ResultCode::Offered, 2, 0)?;
-    let ready = reply.state.ok_or("counter offer omitted trade state")?;
-    let trade_id = ready.trade_id.ok_or("missing paired trade ID")?;
-    for (state, [own_item, other_item]) in [(peer(a).await?, [give, take]), (ready, [take, give])] {
+    let state = applied(&reply, ResultCode::Offered, 2, 0)?;
+    let trade_id = state.trade_id.ok_or("missing paired trade ID")?;
+    for (state, [own_item, other_item]) in [(peer(a).await?, [give, take]), (state, [take, give])] {
         require(
             state.trade_id == Some(trade_id) && state.phase == 2 && state.accepted == [false; 2],
             "both panels must show the same READY trade",
@@ -206,8 +212,7 @@ async fn first_accept<S: SessionStream>(
     trade_id: [u8; 16],
 ) -> Result {
     let accepted = command(who, Intent::Accept { trade_id }).await?;
-    applied(&accepted, ResultCode::Accepted, 2, 0)?;
-    let state = accepted.state.ok_or("first accept omitted trade state")?;
+    let state = applied(&accepted, ResultCode::Accepted, 2, 0)?;
     require(
         state.accepted == [true, false],
         "first accept did not arm the trade",
@@ -249,8 +254,7 @@ pub async fn trade<S: SessionStream>(
         },
     )
     .await?;
-    applied(&reply, ResultCode::Offered, 2, 0)?;
-    let state = reply.state.ok_or("look omitted trade state")?;
+    let state = applied(&reply, ResultCode::Offered, 2, 0)?;
     require(
         state.trade_id == Some(id) && state.look == LOOK,
         format_args!("authored rope look differs: {:?}", state.look),

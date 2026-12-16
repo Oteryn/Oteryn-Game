@@ -106,16 +106,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
         .await
     {
-        Ok(Ok((status, observed))) => {
-            let kind = if status == "CAPTURED" {
-                "e2e_capture"
-            } else {
-                "e2e_all"
-            };
-            evidence(&format!(
-                "{kind} scenario=E04.client status={status} evidence={observed}"
-            ));
-        }
+        Ok(Ok((status, observed))) => evidence(&format!(
+            "e2e_all scenario=E04.client status={status} evidence={observed}"
+        )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=E04.client status=FAIL evidence={}",
             error.to_string().replace(' ', "_")

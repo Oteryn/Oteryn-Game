@@ -40,7 +40,6 @@ impl DurabilityRoot {
         snapshot: RaidActivitySnapshot,
     ) -> Result<bool, DurabilityError> {
         if snapshot.observed_at_ms < 0
-            || snapshot.reset_epoch == 0
             || snapshot
                 .players
                 .as_ref()
@@ -92,7 +91,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
-            let world_current: bool = sqlx::query_scalar("SELECT game_world_reset_map_epoch_current(encode($1,'hex')::uuid,$2::text::numeric)")
+            let world_current: bool = sqlx::query_scalar("SELECT game_world_reset_map_epoch_current(encode($1,'hex')::uuid,$2::text::numeric) AND EXISTS(SELECT 1 FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid)")
                 .bind(snapshot.world.as_bytes().as_slice()).bind(snapshot.reset_epoch.to_string()).fetch_one(&mut *tx).await?;
             if !world_current || !prove_current_incarnation(&mut tx, &node).await? {
                 commit_semantic_transaction(tx, deadline).await?;

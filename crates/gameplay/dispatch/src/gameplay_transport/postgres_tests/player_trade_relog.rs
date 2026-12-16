@@ -121,6 +121,7 @@ async fn journey(h: &Harness, race: bool) -> TestResult {
     let active = controller.active().ok_or("active content")?;
     let native = active.native_gameplay().ok_or("native content")?;
     let index = native.item_index().ok_or("item index")?;
+    let frame_digest = pin.frame_binding().digest();
     let room = pin.qualified_room().clone();
     let (pin, _, _, _) = pin.into_channel_parts();
     let deps = Dependencies::with_content(
@@ -138,7 +139,7 @@ async fn journey(h: &Harness, race: bool) -> TestResult {
             1,
             "runtime-scope-assignment:1",
             5,
-            pin.clone(),
+            pin,
         )
         .map_err(debug)?,
     );
@@ -162,13 +163,13 @@ async fn journey(h: &Harness, race: bool) -> TestResult {
     }.build();
     owner.active_generation = Some(active);
     owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
-    super::boss_activity_fixtures::issue_content_and_reset_with_runtime_pin(
-        h,
-        &pin,
-        &pin,
-        deps.room.movement_cells().scope().map_revision.as_str(),
-    )
-    .await?;
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+        .bind(id(WORLD).as_slice()).bind(id(CHANNEL).as_slice()).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+        .bind(id(WORLD).as_slice()).bind(id(CHANNEL).as_slice())
+        .bind(active.identity().server_artifact_digest().as_slice())
+        .bind(active.identity().client_artifact_digest().as_slice())
+        .bind(frame_digest.as_slice()).execute(&h.pool).await?;
     let budget = AdmissionRetryBudget::for_root(&first.current_game_session_id(), &h.root);
     assert!(
         budget

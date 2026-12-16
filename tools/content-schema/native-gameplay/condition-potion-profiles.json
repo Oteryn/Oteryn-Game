@@ -2,7 +2,7 @@
   "canonical_inputs": [
     {
       "path": "content/items/definitions/items-21000-21499.json",
-      "sha256": "ef93838b4281ee86dc99d974fb845e39cac24454bf92b3d392fb2ecb5da429e7"
+      "sha256": "8a88b8f6305863daae8821ca8a7b4f5d43f4af328bcc519dfb4ba26f99918cd0"
     },
     {
       "path": "content/items/definitions/items-27000-27499.json",

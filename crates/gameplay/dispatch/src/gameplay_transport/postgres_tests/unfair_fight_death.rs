@@ -99,6 +99,7 @@ fn scenario(admin: String, guild_war: bool) -> TestResult {
                 .settle_source_player_death(current, request.clone(), None, None)
                 .await
                 .map_err(debug)?;
+            assert!(!death.black_skull, "ordinary PvP death keeps normal respawn vitals");
             assert_eq!(
                 death.experience_lost.get(),
                 expected_loss,

@@ -1,7 +1,10 @@
 //! Replays the two server-only recordings from E01's routed PostgreSQL journey.
+use oteryn_client_ui::inventory::InventoryPanel;
 use oteryn_client_ui::npc_dialogue::DialoguePanel;
-use oteryn_client_ui::npc_shop::*;
-use npc_service::{CAPABILITY_NPC_PACKED_QUOTES_V1, CAPABILITY_TRADE_DETAILS_V1, NpcQuoteDetails};
+use oteryn_client_ui::npc_shop::{
+    EntityRef, NpcIntentDisposition, NpcServicePanel, NpcShopPanel, NpcShopResponse, NpcTradeSide,
+    apply_conversation, apply_result, apply_window, npc_service, npc_shop, panel_text,
+};
 use oteryn_protocol_oteryn::{self as wire, item_view, logout};
 use std::path::Path;
 
@@ -10,7 +13,7 @@ mod tape;
 use tape::{Exchange, ReplayResult, Tape};
 
 #[test]
-fn e01_real_server_payloads_replay_into_native_panels() -> ReplayResult {
+fn e01_recorded_shop_bank_relog() -> ReplayResult {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         eprintln!("E01.client replay not executed. No qualification capture directory.");
         return Ok(());
@@ -124,7 +127,7 @@ fn replay(root: &Path) -> ReplayResult {
         ..NpcShopPanel::default()
     };
     shop_result(inspect, &mut shop, look, 0, 0)?;
-    let mut bag = oteryn_client_ui::inventory::InventoryPanel::default();
+    let mut bag = InventoryPanel::default();
     inventory(&mut bag, &first.inventory, gold, dagger, (100, 0))?;
     for (command, expected) in [
         (buy1, (95, 1)),
@@ -199,7 +202,7 @@ fn replay(root: &Path) -> ReplayResult {
     // The accepted new session starts with closed panels and its own durable inventory snapshot.
     let mut service = NpcServicePanel::default();
     let mut dialogue = DialoguePanel::default();
-    let mut bag = oteryn_client_ui::inventory::InventoryPanel::default();
+    let mut bag = InventoryPanel::default();
     assert!(apply_conversation(&mut service, &fresh.closed_conversation));
     assert_eq!(
         service.conversation.as_ref().and_then(|value| value.open),
@@ -280,7 +283,7 @@ fn shop_result(
 }
 
 fn inventory(
-    panel: &mut oteryn_client_ui::inventory::InventoryPanel,
+    panel: &mut InventoryPanel,
     bytes: &[u8],
     gold: u32,
     dagger: u32,
@@ -301,90 +304,7 @@ fn inventory(
 }
 
 #[test]
-fn e01_detailed_quotes_replay_into_native_panels() -> ReplayResult {
-    let (conversation, window, look, expected, capabilities) = {
-        let npc = EntityRef {
-            identity: [7; 16],
-            generation: 3,
-        };
-        let conversation = npc_service::NpcConversation {
-            open: Some((npc, npc_service::NpcConversationState::Open)),
-            lines: vec!["Welcome. {trade}, {deposit}, {withdraw}, or {transfer}?".into()],
-        };
-        let window = npc_service::NpcTradeWindow {
-            details: vec![NpcQuoteDetails {
-                name: "Backpack".into(),
-                maximum_quantity: 10,
-                packed: None,
-            }],
-            open: Some((npc, 11)),
-            offers: vec![npc_service::NpcOffer {
-                item_definition_ref: 42,
-                side: NpcTradeSide::Buy,
-                count: 1,
-                unit_price: 9,
-            }],
-        };
-        let result = npc_shop::NpcShopResult {
-            disposition: NpcIntentDisposition::Ok,
-            look_text: "A sturdy backpack.".into(),
-            sold_units: 0,
-            total_gold_units: 0,
-        };
-        (
-            npc_service::encode_npc_conversation(&conversation)
-                .map_err(|error| format!("{error:?}"))?,
-            npc_service::encode_npc_trade_window_selected(&window, true, true)
-                .map_err(|error| format!("{error:?}"))?,
-            npc_shop::encode_npc_shop_result(&result).map_err(|error| format!("{error:?}"))?,
-            "conversation_open=true\nconversation_lines=Welcome. {trade}, {deposit}, {withdraw}, or {transfer}?\noffers=1\nlook=A sturdy backpack.\n",
-            vec![CAPABILITY_TRADE_DETAILS_V1, CAPABILITY_NPC_PACKED_QUOTES_V1],
-        )
-    };
-
-    let mut service = NpcServicePanel::default();
-    assert!(apply_conversation(&mut service, &conversation));
-    if capabilities.contains(&CAPABILITY_TRADE_DETAILS_V1) {
-        assert!(!apply_window(&mut NpcServicePanel::default(), &window));
-    }
-    assert!(apply_window_selected(&mut service, &window, &capabilities));
-    let decoded = npc_shop::decode_npc_shop_result(&look).map_err(|error| format!("{error:?}"))?;
-    let mut shop = NpcShopPanel {
-        selected: true,
-        ..NpcShopPanel::default()
-    };
-    apply_result(
-        &mut shop,
-        &NpcShopResponse {
-            status: CommandStatus::Accepted,
-            result: Some(decoded),
-        },
-    );
-    let conversation = service.conversation.as_ref().ok_or("conversation absent")?;
-    let window = service.window.as_ref().ok_or("window absent")?;
-    let visible = format!(
-        "conversation_open={}\nconversation_lines={}\noffers={}\nlook={}\n",
-        conversation.open.is_some(),
-        conversation.lines.join("|"),
-        window.offers.len(),
-        panel_text(&shop)
-    );
-    assert_eq!(visible, expected);
-
-    let decoded_conversation =
-        npc_service::decode_npc_conversation(&conversation_payload(&service)?)
-            .map_err(|error| format!("{error:?}"))?;
-    let mut dialogue = DialoguePanel::default();
-    dialogue.apply(decoded_conversation);
-    assert_eq!(dialogue.text(), conversation.lines.join("\n"));
-
-    let before = service.clone();
-    assert!(!apply_window(&mut service, &[0xff, 0x00]));
-    assert_eq!(service, before);
-    Ok(())
-}
-
-fn conversation_payload(panel: &NpcServicePanel) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    npc_service::encode_npc_conversation(panel.conversation.as_ref().ok_or("conversation absent")?)
-        .map_err(|error| format!("{error:?}").into())
+fn e01_rejects_incomplete_session_recordings() {
+    assert!(Tape::read(&[]).is_err());
+    assert!(Tape::read(&[0, 0, 0, 8, 1]).is_err());
 }

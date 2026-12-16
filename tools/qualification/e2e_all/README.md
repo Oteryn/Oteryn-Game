@@ -6,7 +6,7 @@ Run from the Game worktree:
 bash tools/qualification/e2e_all/run.sh
 ```
 
-This uses `node_boot/run.sh`, including its prerequisite pinned
+This reuses `node_boot/run.sh`, including its prerequisite pinned
 Platform checkout, privileged disposable topology, PostgreSQL version and real
 world compilation. It also retains node_boot's fixture pass. It is not a way
 to run against a production server. See that runner for its host prerequisites.
@@ -29,15 +29,6 @@ grant, database URL or private key. The client replay test must read that run's
 captures; missing captures fail. Its ordinary unit mode uses an explicit
 synthetic fixture and does not claim node qualification.
 
-E01 records the server side of two native sessions in the mounted dispatch
-PostgreSQL case. The node-boot seam runs that producer for row 112 using its
-disposable PostgreSQL administrator. Its oracle comes from the activated
-catalogue and Item definition before either session. The replay also pins the
-dagger prices to Crystal `201189f8` (`data-global/npc/sam.lua:180`) and the
-stock bank owner’s prompts and settlement amounts. Both recordings are
-required, and the writer publishes success only after terminal logout, fresh
-admission, and the PostgreSQL receipt and ledger checks.
-
 The summary has every DONE/PARTIAL mechanic from `SCENARIO_MATRIX.md`, plus
 the later full journeys registered in `supplemental_rows.json` and bounded
 scenario results. The supplemental registry keeps the original re-audit matrix
@@ -55,6 +46,20 @@ require explicit content/source evidence and also leave the suite incomplete.
 and F4–F7 groups run without those indexed rows when selected explicitly.
 Leaving `NODE_BOOT_E2E_ONLY` unset runs every group as before.
 
+S16a.client (index 209) uses an isolated vocationless Character in the
+authored Oressa room. Node boot runs the PostgreSQL dispatch capture and native
+session replay before starting Platform and the node. The isolated row can
+also be run with an existing disposable PostgreSQL admin route and an empty,
+private capture directory.
+
+```sh
+E2E_ALL_CAPTURE_DIR="$(mktemp -d)" bash tools/qualification/node_boot/s16a_capture.sh
+```
+
+The row requires both recorded sessions. Its replay checks the server's
+dialogue, Knight choice, subsequent refused Druid choice, and level and XP
+after relog.
+
 Select E04.client with `NODE_BOOT_E2E_ONLY=rows OTERYN_E2E_ROW_BATCH=306:1`.
 The writer records both players' live streams and their fresh join streams
 under `E2E_ALL_CAPTURE_DIR`, starting at each ServerAccepted frame. The
@@ -63,8 +68,9 @@ starter loadouts. The native-client replay runs the same client commands,
 requires the recorded exchanges to be consumed in order, and checks exact
 custody from those authored loadouts. It requires every artifact when a
 capture directory is supplied.
-With that same capture directory set, run
-`cargo test --locked -p oteryn-dev-client --lib e04_replays_recorded_trade_and_logout_race`
+The routed PostgreSQL case `player_trade_e04_recorded_logout_race_and_fresh_custody`
+can also produce the files locally. With that same capture directory set,
+run `cargo test --locked -p oteryn-client --lib e04_replays_recorded_trade_and_logout_race`
 to exercise the exact recorded exchanges.
 
 MAPBOT-1 adds `client_phases/map_journey.rs` to the real-world journey. Its

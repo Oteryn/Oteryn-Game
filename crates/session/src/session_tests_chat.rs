@@ -210,6 +210,8 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             757,
             // Perfect-shot damage markers add 758.
             758,
+            // Guild message-of-the-day text intents add 763.
+            763,
             798,
         ]
     );
