@@ -27,6 +27,7 @@ pub struct CooldownFeed {
     snapshot: BTreeMap<Key, u64>,
     pending: Arc<Mutex<Option<CommittedCooldowns>>>,
     connection_generation: u64,
+    pub(super) game_session_id: GameSessionId,
     recovery: Arc<RecoveringTransportViews>,
 }
 
@@ -121,10 +122,17 @@ impl JoinSnapshotFence {
 #[derive(Debug)]
 pub(super) struct PausedTransportViews(u64);
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CooldownCommit {
+    pub(super) command_id: u64,
+    pub(super) clock_us: u64,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct CommittedCooldowns {
     pub(super) deadlines: Option<BTreeMap<Key, u64>>,
     pub(super) started: BTreeSet<Key>,
+    pub(super) commits: BTreeMap<Key, CooldownCommit>,
     pub(super) rescued: Option<Vitals>,
 }
 
@@ -470,6 +478,7 @@ impl ChannelSpellStates {
             snapshot,
             pending,
             connection_generation: fence.connection_generation.get(),
+            game_session_id: session,
             recovery,
         })
     }
@@ -481,6 +490,7 @@ impl ChannelSpellStates {
         session: GameSessionId,
         before: &PlayerSpellState,
         after: &PlayerSpellState,
+        commit: Option<CooldownCommit>,
     ) {
         after.sync_timed_equipment_life(before);
         let activation = after.wheel_gift_activation();
@@ -494,6 +504,7 @@ impl ChannelSpellStates {
             &before.cooldowns,
             &after.cooldowns,
             rescued,
+            commit,
         );
     }
 
@@ -505,6 +516,7 @@ impl ChannelSpellStates {
         before: &Cooldowns,
         after: &Cooldowns,
         rescued: Option<Vitals>,
+        commit: Option<CooldownCommit>,
     ) {
         if before == after {
             return;
@@ -537,10 +549,16 @@ impl ChannelSpellStates {
                 for (key, deadline) in &after {
                     if before.get(key) != Some(deadline) {
                         changes.insert(*key, *deadline);
+                        if let Some(commit) = commit {
+                            pending.commits.insert(*key, commit);
+                        } else {
+                            pending.commits.remove(key);
+                        }
                     }
                 }
                 for key in before.keys().filter(|key| !after.contains_key(key)) {
                     changes.insert(*key, 0);
+                    pending.commits.remove(key);
                 }
             } else {
                 pending
@@ -628,6 +646,7 @@ impl TestReceipt {
             snapshot: BTreeMap::new(),
             pending: Arc::clone(&self.pending),
             connection_generation: admitted.continuity.connection_generation,
+            game_session_id: admitted.game_session_id,
             recovery: self.recovery.clone(),
         }
     }

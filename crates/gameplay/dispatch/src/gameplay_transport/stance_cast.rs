@@ -364,7 +364,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let vitals = (state.revision(), state.vitals());
         let after = state.cooldowns.clone();
-        states.record_cooldown_changes(&runtime, actor, session, &before, &after, None);
+        states.record_cooldown_changes(&runtime, actor, session, &before, &after, None, None);
         SpellCastOutcome {
             refusal_detail: None,
             disposition: if prepared.matches_command(actor, session, command_id) {

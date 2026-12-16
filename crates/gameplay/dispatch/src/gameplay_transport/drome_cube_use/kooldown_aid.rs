@@ -542,6 +542,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &before,
             &states.actors[actor_index].2.cooldowns,
             None,
+            None,
         );
         states.owner_wake.notify_one();
         Ok(true)
