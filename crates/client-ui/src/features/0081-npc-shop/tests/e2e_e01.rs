@@ -5,8 +5,6 @@
 //! - `DialoguePanel::apply` in `crates/client-ui/src/features/0003-npc-service/mod.rs`
 //!   projects bank deposit/withdraw/transfer conversation replies.
 use super::*;
-#[path = "e01_recording.rs"]
-mod recording;
 use crate::npc_dialogue::DialoguePanel;
 use npc_service::{CAPABILITY_NPC_PACKED_QUOTES_V1, CAPABILITY_TRADE_DETAILS_V1, NpcQuoteDetails};
 
