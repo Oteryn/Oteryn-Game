@@ -21,6 +21,12 @@ use oteryn_protocol_oteryn::house_transfer::{
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 const CHAIR: &str = "oteryn:item.tibia.i2358";
+const DRAWER: &str = "oteryn:item.tibia.i17358";
+const WARDROBE: &str = "oteryn:item.tibia.i17356";
+const VERDANT_HEAD: &str = "oteryn:item.tibia.i26096";
+const DECORATION_KIT: &str = "oteryn:item.tibia.i23398";
+const DORMANT_DRACOYLE: &str = "oteryn:item.tibia.i9040";
+const DORMANT_DRACOYLE_ROTATED: &str = "oteryn:item.tibia.i9035";
 const SOURCES: [&str; 4] = [
     "oteryn:item.tibia.i26099",
     "oteryn:item.tibia.i34276",
@@ -30,15 +36,45 @@ const SOURCES: [&str; 4] = [
 
 #[test]
 fn train5_house_rotation_catalogue_omits_bound_placements() -> TestResult {
-    run_case(false)
+    run_case(None, CHAIR)
 }
 
 #[test]
 fn train5_house_rotation_catalogue_keeps_crystal_noops() -> TestResult {
-    run_case(true)
+    run_case(Some(SOURCES[3]), CHAIR)
 }
 
-fn run_case(portable: bool) -> TestResult {
+#[test]
+fn w18_house_static_drawer_rotates_to_wardrobe_and_replays() -> TestResult {
+    run_case(None, DRAWER)
+}
+
+#[test]
+fn w18_house_placed_drawer_rotation_keeps_children_and_eight_slots() -> TestResult {
+    run_case(Some(DRAWER), CHAIR)
+}
+
+#[test]
+fn w18_house_placed_verdant_head_rotates_into_kit_in_the_same_custody() -> TestResult {
+    run_case(Some(VERDANT_HEAD), CHAIR)
+}
+
+#[test]
+fn w18_house_static_verdant_head_rotates_into_kit_and_opens_its_tile() -> TestResult {
+    run_case(None, VERDANT_HEAD)
+}
+
+#[test]
+fn w18_house_placed_dormant_dracoyle_rotates_without_charging() -> TestResult {
+    run_case(Some(DORMANT_DRACOYLE), CHAIR)
+}
+
+#[test]
+fn w18_house_static_dormant_dracoyle_rotates_without_charging() -> TestResult {
+    run_case(None, DORMANT_DRACOYLE)
+}
+
+fn run_case(placed_root: Option<&'static str>, base_definition: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -46,14 +82,14 @@ fn run_case(portable: bool) -> TestResult {
         run(async |admin| {
             let h =
                 Harness::create_with_admission_seed(admin, "train5_rotation", true, false).await?;
-            let result = scenario(&h, portable).await;
+            let result = scenario(&h, placed_root, base_definition).await;
             h.cleanup().await?;
             result
         })
     })
 }
 
-async fn scenario(h: &Harness, portable: bool) -> TestResult {
+async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str) -> TestResult {
     super::reset();
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
@@ -67,9 +103,15 @@ async fn scenario(h: &Harness, portable: bool) -> TestResult {
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let index = native.item_index().ok_or("item index")?;
-    let chair = index
-        .definition_ref("Item", CHAIR, "definition-r1")
-        .ok_or("chair definition")?;
+    let reference = index
+        .definition_ref("Item", base_definition, "definition-r1")
+        .ok_or("furniture definition")?;
+    let solid = native
+        .item_policy(base_definition, "definition-r1")
+        .ok_or("furniture policy")?
+        .record()
+        .attributes
+        .blocks_movement;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
@@ -141,20 +183,27 @@ async fn scenario(h: &Harness, portable: bool) -> TestResult {
         x: arrival.x.checked_add(1).ok_or("neighbor tile")?,
         ..arrival
     };
+    let north = TilePos {
+        y: arrival.y.checked_sub(1).ok_or("bound furniture tile")?,
+        ..arrival
+    };
     let world = furniture_world(
         deps.admitted.world_id,
         deps.admitted.channel_id,
-        chair,
+        (base_definition, reference, solid),
         arrival,
         neighbor,
+        north,
     )?;
     let furniture_cells = world
         .movement_cells(deps.room.movement_cells())
         .map_err(debug)?;
     owner.movement_cells = (&furniture_cells).into();
 
-    if portable {
-        seed_portable(h, [position.x, position.y, i32::from(position.floor)]).await?;
+    if let Some(root) = placed_root {
+        seed_portable(h, root, [position.x, position.y, i32::from(position.floor)]).await?;
+    }
+    if matches!(placed_root, Some(DRAWER | "oteryn:item.tibia.i34278")) {
         assert_eq!(
             owner
                 .move_loop_item(
@@ -179,8 +228,8 @@ async fn scenario(h: &Harness, portable: bool) -> TestResult {
     else {
         return Err("House rotation catalogue".into());
     };
-    let base_target = |position| -> TestResult<Target> {
-        let key = placement_key(position, 1).ok_or("furniture placement")?;
+    let base_target = |at| -> TestResult<Target> {
+        let key = placement_key(at, 1).ok_or("furniture placement")?;
         Ok(Target::Base(WorldObjectTarget {
             placement: world
                 .base()
@@ -191,9 +240,22 @@ async fn scenario(h: &Harness, portable: bool) -> TestResult {
             expected_revision: 0,
         }))
     };
-    let bound = base_target(arrival)?;
+    let bound = base_target(north)?;
     let eligible = base_target(neighbor)?;
-    if portable {
+    if placed_root == Some(DRAWER) {
+        assert_placed_drawer_rotation(h, &owner, admitted, &catalogue).await?;
+    } else if placed_root == Some(VERDANT_HEAD) {
+        assert_placed_rotation(h, &owner, admitted, &catalogue, DECORATION_KIT).await?;
+    } else if placed_root == Some(DORMANT_DRACOYLE) {
+        assert_placed_rotation(h, &owner, admitted, &catalogue, DORMANT_DRACOYLE_ROTATED).await?;
+        let timer: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid)",
+        )
+        .bind(id(74).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(!timer);
+    } else if placed_root.is_some() {
         assert_portable_rotation(h, &owner, admitted, &catalogue).await?;
     } else {
         assert!(
@@ -203,6 +265,17 @@ async fn scenario(h: &Harness, portable: bool) -> TestResult {
                 .all(|entry| matches!(entry.target, Target::Base(_)))
         );
     }
+    let installed: Vec<_> = catalogue
+        .entries
+        .into_iter()
+        .filter_map(|entry| matches!(entry.target, Target::Base(_)).then_some(entry.target))
+        .collect();
+    assert_eq!(
+        installed,
+        [eligible],
+        "{base_definition} rotation catalogue"
+    );
+    assert!(!catalogue.more);
     assert_eq!(
         execute(&owner, admitted, 7, Request::Rotate(bound)).await,
         Some(Reply::Applied(UseDisposition::NothingToUse)),
@@ -214,13 +287,35 @@ async fn scenario(h: &Harness, portable: bool) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(writes, (0, 0));
-    let installed: Vec<_> = catalogue
-        .entries
-        .into_iter()
-        .filter_map(|entry| matches!(entry.target, Target::Base(_)).then_some(entry.target))
-        .collect();
-    assert_eq!(installed, [eligible]);
-    assert!(!catalogue.more);
+    if base_definition == DRAWER {
+        assert_static_rotation(h, &owner, admitted, &installed[0], neighbor, WARDROBE).await?;
+    }
+    if base_definition == DORMANT_DRACOYLE {
+        assert_static_rotation(h, &owner, admitted, &installed[0], neighbor, DORMANT_DRACOYLE_ROTATED)
+            .await?;
+        let deadline: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_house_base_decorations WHERE decay_deadline_ms IS NOT NULL)",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(!deadline);
+    }
+    if base_definition == VERDANT_HEAD {
+        use crate::gameplay_transport::world_spatial::{StepDirection, StepDisposition};
+        let actor = admitted.runtime_actor.ok_or("House actor")?;
+        let session = admitted.game_session_id;
+        let (before, _) = owner
+            .house_paced_step(actor, session, StepDirection::East)
+            .await;
+        assert_ne!(before.disposition, StepDisposition::Moved);
+        assert_static_rotation(h, &owner, admitted, &installed[0], neighbor, DECORATION_KIT)
+            .await?;
+        let (after, _) = owner
+            .house_paced_step(actor, session, StepDirection::East)
+            .await;
+        assert_eq!(after.disposition, StepDisposition::Moved);
+        eprintln!("POSTGRES_CASE_COMPLETED verdant head releases its solid placement");
+    }
     assert_receipt_read_refusals(h, &owner, admitted, base_target(neighbor)?).await?;
     eprintln!("POSTGRES_CASE_COMPLETED House catalogue only advertises the eligible placement");
     Ok(())
@@ -238,7 +333,7 @@ async fn assert_receipt_read_refusals(
     let actor = admitted.runtime_actor.ok_or("House actor")?;
     super::receipt_all_use_fixtures::fail_route_receipt_reads(h).await?;
     assert_eq!(
-        execute(owner, admitted, 8, Request::Rotate(target.clone())).await,
+        execute(owner, admitted, 10, Request::Rotate(target.clone())).await,
         Some(Reply::Applied(UseDisposition::Rejected)),
         "explicit House rotation receipt read failure"
     );
@@ -250,7 +345,7 @@ async fn assert_receipt_read_refusals(
         owner
             .rotate_item(
                 admitted,
-                9,
+                11,
                 crate::gameplay_transport::item_rotate::Target::Map(placement.clone()),
                 &wire,
             )
@@ -260,7 +355,7 @@ async fn assert_receipt_read_refusals(
     );
     let command = UseCommand {
         game_session_id: admitted.game_session_id,
-        command_id: 10,
+        command_id: 12,
         item_fence: admitted.item_fence,
     };
     let refusal = owner
@@ -268,6 +363,58 @@ async fn assert_receipt_read_refusals(
         .await
         .ok_or("House decoration receipt read refusal")?;
     assert_eq!(refusal.disposition, UseDisposition::Rejected);
+    Ok(())
+}
+
+async fn assert_static_rotation(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    target: &Target,
+    position: TilePos,
+    destination: &str,
+) -> TestResult {
+    let position: Vec<u8> = [
+        i32::from(position.x),
+        i32::from(position.y),
+        -i32::from(position.floor),
+    ]
+    .into_iter()
+    .flat_map(i32::to_be_bytes)
+    .collect();
+    sqlx::query(
+        "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
+    )
+    .bind(admitted.world_id.as_bytes().as_slice())
+    .bind(HOUSE)
+    .bind(position)
+    .execute(&h.pool)
+    .await?;
+    let request = Request::Rotate(target.clone());
+    let committed = Some(Reply::Applied(UseDisposition::Committed));
+    assert_eq!(
+        execute(owner, admitted, 8, request.clone()).await,
+        committed
+    );
+    assert_eq!(
+        execute(owner, admitted, 8, request.clone()).await,
+        committed
+    );
+    assert_eq!(
+        execute(owner, admitted, 9, request).await,
+        Some(Reply::Applied(UseDisposition::StaleState)),
+    );
+    let after: Vec<(String, String)> =
+        sqlx::query_as("SELECT definition_key, revision::text FROM game_house_base_decorations")
+            .fetch_all(&h.pool)
+            .await?;
+    assert_eq!(after, [(destination.into(), "1".into())]);
+    let receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_house_base_decoration_receipts")
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(receipts, 1);
+    eprintln!("POSTGRES_CASE_COMPLETED static rotation to {destination}");
     Ok(())
 }
 
@@ -307,8 +454,118 @@ async fn assert_portable_rotation(
     Ok(())
 }
 
-async fn seed_portable(h: &Harness, position: [i32; 3]) -> TestResult {
+async fn assert_placed_drawer_rotation(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    catalogue: &wire::Catalogue,
+) -> TestResult {
+    use crate::gameplay_transport::container_view::ContainerObservation;
+    let contents = nested_contents(h).await?;
+    assert_eq!(contents.len(), 1);
+    let target = Target::Item {
+        item: id(74),
+        expected_revision: 1,
+    };
+    assert!(
+        catalogue.entries.iter().any(|entry| entry.target == target),
+        "placed drawer must be offered for rotation"
+    );
+    let committed = Some(Reply::Applied(UseDisposition::Committed));
+    let request = Request::Rotate(target);
+    assert_eq!(
+        execute(owner, admitted, 3, request.clone()).await,
+        committed
+    );
+    assert_eq!(execute(owner, admitted, 3, request).await, committed);
+    assert_eq!(item_state(h, 74).await?, (WARDROBE.into(), 2));
+    assert_eq!(nested_contents(h).await?, contents);
+    let request = Request::Rotate(Target::Item {
+        item: id(74),
+        expected_revision: 2,
+    });
+    assert_eq!(execute(owner, admitted, 4, request).await, committed);
+    assert_eq!(
+        item_state(h, 74).await?,
+        ("oteryn:item.tibia.i17355".into(), 3)
+    );
+    assert_eq!(nested_contents(h).await?, contents);
+    let actor = admitted.runtime_actor.ok_or("House actor")?;
+    let parent = ItemKey::Instance(id(74));
+    assert!(matches!(
+        owner.observe_container(actor, admitted.item_fence, parent).await,
+        Some(ContainerObservation::Container { capacity: 8, entries, .. })
+            if entries.len() == 1 && entries[0].key == ItemKey::Instance(id(75))
+    ));
+    for (command_id, target) in [
+        (5, LoopTarget::MainBackpack),
+        (6, LoopTarget::Container(parent)),
+    ] {
+        assert_eq!(
+            owner
+                .move_loop_item(
+                    actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id,
+                        item_fence: admitted.item_fence,
+                    },
+                    LoopMove {
+                        item: ItemKey::Instance(id(75)),
+                        count: None,
+                        target,
+                        slot: None,
+                    }
+                )
+                .await,
+            LoopMoveResult::Committed
+        );
+    }
+    let capacity: i16 = sqlx::query_scalar(
+        "SELECT capacity FROM game_house_container_roots WHERE item_instance_id=encode($1,'hex')::uuid",
+    ).bind(id(74).as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(capacity, 8);
+    eprintln!("POSTGRES_CASE_COMPLETED placed drawer retains eight slots");
+    Ok(())
+}
+
+async fn assert_placed_rotation(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    catalogue: &wire::Catalogue,
+    destination: &str,
+) -> TestResult {
+    let target = Target::Item {
+        item: id(74),
+        expected_revision: 1,
+    };
+    assert!(catalogue.entries.iter().any(|entry| entry.target == target), "placed rotation to {destination} must be offered");
+    let item = id(74);
+    let custody = || {
+        sqlx::query_scalar::<_, serde_json::Value>(
+        "SELECT jsonb_build_array(to_jsonb(l),to_jsonb(p)) FROM game_item_house_interior_locations l
+         JOIN game_item_house_reclaim_provenance p USING(item_instance_id)
+         WHERE l.item_instance_id=encode($1,'hex')::uuid",
+    ).bind(item.as_slice()).fetch_one(&h.pool)
+    };
+    let before = custody().await?;
+    let request = Request::Rotate(target);
+    let committed = Some(Reply::Applied(UseDisposition::Committed));
+    assert_eq!(
+        execute(owner, admitted, 3, request.clone()).await,
+        committed
+    );
+    assert_eq!(execute(owner, admitted, 3, request).await, committed);
+    assert_eq!(item_state(h, 74).await?, (destination.into(), 2));
+    assert_eq!(custody().await?, before);
+    eprintln!("POSTGRES_CASE_COMPLETED placed rotation to {destination}");
+    Ok(())
+}
+
+async fn seed_portable(h: &Harness, root: &str, position: [i32; 3]) -> TestResult {
     let mut entries = SOURCES.map(|source| (source, 1)).to_vec();
+    entries[3].0 = root;
     entries.push((super::house_balloon_fixtures::INNER, 1));
     seed_main_backpack(h, &entries).await?;
     let mut tx = h.pool.begin().await?;
@@ -359,14 +616,15 @@ async fn nested_contents(h: &Harness) -> TestResult<Vec<serde_json::Value>> {
 fn furniture_world(
     world: crate::foundation::WorldId,
     channel: crate::foundation::ChannelId,
-    chair: std::num::NonZeroU32,
+    (key, reference, solid): (&str, std::num::NonZeroU32, Option<bool>),
     arrival_position: TilePos,
     neighbor: TilePos,
+    bound_position: TilePos,
 ) -> TestResult<boot::BundleWorld> {
     use boot::tests as fixture;
     use oteryn_world_bundle::{bundle, sector::Item};
     let (bytes, mut pins) =
-        fixture::bundle_with_item_ids(("oteryn:item.tibia.i1629", 0), (CHAIR, chair.get() - 1));
+        fixture::bundle_with_item_ids(("oteryn:item.tibia.i1629", 0), (key, reference.get() - 1));
     let mut data = bundle::read(&bytes).map_err(debug)?;
     let sector = data.sectors.first_mut().ok_or("sector")?;
     let mut arrival = sector
@@ -375,7 +633,7 @@ fn furniture_world(
         .find(|tile| tile.x == 7)
         .ok_or("House tile")?
         .clone();
-    let chair_item = arrival.items.pop().ok_or("chair")?;
+    let item = arrival.items.pop().ok_or("furniture")?;
     arrival.x = arrival_position.x;
     arrival.y = arrival_position.y;
     arrival.house =
@@ -383,17 +641,20 @@ fn furniture_world(
     let mut furniture = arrival.clone();
     furniture.x = neighbor.x;
     furniture.y = neighbor.y;
+    let mut bound_tile = arrival.clone();
+    bound_tile.x = bound_position.x;
+    bound_tile.y = bound_position.y;
     let mut bound = Item {
         attrs: Default::default(),
-        ..chair_item
+        ..item
     };
-    bound.attrs.description = Some("Bound fixture chair".into());
-    arrival.items.push(bound);
+    bound.attrs.description = Some("Bound fixture furniture".into());
+    bound_tile.items.push(bound);
     furniture.items.push(Item {
         attrs: Default::default(),
-        ..chair_item
+        ..item
     });
-    sector.tiles = vec![arrival, furniture];
+    sector.tiles = vec![bound_tile, arrival, furniture];
     sector.sx = 1009;
     sector.sy = 1025;
     data.manifest.world.min_x = 32288;
@@ -418,17 +679,17 @@ fn furniture_world(
         },
         world,
         channel,
-        |key| {
-            if key == CHAIR {
+        |candidate| {
+            if candidate == key {
                 Some(crate::map::facts::ItemDefinition {
-                    reference: chair,
-                    solid: Some(false),
+                    reference,
+                    solid,
                     blocks_projectile: false,
                     pickupable: false,
                     door: false,
                 })
             } else {
-                fixture::door_items(key)
+                fixture::door_items(candidate)
             }
         },
     )

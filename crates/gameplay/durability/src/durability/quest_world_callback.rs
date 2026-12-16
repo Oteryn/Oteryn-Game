@@ -11,6 +11,8 @@ pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
 mod npc_input;
 pub mod paid_projection;
+#[path = "quest_world_callback/phosphorus_world.rs"]
+pub mod phosphorus_world;
 mod selected_tool;
 mod tool_reads;
 mod vampire_coffin;
@@ -658,15 +660,39 @@ pub(super) async fn consume(
     else {
         return Ok(false);
     };
-    let exact = callback
-        .item_on_target
-        .as_ref()
-        .is_some_and(|item| item.selected_instance);
+    let direct_corpse =
+        callback.key == oteryn_gameplay_quests::quest::make_believe::CULT_CORPSE_USE;
+    let exact = direct_corpse
+        || callback
+            .item_on_target
+            .as_ref()
+            .is_some_and(|item| item.selected_instance);
     if exact != context.selected_tool.is_some()
         || context.selected_tool.as_ref().is_some_and(|tool| {
-            (tool.bare || tool.direct)
-                && !callback.fixed_horn_target()
-                && callback.effects.direct_use_area.is_none()
+            let wrong_station = tool.projected_source.is_some_and(|key| {
+                use oteryn_gameplay_quests::quest::shards_laboratory;
+                use oteryn_gameplay_quests::quest::world_callbacks::{Position, timira_water};
+                oteryn_gameplay_items::event_planting::world_change_item_source(key).is_none_or(
+                    |(appearance, x, y, z)| {
+                        let at = Position {
+                            x,
+                            y,
+                            floor: -(z as i8),
+                        };
+                        let sparkle =
+                            z == 10 && timira_water::matches_source(callback, at, appearance);
+                        !sparkle
+                            && !shards_laboratory::is_magnolia_escape_shaft(
+                                callback, at, appearance,
+                            )
+                    },
+                )
+            });
+            wrong_station
+                || ((tool.bare || tool.direct)
+                    && !callback.fixed_horn_target()
+                    && callback.effects.direct_use_area.is_none()
+                    && !direct_corpse)
         })
     {
         return Ok(false);
@@ -689,6 +715,11 @@ pub(super) async fn consume(
         }
         None
     };
+    if direct_corpse
+        && !definition_target::require_cult_corpse(tx, permit, fence, callback, context).await?
+    {
+        return Ok(false);
+    }
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
         return Ok(false);
     }
@@ -722,15 +753,14 @@ pub(super) async fn consume(
     {
         return Ok(false);
     }
-    if oteryn_gameplay_quests::quest::hive_access::checkpoint_stage(&callback.key).is_some()
-        && !super::world_event::changes::callbacks::hive_gate_permitted(
-            tx,
-            world_id,
-            context.reset_epoch,
-            fence.character_id,
-            &callback.key,
-        )
-        .await?
+    if !super::world_event::changes::callbacks::hive_gate_permitted(
+        tx,
+        world_id,
+        context.reset_epoch,
+        fence.character_id,
+        &callback.key,
+    )
+    .await?
     {
         return Ok(false);
     }
@@ -830,7 +860,13 @@ pub(super) async fn consume(
         }
     }
     if let Some(requirements) = &callback.character_requirements
-        && !character_requirements::satisfied(tx, fence.character_id, requirements).await?
+        && !character_requirements::satisfied(
+            tx,
+            fence.character_id,
+            world_id.as_bytes(),
+            requirements,
+        )
+        .await?
     {
         return Ok(false);
     }

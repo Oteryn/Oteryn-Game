@@ -1640,7 +1640,7 @@
       "key": "steamship",
       "title": "Steamship World Change",
       "quest": "oteryn:quest.steamship_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1673,16 +1673,23 @@
           "url": "https://tibia.fandom.com/index.php?curid=54769&oldid=772277"
         }
       ],
-      "reason": "200 sharedCoal and Junkar destinations/prices are known. Coal custody/debit, shared unlock transition and transport gate are absent; savecoal dialogue is not a debit.",
-      "missing_facts": [
-        "200 sharedCoal and Junkar destinations/prices are known. Coal custody/debit, shared unlock transition and transport gate are absent; savecoal dialogue is not a debit."
-      ]
+      "reason": "Junkar in Thais accepts carried Coal against the shared 200-item goal. The next server save opens the one-way Kazordoon passage; Robson's Isle also requires Awash.",
+      "trigger": {
+        "kind": "shared_item_contribution"
+      },
+      "binding": {
+        "resource": "coal",
+        "item": "oteryn:item.tibia.i12600",
+        "npc": "oteryn:npc.junkar_thais",
+        "keyword": "coal",
+        "goal": 200
+      }
     },
     {
       "key": "swamp_fever",
       "title": "Swamp Fever World Change",
       "quest": "oteryn:quest.swamp_fever_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1715,10 +1722,17 @@
           "url": "https://tibia.fandom.com/index.php?curid=55045&oldid=749214"
         }
       ],
-      "reason": "Ottokar exchanges medicine 12517 for belongings 12413 as an individual task. Epidemic threshold, medicine drop/custody and shared disease transition are absent.",
-      "missing_facts": [
-        "Ottokar exchanges medicine 12517 for belongings 12413 as an individual task. Epidemic threshold, medicine drop/custody and shared disease transition are absent."
-      ]
+      "reason": "The retiring day's 100 shared medicine donations prevent the following saved day's epidemic. The epidemic enables the existing Feverish Citizens raid and the native Swamp Troll medicine drop. Saved days predating phase selection keep ordinary Swamp Troll loot. Ottokar's personal exchange remains independent.",
+      "contribution": {
+        "resource": "medicine",
+        "item": "oteryn:item.tibia.i12517",
+        "threshold": 100,
+        "drop_creature": "oteryn:creature.swamp_troll"
+      },
+      "binding": {
+        "kind": "raid",
+        "raid_key": "raid:venore.feverishcitizens"
+      }
     },
     {
       "key": "thawing",

@@ -58,9 +58,10 @@ mod world_change_phases;
 pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};
 use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
-    ArenaPillarProjection, ElementalArrivalReservation, PreparedSceneClose, PreparedTimedScene,
-    QuestCallbackProjection, QuestMapItemMove, QuestSceneMutation, QuestTimedPassage,
-    RafzaneElevator, SourceBossLeverProjection,
+    ArenaPillarProjection, ElementalArrivalReservation, PreparedSceneClose, PreparedTimedPlacement,
+    PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestPortalStep,
+    QuestSceneMutation, QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
+    TemporaryQuestPortal,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;
@@ -470,18 +471,22 @@ impl BundleFacts {
         // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
         // 7845: the lava created by Crystal Brotherhood lever 3047.
         // 9043: the seasonal Lightbringer's Basin.
+        // 7872: the temporary Thieves Guild Cathedral wall note.
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
         // 15800, 19213 and 19379: repaired crystal, charged pacifier and discharged monolith.
         // 19212: a spent Spike mound (Crystal actions_spirit_shovel.lua:19).
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
+        // 25783: Raven Herb Bush, created at night and removed on sunrise.
+        // 25797: the free fairy appears until the source's thirty-second reset.
         let mut movement_solidities = BTreeMap::new();
         let mut movement_definitions: BTreeMap<_, _> = [
-            167, 188, 430, 435, 1025, 1772, 1841, 1949, 2118, 2119, 2120, 3145, 3146, 3514, 3682,
-            4851, 4996, 5022, 5858, 6473, 6474, 7175, 7177, 7181, 7252, 7845, 8524, 9043, 9125,
-            9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189,
-            12369, 12506, 12511, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064, 14074,
-            14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680, 17939, 19212, 19213, 19379,
-            21804, 21805, 21812, 22059, 22074, 25051, 26077, 26087, 26100, 49362,
+            167, 188, 216, 430, 435, 1025, 1772, 1841, 1949, 2118, 2119, 2120, 3145, 3146, 3514,
+            3682, 4851, 4996, 5022, 5858, 6473, 6474, 6966, 7175, 7177, 7181, 7252, 7845, 7872,
+            8524, 9043, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186, 10187,
+            12187, 12189, 12369, 12506, 12511, 12935, 13842, 13843, 13976, 14018, 14020, 14053,
+            14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680, 17939,
+            19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074, 25051, 25783, 25797, 26077,
+            26087, 26100, 49362,
         ]
         .into_iter()
         .chain(6594..=6608)
@@ -504,6 +509,34 @@ impl BundleFacts {
             ))
         })
         .collect();
+        // These fixed projections appear only after their World callbacks.
+        // Use the same source record as the native bundle palette.
+        for appearance in [
+            1722, 1723, 38644, 38648, 38850, 39140, 39146, 39390, 39570, 44598, 53682, 54572,
+            54573, 54574, 54575, 54636,
+        ] {
+            let key = format!("oteryn:world-object.tibia.i{appearance}");
+            let surface = crate::content::qualified_static_surface(&key)
+                .ok_or(FactsRefusal::ItemReference)?;
+            let id = crate::content::static_surface_definition_id(&key)
+                .ok_or(FactsRefusal::ItemReference)?;
+            let projected = palette_facts(
+                &PaletteEntry {
+                    key,
+                    id,
+                    family: Family::Terrain,
+                    terrain: Some(oteryn_world_bundle::bundle::Terrain {
+                        kind: TerrainKind::Common,
+                        walkable: None,
+                        ground_speed: None,
+                        blocks_projectile: Some(surface.blocks_projectile),
+                    }),
+                },
+                &item,
+            )?;
+            movement_definitions.insert(appearance, projected.facts);
+            movement_solidities.insert(appearance, projected.solid);
+        }
         let mut movement_blocks: BTreeMap<_, _> = movement_definitions
             .keys()
             .filter_map(|id| Some((*id, item(&format!("oteryn:item.tibia.i{id}"))?.solid?)))
@@ -2460,6 +2493,11 @@ mod tests {
             })
         };
         palette_facts(&entry, &definition).expect("facts").solid
+    }
+
+    #[test]
+    fn mimar_holy_portal_is_walkable_without_an_item_profile() {
+        assert!(!item_solid("oteryn:item.tibia.i25056"));
     }
 
     #[test]

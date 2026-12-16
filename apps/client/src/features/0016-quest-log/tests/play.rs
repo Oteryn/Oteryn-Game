@@ -7,6 +7,8 @@ use oteryn_session::GatedSnapshot;
 
 #[path = "journeys.rs"]
 mod journeys;
+#[path = "journey_finales.rs"]
+mod journey_finales;
 
 #[path = "list_options.rs"]
 mod list_options;
@@ -306,5 +308,87 @@ fn background_tracker_poll_preserves_cap_refusal() -> Result<(), String> {
         assert_eq!(panel.state.list, list);
         assert_eq!(panel.state.refusal, automatic.then_some(QuestRefusal::LimitExceeded));
     }
+    Ok(())
+}
+
+#[test]
+fn step_into_the_light_shows_the_completed_guardian_trial_in_the_native_quest_panel()
+-> Result<(), String> {
+    use oteryn_client_runtime::quest_log::{QuestLine, QuestLogQuery, QuestMission, decode_quest_log};
+    let (link, mut commands, outbox) = play_channel();
+    {
+        let mut mailbox = mailbox::lock(&outbox.0);
+        let state = &mut mailbox.quest.state;
+        state.selected = true;
+        state.revision = Some(0);
+        state.list = vec![QuestListEntry { quest_index: 7, completed: false }];
+    }
+    let query = oteryn_client_ui::quest_log::quest_row_query(&link.quest_panel(), &[7], 0)
+        .ok_or("Step into the Light quest row")?;
+    assert_eq!(query, QuestLogQuery::Quest { quest_index: 7 });
+    link.quest_request(&query);
+    let Ok(PlayCommand::QuestLog(payload)) = commands.try_recv() else {
+        return Err("expected the native quest request".into());
+    };
+    assert_eq!(oteryn_client_runtime::quest_log::decode_quest_log_query(&payload), Ok(query));
+    let update = QuestLog {
+        map_marks: Vec::new(),
+        view: Some(QuestLogView::Line(QuestLine {
+            quest_index: 7,
+            completed: false,
+            missions: vec![QuestMission {
+                mission_index: 5,
+                name: "Step into the Light".into(),
+                text: "The north portal has opened the way to Phosphorus.".into(),
+                done: true,
+            }],
+        })),
+        tracked: Vec::new(),
+    };
+    outbox.quest_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        status: oteryn_client_runtime::CommandStatus::Accepted,
+        server_sequence: 1,
+        payload: Vec::new(),
+    });
+    let payload = encode_quest_log(&update).map_err(|error| format!("{error:?}"))?;
+    outbox.push(vec![SessionEvent::QuestLog(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 0,
+        new_revision: 1,
+        value: decode_quest_log(&payload).map_err(|error| format!("{error:?}"))?,
+    })]);
+    let panel = link.quest_panel();
+    let line = panel.journal_line().ok_or("visible Thalassara journal")?;
+    assert!(!line.completed);
+    assert!(line.missions.iter().any(|mission| mission.done
+        && mission.name == "Step into the Light" && mission.text.contains("Phosphorus")));
+    let completion = QuestLog {
+        map_marks: Vec::new(),
+        tracked: Vec::new(),
+        view: Some(QuestLogView::Line(QuestLine {
+            quest_index: 7,
+            completed: true,
+            missions: vec![QuestMission {
+                mission_index: 7,
+                name: "Return to Wayland".into(),
+                text: "Wayland opened the Fate Forge and the three boss shortcuts.".into(),
+                done: true,
+            }],
+        })),
+    };
+    let payload = encode_quest_log(&completion).map_err(|error| format!("{error:?}"))?;
+    outbox.push(vec![SessionEvent::QuestLog(AppliedDelta {
+        server_sequence: 3,
+        base_revision: 1,
+        new_revision: 2,
+        value: decode_quest_log(&payload).map_err(|error| format!("{error:?}"))?,
+    })]);
+    let panel = link.quest_panel();
+    let line = panel.journal_line().ok_or("visible Fate Forge journal")?;
+    assert!(line.completed);
+    assert!(line.missions.iter().any(|mission| mission.done
+        && mission.name == "Return to Wayland"
+        && mission.text.contains("Fate Forge")));
     Ok(())
 }

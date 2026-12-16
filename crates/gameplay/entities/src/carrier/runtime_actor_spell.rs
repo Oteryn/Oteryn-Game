@@ -159,6 +159,11 @@ pub struct ActorCombatState {
     pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     pub(super) arbaziloth_shields: Option<super::arbaziloth::ShieldSequence>,
     pub(super) mimar_shield: Option<super::mimar::MimarShield>,
+    pub(super) moonsnow: super::moonsnow::Revival,
+    pub(super) thalassara_fanatic_armed: bool,
+    pub(super) phosphorus_hall: Option<super::phosphorus::PhosphorusHall>,
+    pub(super) phosphorus_difficulty: Option<([u8; 16], u8)>,
+    pub(super) mimar_soul_charges: u8,
     /// Additive source reflection on the exact Soul War monster incarnation.
     pub soul_war_reflection: u32,
     /// Source Hatred empowerment on this exact Instance boss incarnation.

@@ -39,6 +39,7 @@ use crate::combat::{
 };
 use crate::content::character_progression_content::CHARACTER_EXPERIENCE_TABLE_LEVELS;
 use crate::content::creature_reward::{CreatureRewardRow, CreatureRewardTable};
+use crate::crystal_death_composition::DeathOutfitGrant;
 use crate::durability::account_achievement::{
     BossDeathAchievementRecipient, BossDeathAchievementWork, BossDeathAchievements,
 };
@@ -138,6 +139,8 @@ pub struct PendingKillSettlement {
     pub facts: ProjectedCreatureDeathFacts,
     pub creature: String,
     pub row: Option<Arc<CreatureRewardRow>>,
+    // Retained at the same boundary as the row, including deferred type changes.
+    world_loot_exclusion: Option<&'static str>,
     /// Crystal player.cpp:6584-6607: Soulpit stack-40 XP has no ordinary loot binding.
     pub(super) soulpit_experience: Option<oteryn_simulation_determinism::ExactI64>,
     /// Source-qualified encounter XP retained without granting corpse/loot admission.
@@ -171,6 +174,7 @@ pub struct PendingKillSettlement {
     pub activity_at_death:
         Option<Vec<oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity>>,
     pub damage_shares: Vec<crate::foundation::RewardDamageShare>,
+    death_outfit: Option<DeathOutfitGrant>,
     boss_achievements: Option<Arc<BossAchievementSettlement>>,
     /// PREY-DIFF: freeze selection and access on the lethal turn; retries must not
     /// re-evaluate a later Premium state or attribute this kill to a successor.
@@ -334,6 +338,7 @@ impl PendingKillSettlement {
             facts,
             creature,
             row: None,
+            world_loot_exclusion: None,
             soulpit_experience: None,
             encounter_experience: None,
             bosstiary_only,
@@ -345,6 +350,7 @@ impl PendingKillSettlement {
             activity_observed_at: observed_at,
             activity_at_death: None,
             damage_shares: Vec::new(),
+            death_outfit: None,
             boss_achievements: None,
             mummy_death: None,
             seasonal_boss: None,
@@ -788,8 +794,12 @@ impl KillSettlementQueue {
             return Err(());
         }
         let creature = begin.definition_key().to_owned();
+        let exclusion = runtime.world_loot_exclusion(&creature);
         let rewards = native.reward_table();
-        let row = rewards.row(&creature).ok();
+        let row = rewards.row(&creature).ok().map(|mut row| {
+            exclude_world_loot(&mut row, exclusion);
+            row
+        });
         let progression = row
             .clone()
             .or_else(|| rewards.corpse_free_progression(&creature));
@@ -831,6 +841,7 @@ impl KillSettlementQueue {
             }
             entry.creature.clone_from(&creature);
             entry.row = progression.clone();
+            entry.world_loot_exclusion = exclusion;
             if let (Some(boss), Some(reward)) = (&mut entry.boss_reward, &row) {
                 boss.reward = Arc::clone(reward);
                 // A later source form still has only the private reward route.
@@ -2146,6 +2157,15 @@ fn refuse(reason: &str, creature: &str) {
     ));
 }
 
+fn exclude_world_loot(row: &mut Arc<CreatureRewardRow>, excluded: Option<&str>) {
+    if let Some(item) = excluded {
+        Arc::make_mut(row)
+            .loot_table
+            .entries
+            .retain(|entry| entry.item.production_key != item);
+    }
+}
+
 /// The real lethal callback freezes the same contributors, equipment and party
 /// dependencies as ordinary XP. Only the source stack-40 non-summon is admitted.
 ///
@@ -2223,6 +2243,23 @@ fn record_quest_encounter_kill(
             .source_gap(super::npc_trade_command::unix_ms_now());
     }
     if let Some(states) = sink.prey {
+        super::quest_callbacks::maior::note_guardian_death(states, runtime, target, lethal);
+        if let Some(observed) = observed_at {
+            super::quest_callbacks::phosphorus::note_death(
+                states,
+                runtime,
+                target,
+                lethal,
+                observed.get(),
+            );
+            super::quest_callbacks::timira::note_death(
+                states,
+                runtime,
+                target,
+                lethal,
+                observed.get(),
+            );
+        }
         states
             .soul_war_callbacks
             .record_committed_death(runtime, target, now_ms);
@@ -2412,6 +2449,17 @@ fn record_quest_encounter_kill(
     let Ok(damage_shares) = owner.reward_damage_shares(target) else {
         refuse("damage_shares_unavailable", &creature);
         return;
+    };
+    let death_outfit = if wild {
+        match DeathOutfitGrant::capture(runtime, target) {
+            Ok(grant) => grant,
+            Err(_) => {
+                refuse("death_outfit_capture_unavailable", &creature);
+                None
+            }
+        }
+    } else {
+        None
     };
     let boss_achievements = if wild {
         capture_boss_achievements(runtime, target, &creature)
@@ -2627,6 +2675,7 @@ fn record_quest_encounter_kill(
             // no fallback invents XP, a loot table, corpse Item or Bestiary race.
             let boss = sink.rewards.boss(&creature);
             if !overlord
+                && death_outfit.is_none()
                 && boss_achievements.is_none()
                 && boss.is_none()
                 && (top.present().is_none()
@@ -2661,6 +2710,7 @@ fn record_quest_encounter_kill(
                             facts,
                             creature,
                             row: None,
+                            world_loot_exclusion: None,
                             soulpit_experience: None,
                             encounter_experience: None,
                             bosstiary_only: None,
@@ -2672,6 +2722,7 @@ fn record_quest_encounter_kill(
                             activity_observed_at: observed_at,
                             activity_at_death: None,
                             damage_shares,
+                            death_outfit: None,
                             boss_achievements: None,
                             mummy_death,
                             seasonal_boss,
@@ -2781,6 +2832,7 @@ fn record_quest_encounter_kill(
             // steps use actual damaging players independently of corpse MINT
             // qualification. Preserve the native lethal ledger on the rowless path.
             entry.damage_shares = damage_shares;
+            entry.death_outfit = death_outfit;
             entry.boss_achievements = boss_achievements;
             // Only the actual lethal producer supplies the retained Instance clock.
             entry.activity_death = activity_death;
@@ -2794,6 +2846,8 @@ fn record_quest_encounter_kill(
             return;
         }
     };
+    let world_loot_exclusion = runtime.world_loot_exclusion(&creature);
+    exclude_world_loot(&mut row, world_loot_exclusion);
     if let Some(choice) = daily_boost {
         let boosted_creature = creature == choice.creature;
         let boosted_boss = creature == choice.boss;
@@ -3121,11 +3175,13 @@ fn record_quest_encounter_kill(
         activity_observed_at: observed_at.filter(|at| at.get() / 1000 == facts.death_at_ms),
         activity_at_death,
         damage_shares,
+        death_outfit,
         boss_achievements,
         prey_checkpoint,
         facts,
         creature,
         row: Some(row),
+        world_loot_exclusion,
         soulpit_experience: None,
         encounter_experience: None,
         bosstiary_only: None,
@@ -4370,6 +4426,21 @@ impl KillSettle for DurableKillSettle<'_, '_, '_, '_> {
         if entry.soulpit_experience.is_some() {
             return self.settle_soulpit(entry).await;
         }
+        if let Some(grant) = &entry.death_outfit
+            && grant
+                .commit(
+                    self.admission.root,
+                    self.admission.character,
+                    self.admission.holder,
+                )
+                .await
+                .is_err()
+        {
+            return Ok(SettleReport {
+                verdict: SettleVerdict::Retry,
+                no_progression: false,
+            });
+        }
         let achievement = entry.boss_achievements.as_deref();
         if achievement.is_some() {
             // A reward writer can leave work even if its caller loses the commit reply.
@@ -4539,6 +4610,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         for _ in 0..rolls {
             let mut extra: Vec<_> =
                 orc_sam_backpack::ordinary_entries(&entry.creature, &base.loot_table.entries)
+                    .filter(|loot| {
+                        Some(loot.item.production_key.as_str()) != entry.world_loot_exclusion
+                    })
                     .cloned()
                     .collect();
             apply_gut_to_loot(&mut extra, 0);
@@ -5226,8 +5300,13 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         };
         let bestiary = CreatureDeathBestiaryInput {
             race: row.race.clone(),
-            corpse_source: if entry.creature == "oteryn:creature.koshei_the_deathless" {
-                // The donor amulet samples this corpse even though Koshei has no Bestiary race.
+            corpse_source: if matches!(
+                entry.creature.as_str(),
+                "oteryn:creature.koshei_the_deathless"
+                    | oteryn_gameplay_quests::quest::make_believe::CULT_INITIATE
+                    | oteryn_gameplay_quests::quest::make_believe::MOONSILVER_CUSTODIAN
+            ) {
+                // Quest USE qualifies these remains through their original Creature identity.
                 admission.active_generation.and_then(|generation| {
                     generation
                         .native_gameplay()?

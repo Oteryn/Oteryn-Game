@@ -1543,7 +1543,8 @@ def build():
         [
             storage(stage, 1, 2),
             storage(barbarian + "mission01", 1, 2),
-            storage(barbarian + "mead_success_sips", -1, 0, 2147483647),
+            # Crystal 201189f8 npc/sven.lua:145-150 refills only MeadTotalSips;
+            # the saved success streak carries into the next round.
             storage(barbarian + "mead_total_sips", 0, 0, 2147483647),
         ],
         take=[(5902, 1)],
@@ -3631,6 +3632,24 @@ def build():
             callback["sources"] = [
                 f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
             ]
+    add(
+        "swamp-fever-donation",
+        "swamp_fever_world_change",
+        "ottokar",
+        ["yes"],
+        [],
+        take=[(12517, 1)],
+        topic=2,
+        source="docs/reference/WPKG-CONTRACT-NOTES.md#integrated-wcontrib-source-contract-notes",
+    )
+    callbacks[-1].update(
+        repeatable=True,
+        world_contribution="swamp_fever",
+        reply=["I'll use this medicine to help prevent the next outbreak."],
+        failure_reply=["You need a medicine pouch to donate."],
+    )
+    source_offer("ottokar", ["donate medicine"], 0, 2, [])
+    offers[-1]["reply"] = ["Will you donate a medicine pouch to help prevent the next outbreak?"]
     from questpc7_selected_rewards import (
         GOLDEN_OWNED_PROMPT,
         golden_owned_confirmation,
@@ -3733,6 +3752,98 @@ def build():
         "phillip", ["book"], 0, 1, [storage(book_stage, -1, 0, 0, preserve=True)]
     )
     offers[-1]["reply"] = ["A creature escaped from my book. Will you track it down?"]
+
+    quest_handoff_start = len(callbacks)
+    handoff_track_start = len(declarations)
+    # Global identifies the opening mission. Crystal supplies the exact storage writes.
+    tusks = "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/"
+    add(
+        "bloody-tusks-into-the-grave",
+        "bloody_tusks_quest",
+        "an_ominous_bat",
+        ["hi", "hello", "hail"],
+        [storage(tusks + "questline", 0, 1), storage(tusks + "into_the_grave", 0, 1)],
+        source="Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/an_ominous_bat.lua:53-69",
+    )
+    callbacks[-1].update(minimum_level=250, reply=["The grave is calling you."])
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+    )
+
+    dream = prefix + "u12_00/the_dream_courts/"
+    court = "the_dream_courts_quest"
+    vanys = "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vanys.lua:"
+    add(
+        "dream-courts-join-summer", court, "vanys", ["task"],
+        [
+            storage(dream + "main/questline", 0, 1, 1),
+            storage(dream + "main/the_summer_court", 0, 1),
+            storage(dream + "main/the_winter_court", 0, 0, preserve=True),
+            storage(dream + "ward_stones/questline", 0, 1),
+        ],
+        give=(30132, 1), topic=2, source=vanys + "98-113",
+    )
+    callbacks[-1].update(
+        minimum_level=250, requires_premium=True,
+        reply=["Take this dream talisman and empower the eight ward stones."],
+    )
+    add(
+        "dream-courts-report-ward-stones", court, "vanys", ["task"],
+        [
+            storage(dream + "main/the_summer_court", 1, 1, preserve=True),
+            storage(dream + "ward_stones/count", 8, 8, 2147483647, preserve=True),
+            storage(dream + "ward_stones/questline", 1, 2),
+            storage(dream + "the_seven_keys/questline", 0, 1, 1),
+        ],
+        topic=2, source=vanys + "90-97",
+    )
+    callbacks[-1].update(
+        minimum_level=250, requires_premium=True,
+        reply=["The ward stones are empowered. Find the seven keys in the Dream Labyrinth."],
+    )
+
+    ice = prefix + "u8_0/the_ice_islands/"
+    ice_quest = "the_ice_islands_quest"
+    crystal_timer = ice + "memory_crystal"
+    lurik = "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:"
+    declarations.append({
+        "key": crystal_timer, "quest": "oteryn:quest." + ice_quest,
+        "initial": 0, "min": 0, "max": 9223372036854775807, "writable": True,
+        "sources": [lurik + "143-149"],
+    })
+    source_offer("lurik", ["mission"], 0, 3, [storage(ice + "questline", 33, 33, preserve=True)])
+    offers[-1]["reply"] = ["Have you retrieved the memory crystal?"]
+    add(
+        "waterskin-of-mead-memory-crystal-report", ice_quest, "lurik", ["yes"],
+        [storage(ice + "questline", 33, 34), storage(ice + "mission08", 2, 4, 3)],
+        take=[(7281, 1)], topic=3, source=lurik + "143-149",
+    )
+    callbacks[-1].update(
+        reply=["Give me some time to evaluate the information. Then ask about your mission."],
+        state_ops=[stamp(crystal_timer)],
+    )
+    add(
+        "waterskin-of-mead-mine-handoff", ice_quest, "lurik", ["mission"],
+        [
+            storage(ice + "questline", 34, 35),
+            storage(ice + "mission08", 4, 4, preserve=True),
+            storage(ice + "mission09", 0, 1),
+            storage(ice + "formorgar_mines_door", 0, 1, 1),
+        ],
+        source=lurik + "109-120",
+    )
+    callbacks[-1].update(
+        reply=["Investigate the Formorgar Mines. Here is how to open the old mining door."],
+        state_ops=[elapsed(crystal_timer, 300)],
+    )
+
+    handoff_document = {
+        "schema": 1,
+        "tracks": declarations[handoff_track_start:],
+        "callbacks": sorted(callbacks[quest_handoff_start:], key=lambda row: row["key"]),
+    }
+    del declarations[handoff_track_start:]
+    del callbacks[quest_handoff_start:]
 
     # Distinct order ranks choose the shared three documents' actual USE branch.
     parent_quest = "oteryn:quest.dreamer_s_challenge_quest"
@@ -4189,6 +4300,92 @@ def build():
             callback["sources"].append(
                 "https://tibia.fandom.com/index.php?curid=94999&oldid=875550"
             )
+
+    machinery_callbacks_start = len(callbacks)
+    machinery = "machinery_of_war_quest"
+    machinery_prefix = "oteryn:quest-progress/m07/machinery_of_war/"
+    machinery_source = (
+        "https://web.archive.org/web/20251001000000id_/"
+        "https://tibia.fandom.com/wiki/Machinery_of_War_Quest/Spoiler#Task_3:_War_plans"
+    )
+    war_plans = machinery_prefix + "war_plans"
+    add(
+        "machinery-war-plans-commission", machinery, "baxter", ["war plans"],
+        [storage(war_plans, 0, 1)], source=machinery_source,
+    )
+    callbacks[-1].update(
+        minimum_level=50,
+        requires=[
+            requirement(machinery_prefix + track, count)
+            for track, count in [
+                ("sites_repaired", 6), ("ballistae_burned", 8),
+                ("catapults_burned", 8), ("tower_wheels_burned", 6),
+            ]
+        ],
+        reply=["Study the blackboard in the Orc Fortress, then report what you find."],
+    )
+    add(
+        "machinery-war-plans-report", machinery, "baxter", ["war plans"],
+        [storage(war_plans, 2, 3)], source=machinery_source,
+    )
+    callbacks[-1].update(
+        minimum_level=50, experience=1000,
+        reply=["I will take these plans to the king."],
+    )
+    machinery_document = {
+        "schema": 1,
+        "tracks": [{
+            "key": war_plans,
+            "quest": "oteryn:quest." + machinery,
+            "initial": 0, "min": 0, "max": 3, "writable": True,
+            "sources": [machinery_source],
+        }],
+        "callbacks": callbacks[machinery_callbacks_start:],
+    }
+    del callbacks[machinery_callbacks_start:]
+    validate_callbacks(machinery_document)
+
+    wicked_callbacks_start = len(callbacks)
+    wicked = "no_rest_for_the_wicked_quest"
+    wicked_prefix = "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/"
+    wicked_source = (
+        "https://web.archive.org/web/20251001000000id_/"
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
+    )
+    essences = wicked_prefix + "lai/initial_essences"
+    wicked_tracks = [
+        {
+            "key": essences,
+            "quest": "oteryn:quest." + wicked,
+            "initial": 0,
+            "min": 0,
+            "max": 1,
+            "writable": True,
+            "sources": [wicked_source],
+        }
+    ]
+    add(
+        "nrwicked-fernlor-investigation", wicked, "fernlor", ["mission"],
+        [storage(wicked_prefix + "questlog", 0, 1)], source=wicked_source,
+    )
+    callbacks[-1]["reply"] = [
+        "Investigate the disturbance on Azzilon. Take my teleporter and speak to Lai in the castle."
+    ]
+    add(
+        "nrwicked-lai-initial-essences", wicked, "lai", ["essences"],
+        [storage(essences, 0, 1)], take=[(49909, 100)], source=wicked_source,
+    )
+    callbacks[-1]["requires"] = [requirement(wicked_prefix + "questlog", 1)]
+    callbacks[-1]["reply"] = [
+        "I can use these essences to help protect you from the mist in the catacombs."
+    ]
+    wicked_document = {
+        "schema": 1,
+        "tracks": wicked_tracks,
+        "callbacks": callbacks[wicked_callbacks_start:],
+    }
+    del callbacks[wicked_callbacks_start:]
+    validate_callbacks(wicked_document)
     # L12: owner-selected fixed hunting trials; native deaths are the only counter writer.
     for label, family, quest, npc, level, counts, materials in [
         (
@@ -4935,6 +5132,7 @@ def build():
     numbered_key_document = {"schema": 1, "callbacks": numbered_keys["callbacks"]}
     validate_callbacks(numbered_key_document)
     outfit_document = {"schema": 1, "callbacks": outfit_completions}
+    validate_callbacks(handoff_document)
     validate_callbacks(outfit_document)
     validate_callbacks(
         {
@@ -4982,9 +5180,10 @@ def build():
         "content/spells.manifest.json": (
             json.dumps(gameplay, indent=2, sort_keys=True) + "\n"
         ).encode(),
-        "content/quests/npc-callbacks/outfit-completions.json": encoded(
-            outfit_document
-        ),
+        "content/quests/npc-callbacks/machinery-of-war.json": encoded(machinery_document),
+        "content/quests/npc-callbacks/no-rest-for-the-wicked.json": encoded(wicked_document),
+        "content/quests/npc-callbacks/quest-handoffs.json": encoded(handoff_document),
+        "content/quests/npc-callbacks/outfit-completions.json": encoded(outfit_document),
         "content/quests/shared-reward-callbacks.json": encoded(
             {
                 "schema": 1,
@@ -5331,6 +5530,34 @@ def build():
         c for c in authored["callbacks"]
         if c["key"] not in smith_keys and not c["key"].startswith(("oteryn:quest-callback/q115-", "oteryn:quest-callback/authored-q115-"))
     ]
+    plans_key = "oteryn:quest-callback/authored-machinery-war-plans"
+    plans_position = {"x": 32824, "y": 31689, "floor": -9}
+    authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] != plans_key]
+    before_mastermind = next(
+        i for i, row in enumerate(authored["callbacks"])
+        if row["key"] == "oteryn:quest-callback/authored-mastermind"
+    )
+    authored["callbacks"].insert(before_mastermind, {
+        "key": plans_key,
+        "quest": "oteryn:quest." + machinery,
+        "trigger": "use",
+        "actor_kind": "player",
+        "selector": {
+            "position": None, "unique": None, "action": None, "appearance": None,
+            "native": {"position": plans_position, "appearance": 2602, "ordinal": 2},
+        },
+        "reversible": False,
+        "passages": [],
+        "storage": [storage(war_plans, 1, 2)],
+        "requires_world_admission": True,
+        "offerings": [],
+        "return_on_failure": False,
+        "success_message": "Report the orcs' plans to Baxter.",
+        "sources": [
+            "oteryn-authored:machinery-of-war:blackboard:region-z09-x128-y123.b3",
+            machinery_source,
+        ],
+    })
     authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
     generated[authored_path] = encoded(authored)
     return generated
@@ -5583,6 +5810,7 @@ def validate_callbacks(document, world_callbacks=()):
                             bool(callback["take"])
                             and (
                                 callback.get("give")
+                                or callback.get("world_contribution")
                                 or 1 <= callback.get("experience", 0) <= 100000000
                             )
                         )

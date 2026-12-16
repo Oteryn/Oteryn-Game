@@ -1,6 +1,8 @@
 //! W19: fenced, receipt-keyed consume/transform and donor-table event rewards.
 use super::character_authority::ReconciledCharacterAuthority;
-use super::character_equipment::{assert_current_equipment_in_transaction, observe_equipment_replay};
+use super::character_equipment::{
+    assert_current_equipment_in_transaction, observe_equipment_replay,
+};
 use super::db::begin_type2_transaction;
 use super::item_loop_move::{ItemLoopContent, carried_weight};
 use super::item_mint::TypedDefinitionRef;
@@ -27,12 +29,16 @@ mod dispenser;
 mod ground;
 #[path = "consume_transform_planting.rs"]
 mod planting;
+mod world_contribution;
+pub use world_contribution::WorldContributionContext;
+mod mimar;
+mod talisman;
 pub use ground::{GroundActionContext, GroundActionSource};
 #[path = "consume_transform_house.rs"]
 mod house;
 pub(super) use house::house_action_current_in_transaction;
 pub(super) use house::native_rotation_key;
-pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext};
+pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext, is_placed_house_rotatable};
 
 pub const CRYSTAL_PACKAGE: &str = "oteryn:item.tibia.i15802";
 const UNPACK_CRYSTAL: &str = "oteryn:bigfoot.unpack-crystal";
@@ -125,7 +131,9 @@ enum ActionContext<'a> {
     Carried,
     CrystalPackage,
     SecretAgentJam,
+    MimarCannon(oteryn_protocol_oteryn::world_spatial_entities::EntityRef),
     CakeBaker(&'a CakeBakerContext),
+    WorldContribution(&'a WorldContributionContext),
     CarriedDemand(&'a oteryn_gameplay_quests::quest::carried_demand::SeasonalItem, carried_demand::DemandAction),
     Ground(&'a GroundActionContext),
     DispenserTarget(&'a GroundActionContext),
@@ -212,6 +220,29 @@ impl DurabilityRoot {
             probe,
             None,
             ActionContext::CrystalPackage,
+        )
+        .await
+    }
+
+    pub async fn charge_mimar_cannon<C: ItemLoopContent>(
+        &self,
+        fences: ConsumeTransformFences<'_, '_, '_>,
+        request: ConsumeTransformRequest,
+        cannon: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+        native: &NativeGameplayState,
+        content: &C,
+    ) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
+        self.consume_transform_inner(
+            fences.permit,
+            fences.recovery,
+            fences.node,
+            fences.item,
+            request,
+            native,
+            content,
+            false,
+            None,
+            ActionContext::MimarCannon(cannon),
         )
         .await
     }
@@ -424,7 +455,16 @@ impl DurabilityRoot {
                     ActionContext::CarriedDemand(profile, action) => recipe == carried_demand::RECIPE
                         && effects["quest"].as_str() == Some(profile.quest)
                         && effects["returning"].as_bool() == Some(matches!(action, carried_demand::DemandAction::Return)),
-                    _ => recipe != cake::RECIPE && recipe != carried_demand::RECIPE,
+                    ActionContext::MimarCannon(cannon) => recipe == mimar::RECIPE
+                        && effects.get("cannon") == Some(&json!(cannon.identity))
+                        && effects.get("generation").and_then(Value::as_u64) == Some(cannon.generation),
+                    ActionContext::WorldContribution(caller) => recipe == world_contribution::RECIPE
+                        && effects.get("npc_key").and_then(Value::as_str) == Some(caller.npc_key.as_str())
+                        && effects.get("reset_epoch").and_then(Value::as_str) == Some(caller.expected_epoch.to_string().as_str()),
+                    _ => recipe != cake::RECIPE
+                        && recipe != carried_demand::RECIPE
+                        && recipe != mimar::RECIPE
+                        && recipe != world_contribution::RECIPE,
                 };
                 let result = if caller_matches && intent == request.intent && character == fence.character_id.as_bytes() {
                     ConsumeTransformResult { disposition: UseDisposition::Committed, fresh: false, effects, recipe: Some(recipe.clone()) }
@@ -517,8 +557,8 @@ async fn write<C: ItemLoopContent>(
     };
     // Seed use keeps its exact operand in the already proven extra-input slot, so
     // main and nested leaves share the same custody proof without widening rust.
-    let cake_plan = if let ActionContext::CakeBaker(context) = ground {
-        match cake::prepare(
+    let npc_plan = match ground {
+        ActionContext::CakeBaker(context) => cake::prepare(
             tx,
             fence,
             request,
@@ -527,19 +567,21 @@ async fn write<C: ItemLoopContent>(
             context,
             source.try_get::<i32, _>("custody")? == 2,
         )
-        .await?
-        {
-            Some(plan) => Some(plan),
-            None => {
-                return Ok(ConsumeTransformResult::refused(
-                    UseDisposition::NothingToUse,
-                ));
-            }
-        }
-    } else {
-        None
+        .await?,
+        ActionContext::WorldContribution(context) => world_contribution::prepare(
+            tx, fence, request, &definition, &source, context, ground_fences.recovery,
+        ).await?,
+        _ => None,
     };
-    let targeted_plan = if matches!(ground, ActionContext::SecretAgentJam) {
+    if npc_plan.is_none() && matches!(ground, ActionContext::CakeBaker(_) | ActionContext::WorldContribution(_)) {
+        return Ok(ConsumeTransformResult::refused(UseDisposition::NothingToUse));
+    }
+    let targeted_plan = if let ActionContext::MimarCannon(cannon) = ground {
+        let Some(plan) = mimar::prepare(tx, request, &definition, cannon).await? else {
+            return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
+        };
+        Some(plan)
+    } else if matches!(ground, ActionContext::SecretAgentJam) {
         let session = *fence.game_session_id.as_bytes();
         let command = request.command.command_id().get();
         let jammed =
@@ -581,8 +623,25 @@ async fn write<C: ItemLoopContent>(
             return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
         };
         Some(plan)
-    } else if cake_plan.is_some() {
-        cake_plan
+    } else if npc_plan.is_some() {
+        npc_plan
+    } else if matches!(ground, ActionContext::Carried)
+        && request.target.is_some()
+        && oteryn_gameplay_items::talisman::recipe(&definition.production_key).is_some()
+    {
+        if source.try_get::<i32, _>("custody")? == 2 {
+            return Ok(ConsumeTransformResult::refused(
+                UseDisposition::NothingToUse,
+            ));
+        }
+        match talisman::prepare(tx, fence, request, &definition, native).await? {
+            Some(plan) => Some(plan),
+            None => {
+                return Ok(ConsumeTransformResult::refused(
+                    UseDisposition::NothingToUse,
+                ));
+            }
+        }
     } else if matches!(ground, ActionContext::Carried)
         && request.target.is_some()
         && oteryn_gameplay_items::item_cosmetics::rule(&definition.production_key)
@@ -786,7 +845,7 @@ async fn write<C: ItemLoopContent>(
     let source_ordinal: String = source.try_get("ordinal")?;
     let source_location: Value = source.try_get("source_location")?;
     let parent: Option<Vec<u8>> = source.try_get("parent")?;
-    if conversion.recipe == cake::RECIPE {
+    if matches!(conversion.recipe.as_str(), cake::RECIPE | world_contribution::RECIPE) {
         let capacity = if let Some(parent) = &parent {
             let bag = sqlx::query("SELECT definition_family,definition_production_key,definition_revision_ref FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE")
                 .bind(parent).fetch_one(&mut ***tx).await?;
@@ -1142,7 +1201,9 @@ async fn persist_action(
         return Err(DurabilityError::InvalidStoredState);
     }
     let world = fence.runtime_scope.world_id();
-    let (transaction, event, occurred): (String, String, i64) = sqlx::query_as("SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut ***tx).await?;
+    let operation = plan.effects.get("operation").and_then(Value::as_str)
+        .filter(|_| plan.recipe == world_contribution::RECIPE);
+    let (transaction, event, occurred): (String, String, i64) = sqlx::query_as("SELECT coalesce($1::uuid,game_character_uuid_v7())::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").bind(operation).fetch_one(&mut ***tx).await?;
     let tuple = tx.tuple();
     let extra_inputs = plan.extra_inputs.iter().map(|input| json!({
         "item": uuid_text(input.item), "before": input.before,
@@ -1600,4 +1661,39 @@ fn bytea_text(bytes: &[u8]) -> String {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>()
     )
+}
+
+/// Lock one actual carried component under the same bounded bag-root proof as USE.
+/// A supplied handle must resolve to this instance inside the current character's bags.
+pub(super) async fn lock_carried_component(
+    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
+    fence: CurrentCharacterItemFence,
+    key: &str,
+    revision: &str,
+    selected: Option<sqlx::types::Uuid>,
+) -> Result<Option<ExtraInput>, DurabilityError> {
+    let row = sqlx::query(
+            "SELECT uuid_send(i.item_instance_id) AS item,to_jsonb(i) AS before_item,uuid_send(coalesce(e.parent_item_instance_id,n.parent_item_instance_id)) AS parent,coalesce(e.placement_ordinal,n.placement_ordinal)::text AS ordinal,CASE WHEN n.item_instance_id IS NULL THEN 1 ELSE 4 END AS source_kind FROM game_item_instances i LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=encode($1,'hex')::uuid LEFT JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id LEFT JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) owner ON n.item_instance_id IS NOT NULL WHERE i.world_id=encode($4,'hex')::uuid AND ((e.world_id=i.world_id AND b.world_id=i.world_id) OR (n.world_id=i.world_id AND owner.owner_character=encode($1,'hex')::uuid AND owner.depth BETWEEN 0 AND 7)) AND i.definition_family='Item' AND i.definition_production_key=$2 AND i.definition_revision_ref=$3 AND i.lifecycle=1 AND i.quantity>0 AND ($5::uuid IS NULL OR i.item_instance_id=$5) ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
+        ).bind(fence.character_id.as_bytes().as_slice()).bind(key)
+            .bind(revision)
+            .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+            .bind(selected)
+            .fetch_optional(&mut ***tx).await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    Ok(Some(ExtraInput {
+        item: row
+            .try_get::<Vec<u8>, _>("item")?
+            .try_into()
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        before: row.try_get("before_item")?,
+        parent: row
+            .try_get::<Vec<u8>, _>("parent")?
+            .try_into()
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        ordinal: row.try_get("ordinal")?,
+        count: 1,
+        source_kind: row.try_get("source_kind")?,
+    }))
 }

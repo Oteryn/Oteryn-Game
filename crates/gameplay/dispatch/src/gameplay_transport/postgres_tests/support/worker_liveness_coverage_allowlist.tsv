@@ -1,7 +1,7 @@
 activity lifecycle pass with	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:23	Needs opposed lifecycle units with observable progress across phase rotation.
 activity room lifecycle pass	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:43	Needs two registered rooms with different lifecycle phases.
 bazaar transport snapshot	crates/gameplay/durability/src/durability/bazaar/publication.rs:205	Needs mixed retained Bazaar decisions with a scripted transport acknowledgement.
-boss respawn claims	crates/gameplay/dispatch/src/gameplay_transport/world_respawns.rs:131	Needs two registered boss timers under the same World fence.
+boss respawn claims	crates/gameplay/dispatch/src/gameplay_transport/world_respawns.rs:140	Needs two registered boss timers under the same World fence.
 checkpoint native source publication	crates/gameplay/durability/src/durability/native_admission_source.rs:535	Needs independently fenced publication slots and a committed successor checkpoint.
 departed activity ground	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:210	Needs two departed Instances with independently verified Ground custody.
 departed activity participants	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:57	Needs two departed Instances with retained participant return proofs.
@@ -9,7 +9,7 @@ drain due	crates/gameplay/durability/src/durability/item_loop_move/floor_transfo
 drain elemental altar boss unit	crates/gameplay/dispatch/src/gameplay_transport/loop_move/elemental_arrival.rs:49	Needs two authorized altar realizations and visible boss spawn results.
 drain native activity attempts	crates/gameplay/dispatch/src/gameplay_transport/native_activity/replay.rs:107	Needs two native attempts with independently controlled admission receipts.
 drain source house dispositions	crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs:112	Needs two House disposition records and separate custody receipts.
-drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:270	Needs two due parties and observable expiry under refusal.
+drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:280	Needs two due parties and observable expiry under refusal.
 due	crates/admin/agent/src/store/reconcile.rs:77	Needs an admin journal fixture with two operations and an observable retry clock.
 edit guest	crates/gameplay/durability/src/durability/guild_chat/guests.rs:129	Edits one Guild chat guest for one request; SKIP LOCKED skips a target holding its own session fence. No scheduled worker case covers it.
 freeze	crates/gameplay/durability/src/durability/server_save_sweep.rs:607	Censuses one Channel Ground sweep within one server-save occurrence. Needs a caller-level recovery case.
@@ -37,7 +37,7 @@ retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport
 return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:476	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:117	Needs two independently recoverable Characters under the node recovery locator.
 run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:739	Needs scripted clock ticks over two separately acknowledged raid firings.
-run source owner cycles	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:17	Needs mixed queued units with independent tick and progress observations.
+run source owner cycles	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:19	Needs mixed queued units with independent tick and progress observations.
 Store purchase answer recovery	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:365	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:32	Needs a peer that returns distinct terminal answers for two retained receipt publications.
 Store restore reconciliation	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:95	Needs a restored generation with two independently retained decisions.

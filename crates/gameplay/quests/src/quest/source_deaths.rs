@@ -202,8 +202,10 @@ const ROOKIE_GUARD_RAT_DEATH: &str =
 const LIBRARY_DEATHS: &[u8] =
     include_bytes!("../../../../../content/quests/native-death-bindings/q115-secret-library.json");
 const DOCUMENTS: &[&[u8]] = &[
+    include_bytes!("../../../../../content/quests/native-death-bindings/between-the-lines.json"),
     LIBRARY_DEATHS,
     include_bytes!("../../../../../content/quests/native-death-bindings/cradle-of-monsters.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/dream-courts.json"),
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/qmech-m24-a_piece_of_cake.json"
     ),
@@ -234,6 +236,7 @@ const DOCUMENTS: &[&[u8]] = &[
     ),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/too-hot-finale.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/threatened-dreams.json"),
 ];
 // The file-backed shared documents are followed by seven built-in shared documents.
 const SHARED_DOCUMENT_COUNT: usize = DOCUMENTS.len() + 7;

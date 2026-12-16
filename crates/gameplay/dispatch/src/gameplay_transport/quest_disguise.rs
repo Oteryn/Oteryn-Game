@@ -30,6 +30,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .flatten()
                 .map(|rule| (rule.creature.clone(), None))
         });
+        let recifar = oteryn_gameplay_quests::quest::make_believe::THALASSARA;
+        if tracks.as_ref().and_then(|tracks| tracks.get(recifar)) == Some(&4) {
+            creature = Some((
+                oteryn_gameplay_quests::quest::make_believe::CULT_INITIATE.into(),
+                None,
+            ));
+        }
         if let Some(&stamp) = tracks
             .as_ref()
             .and_then(|tracks| tracks.get("oteryn:quest-progress/spike/nests/transformed_at"))

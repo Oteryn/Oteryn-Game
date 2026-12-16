@@ -15,6 +15,7 @@ pub struct QuestActorConditionProof {
     fence: CurrentCharacterGameplayFence,
     cause: QuestCause,
     item_disguise: Option<(String, String)>,
+    recifar_disguise: bool,
     callback: String,
     generation: [u8; 32],
     active: BTreeSet<ActorConditionRequirement>,
@@ -63,6 +64,7 @@ impl QuestActorConditionProof {
             fence,
             cause: QuestCause::Command(command),
             item_disguise: None,
+            recifar_disguise: false,
             callback: callback.into(),
             generation: native.source_digest(),
             active,
@@ -97,6 +99,9 @@ impl QuestActorConditionProof {
             now,
         )?;
         proof.cause = cause;
+        if callback == oteryn_gameplay_quests::quest::make_believe::CULT_PORTAL {
+            proof.recifar_disguise = Self::wears_cult_look(spell_conditions, now);
+        }
         if let Some(
             oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance::Item(
                 item,
@@ -117,6 +122,22 @@ impl QuestActorConditionProof {
             ));
         }
         Some(proof)
+    }
+
+    pub fn wears_cult_look(conditions: &ConditionStore<String>, now: u64) -> bool {
+        use oteryn_gameplay_domain::domain::condition::ConflictKey;
+        conditions.outfit_at(now) == Some(oteryn_gameplay_quests::quest::make_believe::CULT_LOOK)
+            && conditions.active_at(ConflictKey::Outfit, now)
+                .is_some_and(|condition| condition.definition().key() == "quest.disguise")
+    }
+
+    pub(crate) fn permits_recifar(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+        request: &QuestTransitionRequest,
+        generation: [u8; 32],
+    ) -> bool {
+        self.permits(fence, request, generation, &[]) && self.recifar_disguise
     }
 
     pub(crate) fn permits_world(

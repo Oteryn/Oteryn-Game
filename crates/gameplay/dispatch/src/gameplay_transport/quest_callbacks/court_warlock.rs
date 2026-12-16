@@ -274,6 +274,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     spectator_bounds: None,
                     return_after_ms: None,
                     group_lease: None,
+                    return_position: None,
                     timing: None,
                     phase: None,
                     skirmish: None,

@@ -1836,6 +1836,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.offer_multi_training(admitted, target).await
     }
 
+    async fn use_quest_corpse(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        item: item_view::ItemKey,
+        intent: &[u8],
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.use_cult_initiate_corpse(actor, command, item, intent)
+            .await
+    }
+
     async fn use_map_item(
         &self,
         actor: ExactActorRef,
@@ -1993,6 +2004,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(outcome) = self.use_lottery_ticket(actor, command, item).await {
             return outcome;
+        }
+        if let Some(outcome) = self.try_moonsnow_fiddle(actor, command, item).await {
+            return Some(outcome);
         }
         if let Some(outcome) = self.use_converter_item(actor, command, item).await {
             return outcome;
@@ -2171,7 +2185,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         if intent.use_with_map_item.is_none()
             && let Some(outcome) = self
-                .use_quest_tool_object(actor, command, &intent, source)
+                .use_quest_tool_object(actor, command, &intent, source, None)
                 .await
                 .map_err(legacy_error)?
         {
@@ -2264,6 +2278,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         source: Option<item_view::ItemKey>,
         target: Option<item_view::ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
+        if let Some(outcome) = self
+            .use_mimar_crystal(actor, command, &intent, source)
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
         if let Some(outcome) = self
             .use_arbaziloth_rod(actor, command, &intent, source)
             .await

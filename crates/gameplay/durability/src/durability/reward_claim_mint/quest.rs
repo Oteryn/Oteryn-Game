@@ -11,7 +11,9 @@ use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::quest_state::QuestTransitionRequest;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_quests::quest::QuestRefusal;
-use oteryn_gameplay_quests::quest::reward_callbacks::{AccountReservation, RewardCallback};
+use oteryn_gameplay_quests::quest::reward_callbacks::{
+    AccountReservation, GNOMADNESS_RIPPTOR, RewardCallback,
+};
 
 type QuestRewardResult<T> =
     std::result::Result<std::result::Result<T, QuestRefusal>, DurabilityError>;
@@ -19,6 +21,7 @@ type QuestRewardResult<T> =
 pub(crate) mod captain_stock;
 mod claim;
 mod twenty_miles_recovery;
+mod winterlight_sleighs;
 pub(crate) use claim::QuestMintClaim;
 
 pub(crate) fn prepare_achievement(
@@ -580,11 +583,30 @@ pub(crate) async fn apply(
     } else {
         callback
     };
-    if callback.npc == "oteryn:npc.frosty"
-        && callback.mount.is_some()
-        && !super::super::world_event::winterlight_active(tx, fence.runtime_scope.world_id()).await?
-    {
-        return Ok(Err(QuestRefusal::StageMismatch));
+    let mut winterlight_season = None;
+    if let Some(mount) = callback.mount.as_deref().filter(|_| callback.npc == "oteryn:npc.frosty") {
+        let Some(season) = super::super::world_event::winterlight_season(tx, fence.runtime_scope.world_id()).await?
+        else {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        };
+        if !winterlight_sleighs::eligible(tx, fence, mount, season).await? {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
+        winterlight_season = Some(season);
+    }
+    // The Quest writer holds the Character root. The unlocked level is durable
+    // and monotone, and selection can remain below the reward threshold.
+    if callback.key == GNOMADNESS_RIPPTOR {
+        let unlocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_character_hazard
+             WHERE character_id=encode($1,'hex')::uuid AND unlocked >= 6)",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+        if !unlocked {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
     }
     // Crystal places Gnomally's equipment while the payment still occupies its slots.
     // A missing payment rolls the mint back in this same fenced transaction.
@@ -711,6 +733,20 @@ pub(crate) async fn apply(
         .chain_update(command.command_id().get().to_be_bytes())
         .chain_update(callback.key.as_bytes())
         .finalize();
+    if let Some(key) = &callback.world_contribution {
+        let [input] = callback.take.as_slice() else {
+            return Err(DurabilityError::InvalidStoredState);
+        };
+        let mut operation = [0; 16];
+        operation.copy_from_slice(&progress_event[..16]);
+        if !super::super::world_event::changes::contribute_reward(
+            tx, owner.1, fence.runtime_scope.world_id(), key, input, operation,
+        )
+        .await?
+        {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
+    }
     for progress in &callback.achievement_progress {
         const CAVE_COMPLETIONIST: &str = "oteryn:achievement/cave_completionist";
         if progress.key == CAVE_COMPLETIONIST {
@@ -772,6 +808,9 @@ pub(crate) async fn apply(
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     if callback.corpse_transform().is_some() {
         plan["give"] = serde_json::to_value(reward).map_err(|_| DurabilityError::InvalidStoredState)?;
+    }
+    if let Some(season) = winterlight_season {
+        plan["winterlight_season"] = season.into();
     }
     if let Some(percentile) = percentile {
         // Bind the exact minted bundle, its draw and the authored alternatives

@@ -46,7 +46,7 @@ fn expected() -> Option<&'static BTreeMap<String, (Value, StaticSurface)>> {
                     ),
                 );
             }
-            if records.len() != 246 {
+            if records.len() != pin::REGISTRY_RECORDS {
                 return None;
             }
             Some(records)
@@ -88,7 +88,7 @@ mod tests {
     #[test]
     fn m25_source_static_registry_includes_exact_donor_cohort() -> Result<(), Error> {
         let records = expected().ok_or_else(|| format("source-pinned static registry"))?;
-        assert_eq!(records.len(), 246);
+        assert_eq!(records.len(), 298);
         for id in pin::M25_SOURCE_IDS {
             let terrain = format!("oteryn:terrain.tibia.i{id}");
             let object = format!("oteryn:world-object.tibia.i{id}");
@@ -97,6 +97,26 @@ mod tests {
                 records.contains_key(&object)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn citadel_seal_plate_compiles_with_the_runtime_projectile_fact() -> Result<(), Error> {
+        let mut registry = Registry::default();
+        registry.add_catalogue(
+            "Terrain",
+            include_bytes!("../../../../content/world/terrain/terrain-08887-08887.json"),
+        )?;
+        registry.seal()?;
+        assert_eq!(
+            registry.terrain_of("oteryn:terrain.tibia.i54637")?,
+            Some(Terrain {
+                kind: TerrainKind::Ground,
+                walkable: Some(true),
+                ground_speed: Some(150),
+                blocks_projectile: Some(false),
+            }),
+        );
         Ok(())
     }
 }

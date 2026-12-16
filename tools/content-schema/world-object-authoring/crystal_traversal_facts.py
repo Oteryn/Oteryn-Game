@@ -15,7 +15,9 @@ ITEM_FLOOR_CHANGES = {166: "down", 167: "down"}
 # The Svargrond timeout landing carries ice 6718 (items.xml:18374).
 # Crystal 201189f8 and the pinned Tibia 15.30 appearance both omit unpass.
 # The Shadowthorn cellar opens through tree archways 6175 and 6232 (items.xml "tree archway").
-WALKABLE_ITEM_FIXTURES = (775, 1894, 1951, 5022, 6175, 6232, 6718)
+# Mimar's holy portal 25056 and entrance 36973 are walkable teleporters
+# (items.xml:48169-48174, 69060-69065).
+WALKABLE_ITEM_FIXTURES = (775, 1894, 1951, 5022, 6175, 6232, 6718, 25056, 36973)
 # data/items/items.xml:86051-86053, 87338-87344, 89703-89711.
 ATTRIBUTES = {
     50564: {"type": "ladder"},

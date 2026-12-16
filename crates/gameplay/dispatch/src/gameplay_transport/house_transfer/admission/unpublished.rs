@@ -453,6 +453,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             origin_channel: *self.channel_id.as_bytes(),
             house: house.clone(),
             content_digest: placement.record.server_artifact_digest,
+            bundle: self.bundle_map().map(|map| map.overlay.base().digest()),
         };
         let mut install = (self, placement, None);
         let result = self
@@ -502,6 +503,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             interior: read.interior,
                             hirelings: read.hirelings,
                             door_access: read.door_access,
+                            released_solids: read.released_solids,
                         },
                     );
                     *result = Some(if valid {

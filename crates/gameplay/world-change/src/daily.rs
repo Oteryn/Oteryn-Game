@@ -210,6 +210,8 @@ pub struct DailyWorldChanges {
     /// Committed reset selection. Zero is the legacy inactive decision.
     #[serde(default, skip_serializing_if = "thornfire_inactive")]
     pub thornfire_stage: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swamp_fever: Option<crate::owner::ContributionPhase>,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
     pub counter_stages: [u8; crate::counter::COUNTER_COUNT],
@@ -315,6 +317,7 @@ impl DailyWorldChanges {
             stampede,
             fire_from_the_earth,
             world_counters: true,
+            swamp_fever: None,
             lumberjack: false,
             thornfire_stage: 0,
             poacher_caves: true,
@@ -547,6 +550,7 @@ mod tests {
                 stampede: true,
                 fire_from_the_earth: false,
                 world_counters: true,
+                swamp_fever: None,
                 lumberjack: false,
                 thornfire_stage: 0,
                 poacher_caves: true,

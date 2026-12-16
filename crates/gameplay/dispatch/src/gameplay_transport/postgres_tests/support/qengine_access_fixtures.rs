@@ -696,6 +696,7 @@ async fn wardrobe(
         weekday: None,
         mint_decay: None,
         fragile_on_drop: false,
+        world_contribution: None,
         msg_contains: false,
         clear_topic_on_refusal: false,
         account_reservation: None,

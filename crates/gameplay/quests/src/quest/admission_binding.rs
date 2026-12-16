@@ -106,8 +106,9 @@ fn registry() -> Result<&'static Registry, String> {
                 false,
                 false,
             )?;
-            // The poacher-book binding and the existing animal dialogue share a track.
-            for transition in super::threatened_dreams::animal_transitions()? {
+            // These donor dialogue transitions open tracks used by the
+            // authored animal and Fairy Treasure callbacks.
+            for transition in super::threatened_dreams::shared_transitions()? {
                 add(transition, false, false)?;
             }
             // Scrutinon and Spectulus share the visitor track with the world shortcuts.
@@ -266,6 +267,15 @@ fn shares_published_world_track(transition: &str, track: &str) -> bool {
             "oteryn:quest-progress/first_paradox_access"
                 | "oteryn:quest-progress/quest/u7_24/the_paradox_tower/the_feared_hugo"
                 | "oteryn:quest-progress/quest/u7_24/the_paradox_tower/mathemagics"
+        ),
+        "oteryn:quest-callback/authored-bewitched/ward"
+        | "oteryn:quest-callback/authored-bewitched/finish" => {
+            track == "oteryn:quest-progress/authored/bewitched/defense"
+        }
+        "oteryn:quest-transition/native-kills/authored-bewitched-bane-bringer" => matches!(
+            track,
+            "oteryn:quest-progress/authored/bewitched/defense"
+                | "oteryn:quest-progress/authored/bewitched/bane-bringer"
         ),
         super::koshei_amulet::TOMB_SEAL => track == super::koshei_amulet::TRACK,
         key if key.starts_with("oteryn:quest-reward/explorer-society/")

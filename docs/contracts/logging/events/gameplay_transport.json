@@ -1124,6 +1124,14 @@
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
     },
     {
+      "event": "step_rejected_make_believe",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The step waits for the Make-Believe arrival of the same session."
+    },
+    {
       "event": "step_rejected_movement",
       "level": "warn",
       "span": false,

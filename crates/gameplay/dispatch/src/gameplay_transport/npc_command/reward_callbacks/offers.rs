@@ -8,10 +8,12 @@ use std::sync::OnceLock;
 #[path = "r4a3_offer_entries.rs"]
 mod r4a3_offer_entries;
 
-// Bound the composed catalogue, including the 872 offers in the Shaman test overlay
+// Bound the composed catalogue, including the offers in the Shaman test overlay
 // (the q115 offers, the 31 Gravedigger of Drefia offers and the 13 Dark Trails
-// offers among them).
-const MAX_OFFERS: usize = 888;
+// offers among them). q115 train 2 adds 32: 14 Threatened Dreams, 14 shared reward,
+// 2 Frosty and 2 Within the Tides offers. Recounted on the train merged with
+// origin/staging 06e9e18eed.
+const MAX_OFFERS: usize = 913;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
@@ -55,6 +57,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/travora-tickets.json"),
     include_str!("../../../../../../../content/quests/npc-offers/unnatural-selection-journey.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/within-the-tides.json"),
     include_str!("../../../../../../../content/quests/npc-offers/wrath-city.json"),
 ];
 

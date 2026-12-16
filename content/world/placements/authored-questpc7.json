@@ -4,7 +4,7 @@
   "quest": {
     "key": "oteryn:quest.feaster_of_souls_quest",
     "path": "content/quests/definitions/quests-00100-00199.json",
-    "sha256": "7441cfa7f76346cd699e3ada108a2c85395f0228b01d023a03fda8d2e7aee5b4"
+    "sha256": "ff7dd64d78a18e49e0746bdbd7a32cc1bdfdcf310a117629ddf6f5eb6660680c"
   },
   "sources": [
     "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",

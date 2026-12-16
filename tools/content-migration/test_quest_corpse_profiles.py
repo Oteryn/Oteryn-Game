@@ -52,6 +52,22 @@ class RatCustodyProfile(unittest.TestCase):
                                  corpse.grizzly.source.K(False))
 
 
+class NativeDropCorpses(unittest.TestCase):
+    def test_winterberry_loot_reuses_current_ground_corpse(self):
+        root = corpse.ROOT
+        rules = json.loads((root / corpse.REQUIREMENTS).read_bytes())["native_drop_corpses"]
+        self.assertEqual(rules["oteryn:quest-death/authored-annual-vintage-winter_wolf"], 5997)
+        roots, _ = corpse.required_with_loot_scope(root, None)
+        self.assertNotIn(5997, roots)
+
+        native = json.loads((root / corpse.NATIVE_ITEMS).read_bytes())
+        wolf = next(row for row in native["records"]
+                    if row["production_definition"]["production_key"] == "oteryn:item.tibia.i5997")
+        wolf["admission"]["legal_destinations"].remove("Ground")
+        with self.assertRaisesRegex(ValueError, "QUEST_CORPSE_NATIVE_DROP_CUSTODY"):
+            corpse.validate_native_drop_corpses(rules, native)
+
+
 class CorpseQualification(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -250,7 +266,10 @@ class CorpseQualification(unittest.TestCase):
         projected_roots = {
             int(row["item"].rsplit("i", 1)[1]) for row in packet["capacity_projections"]
         }
-        expected_roots = baseline_roots | projected_roots
+        # Authored drop corpses are requested roots too (Within the Tides winter
+        # death 28807, which decays 28807 -> 28808 -> 28809 below).
+        authored_roots = set(packet.get("authored_drop_corpses", {}).values())
+        expected_roots = baseline_roots | projected_roots | authored_roots
         self.assertEqual(self.plan.roots, expected_roots)
         expected_stages = set()
         for number in expected_roots:
@@ -954,7 +973,13 @@ class SelectionBounds(unittest.TestCase):
             (root / corpse.RULES).write_text(json.dumps(rules))
             with self.assertRaisesRegex(ValueError, "OBJECTIVE_BINDING"):
                 corpse.required(root, creatures)
+            # 34 rules fit the authored death-loot bound (48) but exceed the
+            # ordinary-rule bound (32) once no drop corpse accounts for them.
             rules["rules"] *= 17
+            (root / corpse.RULES).write_text(json.dumps(rules))
+            with self.assertRaisesRegex(ValueError, "NATIVE_DROP_REQUIREMENTS"):
+                corpse.required(root, creatures)
+            rules["rules"] = rules["rules"][:1] * (corpse.MAX_AUTHORED_DROP_RULES + 1)
             (root / corpse.RULES).write_text(json.dumps(rules))
             with self.assertRaisesRegex(ValueError, "RULE_BOUNDS"):
                 corpse.required(root, creatures)

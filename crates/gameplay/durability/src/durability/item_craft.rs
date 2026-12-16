@@ -29,6 +29,7 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 
 pub(crate) mod audit;
+pub(in crate::durability) mod carried_debit;
 mod crusher;
 mod elemental_energy;
 mod enchanting;
@@ -425,7 +426,7 @@ async fn write<C: ItemLoopContent>(
         && request.gathering.is_none()
         && request.tool.is_none()
         && sculpture_station;
-    let consumes_source = !carried_sculpture
+    let mut consumes_source = !carried_sculpture
         && skinning.is_none()
         && request
             .gathering
@@ -655,6 +656,7 @@ async fn write<C: ItemLoopContent>(
                         content.loop_facts(&target)?.weight?;
                         ingredient_count = i64::from(resolved.target_debit);
                         ingredient_debit = resolved.target_debit;
+                        consumes_source = resolved.consumes_source;
                         ingredient_consumed = Some((target, quantity == ingredient_debit));
                         Some(resolved.conversion)
                     })

@@ -1113,13 +1113,16 @@ pub(super) fn prepare(
             // Let the locked writer return the stage refusal, rather than falling
             // through to an unrelated legacy dialogue with the same text.
             let mut matching = callbacks.filter(|c| {
-                matches_reward_request(c, &context.2, topic.number, &text) && c.dice_outcome.is_none() && c.greeting_encounter.is_empty()
-                    // The wolf and swan also use "mission" to start their chapters.
-                    // Their hand-ins claim it only in the eligible reward pass above.
+                matches_reward_request(c, &context.2, topic.number, &text)
+                    && c.dice_outcome.is_none()
+                    && c.greeting_encounter.is_empty()
+                    // These Threatened Dreams NPCs also use "mission" to start
+                    // their chapters. Claim that word only for an eligible hand-in.
                     && !matches!(
                         c.key.as_str(),
                         "oteryn:quest-reward/threatened-dreams/wolf-fur-report"
                             | "oteryn:quest-reward/threatened-dreams/swan-feather-return"
+                            | "oteryn:quest-reward/threatened-dreams/stone-report"
                     )
             });
             let callback = matching.next()?;

@@ -221,6 +221,12 @@ const INVENTORY: &[Entry] = &[
             ),
             ("gameplay_transport/postgres_tests/m26_spite_chain.rs", 2),
             ("gameplay_transport/postgres_tests/nrwicked_doomforge.rs", 1),
+            // q115 train 2: the re-audited arena lifecycle fixture steps its native wave
+            // through the same open monster gate.
+            (
+                "gameplay_transport/postgres_tests/support/reaudit_arena_lifecycle/native_wave.rs",
+                1,
+            ),
             // W43: the Library boss lever PG fixture steps its monsters through the same gate.
             (
                 "gameplay_transport/postgres_tests/library_boss_levers.rs",

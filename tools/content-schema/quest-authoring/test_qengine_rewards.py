@@ -269,7 +269,8 @@ class QuestRewards(unittest.TestCase):
                 "tools/content-schema/native-gameplay/item-cosmetic-actions-native.json"
             ]
         )
-        self.assertEqual(len(packet["grants"]), 212)
+        # q115 train 2 adds item mounts 238 (item 50062) and 251 (item 54651); 212 before.
+        self.assertEqual(len(packet["grants"]), 214)
         for grant in packet["grants"]:
             mapping = mappings[grant["key"]]
             self.assertEqual(mapping["compatible_provenance"], [packet["provenance"]])
@@ -308,7 +309,10 @@ class QuestRewards(unittest.TestCase):
         ).read_bytes()
         self.assertEqual(admission["source_packet_sha256"], q.sha(capture))
         original = json.loads(capture)
-        additions = [21897, 37397, 40578, 44753, 44754, 48424, 48514, 48515, 50063]
+        # q115 train 2 binds 50062 and 54651 (Crystal 201189f mounts.xml:267, 280).
+        additions = [
+            21897, 37397, 40578, 44753, 44754, 48424, 48514, 48515, 50062, 50063, 54651
+        ]
         self.assertEqual(
             [r["item_id"] for r in packet["rules"]],
             sorted([r["item_id"] for r in original["rules"]] + additions),
@@ -1525,6 +1529,8 @@ class QuestRewards(unittest.TestCase):
                 "sven-mead-report",
                 "sven-bear-report",
                 "sven-mammoth-report",
+                # q115 train 2: Ottokar's repeatable Swamp Fever medicine donation.
+                "swamp-fever-donation",
             },
         )
         completion_variants = {
@@ -1538,7 +1544,8 @@ class QuestRewards(unittest.TestCase):
         }
         self.assertLessEqual(completion_variants, outfit_keys)
         self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 109)
-        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 202)
+        # q115 train 2 adds the Swamp Fever donation (202 before).
+        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 203)
         self.assertTrue(
             any(
                 len(c["take"]) > 1 and any(i["count"] == 100 for i in c["take"])
@@ -1550,6 +1557,9 @@ class QuestRewards(unittest.TestCase):
             "oteryn:quest-reward/l10-brotherhood-dread-lord": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
             "data-global/npc/the_bone_master.lua:78-80,123-128:sha256:"
             "65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+            # q115 train 2: the Swamp Fever donation cites its WCONTRIB contract note.
+            "oteryn:quest-reward/swamp-fever-donation": "docs/reference/WPKG-CONTRACT-NOTES.md"
+            "#integrated-wcontrib-source-contract-notes",
         }
         spike_references = {
             **dict.fromkeys(

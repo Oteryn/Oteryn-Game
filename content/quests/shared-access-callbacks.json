@@ -675,7 +675,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:19a16ebe54045aa3ff187e80941e6316ae547284f1065288b4b04824b42af0d6",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:01bfb14ac3c1fd5486c20c9f6c223906fb7aeed210c1053d4ff301bb44e7cc20",
         "https://tibia.fandom.com/index.php?curid=23373",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
@@ -712,7 +712,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:19a16ebe54045aa3ff187e80941e6316ae547284f1065288b4b04824b42af0d6",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:01bfb14ac3c1fd5486c20c9f6c223906fb7aeed210c1053d4ff301bb44e7cc20",
         "https://tibia.fandom.com/index.php?curid=29702",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],

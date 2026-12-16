@@ -10,7 +10,9 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+import cook_static
 import crystal_traversal_facts
+import shards_static
 import world_objects
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -277,6 +279,34 @@ TRAVERSAL_NOTES = {
     "Terrain": " Additionally one Crystal stair ground beyond the shared spawn-map grounds.",
     "WorldObject": " Additionally six Crystal traversal fixtures.",
 }
+COOK_SHARD = "content/world/objects/objects-13115-13125.json"
+COOK_NOTE = " Additionally eleven 20 Years a Cook WorldObject records."
+QUEST_OBJECT_SHARD = "content/world/objects/objects-13126-13141.json"
+QUEST_GROUND_SHARD = "content/world/terrain/terrain-08887-08887.json"
+QUEST_GROUND_NOTE = " Additionally the Marapur seal plate is qualified as Terrain."
+THALASSARA_GROUND_NOTE = (
+    " Additionally the Thalassara trial floor is qualified as Terrain."
+)
+OLD_QUEST_OBJECT_NOTE = (
+    " Additionally eight Marapur quest WorldObjects and one Venore storehouse web."
+)
+QUEST_OBJECT_NOTE = " Additionally twelve Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
+PRE_TIDES_QUEST_OBJECT_NOTE = QUEST_OBJECT_NOTE
+PRE_LOVERS_QUEST_OBJECT_NOTE = " Additionally fourteen Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
+QUEST_OBJECT_NOTE = " Additionally fifteen Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
+PRE_GONG_QUEST_OBJECT_NOTE = (
+    " Additionally twelve Marapur quest WorldObjects and one Venore storehouse web."
+)
+KUSUMA_OBJECT_NOTE = " Additionally six walkable Kusuma chamber WorldObjects."
+KUSUMA_APPEARANCES = {
+    28952: "Kusuma chamber arrival decoration",
+    28966: "Kusuma chamber exit decoration",
+    28967: "Kusuma chamber chest approach decoration",
+    38078: "Kusuma chamber arrival border",
+    38085: "Kusuma chamber arrival floor ornament",
+    39547: "Kusuma energy vein",
+}
+WAREHOUSE_WEB = 12747
 REGISTRY = "content/world/source-static-definitions.json"
 NOTE = " Additionally SRX-3 pinned activity static geometry: 61 Terrain and 177 WorldObject records; no Item aliases."
 
@@ -286,6 +316,24 @@ def encode(value):
         json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         + "\n"
     ).encode()
+
+
+def item_bound_identities(root=ROOT):
+    """Source id -> Item identity for every EXACT binding to a published Item record."""
+    item_keys = {
+        row["definition"]["identity"]["key"]
+        for shard in json.loads((root / "content/items/index.json").read_bytes())[
+            "shards"
+        ]
+        for row in json.loads((root / shard).read_bytes())["records"]
+    }
+    return {
+        int(binding["external_id"]): binding["target"]
+        for binding in json.loads(
+            (root / "imports/crystalserver/bindings/items.json").read_bytes()
+        )["bindings"]
+        if binding["disposition"] == "EXACT" and binding["target"]["key"] in item_keys
+    }
 
 
 def compose_placement_palette(placement, activity_registry, soulpit_rows, root=ROOT):
@@ -327,18 +375,7 @@ def compose_placement_palette(placement, activity_registry, soulpit_rows, root=R
     by_id.update(
         {row["provenance"]["source_item_id"]: row["identity"] for row in soulpit_rows}
     )
-    item_keys = {
-        row["definition"]["identity"]["key"]
-        for shard in json.loads((root / "content/items/index.json").read_bytes())[
-            "shards"
-        ]
-        for row in json.loads((root / shard).read_bytes())["records"]
-    }
-    for binding in json.loads(
-        (root / "imports/crystalserver/bindings/items.json").read_bytes()
-    )["bindings"]:
-        if binding["disposition"] == "EXACT" and binding["target"]["key"] in item_keys:
-            by_id[int(binding["external_id"])] = binding["target"]
+    by_id.update(item_bound_identities(root))
     selected = [
         row["source_item_id"]
         for row in placement["palette"]
@@ -368,9 +405,14 @@ def compose_terrain_notes(notes):
     notes = notes.replace(soulpit_static.NOTE, "").replace(
         TRAVERSAL_NOTES["Terrain"], ""
     )
+    quest_notes = ""
+    for note in (QUEST_GROUND_NOTE, THALASSARA_GROUND_NOTE):
+        if note in notes:
+            notes = notes.replace(note, "")
+            quest_notes += note
     if classic_quest_ground.NOTE in notes:
         notes = notes.replace(classic_quest_ground.NOTE, "") + classic_quest_ground.NOTE
-    return notes + NOTE + soulpit_static.NOTE + TRAVERSAL_NOTES["Terrain"]
+    return notes + NOTE + soulpit_static.NOTE + TRAVERSAL_NOTES["Terrain"] + quest_notes
 
 
 def preserved_restore_item_pointer(root=ROOT):
@@ -610,7 +652,11 @@ def outputs(root=ROOT):
         for family, rows in records.items()
     }
     herald = {
-        family: [row for row in rows if row["provenance"]["source_item_id"] in HERALD_IDENTIFIERS]
+        family: [
+            row
+            for row in rows
+            if row["provenance"]["source_item_id"] in HERALD_IDENTIFIERS
+        ]
         for family, rows in appended.items()
     }
     for family, rows in herald.items():
@@ -624,9 +670,11 @@ def outputs(root=ROOT):
         for family, rows in appended.items()
     }
     files["content/world/terrain/terrain-08889-08889.json"] = encode(
-        {"family": "Terrain", "records": herald["Terrain"]})
+        {"family": "Terrain", "records": herald["Terrain"]}
+    )
     files["content/world/objects/objects-13115-13115.json"] = encode(
-        {"family": "WorldObject", "records": herald["WorldObject"]})
+        {"family": "WorldObject", "records": herald["WorldObject"]}
+    )
     files[existing_path] = encode(existing)
     terrain_keys = set()
     for path in (root / "content/world/terrain").glob("terrain-*.json"):
@@ -656,6 +704,128 @@ def outputs(root=ROOT):
     for family, rows in traversal.items():
         files[TRAVERSAL_SHARDS[family]] = traversal_shard(family, rows)
     registry.extend(traversal_static)
+    cook = list(cook_static.records(*official_appearances(root), cook_static.EARLY_IDS))
+    files[COOK_SHARD] = traversal_shard(
+        "WorldObject", [row["catalogue_record"] for row in cook]
+    )
+    official = official_appearances(root)
+    quest_objects = list(shards_static.records(*official))
+    plate = shards_static.seal_plate(*official)
+    thalassara = shards_static.fixed_ground(
+        53910,
+        "the Thalassara trial floor",
+        100,
+        *official,
+        shards_static.SOURCE
+        | {
+            "profile": "OTERYN_MAKE_BELIEVE_THALASSARA_APPEARANCES/v1",
+            "evidence": "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
+        },
+    )
+    quest_grounds = [plate, thalassara]
+    files[QUEST_GROUND_SHARD] = traversal_shard(
+        "Terrain", [row["catalogue_record"] for row in quest_grounds]
+    )
+    registry.extend(quest_grounds)
+    terrain_keys.update(row["identity"]["key"] for row in quest_grounds)
+    web = shards_static.fixed_record(
+        WAREHOUSE_WEB,
+        "Venore storehouse web",
+        *official,
+        shards_static.SOURCE
+        | {
+            "profile": "OTERYN_MAKE_BELIEVE_STOREHOUSE_APPEARANCES/v1",
+            "evidence": "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+        },
+    )
+    if web["policy"]["block_solid"]:
+        raise ValueError("the Venore warehouse web must be walkable")
+    quest_objects.extend(
+        [
+            web,
+            shards_static.fixed_record(
+                53781,
+                "Recifar gong",
+                *official,
+                shards_static.SOURCE
+                | {
+                    "profile": "OTERYN_MAKE_BELIEVE_RECIFAR_APPEARANCES/v1",
+                    "evidence": "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Infiltrate_the_cult",
+                },
+            ),
+        ]
+    )
+    for source_id, name, reference in (
+        (
+            34366,
+            "Silvertides mortar",
+            "https://www.tibiawiki.com.br/wiki/Arquivo:Within_the_Tides_Quest_Coastal_Concerns_1-5.gif",
+        ),
+        (
+            35500,
+            "Marapur magic portal",
+            "https://www.tibiawiki.com.br/wiki/Portal_(Marapur)",
+        ),
+        (
+            39143,
+            "Pile of Dry Wood",
+            "https://www.tibiawiki.com.br/wiki/Pile_of_Dry_Wood",
+        ),
+        (
+            39390,
+            "Timira trial chest",
+            "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Timira_the_Many-Headed",
+        ),
+        (
+            53682,
+            "Sanctified Draining Rift",
+            "https://www.tibiawiki.com.br/wiki/Sanctified_Draining_Rift",
+        ),
+        (
+            54636,
+            "Phosphorus shimmering field",
+            "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Phosphorus",
+        ),
+    ):
+        quest_objects.append(
+            shards_static.fixed_record(
+                source_id,
+                name,
+                *official,
+                shards_static.SOURCE
+                | {
+                    "profile": "OTERYN_WITHIN_THE_TIDES_APPEARANCES/v1",
+                    "evidence": reference,
+                },
+            )
+        )
+    quest_objects.extend(cook_static.records(*official, cook_static.CONTROLLER_IDS))
+    for source_id, role in KUSUMA_APPEARANCES.items():
+        record = shards_static.fixed_record(
+            source_id,
+            role,
+            *official,
+            shards_static.SOURCE
+            | {
+                "profile": "OTERYN_WITHIN_THE_TIDES_APPEARANCES/v1",
+                "evidence": "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Kusuma",
+            },
+        )
+        if record["policy"]["block_solid"]:
+            raise ValueError(f"Kusuma chamber source {source_id} must be walkable")
+        quest_objects.append(record)
+    quest_objects.sort(key=lambda row: row["source_item_id"])
+    existing_quest_objects = list(shards_static.published_records(root, *official))
+    files[QUEST_OBJECT_SHARD] = traversal_shard(
+        "WorldObject", [row["catalogue_record"] for row in quest_objects]
+    )
+    registry.extend(cook)
+    registry.extend(quest_objects)
+    registry.extend(existing_quest_objects)
+    terrain_keys.update(row["identity"]["key"] for row in cook)
+    terrain_keys.update(
+        row["identity"]["key"] for row in quest_objects + existing_quest_objects
+    )
     registry.sort(key=lambda row: row["source_item_id"])
     terrain_keys.update(row["identity"]["key"] for row in traversal["Terrain"])
     terrain_keys.update(row["identity"]["key"] for row in traversal_static)
@@ -674,6 +844,7 @@ def outputs(root=ROOT):
         'pub(super) const REGISTRY_SHA256: &str =\n    "'
         + hashlib.sha256(files[REGISTRY]).hexdigest()
         + '";\n'
+        + f"pub(super) const REGISTRY_RECORDS: usize = {len(registry)};\n"
         "#[cfg(test)]\n"
         "pub(super) const M25_SOURCE_IDS: [u16; 76] = [\n"
         + "".join(
@@ -688,20 +859,60 @@ def outputs(root=ROOT):
     ).encode()
     placement_path = "content/world/placements/index.json"
     placement = json.loads((root / placement_path).read_bytes())
+    authored_props = {pin["path"]: pin for pin in placement["authored_props"]}
+    for path in (
+        "content/world/placements/authored-make-believe-storehouse.json",
+        "content/world/placements/authored-make-believe-thalassara.json",
+        "content/world/placements/authored-shards-research.json",
+        "content/world/placements/authored-within-the-tides.json",
+    ):
+        authored_props[path] = {
+            "path": path,
+            "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest(),
+        }
+    placement["authored_props"] = [
+        authored_props[path] for path in sorted(authored_props)
+    ]
     compose_placement_palette(placement, registry, soulpit_rows, root)
     ground_keys = {
         row["provenance"]["source_item_id"]: row["identity"]["key"]
         for row in traversal["Terrain"]
     }
+    ground_keys[thalassara["source_item_id"]] = thalassara["identity"]["key"]
+    citadel_world_objects = {
+        row["source_item_id"]: row["identity"]["key"]
+        for row in existing_quest_objects
+        if row["source_item_id"] != shards_static.TIDE_MARKER
+    }
+    kusuma_world_objects = {
+        row["source_item_id"]: row["identity"]["key"]
+        for row in quest_objects
+        if row["source_item_id"] in KUSUMA_APPEARANCES
+    }
+    # ruling162 Q1b keeps Item precedence on the public palette: a quest Terrain or
+    # WorldObject names only a source id that has no published Item record.
+    item_bound = item_bound_identities(root)
     for row in placement["palette"]:
-        if row["source_item_id"] in ground_keys:
-            row.update(key=ground_keys[row["source_item_id"]], provisional=False)
+        identifier = row["source_item_id"]
+        if identifier in item_bound:
+            continue
+        exact = (
+            ground_keys.get(identifier)
+            or citadel_world_objects.get(identifier)
+            or kusuma_world_objects.get(identifier)
+        )
+        if exact is not None:
+            row.update(key=exact, provisional=False)
     files[placement_path] = encode(placement)
     for family, directory in [("Terrain", "terrain"), ("WorldObject", "objects")]:
         name = f"content/world/{directory}/index.json"
         marker = json.loads((root / name).read_bytes())
         if family == "Terrain":
-            marker["notes"] = compose_terrain_notes(marker["notes"])
+            notes = marker["notes"]
+            for note in (QUEST_GROUND_NOTE, THALASSARA_GROUND_NOTE):
+                if note not in notes:
+                    notes += note
+            marker["notes"] = compose_terrain_notes(notes)
         else:
             note = TRAVERSAL_NOTES[family]
             marker["notes"] = (
@@ -709,9 +920,22 @@ def outputs(root=ROOT):
                     r" Additionally SRX-3 pinned activity static geometry: [0-9]+ Terrain and [0-9]+ WorldObject records; no Item aliases\.",
                     "",
                     marker["notes"],
-                ).replace(note, "")
+                )
+                .replace(note, "")
+                .replace(COOK_NOTE, "")
+                .replace(QUEST_OBJECT_NOTE, "")
+                .replace(OLD_QUEST_OBJECT_NOTE, "")
+                .replace(PRE_GONG_QUEST_OBJECT_NOTE, "")
+                .replace(PRE_TIDES_QUEST_OBJECT_NOTE, "")
+                .replace(PRE_LOVERS_QUEST_OBJECT_NOTE, "")
+                .replace(" Additionally two Marapur research WorldObject records.", "")
+                .replace(" Additionally three Marapur quest WorldObject records.", "")
+                .replace(KUSUMA_OBJECT_NOTE, "")
                 + NOTE
                 + note
+                + COOK_NOTE
+                + QUEST_OBJECT_NOTE
+                + KUSUMA_OBJECT_NOTE
             )
         files[name] = (json.dumps(marker, indent=2, ensure_ascii=False) + "\n").encode()
     return files
@@ -783,6 +1007,59 @@ def main():
                         "refusing to replace unrelated static geometry shard"
                     )
                 previous.unlink()
+        for legacy, expected in (
+            ("objects-13126-13127.json", [53532, 53542]),
+            ("objects-13126-13128.json", [53380, 53532, 53542]),
+            (
+                "objects-13126-13134.json",
+                [12747, 53380, 53532, 53542, 53747, 54481, 54613, 54626, 54627],
+            ),
+            (
+                "objects-13126-13138.json",
+                [
+                    12747,
+                    53380,
+                    53532,
+                    53542,
+                    53747,
+                    54481,
+                    54572,
+                    54573,
+                    54574,
+                    54575,
+                    54613,
+                    54626,
+                    54627,
+                ],
+            ),
+            (
+                "objects-13126-13139.json",
+                [
+                    12747,
+                    53380,
+                    53532,
+                    53542,
+                    53747,
+                    53781,
+                    54481,
+                    54572,
+                    54573,
+                    54574,
+                    54575,
+                    54613,
+                    54626,
+                    54627,
+                ],
+            ),
+        ):
+            previous_objects = ROOT / "content/world/objects" / legacy
+            if previous_objects.exists():
+                old = json.loads(previous_objects.read_bytes())
+                if [
+                    row["provenance"]["source_item_id"] for row in old["records"]
+                ] != expected:
+                    raise ValueError("refusing to replace unrelated Marapur geometry")
+                previous_objects.unlink()
     for name, raw in planned.items():
         path = ROOT / name
         if path.is_file() and path.read_bytes() == raw:

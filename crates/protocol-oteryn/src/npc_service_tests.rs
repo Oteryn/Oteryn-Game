@@ -205,7 +205,7 @@ fn an_npc_reference_needs_a_16_byte_identity_and_a_non_zero_generation() {
 }
 
 #[test]
-fn the_offer_index_is_bounded_at_1024_offers() {
+fn the_offer_index_is_bounded_at_1382_offers() {
     let at_maximum = NpcTradeIntent {
         offer_index: (MAX_OFFERS - 1) as u32,
         ..trade()
@@ -507,7 +507,7 @@ fn a_trade_window_round_trips() {
 }
 
 #[test]
-fn offers_are_bounded_at_1024() {
+fn offers_are_bounded_at_1382() {
     let at_maximum = window(MAX_OFFERS);
     let encoded = encode_npc_trade_window(&at_maximum).expect("max");
     assert_eq!(encoded.len(), MAX_NPC_TRADE_WINDOW_BYTES);
@@ -768,7 +768,7 @@ fn the_registries_bind_the_npc_service_constants() {
     assert_eq!(MAX_NPC_TALK_INTENT_BYTES, 289);
     assert_eq!(MAX_NPC_TRADE_INTENT_BYTES, 62);
     assert_eq!(MAX_NPC_CONVERSATION_BYTES, 65_665);
-    assert_eq!(MAX_NPC_TRADE_WINDOW_BYTES, 22_570);
+    assert_eq!(MAX_NPC_TRADE_WINDOW_BYTES, 30_446);
 
     let resources: Value = serde_json::from_str(RESOURCE_REGISTRY).expect("resource registry");
     let limit = |row: &str| {
@@ -996,7 +996,7 @@ fn npc_quote_schema_covers_negotiated_window() {
                 count: 1,
                 unit_price: 17
             };
-            200
+            300
         ],
         details: vec![
             crate::trade_details::NpcQuoteDetails {
@@ -1004,28 +1004,28 @@ fn npc_quote_schema_covers_negotiated_window() {
                 packed: None,
                 maximum_quantity: 1
             };
-            200
+            300
         ],
     };
     let bytes = encode_npc_trade_window_for(&window, true).expect("large shop");
     assert!(bytes.len() > MAX_NPC_TRADE_WINDOW_BYTES);
     assert_eq!(decode_npc_trade_window_for(&bytes, true), Ok(window));
     let schema = include_str!("../../../docs/contracts/protocol-oteryn/v1/npc_service_v1.proto");
-    assert!(schema.contains("22,570 bytes without capability 501, 170,026 bytes with it"));
+    assert!(schema.contains("30,446 bytes without capability 501, 229,454 bytes with it"));
 }
 
 #[test]
 fn npc_quote_window_rejects_one_byte_above_registered_ceiling() {
-    let payload = vec![0; 170_027];
+    let payload = vec![0; 229_455];
     assert_eq!(
-        decode_npc_trade_window_for(&payload[..170_026], true),
+        decode_npc_trade_window_for(&payload[..229_454], true),
         Err(NpcServiceWireError::Malformed)
     );
     assert_eq!(
         decode_npc_trade_window_for(&payload, true),
         Err(NpcServiceWireError::LimitExceeded)
     );
-    assert_eq!(MAX_NPC_TRADE_WINDOW_DETAILS_BYTES, 170_026);
+    assert_eq!(MAX_NPC_TRADE_WINDOW_DETAILS_BYTES, 229_454);
 }
 
 #[test]

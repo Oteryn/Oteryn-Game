@@ -271,7 +271,9 @@ impl ChannelRuntimeV1 {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
         let before = self.companion_snapshot(actor)?;
-        if !self.accepts_source_derived_companion_policy(&before)? {
+        if !self.accepts_source_derived_companion_policy(&before)?
+            && !self.matches_scaled_tibiadrome_policy(&before)?
+        {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
         if self.carrier.linked_encounter_roster(actor).is_some()

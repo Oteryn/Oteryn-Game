@@ -1376,6 +1376,9 @@ pub(super) fn world_cells(
         crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
         |key| {
             let (native, _) = native_items?;
+            if callback.effects.timed_item_placement.is_some() {
+                return crate::map::boot::native_item_definition(Some(native), key);
+            }
             Some(crate::map::facts::ItemDefinition {
                 reference: native
                     .item_index()?
@@ -1534,7 +1537,7 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     let mut server = serve_on(server);
     let end = boxed_quest_connection(&mut server, *admitted, owner).await;
     if let ConnectionEnd::AdmittedThenClosed(_, error) = &end {
-        eprintln!("quest wire command={id} type={kind} closed={error:?}");
+        eprintln!("quest wire connection closed: {error:?}");
     }
     drop(server);
     let result = reader.await?;
@@ -1550,7 +1553,67 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     }
 }
 
-pub(super) use scenario::{npc_scenario,scenario};
+pub(super) async fn wire_commands(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: Vec<(u64, u32, Vec<u8>)>,
+) -> TestResult<Vec<Vec<u8>>> {
+    use crate::gameplay_transport::connection::ConnectionEnd;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let connection_generation = admitted.continuity.connection_generation;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let receiving = async move {
+        let mut results = Vec::with_capacity(commands.len());
+        for (id, kind, payload) in commands {
+            let frame = oteryn_protocol_oteryn::encode_client_command(
+                connection_generation,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: id,
+                    command_type: kind,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            client.write_all(&u32::try_from(frame.len())?.to_be_bytes()).await?;
+            client.write_all(&frame).await?;
+            loop {
+                let mut prefix = [0; 4];
+                client.read_exact(&mut prefix).await
+                    .map_err(|error| format!("quest wire command {id} type {kind}: {error}"))?;
+                let mut frame = vec![0; u32::from_be_bytes(prefix) as usize];
+                client.read_exact(&mut frame).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let command = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                        .map_err(debug)?;
+                    assert_eq!(command.command_id, id);
+                    results.push(command.payload.to_vec());
+                    break;
+                }
+            }
+        }
+        client.shutdown().await?;
+        Ok(results)
+    };
+    let reader = tokio::spawn(async move {
+        let result: TestResult<_> = receiving.await;
+        result.map_err(|error| error.to_string())
+    });
+    let end = boxed_quest_connection(&mut server, *admitted, owner).await;
+    if let ConnectionEnd::AdmittedThenClosed(_, error) = &end {
+        eprintln!("quest wire connection closed: {error:?}");
+    }
+    drop(server);
+    let result = reader.await?.map_err(Into::into);
+    if let ConnectionEnd::AdmittedThenDisconnected(a) | ConnectionEnd::AdmittedThenClosed(a, _) =
+        end
+    {
+        *admitted = a;
+    }
+    result
+}
+
+pub(super) use scenario::{npc_scenario, pin_scenario_future, scenario};
 
 #[allow(
     unused_imports,
@@ -1581,6 +1644,9 @@ pub(super) mod stateless;
 
 #[path = "quest_world_callbacks/unnatural_selection.rs"]
 pub(super) mod unnatural_selection;
+
+#[path = "quest_world_callbacks/vortex.rs"]
+mod vortex;
 
 pub(super) fn world_with_objects(
     callback: &Callback,
@@ -1632,4 +1698,160 @@ pub(super) fn world_with_cells(
         None,
         cells,
     )
+}
+
+
+pub(super) async fn native_journal_description(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: super::AdmittedSession,
+    quest_title: &str,
+    mission_name: &str,
+    completed: bool,
+) -> TestResult<String> {
+    native_journal_description_and_resume(owner, &mut admitted, quest_title, mission_name, completed)
+        .await
+}
+
+pub(super) async fn native_journal_description_and_resume(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    quest_title: &str,
+    mission_name: &str,
+    completed: bool,
+) -> TestResult<String> {
+    use crate::gameplay_transport::connection::{ConnectionEnd, FreshAdmissionAuthority};
+    use crate::gameplay_transport::quest_log::{QUEST_LOG_QUERY_WINDOW, QuestLogObservation};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_client_ui::quest_log::{
+        CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestPanel,
+        QuestState, STATE_DOMAIN_QUEST_LOG, decode_quest_log, panel_text, request,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, decode_snapshot_chunk, decode_state_delta,
+        decode_wire_envelope, encode_client_command,
+    };
+    let actor = admitted.runtime_actor.ok_or("native journal actor")?;
+    let QuestLogObservation::Changed(source) = owner
+        .observe_quest_log(actor, admitted.game_session_id, None)
+        .await
+    else {
+        return Err("native quest journal unavailable".into());
+    };
+    // The client title index is conveyed by Content. Quest visibility and the
+    // mission line come from the connection's live Quest Log domain.
+    let titles: std::collections::BTreeMap<_, _> = source.titles().into_iter().collect();
+    let quest_index = titles
+        .iter()
+        .find(|(_, title)| title.as_str() == quest_title)
+        .map(|(&index, _)| index)
+        .ok_or_else(|| format!("{quest_title} title"))?;
+    let queries = [QuestLogQuery::List, QuestLogQuery::Quest { quest_index }];
+    let mut window = admitted.continuity.quest_log.queries;
+    let now = tokio::time::Instant::now();
+    if !queries.iter().all(|_| window.admit(now)) {
+        tokio::time::sleep(QUEST_LOG_QUERY_WINDOW).await;
+    }
+    let current = *admitted;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let play = async move {
+        let mut panel = QuestPanel {
+            titles,
+            ..QuestPanel::default()
+        };
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            match envelope.message_type() {
+                MessageType::SnapshotChunk => {
+                    let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
+                    if let Some(domain) = domains
+                        .into_iter()
+                        .find(|d| d.domain_id == STATE_DOMAIN_QUEST_LOG)
+                    {
+                        panel.state = QuestState::from_snapshot(
+                            &[CAPABILITY_QUEST_LOG_V1],
+                            Some(&oteryn_session::GatedSnapshot {
+                                domain_id: domain.domain_id,
+                                snapshot_type: domain.snapshot_type,
+                                revision: domain.revision,
+                                payload: domain.payload.to_vec(),
+                            }),
+                        )
+                        .map_err(debug)?;
+                    }
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        for (offset, query) in queries.into_iter().enumerate() {
+            let payload = request(&mut panel, &query).map_err(debug)?;
+            let command = encode_client_command(
+                current.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: current
+                        .continuity
+                        .next_command_id
+                        .checked_add(u64::try_from(offset)?)
+                        .ok_or("Quest Log command overflow")?,
+                    command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            write_frame(&mut client, &command).await?;
+            loop {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() != MessageType::StateDelta {
+                    continue;
+                }
+                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                if delta.domain_id != STATE_DOMAIN_QUEST_LOG {
+                    continue;
+                }
+                panel
+                    .state
+                    .apply(&oteryn_session::AppliedDelta {
+                        server_sequence: envelope.server_sequence(),
+                        base_revision: delta.base_revision,
+                        new_revision: delta.new_revision,
+                        value: decode_quest_log(delta.payload).map_err(debug)?,
+                    })
+                    .map_err(debug)?;
+                break;
+            }
+        }
+        let mission = panel
+            .journal_line()
+            .filter(|line| line.quest_index == quest_index)
+            .and_then(|line| {
+                line.missions
+                    .iter()
+                    .find(|mission| mission.name == mission_name)
+            })
+            .ok_or_else(|| format!("{mission_name} native mission"))?;
+        assert_eq!(mission.done, completed);
+        let description = mission.text.clone();
+        assert!(!description.is_empty());
+        panel.mission = Some(mission.mission_index);
+        let text = panel_text(&panel);
+        assert!(text.contains(quest_title) && text.contains(mission_name));
+        assert!(text.contains(&description));
+        assert_eq!(
+            text.contains(&format!("{mission_name} (completed)")),
+            completed
+        );
+        Ok::<_, Box<dyn std::error::Error>>(description)
+    };
+    let (end, result) = tokio::join!(
+        boxed_quest_connection(&mut server, current, owner),
+        tokio::time::timeout(std::time::Duration::from_secs(30), play)
+    );
+    let description = result??;
+    let ConnectionEnd::AdmittedThenDisconnected(continuation) = end else {
+        return Err("native journal connection did not preserve command continuity".into());
+    };
+    *admitted = continuation;
+    Ok(description)
 }

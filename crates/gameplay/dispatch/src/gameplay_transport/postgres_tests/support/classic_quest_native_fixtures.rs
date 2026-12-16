@@ -60,12 +60,23 @@ const EXPLORER_BROOCH_START: Position = p(32636, 31874, 9);
 const EXPLORER_BROOCH_GRATE: Position = p(32635, 31873, 9);
 const HUNTER_HAT_DOOR: Position = p(32369, 32796, 10);
 const HUNTER_CROSSBOW: Position = p(32369, 32795, 10);
+const FANFARE_HOUSE_DOOR: Position = p(32375, 31810, 7);
+const FANFARE_KEY: Position = p(32376, 31802, 7);
+const FANFARE_CEMETERY_DOOR: Position = p(32408, 31785, 7);
+const FANFARE_STAIRS: Position = p(32404, 31790, 7);
+const FANFARE_LOCK: Position = p(32400, 31788, 8);
+const FANFARE_HOLE: Position = p(32392, 31787, 8);
+const FANFARE_CHEST: Position = p(32390, 31769, 9);
 const MEDUSA_GATE: Position = p(33037, 32398, 11);
 const MEDUSA_CHEST: Position = p(33049, 32399, 10);
 const VAMPIRE_GATE: Position = p(33190, 31684, 14);
 const SKJAAR: Position = p(32450, 32039, 8);
 const NOBLE_ARMOR_GATE: Position = p(32448, 32042, 8);
 const NOBLE_ARMOR_CRYPT: Position = p(32450, 32044, 8);
+const PANPIPE_ENTRANCE: Position = p(32649, 32093, 7);
+const PANPIPE_KEY: Position = p(32652, 32107, 7);
+const PANPIPE_LOCK: Position = p(32643, 32128, 8);
+const PANPIPE_CHEST: Position = p(32644, 32131, 8);
 const WATERFALL_UPPER_POOL: Position = p(32968, 32626, 5);
 const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
 
@@ -78,6 +89,9 @@ fn start(route: &str) -> TestResult<Position> {
         "mintwallin" => p(32575, 32216, 15),
         "minotaur-leather" => p(32303, 32413, 7),
         "nightmare-teddy" => p(33445, 32607, 11),
+        "barbarian-test" => {
+            super::qm48_mammoth_fixtures::horn_start(super::qm48_mammoth_fixtures::BARREL)
+        }
         "black-knight-journey" => p(32800, 31960, 7),
         "crusader-helmet-journey" => p(32475, 31947, 13),
         "crystal-wand-journey" => p(32482, 31722, 15),
@@ -90,9 +104,11 @@ fn start(route: &str) -> TestResult<Position> {
         "explorer-brooch-journey" => EXPLORER_BROOCH_START,
         "heaven-blossom-journey" => HEAVEN_BLOSSOM_START,
         "hunter-outfits-journey" => p(32369, 32797, 10),
+        "fanfare-journey" => p(FANFARE_HOUSE_DOOR.x, FANFARE_HOUSE_DOOR.y + 1, 7),
         "medusa-shield-journey" => p(32988, 32405, 12),
         "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
+        "panpipe-journey" => p(PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y - 1, 7),
         "vampire-shield-journey" => p(33115, 31674, 13),
         "waterfall-pool" => WATERFALL_UPPER_POOL,
         "portals" => p(32670, 31653, 10),
@@ -234,6 +250,9 @@ pub(super) fn world(
     if let Some(route) = route.strip_prefix("q7-") {
         return super::q7_journey_fixtures::world(native, route);
     }
+    if route == "barbarian-test" {
+        return super::qm48_mammoth_fixtures::journey_world(native, start);
+    }
     let sites: &[(u16, u16)] = match route {
         "black-knight-journey" => &[
             (BLACK_KNIGHT_KEY.x, BLACK_KNIGHT_KEY.y),
@@ -274,6 +293,11 @@ pub(super) fn world(
             (HEAVEN_BLOSSOM_BARREL.x, HEAVEN_BLOSSOM_BARREL.y),
         ],
         "hunter-outfits-journey" => &[(HUNTER_CROSSBOW.x, HUNTER_CROSSBOW.y)],
+        "fanfare-journey" => &[
+            (FANFARE_KEY.x, FANFARE_KEY.y),
+            (FANFARE_STAIRS.x, FANFARE_STAIRS.y),
+            (FANFARE_CHEST.x, FANFARE_CHEST.y),
+        ],
         "medusa-shield-journey" => &[
             (32987, 32405),
             (MEDUSA_GATE.x, MEDUSA_GATE.y),
@@ -281,6 +305,14 @@ pub(super) fn world(
         ],
         "noble-armor-journey" => &[(SKJAAR.x, SKJAAR.y)],
         "orc-fortress-journey" => &[(ORC_FORTRESS_GATE.x, ORC_FORTRESS_GATE.y)],
+        "panpipe-journey" => &[
+            (PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y),
+            (PANPIPE_KEY.x, PANPIPE_KEY.y),
+            (32644, 32121),
+            (32616, 32095),
+            (32624, 32112),
+            (PANPIPE_CHEST.x, PANPIPE_CHEST.y),
+        ],
         "vampire-shield-journey" => &[(33114, 31674), (VAMPIRE_GATE.x, VAMPIRE_GATE.y)],
         "waterfall-pool" => &[(WATERFALL_UPPER_POOL.x, WATERFALL_UPPER_POOL.y)],
         _ => &[],
@@ -478,7 +510,7 @@ pub(super) async fn use_object(
     decode_use_result(&reply).map_err(debug)
 }
 
-async fn use_tool(
+pub(super) async fn use_tool(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     tool: u16,
@@ -898,6 +930,7 @@ pub(super) async fn exercise(
         "mad-mage" | "mintwallin" | "minotaur-leather" | "nightmare-teddy" => {
             q4_access(owner, admitted, h, route).await?;
         }
+        "barbarian-test" => super::qm48_mammoth_fixtures::journey(owner, admitted, h).await?,
         "black-knight-journey" => black_knight(owner, admitted, h).await?,
         "crusader-helmet-journey" => crusader_helmet(owner, admitted, h).await?,
         "crystal-wand-journey" => crystal_wand(owner, admitted, h).await?,
@@ -911,9 +944,11 @@ pub(super) async fn exercise(
         "griffin-shield-journey" => griffin_shield(owner, admitted, h).await?,
         "heaven-blossom-journey" => heaven_blossom(owner, admitted, h).await?,
         "hunter-outfits-journey" => hunter_outfits(owner, admitted, h).await?,
+        "fanfare-journey" => fanfare(owner, admitted, h).await?,
         "medusa-shield-journey" => medusa_shield(owner, admitted, h).await?,
         "noble-armor-journey" => noble_armor(owner, admitted, h).await?,
         "orc-fortress-journey" => orc_fortress(owner, admitted, h).await?,
+        "panpipe-journey" => panpipe(owner, admitted, h).await?,
         "vampire-shield-journey" => vampire_shield(owner, admitted, h).await?,
         "waterfall-pool" => waterfall_pool(owner, admitted, h).await?,
         "portals" => {
@@ -969,6 +1004,131 @@ pub(super) async fn exercise(
         }
         other => q6::exercise(owner, admitted, h, other).await?,
     }
+    Ok(())
+}
+
+async fn fanfare(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.fanfare_quest";
+    expect_step(owner, admitted, StepDirection::North, StepDisposition::Blocked).await?;
+    assert_eq!(use_object(owner, admitted, FANFARE_HOUSE_DOOR, 1).await?, UseDisposition::Committed);
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?, FANFARE_HOUSE_DOOR);
+    walk_to(owner, admitted, p(FANFARE_KEY.x, FANFARE_KEY.y + 1, 7), 0).await?;
+    reward(owner, admitted, FANFARE_KEY, 1).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+
+    walk_to(owner, admitted, p(FANFARE_CEMETERY_DOOR.x, FANFARE_CEMETERY_DOOR.y - 1, 7), 0).await?;
+    expect_step(owner, admitted, StepDirection::South, StepDisposition::Blocked).await?;
+    assert_eq!(use_object(owner, admitted, FANFARE_CEMETERY_DOOR, 1).await?, UseDisposition::Committed);
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, FANFARE_CEMETERY_DOOR);
+    walk_to(owner, admitted, p(FANFARE_STAIRS.x, FANFARE_STAIRS.y - 1, 7), 0).await?;
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, p(FANFARE_STAIRS.x, FANFARE_STAIRS.y + 1, 8));
+    walk_to(owner, admitted, p(FANFARE_LOCK.x + 1, FANFARE_LOCK.y, 8), 0).await?;
+    expect_step(owner, admitted, StepDirection::West, StepDisposition::Blocked).await?;
+    use_carried_key(owner, admitted, h, FANFARE_LOCK, 3520).await?;
+    step(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, FANFARE_LOCK);
+
+    walk_to(owner, admitted, p(FANFARE_HOLE.x + 1, FANFARE_HOLE.y, 8), 0).await?;
+    step(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, p(FANFARE_HOLE.x, FANFARE_HOLE.y, 9));
+    walk_to(owner, admitted, FANFARE_CHEST, 1).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+    reward(owner, admitted, FANFARE_CHEST, 1).await?;
+    assert!(completed(owner, admitted, QUEST).await?);
+    assert_minted(h, &["oteryn:item.tibia.i2955"]).await
+}
+
+async fn panpipe(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.panpipe_quest";
+    let fence = admitted.item_fence.ok_or("Panpipe tools item fence")?;
+    for (ordinal, key) in ["oteryn:item.tibia.i3457", "oteryn:item.tibia.i3003"]
+        .into_iter()
+        .enumerate()
+    {
+        super::quest_world_callbacks_fixtures::input_item(
+            owner,
+            fence,
+            &oteryn_gameplay_quests::quest::world_callbacks::Offering {
+                position: start("panpipe-journey")?,
+                item: key.into(),
+                count: 1,
+            },
+            900 + u64::try_from(ordinal)?,
+            true,
+        )
+        .await?;
+    }
+
+    walk_to(owner, admitted, PANPIPE_KEY, 1).await?;
+    reward(owner, admitted, PANPIPE_KEY, 1).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+
+    walk_to(owner, admitted, start("panpipe-journey")?, 0).await?;
+    assert!(has(owner, PANPIPE_ENTRANCE, 606)?);
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, PANPIPE_ENTRANCE);
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(
+        use_tool(owner, admitted, 3457, PANPIPE_ENTRANCE, 0, 0).await?,
+        UseDisposition::Committed,
+    );
+    assert!(has(owner, PANPIPE_ENTRANCE, 607)?);
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, p(PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y, 8));
+
+    let first_ladder = p(32644, 32121, 12);
+    walk_to(owner, admitted, first_ladder, 1).await?;
+    assert_eq!(use_object(owner, admitted, first_ladder, 1).await?, UseDisposition::Committed);
+    assert_eq!(at(owner, admitted).await?.floor, -11);
+    for spot in [p(32616, 32095, 11), p(32615, 32095, 10)] {
+        walk_to(owner, admitted, spot, 1).await?;
+        assert_eq!(use_tool(owner, admitted, 3003, spot, 0, 0).await?, UseDisposition::Committed);
+        assert_eq!(at(owner, admitted).await?.floor, spot.floor + 1);
+    }
+    let last_ladder = p(32624, 32112, 9);
+    walk_to(owner, admitted, last_ladder, 1).await?;
+    assert_eq!(use_object(owner, admitted, last_ladder, 1).await?, UseDisposition::Committed);
+    assert_eq!(at(owner, admitted).await?.floor, -8);
+
+    walk_to(owner, admitted, p(PANPIPE_LOCK.x, PANPIPE_LOCK.y - 1, 8), 0).await?;
+    assert_eq!(use_object(owner, admitted, PANPIPE_LOCK, 1).await?, UseDisposition::Locked);
+    use_carried_key(owner, admitted, h, PANPIPE_LOCK, 4055).await?;
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, PANPIPE_LOCK);
+    walk_to(owner, admitted, PANPIPE_CHEST, 1).await?;
+    reward(owner, admitted, PANPIPE_CHEST, 1).await?;
+    assert!(completed(owner, admitted, QUEST).await?);
+    assert_minted(h, &["oteryn:item.tibia.i2853", "oteryn:item.tibia.i2969"]).await?;
+    let contents: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT item.definition_production_key, item.quantity
+           FROM game_reward_claim_mint_receipts receipt
+           JOIN game_item_instances bag USING (item_instance_id)
+           JOIN game_item_nested_entries entry ON entry.parent_item_instance_id = bag.item_instance_id
+           JOIN game_item_instances item ON item.item_instance_id = entry.item_instance_id
+          WHERE bag.definition_production_key = 'oteryn:item.tibia.i2853'
+          ORDER BY item.definition_production_key",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        contents,
+        [
+            ("oteryn:item.tibia.i2953".to_owned(), 1),
+            ("oteryn:item.tibia.i3033".to_owned(), 2),
+            ("oteryn:item.tibia.i3050".to_owned(), 1),
+        ],
+    );
     Ok(())
 }
 

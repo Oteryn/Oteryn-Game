@@ -24,6 +24,8 @@ pub struct NativeDecision {
     seasonal_hatch_date: Option<(u8, u8)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thornfire_stage: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    swamp_fever: Option<crate::owner::ContributionPhase>,
 }
 
 impl NativeDecision {
@@ -47,6 +49,7 @@ impl NativeDecision {
             flower_month: day.flower_month,
             seasonal_hatch_date: day.seasonal_hatch_date,
             thornfire_stage: (day.thornfire_stage != 0).then_some(day.thornfire_stage),
+            swamp_fever: day.swamp_fever,
         }
     }
     pub fn restore(&self) -> Result<DailyWorldChanges, crate::rules::RuleError> {
@@ -98,6 +101,7 @@ impl NativeDecision {
             grimvale_full_moon: self.grimvale_full_moon,
             flower_month: self.flower_month,
             seasonal_hatch_date: self.seasonal_hatch_date,
+            swamp_fever: self.swamp_fever,
             stampede: false,
             lake_state: Default::default(),
             fire_from_the_earth: false,

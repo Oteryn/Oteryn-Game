@@ -1414,15 +1414,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         |loadout| loadout.weapon.definition.production_key.as_str(),
                     );
                     let creature = if extension { "" } else { race_key.as_str() };
-                    let Ok(mut hits) = cache.hits.prepare(
-                        &runtime,
-                        entry.actor,
-                        target,
-                        swing.lineage,
+                    let objective = super::super::quest_hits::queue::DamageTarget {
+                        actor: target,
                         ordinal,
                         creature,
                         item,
-                        None,
+                        spell: None,
+                    };
+                    let Ok(mut hits) = cache.hits.prepare(
+                        &runtime,
+                        entry.actor,
+                        swing.lineage,
+                        std::slice::from_ref(&objective),
                     ) else {
                         continue;
                     };
@@ -1435,19 +1438,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         ordinal,
                     );
 
-                    if committed
-                        .as_ref()
-                        .is_ok_and(|result| result.committed_health_loss().is_some())
+                    if hits.is_armed()
+                        && committed
+                            .as_ref()
+                            .is_ok_and(|result| result.committed_health_loss().is_some())
                         && let Ok(Some(witness)) = runtime
                             .borrow_exact_actor_commit_at(now.get() / 1_000)
-                            .committed_hit_for_bound_attacker(
+                            .committed_quest_hit_for_bound_attacker(
                                 target,
                                 entry.actor,
                                 swing.lineage,
                                 ordinal,
+                                hits.includes_raid(),
                             )
                     {
-                        hits.capture(witness, creature, item, None);
+                        hits.capture(witness, &objective);
                     }
                     committed
                 };
@@ -2521,10 +2526,9 @@ fn clear_refused_pvp_target(attack: &mut ChannelAttackStates, hit: &PvpSwing) {
             .party_attack_state(hit.actor, hit.session)
             .and_then(|state| state.held_target_lineage())
             == Some((hit.target, hit.lineage))
+        && let Some(index) = attack.index(hit.actor, hit.session)
     {
-        if let Some(index) = attack.index(hit.actor, hit.session) {
-            attack.entries[index].finish_primary();
-        }
+        attack.entries[index].finish_primary();
     }
 }
 

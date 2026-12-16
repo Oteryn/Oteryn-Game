@@ -11,6 +11,7 @@ pub struct HouseStepReadRequest {
     pub origin_channel: [u8; 16],
     pub house: HouseId,
     pub content_digest: [u8; 32],
+    pub bundle: Option<[u8; 32]>,
 }
 
 /// Access to doors of the exact House whose property is locked for this turn.
@@ -53,6 +54,7 @@ pub struct HouseStepSnapshot {
     pub equipment: EquipmentSnapshot,
     pub imbuements: Vec<super::super::imbuement::EquippedImbuement>,
     pub hirelings: Vec<super::super::house_hireling::HirelingSnapshot>,
+    pub released_solids: Vec<u64>,
 }
 
 impl DurabilityRoot {
@@ -199,8 +201,14 @@ impl DurabilityRoot {
                 let hirelings = super::super::house_hireling::read_house_hirelings_in_transaction(
                     &mut tx, &request.fence,
                 ).await?;
+                let Some(released_solids) = super::super::house_base_decorations::read_house_released_solids(
+                    &mut tx, &node, request.fence, &request.house, request.bundle, wait_for_items,
+                ).await? else {
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    return Ok(false);
+                };
                 let door_access = read_house_door_access(&mut tx, &request.house, &request.fence).await?;
-                if operation(HouseStepSnapshot { door_access, interior, equipment, imbuements, hirelings }, owner) {
+                if operation(HouseStepSnapshot { door_access, interior, equipment, imbuements, hirelings, released_solids }, owner) {
                     release_placed_entry(&mut tx, &node, &request.fence).await?;
                 }
                 // A failed or unknown cleanup may retain the reservation for

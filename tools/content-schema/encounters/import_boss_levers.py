@@ -159,6 +159,22 @@ def capture_primal_hooks(root):
     return hooks, bool(events) and set(events).issubset(declared) and think
 
 
+LORD_RETRO_LEVER = "data-global/scripts/quests/25_years_of _tibia_quest/lever_lord_retro.lua"
+LORD_RETRO_CLOSURE = {
+    LORD_RETRO_LEVER: "b3e08d16e0fa5fb52c83825dcdaa4e3cd20d6f26305d339f32cbd7ead43e38d1",
+    "data-global/monster/bosses/lord_retro.lua": "82f6409daf1b48e7f9b751463e301cb29e09e0bb7265f21a74147cd26c2493bc",
+    "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua": "019afff6aac0e7ad9bd6e53edfb60ecf79094ab5a8393594238ac37c5ae78545",
+}
+
+
+def lord_retro_callbacks(root):
+    # Exact Crystal bodies bind the monster's sole custom event to the native outfit consumer.
+    if all((root / path).is_file() and sha((root / path).read_bytes()) == digest
+           for path, digest in LORD_RETRO_CLOSURE.items()):
+        return ["BossLeverOnDeath", "LordRetroMonsterDeath"], True
+    return [], False
+
+
 HERALD_LEVER = "data-global/scripts/quests/targuna/actions_herald_lever.lua"
 HERALD_LEVER_SHA256 = "8fef4f405b5b497c9c1dbc50326e5169f876545107108beee324005f370412db"
 HERALD_CALLBACK_SOURCES = {
@@ -215,6 +231,8 @@ def capture(root, path, profiles, defaults, *, configuration=None):
         if galthen[1] is not None:
             blockers.remove("config.exitTeleporter")
 
+    if path.relative_to(root).as_posix() == LORD_RETRO_LEVER:
+        hooks, callbacks_known = lord_retro_callbacks(root)
     if key == "oteryn:creature.faceless_bane":
         monster = root/"data-global/monster/quests/the_dream_courts/bosses/faceless_bane.lua"
         callbacks = root/"data-global/scripts/quests/the_dream_courts/creaturescripts_faceless_bane.lua"
@@ -289,6 +307,8 @@ def main():
                         help="replace only the seven SHA-verified M26 source files in an existing capture")
     parser.add_argument("--update-galthen",action="store_true",
                         help="replace only the two pinned Galthen source files in an existing capture")
+    parser.add_argument("--update-lord-retro", action="store_true",
+                        help="replace only the pinned Lord Retro candidate")
     parser.add_argument("--update-herald",action="store_true",
                         help="replace only the pinned Herald lever capture")
     args=parser.parse_args()
@@ -298,7 +318,7 @@ def main():
     profiles={r["profile"]["target"]["key"]:r for r in json.loads(args.native_profiles.read_bytes())["records"]}
     records=[]
     paths=sorted(args.source_root.rglob("*.lua"))
-    if args.update_endgame or args.update_galthen or args.update_herald:
+    if args.update_endgame or args.update_galthen or args.update_lord_retro or args.update_herald:
         existing=json.loads(args.output.read_bytes())
         if (existing["schema"] != "OTERYN_CRYSTAL_BOSS_LEVER_CANDIDATES/v1"
                 or existing["source_repository"] != "zimbadev/crystalserver"
@@ -307,6 +327,11 @@ def main():
         selected=set(m26_endgame_capture.ENDGAME_PATHS) if args.update_endgame else set()
         if args.update_galthen:
             selected.update(proof[0] for proof in GALTHEN_CLOSURES.values())
+        if args.update_lord_retro:
+            if ("oteryn:creature.lord_retro" not in profiles
+                    or not lord_retro_callbacks(args.source_root)[1]):
+                raise ValueError("LORD_RETRO_CALLBACK_SOURCE_MISMATCH")
+            selected.add(LORD_RETRO_LEVER)
         if args.update_herald:
             if not herald_callback_facts(args.source_root)[1]:
                 raise ValueError("HERALD_CALLBACK_SOURCE_MISMATCH")

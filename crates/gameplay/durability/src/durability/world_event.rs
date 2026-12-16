@@ -67,10 +67,16 @@ pub const WINTERLIGHT_WINDOW: SeasonalWindow = SeasonalWindow {
     end: (1, 10),
 };
 
+/// TibiaWiki's recurring Tibia Anniversary, January 7 to the January 10 server save.
+pub const TIBIA_ANNIVERSARY_WINDOW: SeasonalWindow = SeasonalWindow {
+    start: (1, 7),
+    end: (1, 10),
+};
+
 async fn active_server_save_day(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
-) -> Result<Option<(u64, (u8, u8))>, DurabilityError> {
+) -> Result<Option<(u64, i32, (u8, u8))>, DurabilityError> {
     // Lock the pointer before reading its day, so a reset cannot change epochs
     // between the presence/exchange decision and the caller's commit.
     let epoch: Option<String> = sqlx::query_scalar(
@@ -82,12 +88,13 @@ async fn active_server_save_day(
         return Ok(None);
     };
     let epoch = epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
-    let (month, day): (i16, i16) = sqlx::query_as(
-        "SELECT EXTRACT(MONTH FROM day)::smallint,EXTRACT(DAY FROM day)::smallint
+    let (year, month, day): (i32, i16, i16) = sqlx::query_as(
+        "SELECT EXTRACT(YEAR FROM day)::integer,
+                EXTRACT(MONTH FROM day)::smallint,EXTRACT(DAY FROM day)::smallint
          FROM (SELECT game_task_board_reset_day(encode($1,'hex')::uuid) AS day) reset",
     )
     .bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-    Ok(Some((epoch, calendar_day(month, day)?)))
+    Ok(Some((epoch, year, calendar_day(month, day)?)))
 }
 
 fn calendar_day(month: i16, day: i16) -> Result<(u8, u8), DurabilityError> {
@@ -97,13 +104,15 @@ fn calendar_day(month: i16, day: i16) -> Result<(u8, u8), DurabilityError> {
     ))
 }
 
-pub(super) async fn winterlight_active(
+pub(super) async fn winterlight_season(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
-) -> Result<bool, DurabilityError> {
+) -> Result<Option<i32>, DurabilityError> {
+    // Name the event for its starting December, including the January days.
     Ok(active_server_save_day(tx, world)
         .await?
-        .is_some_and(|(_, (month, day))| WINTERLIGHT_WINDOW.contains(month, day)))
+        .filter(|&(_, _, (month, day))| WINTERLIGHT_WINDOW.contains(month, day))
+        .map(|(_, year, (month, _))| year - i32::from(month == 1)))
 }
 
 fn announcement(base: String, seasonal: &[String]) -> String {
@@ -330,7 +339,7 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let day = match active_server_save_day(&mut tx, world).await? {
-                Some((epoch, day)) if epoch == expected_epoch => Some(day),
+                Some((epoch, _, day)) if epoch == expected_epoch => Some(day),
                 None if expected_epoch == 0 => None,
                 _ => return Err(DurabilityError::InvalidStoredState),
             };
@@ -581,6 +590,13 @@ if oteryn_gameplay_world_change::seasonal::KEYS.contains(&key) {return seasonal:
     if key == creature_cycle::HORSE_STATION.key || key == creature_cycle::HORSE_STATION_STABLED {
         return creature_cycle::station_active(tx, world, key).await;
     }
+    if key == "tibia_anniversary" {
+        // Quote and settlement use the same committed server-save calendar as
+        // seasonal NPCs. The active day stays locked through the transaction.
+        return Ok(active_server_save_day(tx, world)
+            .await?
+            .is_some_and(|(_, _, (month, day))| TIBIA_ANNIVERSARY_WINDOW.contains(month, day)));
+    }
     let row: Option<(String,bool)> = sqlx::query_as("SELECT s.reset_epoch::text,s.active FROM game_world_change_states s JOIN game_world_reset_active a USING(world_id,reset_epoch) WHERE s.world_id=encode($1,'hex')::uuid AND s.change_key=$2 FOR SHARE OF s")
         .bind(world.as_bytes().as_slice()).bind(key).fetch_optional(&mut **tx).await?;
     if let Some((epoch, active)) = row {
@@ -600,6 +616,14 @@ if oteryn_gameplay_world_change::seasonal::KEYS.contains(&key) {return seasonal:
     let epoch = epoch
         .parse()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
+    use oteryn_gameplay_world_change::owner::{ContributionBinding, contribution_bindings};
+    if let Some((_, binding)) = contribution_bindings().iter().find(|(change, _)| change == key) {
+        let Some(funding_epoch) = ContributionBinding::funding_epoch(epoch) else {
+            return Ok(false);
+        };
+        return Ok(changes::load(tx, world, epoch).await?.is_some()
+            && binding.funded(changes::tally(tx, world, funding_epoch, binding.resource).await?));
+    }
     if epoch == 0 {
         return Ok(false);
     }

@@ -12,6 +12,7 @@ pub struct HouseAdmissionRead {
     pub door_access: HouseDoorAccess,
     pub interior: HouseInteriorSnapshot,
     pub hirelings: Vec<super::super::house_hireling::HirelingSnapshot>,
+    pub released_solids: Vec<u64>,
 }
 
 impl DurabilityRoot {
@@ -28,6 +29,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         mut request: HouseTransferRequest,
         saved: ScopedLastPosition,
+        bundle: Option<[u8; 32]>,
         capabilities: CurrentCapabilityCheck,
         owner: &mut C,
         validate: F,
@@ -103,8 +105,11 @@ impl DurabilityRoot {
                 let interior = load_house_interior_in_transaction(&mut tx, &request.house,
                     request.ack.scope_generation, &node).await.map_err(|_| DurabilityError::Unavailable)?;
                 let hirelings = super::super::house_hireling::read_house_hirelings_in_transaction(&mut tx, &fence).await?;
+                let released_solids = super::super::house_base_decorations::read_house_released_solids(
+                    &mut tx, &node, fence, &request.house, bundle, true,
+                ).await?.ok_or(DurabilityError::Unavailable)?;
                 let door_access = read_house_door_access(&mut tx, &request.house, &fence).await?;
-                if !validate(HouseAdmissionRead { door_access, interior, hirelings }, owner) {
+                if !validate(HouseAdmissionRead { door_access, interior, hirelings, released_solids }, owner) {
                     return Err(DurabilityError::Unavailable);
                 }
                 commit_semantic_transaction(tx, deadline).await?;

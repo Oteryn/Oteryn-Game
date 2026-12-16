@@ -48,14 +48,26 @@ class RewardGreetingOwnership(unittest.TestCase):
         ]
         cls.inputs = qengine_rewards.donor_inputs()
 
-    def test_arito_keeps_his_greeting_while_the_referral_is_disabled(self):
+    def test_arito_keeps_his_greeting_beside_his_task_callbacks(self):
         callbacks = json.loads(
             (ROOT / "content/quests/npc-callbacks/nomads-land.json").read_bytes()
         )["callbacks"]
         offers = json.loads(
             (ROOT / "content/quests/npc-offers/nomads-land.json").read_bytes()
         )["offers"]
-        self.assertNotIn("oteryn:npc.arito", [row["npc"] for row in callbacks + offers])
+        # q115 train 2 (pt-s06) binds Arito's Tibia Tales task with his Crystal
+        # accept (arito.lua:74-99) and acquittal. The Nomads cave stays sealed
+        # (crates/gameplay/quests/tests/nomads_land_assignment.rs, #3497), so the
+        # runtime never offers the accept (reward_callbacks.rs offered_for) and he
+        # has no offer row.
+        self.assertEqual(
+            sorted(row["key"] for row in callbacks if row["npc"] == "oteryn:npc.arito"),
+            [
+                "oteryn:quest-reward/aritos-task/accept",
+                "oteryn:quest-reward/aritos-task/acquitted",
+            ],
+        )
+        self.assertNotIn("oteryn:npc.arito", [row["npc"] for row in offers])
         (greeting,) = [
             row for row in qengine_rewards.reward_greetings(self.callbacks, self.inputs)
             if row["npc"] == "oteryn:npc.arito"

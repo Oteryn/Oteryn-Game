@@ -669,7 +669,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Crystal monster.cpp searchTarget reads current player health. The admitted content
         // describes the strategy; the held player-state owner supplies its live input.
-        let candidates = think_candidates(&runtime, &states, &targets);
+        let candidates = think_candidates(&runtime, &states, now.get(), &targets);
         #[cfg(test)]
         trace.set("ai_profile_gate");
         let (next_think, thought_actors, ran_profile) = if periodic_pass
@@ -927,7 +927,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let targets =
                 melee_targets(room, &runtime, &states, &attack, &player_census, now.get());
             let batch = if movement_retry {
-                let candidates = think_candidates(&runtime, &states, &targets);
+                let candidates = think_candidates(&runtime, &states, now.get(), &targets);
                 melee_owner
                     .creature_ai
                     .prepare_movement_melee_retries(&runtime, &candidates, now.get())
@@ -991,15 +991,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let indices = local_target_indices(
                         p,
                         monster.behavior.targeting.sense_invisible,
-                        targets.iter().map(|(target, p, _, invisible, protected)| {
-                            (
-                                *p,
-                                *invisible,
-                                *protected
-                                    || runtime.is_tibiadrome(*actor)
-                                        != runtime.is_tibiadrome(*target),
-                            )
-                        }),
+                        targets
+                            .iter()
+                            .map(|(target, p, session, invisible, protected)| {
+                                let neutral = crate::ai_think::targeting::recifar_cult_member(
+                                    &monster.race_key,
+                                ) && states
+                                    .get(&runtime, *target, *session)
+                                    .is_some_and(|state| recifar_disguise(state, *p, now.get()));
+                                (
+                                    *p,
+                                    *invisible,
+                                    *protected
+                                        || neutral
+                                        || !runtime.tibiadrome_combat_compatible(*actor, *target),
+                                )
+                            }),
                     );
                     attack.kills().boss_targets(
                         &runtime,
@@ -1230,6 +1237,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+        // Start Scissorion's concealment after this turn's attacks. A melee
+        // selected on the same turn must leave time for the next attack to reveal it.
+        for actor in &thought_actors {
+            if let Some(target) = melee_owner
+                .creature_ai
+                .state(*actor)
+                .and_then(|state| state.target())
+            {
+                let _ = runtime.begin_due_drome_invisibility(*actor, target, now.get());
+            }
+        }
         states.monster_melee = melee_owner;
         // Source executeConditions follows this actor's complete onAttacking phase,
         // including the native melee selection committed above. Timer-only owner
@@ -1367,6 +1385,7 @@ fn current_player_target<'a>(
 fn think_candidates(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
+    now: u64,
     targets: &[(
         ExactActorRef,
         MovementLocalPosition,
@@ -1384,6 +1403,7 @@ fn think_candidates(
                 position: *position,
                 eligible: !*protected,
                 invisible: *invisible,
+                recifar_disguise: recifar_disguise(state, *position, now),
                 health: u64::from(state.vitals().health),
                 // The per-creature think fills this from its generation-owned damage ledger.
                 damage: 0,
@@ -1492,6 +1512,18 @@ fn qualified_melee<'a>(
         });
     }
     (!entries.is_empty()).then_some(entries)
+}
+
+fn recifar_disguise(
+    state: &crate::spell::cast::PlayerSpellState,
+    position: MovementLocalPosition,
+    now: u64,
+) -> bool {
+    oteryn_gameplay_quests::quest::make_believe::recifar(position.x, position.y, position.floor)
+        && crate::durability::reward_claim_mint::QuestActorConditionProof::wears_cult_look(
+            state.owned_conditions(),
+            now,
+        )
 }
 
 /// One melee pass's player candidates from the melee census, sorted by placement: each with its
@@ -2034,7 +2066,7 @@ mod tests {
             .expect("current player state");
         let targets = [(actor, position(1, 7), session, false, false)];
         assert_eq!(
-            think_candidates(&runtime, &states, &targets)[0].health,
+            think_candidates(&runtime, &states, 0, &targets)[0].health,
             u64::from(player::FACTS.max_health)
         );
         states
@@ -2047,7 +2079,7 @@ mod tests {
             )
             .expect("current damage owner");
         assert_eq!(
-            think_candidates(&runtime, &states, &targets)[0].health,
+            think_candidates(&runtime, &states, 0, &targets)[0].health,
             u64::from(player::FACTS.max_health - 1)
         );
         let stale_session = player::runtime_with_player(84).2;
@@ -2055,6 +2087,7 @@ mod tests {
             think_candidates(
                 &runtime,
                 &states,
+                0,
                 &[(actor, position(1, 7), stale_session, false, false)],
             )
             .is_empty()
@@ -2068,7 +2101,7 @@ mod tests {
                 SemanticTimeMicros::from_micros(0),
             )
             .expect("lethal damage owner");
-        assert!(think_candidates(&runtime, &states, &targets).is_empty());
+        assert!(think_candidates(&runtime, &states, 0, &targets).is_empty());
     }
 
     #[test]
@@ -2162,15 +2195,15 @@ mod tests {
             )
             .ok_or("vitals")?;
         let targets = [(actor, position(1, 7), session, false, false)];
-        assert_eq!(think_candidates(&runtime, &states, &targets).len(), 1);
+        assert_eq!(think_candidates(&runtime, &states, 0, &targets).len(), 1);
         runtime
             .set_staff_visibility(actor, session, true, false)
             .map_err(|e| format!("{e:?}"))?;
-        assert!(think_candidates(&runtime, &states, &targets).is_empty());
+        assert!(think_candidates(&runtime, &states, 0, &targets).is_empty());
         runtime
             .set_staff_visibility(actor, session, false, true)
             .map_err(|e| format!("{e:?}"))?;
-        assert_eq!(think_candidates(&runtime, &states, &targets).len(), 1);
+        assert_eq!(think_candidates(&runtime, &states, 0, &targets).len(), 1);
         Ok(())
     }
 }

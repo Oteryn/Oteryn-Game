@@ -301,7 +301,10 @@ impl SoulpitHolderRetry {
 
 #[cfg(test)]
 pub(super) fn retry_totals_for_test(tag: Tag) -> (u64, u64, u64) {
-    let report = REPORT.lock().expect("holder metrics");
+    // A panicking test that poisoned the advisory report must not hide its totals.
+    let report = REPORT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let usage = &report.by_tag[&tag].run;
     (
         usage.retried_passes,

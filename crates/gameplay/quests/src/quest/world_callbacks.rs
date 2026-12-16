@@ -53,7 +53,7 @@ mod admission_tests;
 mod arbaziloth;
 mod asura_authored;
 mod character_requirements;
-pub use character_requirements::CharacterRequirements;
+pub use character_requirements::{CharacterRequirements, marapur_dive};
 mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;
@@ -110,8 +110,12 @@ mod shared_trial;
 mod solid_repair_tests;
 pub use shared_trial::{SharedTrial, Trial, TrialWave};
 mod solid_repairs;
+pub mod stag_surface;
 mod state_operations;
 pub mod survey;
+pub mod timira_chest;
+pub mod timira_group;
+pub mod timira_water;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
@@ -122,8 +126,8 @@ pub use effects::{
     EncounterTiming, EncounterWave, EncounterWaveSequence, Facing, ItemCycle,
     ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform, PartyStation,
     PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, SharedLatch, Skirmish,
-    StepInTransition, TargetTransform, TimedEncounterWave, TimedInteraction, TimedMechanic,
-    TimedObstruction, TransientSpawn, WardWaves,
+    StepInTransition, TargetTransform, TimedEncounterWave, TimedInteraction, TimedItemPlacement,
+    TimedMechanic, TimedObstruction, TransientSpawn, WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -1107,6 +1111,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/ice-islands-seals.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/insectoid-outfits.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/l6-ancient-instruments.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1641,7 +1648,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             .effects
             .direct_use_area
             .is_some_and(|[minimum, maximum]| {
-                // Closed direct-survey owners: the Dangerous Depths charts and Rotem's map.
+                // Closed direct-survey owners: the Dangerous Depths charts, Rotem's map and
+                // the Threatened Dreams panpipes and light vessels.
                 let survey_tool = callback
                     .item_on_target
                     .as_ref()
@@ -1660,7 +1668,10 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         .key
                         .starts_with("oteryn:quest-callback/cartography-101/")
                     && survey_tool == Some("oteryn:item.tibia.i22107");
-                let dangerous_depths = gnome_chart || cartography;
+                let dangerous_depths = gnome_chart
+                    || cartography
+                    || super::threatened_dreams::retains_panpipes(callback)
+                    || super::threatened_dreams::fills_light_vessel(callback);
                 callback.trigger != Trigger::Use
                     || callback.actor_kind != ActorKind::Player
                     || !callback.requires_world_admission
@@ -1818,7 +1829,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 !definition.strip_prefix("oteryn:item.tibia.i").is_some_and(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) && id.parse::<u32>().is_ok_and(|id| id > 0))
                     || callback.trigger != Trigger::Use
                     || !callback.requires_world_admission
-                    || !callback.item_on_target.as_ref().is_some_and(|item| item.selected_instance)
+                    || !(callback.item_on_target.as_ref().is_some_and(|item| item.selected_instance)
+                        || super::make_believe::qualifies_corpse_use(callback))
                     || callback.reversible
                     || callback.opening_only
                     || callback.activation.is_some()
@@ -1900,9 +1912,15 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .world_requirements
                     .iter()
                     .any(|r| r.ground.is_some()))
-                && ((!callback.has_state_writes() && callback.effects.reward_draw.is_none()
+                && ((!callback.has_state_writes()
+                    && callback.effects.reward_draw.is_none()
                     && !callback.has_fenced_scene())
-                    || callback.native_rule.is_some()))
+                    || callback.native_rule.is_some())
+                && !match callback.native_rule {
+                    Some(NativeRule::CitadelCrystals { interaction }) => interaction.accepts(callback),
+                    Some(NativeRule::MakeBelieveGong { interaction }) => interaction.accepts(callback),
+                    _ => false,
+                })
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
                     || callback.lever.is_none()
@@ -2037,6 +2055,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         && (callback.trigger != Trigger::Use || callback.remote_teleport.is_none())
                         && !matches!(callback.effects.shared_trial, Some(SharedTrial::Entry { .. }))
                         && !(callback.trigger == Trigger::Use
+                            && super::threatened_dreams::repeats_fairy_release(callback))
+                        && !(callback.trigger == Trigger::Use
                             && callback.effects.is_empty()
                             && callback.success_message.is_some()
                             && matches!(callback.key.as_str(),
@@ -2151,6 +2171,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     !requirements.valid()
                         || !callback.requires_world_admission
                         || callback.actor_kind != ActorKind::Player
+                        || (requirements.diving_helmet && !character_requirements::marapur_dive(callback))
                 })
             || callback.present.len() > MAX_EFFECTS
             || callback

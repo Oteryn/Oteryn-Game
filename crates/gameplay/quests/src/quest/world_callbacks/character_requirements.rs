@@ -16,11 +16,23 @@ pub struct CharacterRequirements {
     pub promoted: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blessings: Vec<String>,
+    /// A currently equipped native Item in the Extra slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipped_extra: Option<String>,
+    #[serde(default, skip_serializing_if = "super::is_false")]
+    pub diving_helmet: bool,
 }
 
 impl CharacterRequirements {
     pub(super) fn valid(&self) -> bool {
-        (self.premium || self.promoted || !self.blessings.is_empty())
+        (self.premium
+            || self.promoted
+            || !self.blessings.is_empty()
+            || self.equipped_extra.is_some()
+            || self.diving_helmet)
+            && self.equipped_extra.as_ref().is_none_or(|item| {
+                item.starts_with("oteryn:item.") && super::super::valid_quest_key(item)
+            })
             && self.blessings.len() <= 8
             && self.blessings.iter().all(|key| {
                 key.len() <= 128
@@ -33,6 +45,51 @@ impl CharacterRequirements {
             })
             && self.blessings.iter().collect::<BTreeSet<_>>().len() == self.blessings.len()
     }
+}
+
+/// Both native Marapur vortices require a worn diver's helmet.
+pub fn marapur_dive(callback: &super::Callback) -> bool {
+    use super::{ActorKind, Position, StepInTransition, Trigger};
+    let (x, y, appearance, to_x, to_y, scripted_teleport) = match callback.key.as_str() {
+        "oteryn:quest-callback/authored-within-the-tides/reef-dive" => {
+            (33743, 32778, 21739, 33742, 32775, false)
+        }
+        "oteryn:quest-callback/authored-within-the-tides/lovers-pearl-dive" => {
+            (33884, 32741, 39725, 33884, 32740, true)
+        }
+        _ => return false,
+    };
+    let entrance = Position { x, y, floor: -7 };
+    let destination = Position {
+        x: to_x,
+        y: to_y,
+        floor: -8,
+    };
+    callback.quest == "oteryn:quest.within_the_tides_quest"
+        && callback.trigger == Trigger::StepIn
+        && callback.actor_kind == ActorKind::Player
+        && callback.requires_world_admission
+        && callback.return_on_failure
+        && callback.selector.native.as_ref().is_some_and(|source| {
+            (source.position, source.ordinal, source.appearance) == (entrance, 1, appearance)
+        })
+        && callback.teleport == Some(destination)
+        && *callback.effects
+            == super::CallbackEffects {
+                scripted_teleport,
+                step_in_transition: Some(StepInTransition::Teleport { destination }),
+                ..Default::default()
+            }
+        && callback
+            .character_requirements
+            .as_ref()
+            .is_some_and(|requirements| {
+                requirements.diving_helmet
+                    && !requirements.premium
+                    && !requirements.promoted
+                    && requirements.blessings.is_empty()
+                    && requirements.equipped_extra.is_none()
+            })
 }
 
 /// Closed chosen-entry profile; source provenance is not broadened to arbitrary URLs.

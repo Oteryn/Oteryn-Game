@@ -166,6 +166,7 @@ def refresh_registered_loot(root: Path, generated: dict[str, bytes]) -> None:
 
 
 def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
+    import phosphorus_radiant_loot
     import questpc7_hot_corpse_loot
     import questpc7_marsh_loot
     import questpc7_slug_loot
@@ -174,6 +175,7 @@ def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
 
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     for overlay in (
+        phosphorus_radiant_loot,
         world_change_loot_inputs,
         questpc7_marsh_loot,
         questpc7_slug_loot,
@@ -451,9 +453,11 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
     # The retained i10009 inputs agree with Crystal 201189f8 items.xml:26415-26418
     # and appearances.dat object 10009 (take, no cumulative/unmove/forceuse/multiuse).
     # Crystal king_tibianus.lua:78,89 consumes the flask through dialogue.
+    # Crystal items.xml:73442-73444,73700-73707 backs the canary feather
+    # and the 26-slot Lilypad Backpack from the Marapur wedding.
     # Crystal 201189f8 items.xml:29876-29879 agrees with the retained XML
     # and client identity for bunches of winterberries.
-    ids = {10009, 12252, 29991, 30009}
+    ids = {10009, 12252, 29991, 30009, 39571, 39754}
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
     client = (root / CLIENT).read_bytes()
     if (
@@ -2032,7 +2036,17 @@ def _outputs(
 
     apply_ctgap_creatures(root, generated)
 
-    generated = bind_definitions(root, generated)
+    import quest_shared_boss_corpses
+    import w4_content
+
+    creatures = json.loads(generated[creature_path])
+    w4_content.bind_native(root, creatures)
+    quest_shared_boss_corpses.bind_asuri_princess_corpses(creatures)
+    quest_corpse_profiles.bind_marapur_foam_stalker(creatures)
+    quest_corpse_profiles.required(root, creatures)
+    generated[creature_path] = spell_import.canonical_bytes(creatures)
+
+    generated = bind_definitions(root, generated, drome_combat=True)
     presentation_path = spell_import.PROVIDER_DESTINATIONS["presentation_profiles"]
     manifest = json.loads(generated[NATIVE_MANIFEST])
     manifest["presentation_profiles"]["sha256"] = hashlib.sha256(
@@ -2095,6 +2109,9 @@ def _outputs(
     import protected_loot_yields
 
     protected_loot_yields.admit(root, items, provider_order)
+    import exact_item_custody_profiles
+
+    custody_items = exact_item_custody_profiles.admit(root, items, provider_order)
     import inventory_grant_sources
 
     inventory_grant_sources.admit(root, items, provider_order)
@@ -2124,7 +2141,7 @@ def _outputs(
     house_top_order = json.loads(
         (root / house_decoration_actions.PROFILES).read_bytes()
     )
-    house_decoration_actions.apply_top_order(late_items, house_top_order)
+    house_decoration_actions.apply_top_order(late_items + custody_items, house_top_order)
     from import_cyclopedia_global import apply_profile_weights
 
     apply_profile_weights(
@@ -2141,6 +2158,12 @@ def _outputs(
 
     portable_container_profiles.admit(root, items, provider_order)
     item_detail_source_facts.apply(root, items, item_detail_weights)
+    starter_path = starting_loadout_profiles.FRAGMENT
+    starter_items = json.loads(generated[starter_path])
+    item_detail_source_facts.apply_elemental_bonds(root, items, starter_items)
+    generated[starter_path] = newhaven_starter_profiles.encode_fragment(
+        starter_items["records"]
+    )
     # These boss drops and corpse stages join after the main appearance pass.
     # Apply the same client top-order facts in the base Item provider so the
     # separate SRX update section remains reserved for its specialized rows.
@@ -2325,6 +2348,9 @@ def _outputs(
     import guild_bank_receipt_profiles
 
     guild_bank_receipt_profiles.apply(generated, item_path, spell_import.canonical_bytes)
+    weapon_equip_requirements.apply_native(
+        root, generated, spell_import.canonical_bytes, weapon_equip_requirements.SLOT_FACTS
+    )
     # SRX-1 keeps the historical single-line provider byte-identical. The loader
     # composes only the changed records from a separately pinned small supplement.
     import srx1_profile_updates
@@ -2367,6 +2393,12 @@ def _outputs(
         spell_import.canonical_bytes,
     )
 
+    corpse_requirements = json.loads((root / quest_corpse_profiles.REQUIREMENTS).read_bytes())
+    native_drop_corpses = corpse_requirements.get("native_drop_corpses", {})
+    if native_drop_corpses:
+        quest_corpse_profiles.validate_native_drop_corpses(
+            native_drop_corpses, json.loads(generated[item_path]),
+        )
     shared_corpse_keys = quest_corpse_profiles.shared_ordinary_stages(root)
     if shared_corpse_keys:
         quest_corpse_profiles.validate_shared_stages(

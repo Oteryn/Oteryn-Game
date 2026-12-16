@@ -401,6 +401,13 @@ pub(super) async fn prepare_channel(
             .install_world_change_cycles(daily.reset_epoch, cycles)
             .map_err(|_| BootError::Readiness("world change counter projection"))?;
     }
+    if let Some(rule) = oteryn_gameplay_world_change::owner::contribution_rule("swamp_fever")
+        && rule.suppresses_loot(daily.swamp_fever)
+    {
+        channel_runtime
+            .install_world_loot_exclusion(&rule.drop_creature, &rule.item)
+            .map_err(|_| BootError::Readiness("world change loot projection"))?;
+    }
     // W05b: the server save's daily world changes, rolled once per reset epoch.
     let daily_npcs =
         daily_world_changes::apply(&mut channel_runtime, npc_boot, &daily, bundle.as_ref());
@@ -556,6 +563,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         lake_state: Default::default(),
         fire_from_the_earth: false,
         world_counters: false,
+        swamp_fever: None,
         lumberjack: false,
         thornfire_stage: 0,
         poacher_caves: false,
