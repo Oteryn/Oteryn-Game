@@ -2,92 +2,206 @@ use crate::{Database, TestResult};
 use sqlx::{Connection, PgConnection};
 
 use serde_json::{Value, json};
-use sqlx::types::Uuid;
+use sqlx::{Postgres, Transaction, types::Uuid};
 
 #[derive(Clone, Copy)]
 enum Lane {
     Attempt,
     Adm4,
+    Offline,
 }
 #[test]
 fn admin_identity_reservation_is_atomic_across_writers() -> TestResult {
-    run_case("identity_matrix", None, async |connection, _| {
-        let activated: bool =
-            sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',1,'[]'::jsonb)")
-                .fetch_one(&mut *connection)
-                .await?;
-        assert!(activated);
-        sqlx::query("INSERT INTO admin_effect_owners VALUES ('global','agent',1)")
-            .execute(&mut *connection)
+    run_case("identity_matrix", None, matrix)
+}
+
+async fn matrix(connection: &mut PgConnection, url: &str) -> TestResult {
+    let activated: bool =
+        sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',1,'[]'::jsonb)")
+            .fetch_one(&mut *connection)
             .await?;
-        for reverse in [false, true] {
-            for (left, right) in [(0, 0), (1, 1), (0, 1), (1, 0)] {
-                let attempt = [Uuid::now_v7(), Uuid::now_v7()];
-                let mut journal = [Uuid::now_v7(), Uuid::now_v7()];
-                journal[right] = attempt[left];
-                let mut tx = connection.begin().await?;
-                set_principal(&mut tx, "oteryn_game_admin_agent").await?;
-                let envelope = request(Lane::Adm4, journal)?;
-                if reverse {
-                    assert_eq!(admin_journal(&mut tx, &envelope).await?, 1);
-                }
-                let command = request(Lane::Attempt, attempt)?;
-                let typed = serde_json::from_value(command.clone())?;
-                let digest = oteryn_admin_contracts::effect_command_digest(&typed)
-                    .map_err(|e| e.to_string())?;
-                let decision: String = sqlx::query_scalar(
-                    "SELECT game_admin_register_effect_attempt($1,$2,'agent',1)",
-                )
-                .bind(&command)
-                .bind(digest)
-                .fetch_one(&mut *tx)
-                .await?;
-                if reverse {
-                    assert_eq!(decision, "conflict");
-                } else {
-                    assert_eq!(decision, "registered");
-                    let err = admin_journal(&mut tx, &envelope)
-                        .await
-                        .expect_err("cross-writer collision");
+    assert!(activated);
+    sqlx::query("INSERT INTO admin_effect_owners VALUES ('global','agent',1)")
+        .execute(&mut *connection)
+        .await?;
+    let database: String = sqlx::query_scalar("SELECT quote_ident(current_database())")
+        .fetch_one(&mut *connection)
+        .await?;
+    let deployment = format!("test:{}", Uuid::now_v7());
+    dynamic(connection, format!("ALTER DATABASE {database} SET oteryn.offline_deployment = '{deployment}'")).await?;
+    let offline = "identity-reservation-operator";
+    sqlx::query("INSERT INTO game_admin_offline_executor_actors VALUES ((session_user::regrole)::oid,$1,$2::text::name)")
+        .bind(&deployment).bind(offline).execute(&mut *connection).await?;
+
+    let mut other = PgConnection::connect(url).await?;
+    let mut observer = PgConnection::connect(url).await?;
+    let other_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut other)
+        .await?;
+    for lane in [Lane::Adm4, Lane::Offline] {
+        for (first_role, second_role) in [(0, 0), (1, 1), (0, 1), (1, 0)] {
+            for reverse in [false, true] {
+                for commit in [true, false] {
+                    let shared = Uuid::now_v7();
+                    let mut gpo = [Uuid::now_v7(), Uuid::now_v7()];
+                    let mut peer = [Uuid::now_v7(), Uuid::now_v7()];
+                    gpo[first_role] = shared;
+                    peer[second_role] = shared;
+                    if matches!(lane, Lane::Offline) {
+                        peer = [shared, shared];
+                    }
+                    let (winner, losing) = if reverse {
+                        ((lane, peer), (Lane::Attempt, gpo))
+                    } else {
+                        ((Lane::Attempt, gpo), (lane, peer))
+                    };
+                    let mut winning_tx = connection.begin().await?;
+                    assert!(write(&mut winning_tx, winner, offline, &deployment).await?);
+                    let mut losing_tx = other.begin().await?;
+                    let finish_winner = async {
+                        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                            loop {
+                                let blocked: bool = sqlx::query_scalar(
+                                    "SELECT cardinality(pg_blocking_pids($1)) > 0",
+                                )
+                                .bind(other_pid)
+                                .fetch_one(&mut observer)
+                                .await?;
+                                if blocked {
+                                    return Ok::<_, sqlx::Error>(());
+                                }
+                                tokio::task::yield_now().await;
+                            }
+                        })
+                        .await??;
+                        if commit {
+                            winning_tx.commit().await?;
+                        } else {
+                            winning_tx.rollback().await?;
+                        }
+                        Ok::<_, Box<dyn std::error::Error>>(())
+                    };
+                    let (finished, accepted) =
+                        tokio::join!(finish_winner, write(&mut losing_tx, losing, offline, &deployment),);
+                    finished?;
+                    assert_eq!(accepted?, !commit);
+                    if commit {
+                        losing_tx.rollback().await?;
+                    } else {
+                        losing_tx.commit().await?;
+                    }
+                    let kept = if commit { winner.1 } else { losing.1 };
+                    let observed: Vec<Uuid> = sqlx::query_scalar(
+                        "SELECT id FROM admin_identity_registry WHERE id = ANY($1) ORDER BY id",
+                    )
+                    .bind([gpo[0], gpo[1], peer[0], peer[1]].as_slice())
+                    .fetch_all(&mut *connection)
+                    .await?;
+                    let mut expected = kept.to_vec();
+                    expected.sort_unstable();
+                    expected.dedup();
+                    assert_eq!(observed, expected);
+                    let retained: (bool, bool, bool) = sqlx::query_as(
+                        "SELECT EXISTS(SELECT FROM admin_effect_attempts WHERE request_id = $1),
+                                EXISTS(SELECT FROM admin_result_delivery WHERE request_id = $1 AND request->>'kind' = 'command'),
+                                EXISTS(SELECT FROM admin_command_claims WHERE request_id = $1 AND operation_id = $2)",
+                    )
+                    .bind(gpo[1])
+                    .bind(gpo[0])
+                    .fetch_one(&mut *connection)
+                    .await?;
                     assert_eq!(
-                        err.as_database_error().and_then(|e| e.code()).as_deref(),
-                        Some("23505")
+                        retained,
+                        (
+                            matches!(if commit { winner.0 } else { losing.0 }, Lane::Attempt),
+                            false,
+                            false
+                        )
                     );
                 }
-                tx.rollback().await?;
-                let occupied: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM admin_identity_registry WHERE id=ANY($1)",
-                )
-                .bind([attempt[0], attempt[1], journal[0], journal[1]].as_slice())
-                .fetch_one(&mut *connection)
-                .await?;
-                assert_eq!(occupied, 0);
             }
         }
-        let logical = Uuid::now_v7();
-        let first = Uuid::now_v7();
-        let retry = Uuid::now_v7();
-        let mut tx = connection.begin().await?;
-        set_principal(&mut tx, "oteryn_game_admin_agent").await?;
-        let first_request = request(Lane::Adm4, [logical, first])?;
-        let mut retry_request = first_request.clone();
-        retry_request["request_id"] = json!(retry);
-        sign(&mut retry_request)?;
-        for envelope in [&first_request, &retry_request, &first_request] {
-            let recorded = admin_journal(&mut tx, envelope).await?;
-            assert_eq!(recorded, 1);
-        }
-        tx.commit().await?;
-        let count: i64 = sqlx::query_scalar(
+    }
+
+    let logical = Uuid::now_v7();
+    let first = Uuid::now_v7();
+    let retry = Uuid::now_v7();
+    let mut tx = connection.begin().await?;
+    set_principal(&mut tx, "oteryn_game_admin_agent").await?;
+    let first_request = request(Lane::Adm4, [logical, first])?;
+    let mut retry_request = first_request.clone();
+    retry_request["request_id"] = json!(retry);
+    sign(&mut retry_request)?;
+    for envelope in [&first_request, &retry_request, &first_request] {
+        let recorded = admin_journal(&mut tx, envelope).await?;
+        assert_eq!(recorded, 1);
+    }
+    tx.commit().await?;
+    let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM admin_identity_registry WHERE logical_id = $1 AND role = 'delivery'",
     )
     .bind(logical)
     .fetch_one(&mut *connection)
     .await?;
-        assert_eq!(count, 2);
-        Ok(())
-    })
+    assert_eq!(count, 2);
+    Ok(())
 }
+
+async fn write(
+    tx: &mut Transaction<'_, Postgres>,
+    (lane, ids): (Lane, [Uuid; 2]),
+    offline: &str,
+    deployment: &str,
+) -> TestResult<bool> {
+    if !matches!(lane, Lane::Offline) {
+        set_principal(tx, "oteryn_game_admin_agent").await?;
+    }
+    let result = match lane {
+        Lane::Attempt => {
+            let envelope = request(lane, ids)?;
+            let typed = serde_json::from_value(envelope.clone())?;
+            let digest = oteryn_admin_contracts::effect_command_digest(&typed)
+                .map_err(|error| error.to_string())?;
+            let decision: String =
+                sqlx::query_scalar("SELECT game_admin_register_effect_attempt($1, $2, 'agent', 1)")
+                    .bind(&envelope)
+                    .bind(digest)
+                    .fetch_one(&mut **tx)
+                    .await?;
+            return match decision.as_str() {
+                "registered" => Ok(true),
+                "conflict" => Ok(false),
+                _ => Err(format!("unexpected registration decision {decision}").into()),
+            };
+        }
+        Lane::Adm4 => {
+            let envelope = request(lane, ids)?;
+            match admin_journal(tx, &envelope).await {
+                Ok(1) => return Ok(true),
+                Ok(rows) => return Err(format!("unexpected journal row count {rows}").into()),
+                Err(error) => Err(error),
+            }
+        }
+        Lane::Offline => {
+            let bytes = serde_json::to_vec(&json!({
+                "version": 1, "operation_id": ids[0], "operator": offline, "deployment": deployment,
+                "world_id": "00000000-0000-7000-8000-000000000001",
+                "reason": "test",
+                "action": {"action": "maintenance", "enabled": true, "expected_revision": "0"}
+            }))?;
+            sqlx::query("SELECT game_admin_offline_request($1)")
+                .bind(bytes)
+                .execute(&mut **tx)
+                .await
+        }
+    };
+    match result {
+        Ok(_) => Ok(true),
+        Err(error) if error.as_database_error().and_then(sqlx::error::DatabaseError::code).as_deref() == Some("23505") => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn request(lane: Lane, [logical, delivery]: [Uuid; 2]) -> TestResult<Value> {
     let mut envelope = json!({
         "contract": "oteryn.admin-control.v1", "admin_operation_id": logical,
@@ -242,6 +356,41 @@ fn admin_identity_backfill_keeps_evidence_only_occupancy() -> TestResult {
             ("conflict", "matched")
         );
         tx.rollback().await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn admin_revision_zero_requires_control_activation() -> TestResult {
+    run_case("identity_revision_zero", None, async |connection, _| {
+        let untouched: bool = sqlx::query_scalar(
+            "SELECT revision = 0 AND environment IS NULL AND grants = '[]' FROM admin_effect_authority",
+        )
+        .fetch_one(&mut *connection)
+        .await?;
+        assert!(untouched);
+
+        let mut agent = connection.begin().await?;
+        set_principal(&mut agent, "oteryn_game_admin_agent").await?;
+        let refused = sqlx::query("SELECT game_admin_replace_effect_authority('test',1,'[]'::jsonb)")
+            .execute(&mut *agent)
+            .await;
+        assert!(matches!(refused, Err(ref error) if error.as_database_error()
+            .and_then(sqlx::error::DatabaseError::code).as_deref() == Some("42501")));
+        agent.rollback().await?;
+
+        let mut control = connection.begin().await?;
+        set_principal(&mut control, "oteryn_game_control").await?;
+        for (revision, accepted) in [(0_i64, false), (1, true), (1, false)] {
+            let installed: bool = sqlx::query_scalar(
+                "SELECT game_admin_replace_effect_authority('test',$1,'[]'::jsonb)",
+            )
+            .bind(revision)
+            .fetch_one(&mut *control)
+            .await?;
+            assert_eq!(installed, accepted);
+        }
+        control.rollback().await?;
         Ok(())
     })
 }
