@@ -21,23 +21,22 @@ pub(super) async fn exercise(
             .map_err(|()| "quest fence")?
             .ok_or("quest fence")?;
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-        Ok(slot
-            .commit_quest_transition(
-                owner.root,
-                authority,
-                owner.holder,
-                fence,
-                QuestTransitionRequest {
-                    transition_key: format!("oteryn:quest-reward/authored-cook/{name}"),
-                    cause: QuestCause::Command(CommandRef::new(
-                        session,
-                        CommandId::new(number).map_err(debug)?,
-                    )),
-                },
-                Arc::clone(catalogue),
-            )
-            .await
-            .map_err(debug)?)
+        slot.commit_quest_transition(
+            owner.root,
+            authority,
+            owner.holder,
+            fence,
+            QuestTransitionRequest {
+                transition_key: format!("oteryn:quest-reward/authored-cook/{name}"),
+                cause: QuestCause::Command(CommandRef::new(
+                    session,
+                    CommandId::new(number).map_err(debug)?,
+                )),
+            },
+            Arc::clone(catalogue),
+        )
+        .await
+        .map_err(debug)
     };
     let QuestTransitionOutcome::Committed(first) = commit("accept", 8100).await? else {
         return Err("Cook acceptance did not commit".into());

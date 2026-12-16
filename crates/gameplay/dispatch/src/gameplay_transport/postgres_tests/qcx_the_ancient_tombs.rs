@@ -342,9 +342,7 @@ async fn exercise_basin(
             );
         } else {
             assert_eq!(
-                owner
-                    .move_loop_item(deps.actor, command, request.clone())
-                    .await,
+                owner.move_loop_item(deps.actor, command, request).await,
                 LoopMoveResult::Committed
             );
             assert_eq!(
