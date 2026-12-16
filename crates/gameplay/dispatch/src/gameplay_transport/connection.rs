@@ -17,6 +17,19 @@ mod moved_step;
 mod routing;
 pub(super) use routing::receipt::{original_wire, probed_wire};
 #[cfg(test)]
+pub(super) async fn test_quick_loot_route(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    items: &super::item_view::SessionItemView,
+) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+    match routing::quick_loot::route(owner, admitted, command, Some(items)).await? {
+        routing::Dispatch::Reply(status, payload) => Some((status, payload)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
 pub(super) async fn route_wheel_gift_status_for_test(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,

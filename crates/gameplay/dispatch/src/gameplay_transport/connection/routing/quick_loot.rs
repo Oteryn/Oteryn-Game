@@ -64,11 +64,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         });
     }
     let Ok(request) = wire::decode_quick_loot_request(command.payload) else {
-        let resolve_visible_corpse = |handle| match items?.table().resolve_ground_use(handle)? {
-            transport::item_view::ItemKey::Entity(identity) => Some(identity),
+        let resolve_ground_corpse = |handle| match items?.table().resolve_ground_use(handle)? {
+            transport::item_view::ItemKey::Entity(identity) | transport::item_view::ItemKey::Instance(identity) => Some(identity),
             _ => None,
         };
-        if let Ok(request) = wire::decode_quick_loot_view_request(command.payload, resolve_visible_corpse) {
+        if let Ok(request) = wire::decode_quick_loot_view_request(command.payload, resolve_ground_corpse) {
             if request.action != wire::QuickLootAction::Click {
                 return Some(invalid());
             }

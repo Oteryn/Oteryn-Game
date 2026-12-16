@@ -13,6 +13,9 @@ use oteryn_protocol_oteryn::quick_loot::*;
 
 const PLATINUM_COIN: &str = "oteryn:item.tibia.i3035";
 
+#[path = "quick_loot/session_fence.rs"]
+mod session_fence;
+
 #[test]
 fn quick_loot_postgres_dispatch_assignment_transfer_replay_and_fences() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot", scenario)
@@ -168,6 +171,7 @@ enum LootScenario {
     Nested,
     NestedDecay,
     CorpseReadFailure,
+    DurableGround,
     Featherweight,
     FeatherweightCutoff,
     LegacyReceipt,
@@ -616,6 +620,15 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 cutoff,
             )
             .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if matches!(scenario, LootScenario::DurableGround) {
+            session_fence::check_durable_ground(
+                &owner, &mut admitted, &harness.pool, corpse_id, &items, assign,
+            ).await?;
             drop(owner);
             drop(authority);
             drop(seal);
