@@ -241,6 +241,82 @@ fn ranged_scenario(
     client_bow: bool,
     perfect_shot: bool,
 ) -> TestResult {
+    ranged_scenario_with_due_shot(
+        weapon,
+        distance,
+        ammo,
+        mana,
+        blocked,
+        reconcile,
+        quiver_slot,
+        (projectile, black, at_required_level),
+        client_bow,
+        perfect_shot,
+        None,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum DueShot {
+    ClearTarget,
+    SoulWindow,
+}
+
+#[test]
+fn due_ranged_shot_lands_after_target_clear_and_stance_change() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-paid-shot", || {
+        ranged_scenario_with_due_shot(
+            3350,
+            1,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            false,
+            false,
+            Some(DueShot::ClearTarget),
+        )
+    })
+}
+
+#[test]
+fn due_ranged_shot_preserves_live_soul_window_for_bow_and_wand() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-soul-window", || {
+        for (weapon, ammo) in [(3350, true), (25760, false)] {
+            ranged_scenario_with_due_shot(
+                weapon,
+                3,
+                ammo,
+                100,
+                false,
+                false,
+                None,
+                (3447, false, None),
+                false,
+                false,
+                Some(DueShot::SoulWindow),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ranged_scenario_with_due_shot(
+    weapon: u32,
+    distance: i32,
+    ammo: bool,
+    mana: u32,
+    blocked: bool,
+    reconcile: bool,
+    quiver_slot: Option<i16>,
+    (projectile, black, at_required_level): (u32, bool, Option<bool>),
+    client_bow: bool,
+    perfect_shot: bool,
+    shot: Option<DueShot>,
+) -> TestResult {
     let scripted = matches!(projectile, 3448 | 3449 | 35901);
     let area = matches!(projectile, 3449 | 35901) && !black;
     let starter_element = match weapon {
@@ -843,6 +919,79 @@ fn ranged_scenario(
                 "direct quiver entries"
             );
         }
+        if let Some(shot) = shot {
+            use crate::gameplay_transport::attack::CLEAR_RANGED_TARGET_AFTER_PAYMENT;
+            use crate::spell::soul_window::SoulWindowChange;
+            let (target, initial_health) = {
+                let runtime = runtime.lock().await;
+                let target = runtime
+                    .visible_entities()
+                    .creatures
+                    .first()
+                    .ok_or("target creature")?
+                    .actor;
+                let health = runtime.companion_snapshot(target).map_err(debug)?.health;
+                (target, health)
+            };
+            let now = owner.owner_now();
+            owner.refresh_attack_weapon_at(actor, session, now).await;
+            match shot {
+                DueShot::ClearTarget => {
+                    CLEAR_RANGED_TARGET_AFTER_PAYMENT
+                        .scope(session, owner.drain_auto_attacks_at(now))
+                        .await;
+                    let state = owner
+                        .observe_actor_combat_state(actor, session)
+                        .await
+                        .ok_or("attacker")?;
+                    assert_eq!(state.target, None);
+                    assert_eq!(
+                        state.modes.fight_mode,
+                        oteryn_protocol_oteryn::attack::FightMode::Defensive
+                    );
+                    let health = runtime
+                        .lock()
+                        .await
+                        .companion_snapshot_including_dead(target)
+                        .map_err(debug)?
+                        .health;
+                    assert!(health < initial_health, "the paid shot must still land");
+                }
+                DueShot::SoulWindow => {
+                    let window = {
+                        let runtime = runtime.lock().await;
+                        let mut states = owner.states.spell_states.lock().await;
+                        let caster = states.get_mut(&runtime, actor, session).ok_or("caster")?;
+                        caster.change_soul_window(
+                            SoulWindowChange::Open {
+                                seconds: 240,
+                                promoted: false,
+                            },
+                            now.get(),
+                        );
+                        caster.soul_window().ok_or("Soul War window")?
+                    };
+                    owner.drain_auto_attacks_at(now).await;
+                    let runtime = runtime.lock().await;
+                    let states = owner.states.spell_states.lock().await;
+                    let caster = states.get(&runtime, actor, session).ok_or("caster")?;
+                    assert_eq!(caster.soul_window(), Some(window));
+                    if !ammo {
+                        assert!(caster.vitals().mana < mana, "the wand still pays mana");
+                    }
+                }
+            }
+            if ammo {
+                let quantity: i64 = sqlx::query_scalar(
+                    "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+                ).bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
+                assert_eq!(quantity, i64::from(initial_ammo - 1));
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let Some(at_required_level) = at_required_level {
             owner.refresh_attack_weapon(actor, session).await;
             owner.drain_auto_attacks().await;
@@ -1060,15 +1209,18 @@ fn ranged_scenario(
         if perfect_shot {
             use crate::gameplay_transport::connection::FreshAdmissionAuthority;
             assert!(
-                owner.observe_creature_visuals(0).iter().any(|(_, kind)| matches!(
-                    kind,
-                    crate::map::facts::CreatureVisualKind::PlayerSwingDamage {
-                        attacker,
-                        target,
-                        perfect_shot: true,
-                        ..
-                    } if *attacker == actor && target.placement_identity() == rat.identity
-                )),
+                owner
+                    .observe_creature_visuals(0)
+                    .iter()
+                    .any(|(_, kind)| matches!(
+                        kind,
+                        crate::map::facts::CreatureVisualKind::PlayerSwingDamage {
+                            attacker,
+                            target,
+                            perfect_shot: true,
+                            ..
+                        } if *attacker == actor && target.placement_identity() == rat.identity
+                    )),
                 "the attack owner must mark its committed perfect shot"
             );
             eprintln!("RANGED_PERFECT_SHOT_ASSERTED range=4 bonus=20");

@@ -155,6 +155,11 @@ fn observe_native_attack_health(
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static CLEAR_RANGED_TARGET_AFTER_PAYMENT: GameSessionId;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// One owner pass over every held target: at most one swing per attacker (`DEADLINE_STATE`
     /// catch-up), never a backlog.
@@ -612,6 +617,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     entry.next_ordinal = ordinal_before;
                     continue;
                 };
+                #[cfg(test)]
+                if CLEAR_RANGED_TARGET_AFTER_PAYMENT
+                    .try_with(|session| *session == entry.session)
+                    .is_ok_and(|matches| matches)
+                {
+                    // Change the held combat intent at the known-payment boundary.
+                    entry.clear_target();
+                    entry.modes.fight_mode = oteryn_protocol_oteryn::attack::FightMode::Defensive;
+                }
                 impact
             } else {
                 ranged::ShotImpact::Ordinary
