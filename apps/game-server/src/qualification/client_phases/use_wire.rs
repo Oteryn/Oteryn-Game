@@ -86,10 +86,12 @@ pub(super) async fn use_wire<'a>(
                         step_frame(7, StepDirection::North),
                         use_frame(8, door_key, 0)?,
                         use_frame(9, "oteryn:cell/unknown", 2)?,
-                        // Replays the already-consumed CommandId 6.
-                        use_frame(6, door_key, 1)?,
                     ]),
                 ),
+                // The old command intentionally closes the transport. Wait for the
+                // two ordinary Use replies before requesting a terminal outcome, so
+                // closing cannot overtake the still-pending command receipts.
+                (expected.len(), segment(vec![use_frame(6, door_key, 1)?])),
             ];
             let exchange =
                 exchange_must_close_paced(address, exact, &segments, Duration::from_secs(20)).await;
