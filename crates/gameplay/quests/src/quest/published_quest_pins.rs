@@ -2653,6 +2653,41 @@ pub(super) fn retain_quest_slice_predecessors(catalogue: &mut QuestStateCatalogu
     }
 }
 
+// Strip only the Firewalker journey additions when reconstructing railway-era saves.
+fn beregar_before_journey(catalogue: &QuestStateCatalogue, before_railway: bool) -> DefinitionHash {
+    const QUEST: &str = "oteryn:quest.the_hidden_city_of_beregar_quest";
+    let tracks = catalogue
+        .tracks
+        .iter()
+        .filter(|(key, track)| {
+            track.quest == QUEST
+                && !matches!(
+                    key.rsplit('/').next(),
+                    Some("pythius_defeated" | "pythius_fight" | "pythius_portal_open")
+                )
+        })
+        .map(|(key, track)| (key.clone(), track.clone()))
+        .collect();
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(key, transition)| {
+            transition.quest == QUEST
+                && !key.starts_with("oteryn:quest-callback/beregar/")
+                && key.as_str() != "oteryn:quest-transition/native-kills/beregar/pythius"
+                && !(before_railway
+                    && key.starts_with("oteryn:quest-callback/batch3/the_hidden_city_of_beregar/"))
+        })
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    super::definition_hash(QUEST, &tracks, &transitions)
+}
+
+#[cfg(test)]
+pub(super) fn beregar_before_railway(catalogue: &QuestStateCatalogue) -> DefinitionHash {
+    beregar_before_journey(catalogue, true)
+}
+
 fn retain<'a>(
     catalogue: &mut QuestStateCatalogue,
     pins: impl IntoIterator<Item = &'a GameplayPredecessors>,
@@ -2678,11 +2713,19 @@ fn retain<'a>(
         } else {
             active
         };
+        let beregar_extension = quest == "oteryn:quest.the_hidden_city_of_beregar_quest"
+            && catalogue
+                .transition("oteryn:quest-transition/native-kills/beregar/pythius")
+                .is_some()
+            && beregar_before_journey(catalogue, false) == current;
         if is_successor(quest, current, active)
+            || beregar_extension
             || (quest == TIBIA_TALES
                 && tibia_tales_prior.is_some_and(|prior| is_successor(quest, current, Some(prior))))
         {
-            let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
+            let unit_pin = (beregar_extension
+                || is_content_train_successor(quest, current, active))
+            .then_some(current);
             let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
             for hash in previous.iter().copied().chain(unit_pin) {
                 if !predecessors

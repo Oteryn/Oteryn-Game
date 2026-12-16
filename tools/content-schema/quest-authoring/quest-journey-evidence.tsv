@@ -204,7 +204,7 @@ the_dream_courts_quest	Slice	qcx_the_dream_courts::anatomy_book_is_delivered_onc
 the_dream_courts_quest.labyrinth_supplies	Slice	qcx_the_dream_courts::anatomy_book_is_delivered_once	Dream Courts supply claims use this dedicated key.
 the_explorer_society_quest	Journey	explorer_society_journey::explorer_society_full_field_course_earns_backpack_and_access	Chosen field course, backpack and access.
 the_first_dragon_quest	Slice	qcx_the_first_dragon::gelidrazah_quiz_requires_all_three_answers_in_order	Native knowledge trial only.
-the_hidden_city_of_beregar_quest	Slice	quest_catalogue_chests_qchk4::quest_catalogue_chests_qchk4_beregar_use_replay_and_refusal	Staging exercises 6 mapped reward claims through dispatch. The entry route has no continuous case.
+the_hidden_city_of_beregar_quest	Journey	beregar_railway::beregar_full_journey_earns_firewalker_boots	Native lift, NPC exchanges, timed dungeon, Pythius combat, terminal chest replay and refusal, equipment and journal.
 the_ice_islands_quest	Slice	quest_catalogue_chests_qchk6::quest_catalogue_chests_qchk6_the_ice_islands_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
 the_inquisition_quest	Slice	inquisition_coffin_recovery::inquisition_coffin_recovers_paid_weakened_count_after_losing_pending_state	Native coffin recovery. Unbroken introduction, trials and reward remain unproven.
 the_new_frontier_quest	Journey	new_frontier_journey::new_frontier_full_settlement_journey_earns_rewards	Chosen Farmine settlement and rewards.

@@ -34,7 +34,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .movement_item_facts(presence.appearance)
                 .ok_or(UseDisposition::Rejected)?;
             // Only fixed legitimate overlays may project through this owner.
-            let source_projection = crate::map::floor::is_ladder_appearance(facts.appearance_id)
+            let beregar_portal = callback.key
+                == "oteryn:quest-callback/beregar/open-pythius-portal"
+                && (pos.x, pos.y, pos.floor, facts.appearance_id) == (32551, 31376, -15, 1949);
+            let source_projection = beregar_portal
+                || crate::map::floor::is_ladder_appearance(facts.appearance_id)
                 || oteryn_gameplay_quests::quest::shards_laboratory::is_seal_rune(
                     callback, presence,
                 );
