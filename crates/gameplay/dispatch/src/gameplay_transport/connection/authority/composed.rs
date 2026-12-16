@@ -2866,19 +2866,25 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return;
         };
-        if self.premium.wait_for_snapshot(account).await.is_err()
-            || self.session_account(admitted.game_session_id) != Some(account)
-        {
+        let snapshot_started = tokio::time::Instant::now();
+        let snapshot = self.premium.wait_for_snapshot(account).await;
+        crate::gameplay_transport::record_slow_join_phase(
+            "join_premium_snapshot",
+            snapshot_started,
+        );
+        if snapshot.is_err() || self.session_account(admitted.game_session_id) != Some(account) {
             return;
         }
         let budget = AdmissionRetryBudget::for_command(self.root);
-        if budget
+        let gate_started = tokio::time::Instant::now();
+        let gate = budget
             .retry_durability("join_premium_activation", || {
                 coordinator.market_premium_gate(account)
             })
-            .await
-            .is_ok()
-        {
+            .await;
+        crate::gameplay_transport::record_slow_join_phase("join_premium_market_gate", gate_started);
+        if gate.is_ok() {
+            let spell_started = tokio::time::Instant::now();
             let _ = self
                 .refresh_and_apply_spell_access_for_transport(
                     actor,
@@ -2887,6 +2893,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                     Some(admitted.continuity.connection_generation),
                 )
                 .await;
+            crate::gameplay_transport::record_slow_join_phase(
+                "join_premium_spell_apply",
+                spell_started,
+            );
         }
     }
 

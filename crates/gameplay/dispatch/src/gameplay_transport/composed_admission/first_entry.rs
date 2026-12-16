@@ -682,9 +682,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(&login_budget),
                 )
                 .await;
-            crate::gameplay_transport::record_slow_join_phase("familiar_spell_access", access_started);
+            crate::gameplay_transport::record_slow_join_phase(
+                "familiar_spell_access",
+                access_started,
+            );
             // #2199: a familiar Login that did not complete restored neither the stored familiar
             // nor its cooldowns, so the entry fails closed like the other post-position owners.
+            let restore_started = tokio::time::Instant::now();
             let (login, login_attempts) = Box::pin(familiar_login::run(
                 async || {
                     Box::pin(self.initialize_familiar_login(
@@ -709,6 +713,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 |error, attempt| error.report(attempt),
             ))
             .await;
+            crate::gameplay_transport::record_slow_join_phase(
+                "familiar_login_restore",
+                restore_started,
+            );
             phase.set_familiar_login_attempts(login_attempts);
             if let Err(error) = login {
                 // Retain the placement marker so the outer first-entry retry cannot

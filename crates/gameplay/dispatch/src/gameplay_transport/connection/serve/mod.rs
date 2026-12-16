@@ -548,12 +548,16 @@ where
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         let generation = admitted.continuity.connection_generation;
         // Keep the deadline-scoped join work from enlarging the live connection future.
-        let Some(scope) = join_stage(
+        let scope_started = join_deadline.map(|_| tokio::time::Instant::now());
+        let scope = join_stage(
             join_deadline,
             Box::pin(authority.resolve_native_scope(admitted)),
         )
-        .await
-        else {
+        .await;
+        if let Some(started) = scope_started {
+            crate::gameplay_transport::record_slow_join_phase("join_native_scope", started);
+        }
+        let Some(scope) = scope else {
             return join_unavailable_by(stream, admitted, generation, join_deadline).await;
         };
         match scope {
@@ -570,9 +574,13 @@ where
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         // Resolve the admitted scope before checking its actor, including a
         // reconnect whose actor already belongs to an activity Instance.
-        let Some(staff_ready) =
-            join_stage(join_deadline, Box::pin(authority.staff_refresh(admitted))).await
-        else {
+        let staff_started = join_deadline.map(|_| tokio::time::Instant::now());
+        let staff_ready =
+            join_stage(join_deadline, Box::pin(authority.staff_refresh(admitted))).await;
+        if let Some(started) = staff_started {
+            crate::gameplay_transport::record_slow_join_phase("join_staff_refresh", started);
+        }
+        let Some(staff_ready) = staff_ready else {
             return join_unavailable_by(stream, admitted, generation, join_deadline).await;
         };
         if !staff_ready {
@@ -594,7 +602,11 @@ where
                     | FirstEntryOutcome::AwaitingSpellRepair
             )
         {
+            let premium_started = join_deadline.map(|_| tokio::time::Instant::now());
             Box::pin(authority.await_admitted_premium(admitted)).await;
+            if let Some(started) = premium_started {
+                crate::gameplay_transport::record_slow_join_phase("join_admitted_premium", started);
+            }
         }
         let Some(callbacks_ready) = join_stage(
             join_deadline,
