@@ -322,7 +322,6 @@ fn table(sources: usize, points: usize) -> spawn::Table {
                         direction: Direction::North,
                         respawn_ms: spawn::MIN_RESPAWN_MS,
                         boss_policy: None,
-                        owner: None,
                     })
                     .collect(),
             })
