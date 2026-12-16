@@ -51,6 +51,17 @@ pub struct EventRates {
     pub overload_profile: Option<ExaltationOverload>,
 }
 
+impl EventRates {
+    /// The combined event rate for eligible home spawns.
+    pub fn home_spawn_rate(self) -> u32 {
+        if self.rapid_respawn {
+            self.spawn.saturating_mul(RAPID_RESPAWN_RATE / NEUTRAL_RATE)
+        } else {
+            self.spawn
+        }
+    }
+}
+
 impl Default for EventRates {
     fn default() -> Self {
         Self {
@@ -617,7 +628,8 @@ mod tests {
     }
 
     #[test]
-    fn legacy_rapid_respawn_normalizes_before_generic_rate_compounding() -> Result<(), ScheduleError> {
+    fn legacy_rapid_respawn_normalizes_before_generic_rate_compounding() -> Result<(), ScheduleError>
+    {
         let schedule = Schedule::parse(
             r#"{"events":[
                 {"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/01/2030","ingame":{"spawnrate":500}},
@@ -627,6 +639,7 @@ mod tests {
         let rates = schedule.rates_at(1_893_456_000);
         assert!(rates.rapid_respawn);
         assert_eq!(rates.spawn, 200);
+        assert_eq!(rates.home_spawn_rate(), 1_000);
         Ok(())
     }
 
