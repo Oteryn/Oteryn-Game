@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 pub(super) const BAG_ID: u32 = 6506;
 const BUNDLES_TO_BUY: u32 = 2;
 const MESSENGER_NAME: &str = "Messenger of Santa";
+const MESSENGER_WANDER_RADIUS: u32 = 2;
 
 fn progress(started: std::time::Instant, step: &str, detail: std::fmt::Arguments<'_>) {
     evidence(&format!(
@@ -179,15 +180,36 @@ fn route_to_messenger(
         })
         .filter(|&anchor| world.enterable(anchor))
         .collect();
-    (!anchors.is_empty())
-        .then(|| {
-            route(world, from, |at| {
-                anchors
-                    .iter()
-                    .any(|&anchor| in_placement_talk_range(at, anchor))
-            })
+    if anchors.is_empty() {
+        return None;
+    }
+    // Prefer a position that stays in range while the Messenger wanders.
+    (npc::TALK_RANGE_TILES.saturating_sub(MESSENGER_WANDER_RADIUS)..=npc::TALK_RANGE_TILES)
+        .find_map(|range| {
+            find_route(
+                from,
+                |at| {
+                    anchors.iter().any(|anchor| {
+                        at.floor == anchor.floor
+                            && u32::from(at.x.abs_diff(anchor.x).max(at.y.abs_diff(anchor.y)))
+                                <= range
+                    })
+                },
+                |at, direction| {
+                    let next = destination(world, at, direction)?;
+                    // The hunt may span several floors. Keep the ordinary horizontal search bound.
+                    map_journey::in_town(
+                        TilePos {
+                            floor: from.floor,
+                            ..next
+                        },
+                        from,
+                    )
+                    .then_some(next)
+                },
+            )
+            .ok()
         })
-        .flatten()
 }
 
 async fn quote(
