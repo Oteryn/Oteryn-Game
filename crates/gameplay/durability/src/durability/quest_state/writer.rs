@@ -1155,15 +1155,16 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::InvalidInput)?
             .flatten();
         let world_reward = callback.as_ref().is_some_and(|c| c.has_item_reward());
-        let world_disguise = callback
-            .as_ref()
-            .and_then(|c| c.effects.requires_item_disguise.as_ref());
+        let world_disguise = callback.as_ref().is_some_and(|c| {
+            c.effects.requires_item_disguise.is_some()
+                || c.key == oteryn_gameplay_quests::quest::make_believe::CULT_PORTAL
+        });
         let step_world_reward = callback
             .as_ref()
             .is_some_and(|c| c.has_fenced_step_reward());
-        if (reward_callback.is_some() || world_reward || world_disguise.is_some())
+        if (reward_callback.is_some() || world_reward || world_disguise)
             != reward_admission.is_some()
-            || (world_disguise.is_some() && !matches!(request.cause, QuestCause::Step(_)))
+            || (world_disguise && !matches!(request.cause, QuestCause::Step(_)))
             || (reward_callback.is_some()
                 && !matches!(request.cause, QuestCause::Command(_))
                 && !native_claim)
@@ -1867,6 +1868,9 @@ impl DurabilityRoot {
                         keys.extend(callback.prerequisite_tracks());
                         keys.extend(callback.participants.iter().flat_map(oteryn_gameplay_quests::quest::reward_callbacks::QuestParticipant::tracks));
                     }
+                    if transition.key == oteryn_gameplay_quests::quest::threatened_dreams::NIGHTMARE_REPORT {
+                        keys.extend(oteryn_gameplay_quests::quest::threatened_dreams::NIGHTMARE_KILL_COUNTS);
+                    }
                     if quest == venore_predecessor::QUEST {
                         keys.extend([venore_predecessor::STAGE, venore_predecessor::LAST_REPORT]);
                     }
@@ -1893,6 +1897,13 @@ impl DurabilityRoot {
                             return Err(DurabilityError::InvalidStoredState);
                         }
                         stored.insert(key, row.try_get("value")?);
+                    }
+                    if refusal.is_none()
+                        && transition.key == oteryn_gameplay_quests::quest::threatened_dreams::NIGHTMARE_REPORT
+                        && !oteryn_gameplay_quests::quest::threatened_dreams::nightmare_report_ready(&stored)
+                    {
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
                     if quest == "oteryn:quest.spike_task" {
                         super::storage::restore_spike_visits(&mut tx, character, &mut stored).await?;
@@ -2065,9 +2076,9 @@ impl DurabilityRoot {
                         _ => None,
                     }).and_then(|rule| rule.roll_sides(&stored));
                     let roll = if let Some(sides) = sides {
-                        let draw: i16 = sqlx::query_scalar("SELECT (1 + floor(random() * $1::smallint))::smallint")
-                            .bind(i16::from(sides)).fetch_one(&mut *tx).await?;
-                        Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
+                        Some(crate::durability::receipt_random::draw(
+                            &mut tx, character, request.cause.key(), "quest-use-outcome", sides,
+                        ).await?)
                     } else { None };
                     // A pre-flag Spike run was admitted against its persisted main counter.
                     // Materialize its start flag with this first credited kill and receipt.
@@ -2085,6 +2096,19 @@ impl DurabilityRoot {
                         })
                     });
                     let transition = legacy_spike.as_ref().unwrap_or(transition);
+                    let group_transition = match context.as_ref().and_then(|(_, context, _)| context.timira_group) {
+                        Some((session, command)) if session != [0; 16] && command != 0 => {
+                            let Some(transition) = callback.as_ref().and_then(|callback| {
+                                oteryn_gameplay_quests::quest::world_callbacks::timira_group::shared_transition(callback, transition)
+                            }) else {
+                                return Ok(Err(CharacterProgressionError::InvalidInput));
+                            };
+                            Some(transition)
+                        }
+                        Some(_) => return Ok(Err(CharacterProgressionError::InvalidInput)),
+                        None => None,
+                    };
+                    let transition = group_transition.as_ref().unwrap_or(transition);
                     // The principal settles first. Its immutable receipt fixes the value
                     // shared by this death, even if a peer settles on a later retry.
                     let shared_organisms = if let Some(Death(death)) = &native
@@ -2195,6 +2219,18 @@ impl DurabilityRoot {
                         changes.retain(|change| change.before != change.after || (shared_organisms.is_some()
                             && change.track == oteryn_gameplay_quests::quest::native_kills::ORGANISMS));
                     }
+                    if request.transition_key == "oteryn:quest-callback/authored-within-the-tides/lovers-kusuma-brooch" {
+                        // The chest checks the active visit before handing out the brooch.
+                        // Only room entry establishes the revision used by the kill fence.
+                        changes.retain(|change| change.before != change.after
+                            || change.track != "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered");
+                    }
+                    if oteryn_gameplay_quests::quest::make_believe::mimar_floor_portal(&request.transition_key) {
+                        // The floor crossing updates its cooldown. Keep the story revision
+                        // captured when the fight admitted the player.
+                        changes.retain(|change| change.before != change.after
+                            || change.track != oteryn_gameplay_quests::quest::make_believe::THALASSARA);
+                    }
                     let completes = catalogue.completes_after_claim_sets(transition, &stored, &changes);
                     // Repeat deaths can still qualify while leaving every quest track unchanged.
                     if matches!(&native, Some(Death(_)))
@@ -2236,6 +2272,16 @@ impl DurabilityRoot {
                     {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
+                    if callback.as_ref().is_some_and(|world| world.key == oteryn_gameplay_quests::quest::make_believe::CULT_PORTAL) {
+                        let valid = reward_admission.as_ref().is_some_and(|admission| {
+                            admission.actor_conditions.is_some_and(|proof| proof.permits_recifar(fence, &request, admission.native.source_digest()))
+                                && admission.weights.generation_digest() == admission.native.source_digest()
+                        });
+                        if !valid {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
                     }
                     // Historical receipts already returned. A fresh journal change must
                     // carry the live condition owner's exact STEP/item-look proof.
@@ -2318,6 +2364,14 @@ impl DurabilityRoot {
                         };
                         Some((action, start))
                     } else { None };
+                    if let Some(selection) = context.as_ref().and_then(|(_, context, _)| context.phosphorus.as_ref())
+                        && !super::super::quest_world_callback::phosphorus_world::admit(
+                            &mut tx, fence, request.cause, callback.as_ref().map_or("", |world| world.key.as_str()), selection,
+                        ).await?
+                    {
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
                     let mut hoard_reward = None;
                     if native_claim {
                         let Some((permit, world, _)) = &context else { return Err(DurabilityError::InvalidStoredState); };
@@ -2404,7 +2458,24 @@ impl DurabilityRoot {
                             super::super::reward_claim_mint::quest::QuestMintClaim::WorldUse
                         } else { super::super::reward_claim_mint::quest::QuestMintClaim::Once };
                         let alternatives = &world.effects.alternative_rewards;
-                        let reward = if alternatives.is_empty() {
+                        let selected_timira = if oteryn_gameplay_quests::quest::world_callbacks::timira_chest::room(world).is_some() {
+                            use oteryn_gameplay_quests::quest::world_callbacks::timira_chest;
+                            let draw: i32 = sqlx::query_scalar("SELECT floor(random() * $1::integer)::integer")
+                                .bind(timira_chest::VISIBLE_CHANCE_BOUND).fetch_one(&mut *tx).await?;
+                            let pool = timira_chest::pool(draw).ok_or(DurabilityError::InvalidStoredState)?;
+                            let length = i32::try_from(pool.len()).map_err(|_| DurabilityError::InvalidStoredState)?;
+                            let index: i32 = sqlx::query_scalar("SELECT floor(random() * $1::integer)::integer")
+                                .bind(length).fetch_one(&mut *tx).await?;
+                            let i = usize::try_from(index).map_err(|_| DurabilityError::InvalidStoredState)?;
+                            let id = pool.get(i).ok_or(DurabilityError::InvalidStoredState)?;
+                            Some(oteryn_gameplay_quests::quest::reward_callbacks::ItemReward {
+                                item: format!("oteryn:item.tibia.i{id}"),
+                                ..reward.clone()
+                            })
+                        } else { None };
+                        let reward = if let Some(selected) = &selected_timira {
+                            selected
+                        } else if alternatives.is_empty() {
                             reward
                         } else {
                             let outcomes = i32::try_from(alternatives.len() + 1).map_err(|_| DurabilityError::InvalidStoredState)?;

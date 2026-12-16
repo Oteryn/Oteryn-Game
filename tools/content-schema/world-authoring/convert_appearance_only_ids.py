@@ -47,7 +47,7 @@ APPEARANCES_NAME = re.compile(r"^appearances-([0-9a-f]{64})\.dat$")
 CLASSES = ("ground", "border", "blocking", "decoration")
 # The provisional palette ids the pinned items.xml declares (the capture's `in_items_xml`
 # entries). Pinned here so the sample can be rebuilt without the source checkout.
-PINNED_DECLARED_PROVISIONAL = frozenset({2141, 35500, 53380, 54613, 54614})
+PINNED_DECLARED_PROVISIONAL = frozenset({2141, 54614})
 CLASS_RULE = [
     "bank flag: ground; the bank waypoints value is `speed`",
     "else clip flag: border",

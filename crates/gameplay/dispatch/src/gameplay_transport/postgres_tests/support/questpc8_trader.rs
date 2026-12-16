@@ -430,7 +430,8 @@ async fn drop_item(
 }
 
 fn weekday_time(day: i64) -> i64 {
-    (4 + day) * 86_400_000
+    // 10:00 CET, the Server Save that starts that Monday-based day.
+    (4 + day) * 86_400_000 + 9 * 3_600_000
 }
 
 async fn weekday(

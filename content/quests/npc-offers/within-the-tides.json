@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.tarun",
+      "keywords": [
+        "asuri"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/within-the-tides/story",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_80/the_lost_brother_quest",
+          "minimum": 3,
+          "maximum": 3
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "I have been watching the Asuri. Will you return to the palace and find out where they go?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.tarun",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/within-the-tides/story",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "As you wish."
+      ]
+    }
+  ]
+}

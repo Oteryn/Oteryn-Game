@@ -42,6 +42,9 @@ mod bundle_fixture;
 #[path = "pvp_live/expert_cases.rs"]
 mod expert_cases;
 
+#[path = "pvp_live/amulet_io.rs"]
+mod amulet_io;
+
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
 pub(super) const GEARED_OPEN: i16 = 22;
@@ -666,7 +669,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             21 => Some(SplashCase::FullAggression),
             _ => None,
         };
-        if splash.is_some() {
+        if splash.is_some() || matches!(mode, 127 | 128) {
             admit_splash_shooter(&h).await?;
         }
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -722,7 +725,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             room.map_revision_digest(),
             (2, if mode == 4 { 0 } else { 11 }, floor),
         );
-        let mut deps = if splash.is_some() {
+        let mut deps = if splash.is_some() || matches!(mode, 127 | 128) {
             // Two shooters, an unarmoured victim, a rat and spawn admission headroom.
             Dependencies::with_content_and_capacity(
                 cp.clone(),
@@ -960,7 +963,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 .bind(id(101).as_slice()).execute(&mut *seed).await?;
             seed.commit().await?;
         }
-        if retro || matches!(mode, 14 | 15 | 19 | 26 | 27 | 28) || splash.is_some() {
+        if retro || matches!(mode, 14 | 15 | 19 | 26 | 27 | 28 | 122..=133) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -986,6 +989,17 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             drop(seal);
             h.cleanup().await?;
             return Ok(());
+        }
+        if (122..=133).contains(&mode) {
+            seed_protective_charges(&h, native).await?;
+            let result =
+                amulet_io::exercise(mode - 100, &h, &deps, &owner, (actor, session), target, entity)
+                    .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
         }
         if matches!(mode, 19 | 26) {
             late_commit_keeps_target(&owner, (actor, session), target, entity, mode == 26).await?;
@@ -1317,6 +1331,42 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Ok
             );
+            // Every committed PvP swing publishes one attributed damage visual,
+            // which the attacker reads as dealt and the struck player as received.
+            client
+                .wait_for(async {
+                    tokio::time::timeout(HELD_ATTACK_RECEIPT_TIMEOUT, async {
+                        loop {
+                            let committed: i64 = sqlx::query_scalar(
+                                "SELECT count(*) FROM game_character_pvp_harm WHERE damage>0",
+                            )
+                            .fetch_one(&h.pool)
+                            .await?;
+                            let published = owner
+                                .observe_creature_visuals(0)
+                                .iter()
+                                .filter(|(_, kind)| {
+                                    matches!(
+                                        kind,
+                                        crate::map::facts::CreatureVisualKind::PlayerSwingDamage {
+                                            attacker,
+                                            target: struck,
+                                            ..
+                                        } if *attacker == actor && *struck == target
+                                    )
+                                })
+                                .count();
+                            if committed > 0 && i64::try_from(published) == Ok(committed) {
+                                return Ok::<_, Box<dyn std::error::Error>>(());
+                            }
+                            tokio::time::sleep(READINESS_POLL).await;
+                        }
+                    })
+                    .await
+                    .map_err(|_| "a committed PvP swing has no damage visual")?
+                })
+                .await?;
+            eprintln!("PVP SWING VISUALS POSTGRES_CASE_COMPLETED mode={mode}");
             if mode == GEARED_OPEN {
                 assert!(health(&owner, target).await? < original_health);
                 assert_ordinary_locks(&h).await?;

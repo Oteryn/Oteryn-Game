@@ -173,6 +173,8 @@ pub struct DailyWorldChanges {
     pub reset_epoch: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nomads: Option<NomadCamp>,
+    #[serde(default)]
+    pub recipes: crate::recipes::Selected,
     #[serde(default, deserialize_with = "deserialize_fury_gate")]
     pub fury_gates: Option<DailyLayer>,
     #[serde(default = "default_fury_exit", deserialize_with = "deserialize_layer")]
@@ -208,6 +210,8 @@ pub struct DailyWorldChanges {
     /// Committed reset selection. Zero is the legacy inactive decision.
     #[serde(default, skip_serializing_if = "thornfire_inactive")]
     pub thornfire_stage: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swamp_fever: Option<crate::owner::ContributionPhase>,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
     pub counter_stages: [u8; crate::counter::COUNTER_COUNT],
@@ -309,9 +313,11 @@ impl DailyWorldChanges {
         Self {
             spirit_grounds,
             nomads,
+            recipes: Default::default(),
             stampede,
             fire_from_the_earth,
             world_counters: true,
+            swamp_fever: None,
             lumberjack: false,
             thornfire_stage: 0,
             poacher_caves: true,
@@ -527,6 +533,7 @@ mod tests {
             DailyWorldChanges {
                 reset_epoch: 9,
                 nomads: None,
+                recipes: Default::default(),
                 fury_gates: Some("fury_gates/abdendriel"),
                 fury_exit: "fury_gates/abdendriel",
                 nightmare_isles: "nightmare_isle/ankrahmun-north",
@@ -543,6 +550,7 @@ mod tests {
                 stampede: true,
                 fire_from_the_earth: false,
                 world_counters: true,
+                swamp_fever: None,
                 lumberjack: false,
                 thornfire_stage: 0,
                 poacher_caves: true,

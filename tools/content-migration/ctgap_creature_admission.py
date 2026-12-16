@@ -20,6 +20,7 @@ DIRECTORIES = (
     'content/creatures/authoring/ctgap-crev-b',
     f'{AUTHORING}/samples/ctgap-crev-c',
     f'{AUTHORING}/samples/ctgap-crev-d',
+    f'{AUTHORING}/wiki-authored/cook-quest',
 )
 SOURCE = 'oteryn:source.tibiawiki'
 REVISION = 'tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2:ctgap'
@@ -132,7 +133,7 @@ def stage(root, *, expected_digest=None):
             'identity_namespace': 'mediawiki/page_id',
             'external_id': sources[key],
         })
-    if len(sources) != 244 or CHAYENNE not in sources:
+    if len(sources) != 246 or CHAYENNE not in sources:
         raise ValueError(f'CTGAP Creature cohort drift: {len(sources)} bundles')
     cohort.bindings.append({
         'source_key': SOURCE, 'source_revision': REVISION,
@@ -161,6 +162,26 @@ def native_authoring(authoring, presentation, has_illusion_source):
         authoring = copy.deepcopy(authoring)
         authoring['profile']['details']['flags']['illusionable'] = False
     return authoring
+
+
+def admit_drome_outfits(root, creatures, presentations):
+    """Join the named 15.30 client outfits to the admitted Drome presentations."""
+    source = root / 'tools/content-schema/native-gameplay/tibiadrome-source-profile.json'
+    pool = json.loads(source.read_bytes())['pool']
+    targets = {row['profile']['target']['key']: identity(row['presentation'])
+               for row in creatures['records']}
+    profiles = {identity(row['target']): row['data']['profile']
+                for row in presentations['records']}
+    if len(pool) != 5 or len({row['asset_binding'] for row in pool}) != 5:
+        raise ValueError('Drome requires five distinct source outfits')
+    for row in pool:
+        key = 'oteryn:creature.' + row['name'].lower()
+        profile = profiles[targets[key]]
+        binding = row['asset_binding']
+        if profile.get('selection') != 'Invisible' and profile.get('asset_binding') != binding:
+            raise ValueError(f'Drome source outfit conflicts with {key}')
+        profile.pop('selection', None)
+        profile['asset_binding'] = binding
 
 
 def install(root, world):
@@ -274,7 +295,7 @@ def apply_native(root, generated):
     }
     if not keys:
         return
-    if len(keys) != 244 or CHAYENNE not in keys:
+    if len(keys) != 246 or CHAYENNE not in keys:
         raise ValueError('CTGAP native source cohort drift')
     keys.remove(CHAYENNE)
     declarations = read_project_document(root, 'definitions/declarations.json')['authoring_profiles']
@@ -311,6 +332,7 @@ def apply_native(root, generated):
     missing = keys - {row['key'] for row in appended}
     if missing:
         raise ValueError(f'CTGAP native Creature admission incomplete: {sorted(missing)}')
+    admit_drome_outfits(root, creatures, presentations)
     creatures['records'].sort(key=lambda row: identity(row['profile']['target']))
     presentations['records'].sort(key=lambda row: identity(row['target']))
     generated[CREATURES] = canonical_bytes(creatures)

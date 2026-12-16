@@ -59,7 +59,9 @@ pub(super) struct DromeRoleState {
     kind: DromeCreatureRole,
     key: Box<str>,
     revision: Box<str>,
+    center: Option<MovementLocalPosition>,
     next_paralyze: Option<u64>,
+    next_invisibility: Option<u64>,
 }
 impl DromeRoleState {
     pub(super) fn native(
@@ -91,7 +93,9 @@ impl DromeRoleState {
                 .definition_revision
                 .clone()
                 .into_boxed_str(),
+            center: None,
             next_paralyze: None,
+            next_invisibility: None,
         }
     }
     fn current(&self, state: &crate::carrier::runtime_actor_companion::CompanionState) -> bool {
@@ -140,15 +144,34 @@ impl ChannelRuntimeV1 {
         &mut self,
         actor: ExactActorRef,
         now: u64,
+        center: MovementLocalPosition,
     ) -> Result<bool, CarrierError> {
         self.owner_fence()?;
         if self.drome_role_state(actor).is_none() {
             return Ok(false);
         }
+        if !inside_drome_room(center, self.read_actor_position(actor)?.position()) {
+            return Err(CarrierError::PositionContextMismatch);
+        }
         let role = self.drome_role_state_mut(actor)?;
+        role.center = Some(center);
         role.next_paralyze =
             (role.kind == DromeCreatureRole::Murmillion).then(|| now.saturating_add(10_000_000));
+        role.next_invisibility =
+            (role.kind == DromeCreatureRole::Scissorion).then(|| now.saturating_add(1_000_000));
         Ok(true)
+    }
+    pub fn tibiadrome_field_tile(
+        &self,
+        source: ExactActorRef,
+        target: ExactActorRef,
+        at: MovementLocalPosition,
+    ) -> bool {
+        self.same_tibiadrome_run(source, target)
+            && self
+                .drome_role_state(source)
+                .and_then(|role| role.center)
+                .is_some_and(|center| inside_drome_room(center, at))
     }
     /// Explicit mechanics grant preserves the fixture's real immutable creature policy.
     #[cfg(any(test, feature = "test-support"))]
@@ -175,7 +198,8 @@ impl ChannelRuntimeV1 {
             .as_mut()
             .ok_or(CarrierError::InvalidDamage)?
             .role = Some(DromeRoleState::bound(kind, &snapshot));
-        self.begin_drome_native_wave(actor, started)?;
+        let center = self.read_actor_position(actor)?.position();
+        self.begin_drome_native_wave(actor, started, center)?;
         Ok(())
     }
     pub fn drome_role_paralyze_due(&self, actor: ExactActorRef, now: u64) -> bool {
@@ -307,6 +331,23 @@ impl ChannelRuntimeV1 {
             .map_err(|_| CarrierError::InvalidDamage)?;
         Ok(true)
     }
+    pub fn begin_due_drome_invisibility(
+        &mut self,
+        actor: ExactActorRef,
+        target: ExactActorRef,
+        now: u64,
+    ) -> Result<bool, CarrierError> {
+        if !self.same_tibiadrome_run(actor, target)
+            || !self
+                .drome_role_state(actor)
+                .is_some_and(|role| role.next_invisibility.is_some_and(|due| now >= due))
+        {
+            return Ok(false);
+        }
+        self.drome_scissorion_invisible(actor, now)?;
+        self.drome_role_state_mut(actor)?.next_invisibility = Some(now.saturating_add(6_000_000));
+        Ok(true)
+    }
     pub fn drome_role_attack_started(
         &mut self,
         actor: ExactActorRef,
@@ -340,6 +381,10 @@ impl ChannelRuntimeV1 {
             .map_err(|_| CarrierError::InvalidDamage)?;
         Ok(true)
     }
+}
+
+fn inside_drome_room(center: MovementLocalPosition, at: MovementLocalPosition) -> bool {
+    at.floor == center.floor && at.x.abs_diff(center.x) <= 6 && at.y.abs_diff(center.y) <= 6
 }
 
 fn role_occurrence(

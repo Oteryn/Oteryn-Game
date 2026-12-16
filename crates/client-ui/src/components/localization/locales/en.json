@@ -1002,5 +1002,7 @@
  "The sleep action did not complete.": "The sleep action did not complete.",
  "Refresh Party Hunt before resetting again. The reset may have completed.": "Refresh Party Hunt before resetting again. The reset may have completed.",
  "The party hunt reset did not complete.": "The party hunt reset did not complete.",
- "Party hunt reset confirmed.": "Party hunt reset confirmed."
+ "Party hunt reset confirmed.": "Party hunt reset confirmed.",
+ "Looted {} of {} items from 1 corpse": "Looted {} of {} items from 1 corpse",
+ "Looted {} of {} items from {} corpses": "Looted {} of {} items from {} corpses"
 }

@@ -94,6 +94,7 @@ fn a_spawned_rat_commits_a_chase_step_in_the_accepted_entry_room() {
         position: cell(0, 0),
         eligible: true,
         invisible: false,
+        recifar_disguise: false,
         health: 0,
         damage: 0,
     }];

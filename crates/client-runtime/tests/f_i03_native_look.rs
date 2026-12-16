@@ -5,7 +5,9 @@ mod support;
 
 use oteryn_client_runtime::world_interaction::{Action, Command, Target, send};
 use oteryn_session::{container_tree, read_frame, write_frame};
-use support::{BoxError, envelope, field, handle, joined_with_capabilities, message, run, scalar};
+use support::{
+    BoxError, GAME_SESSION, envelope, field, handle, joined_with_capabilities, message, run, scalar,
+};
 use tokio::io::AsyncReadExt;
 
 #[test]
@@ -35,6 +37,7 @@ fn native_look_replays_multiline_inscription_and_spellbook_and_dismisses_removed
                     scalar(1, command),
                     scalar(2, 30),
                     field(4, &scalar(1, item)),
+                    field(16, &GAME_SESSION),
                 ]);
                 assert_eq!(read_frame(&mut peer).await?, envelope(7, 1, 0, &request));
                 let result = message(&[scalar(1, command), scalar(2, 1), field(5, payload)]);

@@ -8,6 +8,7 @@ impl ActivityHandoffOwner {
         fence: CurrentCharacterItemFence,
         active: &crate::content::ActiveGeneration,
         template: &crate::content::bosses::activity_template::QualifiedActivityRoomTemplate,
+        origin: &crate::content::QualifiedNativeEntryRoom,
         world_origin: Option<(
             &crate::content::QualifiedNativeEntryRoom,
             &crate::foundation::ChannelContentPin,
@@ -20,6 +21,7 @@ impl ActivityHandoffOwner {
             || template.source_sha256()
                 != "59768c964e9e6319810e3c0619a1e322b8a8a2c3f03232b021667ae595927703"
             || template.issue_runtime_pin(active).is_err()
+            || !active.qualifies_primal_source_lobby(origin, template)
         {
             return Ok(false);
         }

@@ -268,10 +268,12 @@ async fn reply(
         (command.command_id, command.command_type),
         (command_id, kind)
     );
+    // Every ordinary command, including the first-generation lever pulls, names the
+    // currently admitted GameSession.
     let bound_session = id(session);
     assert_eq!(
         envelope.client_command_session_id()?,
-        (generation != 1).then_some(bound_session.as_slice())
+        Some(bound_session.as_slice())
     );
     assert_eq!(
         wire::boss_encounter::decode_boss_key(command.payload)

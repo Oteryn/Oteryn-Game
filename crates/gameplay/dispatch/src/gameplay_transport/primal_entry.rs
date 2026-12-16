@@ -94,7 +94,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|_| (origin, &origin_pin));
         // The published World has its own pinned bundle. Only private lobbies
         // use the captured source cells as their origin proof.
-        if world_origin.is_none() && !active.qualifies_primal_source_lobby(origin) {
+        if world_origin.is_none() && !active.qualifies_primal_source_lobby(origin, &template) {
             #[cfg(test)]
             eprintln!(
                 "PR3056_PRIMAL_ENTRY stage=source_lobby_qualification refusal=ContentUnavailable"
@@ -108,7 +108,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root);
         let activated = budget
             .retry_preparation(async || {
-                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template, world_origin).await
+                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template, origin, world_origin).await
             })
             .await
             .map_err(|error| {

@@ -352,7 +352,8 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     owner.refresh_quest_session(session, false).await;
     // Both peers are independently admitted durable Characters in this Channel.
     // Member one damages the boss; member two only stands nearby.
-    let nomad = rule.creature == "oteryn:creature.nomad";
+    let party_case = rule.creature == "oteryn:creature.nomad" || mode=="herald_shared_party_at_death";
+    let solo = rule.top_damage_only || mode=="srvenc_m24_postgres_herald_top_damage";
     let left_party = mode == "nomad_excludes_former_member_with_stale_top_damage_roster";
     let kicked_by_leader = mode == "nomad_excludes_member_kicked_by_leader";
     let shared_xp_disabled = mode == "nomad_respects_leader_disabling_shared_xp";
@@ -362,7 +363,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     let leader_changed_party = kicked_by_leader || shared_xp_disabled;
     let mut death_peers = Vec::new();
     let mut lesser_contributor = None;
-    let peer_source = if nomad || rule.creature.ends_with("_overlord") || rule.top_damage_only {
+    let peer_source = if party_case || rule.creature.ends_with("_overlord") || solo {
         Some(super::house_transfer_fixtures::RecoverySource::start(h).await?)
     } else {
         None
@@ -371,7 +372,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         use crate::gameplay_transport::connection::{
             AdmittedSession, FirstEntryOutcome, SessionContinuity,
         };
-        let peer_count = if rule.top_damage_only {
+        let peer_count = if solo {
             1
         } else if mode == "boss_rewards_overlord_support_cap" {
             16
@@ -437,7 +438,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 owner.progression_binding(peer_session).is_some(),
                 "peer completed progression admission"
             );
-            if nomad {
+            if party_case {
                 super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
                     h, &owner, &peer, &seeds, member,
                 )
@@ -470,7 +471,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 owner.refresh_quest_session(peer_session, false).await;
             }
             let peer_character = *fence.character_id.as_bytes();
-            if rule.top_damage_only {
+            if solo {
                 // This actor contributes to durable XP settlement but cannot earn Herald credit.
                 lesser_contributor = Some((
                     peer_actor,
@@ -483,7 +484,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
             }
         }
     }
-    if nomad {
+    if party_case {
         // The World owner has committed the toggle, while both killing-Channel
         // projections below still reflect the earlier shared-XP roster.
         let mut tx = h.pool.begin().await?;
@@ -612,7 +613,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
             let lease = runtime
                 .bound_attacker_lease(actor, session)
                 .map_err(debug)?;
-            if nomad {
+            if party_case {
                 use crate::foundation::{PartyMemberSnapshot, PartyPresence, PartySnapshot};
 
                 let character = *lease.character_id().as_bytes();
@@ -1162,8 +1163,8 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     for (index, (_, _, character)) in death_peers.iter().enumerate() {
         let value: Option<i64> = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
             .bind(character.as_slice()).bind(&rule.effects[0].track).fetch_optional(&h.pool).await?;
-        if nomad {
-            let before = seeds.first().ok_or("Nomad mission predecessor")?.1;
+        if party_case {
+            let before = seeds.first().ok_or("Party mission predecessor")?.1;
             assert_eq!(
                 value,
                 if index == 0
@@ -1177,7 +1178,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 } else {
                     rule.effects[0].set
                 },
-                "Nomad credits the idle party member and excludes the damaging outsider (peer {index})",
+                "The source party rule credits the idle party member and excludes the damaging outsider (peer {index})",
             );
             continue;
         }

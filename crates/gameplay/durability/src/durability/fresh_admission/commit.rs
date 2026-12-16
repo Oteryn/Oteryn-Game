@@ -328,8 +328,15 @@ impl FreshAdmissionStore {
         if super::platform_streams::enforcement::namelock::is_active(&mut tx, character.as_bytes()).await? {
             return Ok(FreshAdmissionDurableOutcomeV1::RejectedNamelock);
         }
-        let service_blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle IN(3,4))")
-            .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+        let service_blocked: bool = sqlx::query_scalar(
+            "SELECT game_admin_enforcement_banned($1::uuid,encode($2,'hex')::uuid)
+                 OR EXISTS(SELECT FROM game_character_roots
+                           WHERE character_id=encode($2,'hex')::uuid AND lifecycle IN(3,4))",
+        )
+        .bind(&b.account_id)
+        .bind(character.as_bytes().as_slice())
+        .fetch_one(&mut *tx)
+        .await?;
         if service_blocked { return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority); }
         if let Some(revalidate) = revalidate {
             match revalidate(&mut tx).await?.into() {

@@ -12,6 +12,17 @@ def records(pattern):
         yield from json.loads(path.read_bytes())["records"]
 
 
+def native_details():
+    # The native profile overlay replaces the creature profile it targets, its
+    # corpse included (for example i39344, i48396 and i48401).
+    path = CONTENT / "creatures/definitions/spell-native-profiles.json"
+    return {
+        r["profile"]["target"]["key"]: r["profile"]["data"]["profile"]["details"]
+        for r in json.loads(path.read_bytes())["records"]
+        if r.get("profile")
+    }
+
+
 class W4(unittest.TestCase):
     def test_spawned_creatures(self):
         creatures = {
@@ -22,6 +33,13 @@ class W4(unittest.TestCase):
             r["definition"]["identity"]["key"]: r["definition"]["entries"]
             for r in records("loot/loot-*.json")
         }
+        overlays = native_details()
+
+        def details(key):
+            return overlays.get(
+                key, creatures[key]["authoring"]["profile"]["details"]
+            )
+
         spawned = {
             p["creature"]
             for r in records("world/spawns/spawns-*.json")
@@ -39,7 +57,7 @@ class W4(unittest.TestCase):
                     self.assertEqual(entries, [])
                     continue
                 self.assertTrue(entries)
-                corpse = row["authoring"]["profile"]["details"].get("corpse_item")
+                corpse = details(key).get("corpse_item")
                 # W4 section 1. Both Lua files explicitly set corpse = 0 at line 19.
                 zero_corpse = {
                     "oteryn:creature.lost_gnome": [
@@ -71,20 +89,17 @@ class W4(unittest.TestCase):
         for name, item in dict(
             michael_the_stalwart=44832,
             angry_sugar_fairy=48340,
-            rootthing_amber_shaper=48402,
-            rootthing_nutshell=48397,
+            rootthing_amber_shaper=48401,
+            rootthing_nutshell=48396,
         ).items():
             with self.subTest(name=name):
-                details = creatures["oteryn:creature." + name]["authoring"]["profile"][
-                    "details"
-                ]
                 self.assertEqual(
-                    details.get("corpse_item", {}).get("key"),
+                    details("oteryn:creature." + name).get("corpse_item", {}).get("key"),
                     f"oteryn:item.tibia.i{item}",
                 )
         for name, xp in dict(
             frozen_minion=230,
-            thorn_minion=1600,
+            thorn_minion=0,
             dragon_wrath=4600,
             glooth_powered_minotaur=2600,
             hateful_soul=5580,

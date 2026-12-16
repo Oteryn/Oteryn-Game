@@ -22,9 +22,17 @@ impl NpcProgramInventory {
     }
 }
 
+pub(super) fn uses_winterberry_gate(request: &NpcProgramRequest) -> bool {
+    request.npc == oteryn_gameplay_quests::quest::npc_rules::teleport::EMILIE
+        && request.trigger == NpcRuleTrigger::Say
+        && request.topic == 1
+        && request.message.eq_ignore_ascii_case("yes")
+}
+
 /// These existing source participants cannot publish an optimistic reply/topic.
 pub fn requires_current_inventory(request: &NpcProgramRequest, source: &NpcRuleCatalog) -> bool {
-    hot_cuisine_m42::owns(request)
+    uses_winterberry_gate(request)
+        || hot_cuisine_m42::owns(request)
         || fathers_burden::owns(request)
         || marlin_trophy::owns(request)
         || source.outfit_exchange_keys(&request.npc).is_some()
@@ -34,7 +42,8 @@ pub fn requires_current_inventory(request: &NpcProgramRequest, source: &NpcRuleC
 
 /// Prefetch the supported owners before the runtime/NPC identity recheck.
 pub fn inventory_prefetch_required(npc: &str, source: &NpcRuleCatalog) -> bool {
-    source.outfit_exchange_keys(npc).is_some()
+    npc == oteryn_gameplay_quests::quest::npc_rules::teleport::EMILIE
+        || source.outfit_exchange_keys(npc).is_some()
         || source.item_exchange_keys(npc).is_some()
         || source.equipped_storage_requirements(npc).is_some()
         || matches!(npc, "oteryn:npc.tereban" | "oteryn:npc.pemaret")
@@ -109,6 +118,9 @@ impl DurabilityRoot {
                         fathers_burden::inventory_for(&mut tx, fence, &keys).await?
                     } else if let Some(keys) = plain {
                         fathers_burden::inventory_for(&mut tx, fence, &keys).await?
+                    } else if npc == oteryn_gameplay_quests::quest::npc_rules::teleport::EMILIE {
+                        let berry = oteryn_gameplay_quests::quest::npc_rules::teleport::WINTERBERRY_BUNCH;
+                        fathers_burden::inventory_for(&mut tx, fence, &[berry.into()]).await?
                     } else if npc == "oteryn:npc.tereban" {
                         fathers_burden::inventory(&mut tx, fence).await?
                     } else if npc == "oteryn:npc.pemaret" {

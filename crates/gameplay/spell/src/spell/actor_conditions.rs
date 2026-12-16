@@ -830,7 +830,10 @@ pub fn ruse_dodges_at(
 ) -> bool {
     use sha2::{Digest, Sha256};
     let gear = state.equipped_offence();
-    if gear.armor_tier == 0 {
+    let bonus = oteryn_gameplay_foundation::scheduled_events::current_rates()
+        .overload_profile
+        .map_or(0, |event| event.ruse_permyriad());
+    if gear.armor_tier == 0 && bonus == 0 {
         return false;
     }
     let hash = Sha256::new()
@@ -846,7 +849,7 @@ pub fn ruse_dodges_at(
         "forge.ruse",
         ordinal,
     )
-    .is_ok_and(|entropy| gear.ruse_succeeds(entropy))
+    .is_ok_and(|entropy| gear.ruse_with_bonus(entropy, bonus))
 }
 
 /// Read-only staging reports the admitted post-mitigation health component before shield/Gift.
@@ -1356,6 +1359,7 @@ fn stage_hit_with_gate(
     let damage = crate::ability::creature_bite::floor_creature_damage(next.health, remaining);
     next.health = damage.health_after;
     if next.health == 0 {
+        next.clear_wheel_gift_battle(now);
         clear_on_lifecycle(&mut next);
     }
     if next != *state {
@@ -2150,7 +2154,7 @@ impl PlayerSpellState {
         if !self.conditions.accepts_time(now_us) {
             return rejected();
         }
-        Ok(self.equipped_invisible || self.conditions.invisible_at(now_us))
+        Ok(self.equipped_invisible(now_us) || self.conditions.invisible_at(now_us))
     }
 }
 

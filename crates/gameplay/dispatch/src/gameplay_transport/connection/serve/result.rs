@@ -3,6 +3,7 @@
 //! refusal detail (field 15); without it every payload keeps its bytes.
 
 use super::*;
+use oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT;
 use oteryn_protocol_oteryn::refusal_detail::{
     RefusalDetail, append_command_refusal_detail, append_refusal_detail, append_use_refusal_detail,
 };
@@ -72,6 +73,9 @@ pub(super) fn unavailable_payload(
             oteryn_protocol_oteryn::item_forge::RefusalReason::Busy
                 .encode()
                 .to_vec()
+        }
+        COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT => {
+            encode_spell_cast_result(SpellCastDisposition::Rejected)
         }
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
             let disposition = StepDisposition::Rejected;
@@ -194,6 +198,14 @@ pub(super) fn encode(
         }
         Dispatch::Step(outcome, step_wait_ms) => {
             step_result(session, outcome.disposition, *step_wait_ms)
+        }
+        Dispatch::Unregistered
+            if command.command_type == COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT =>
+        {
+            (
+                CommandStatus::Rejected,
+                unavailable_payload(command.command_type, session.selected_capabilities)?,
+            )
         }
         // A STEP denied before movement still carries its negotiated wire result.
         Dispatch::Unregistered if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
@@ -472,6 +484,18 @@ pub(super) fn encode(
                 Vec::new()
             },
         ),
+        Dispatch::CharacterInfo(
+            crate::gameplay_transport::character_info::CharacterInfoReply::TitleIneligible(title),
+        ) => (
+            CommandStatus::Rejected,
+            if session.selected_capabilities.contains(
+                oteryn_protocol_oteryn::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+            ) {
+                oteryn_protocol_oteryn::character_info::encode_ineligible_title(*title).to_vec()
+            } else {
+                Vec::new()
+            },
+        ),
         Dispatch::Timed(payload, _) => {
             let (status, payload) = crate::gameplay_transport::timed_item_wire::reply(
                 std::mem::take(payload),
@@ -582,4 +606,16 @@ fn stale_timed_inspection(intent: &[u8], result: &[u8]) -> bool {
     decode_timed_item_intent(intent).is_ok_and(|intent| intent.action == TimedAction::Inspect)
         && decode_timed_item_result_with_refusal_revision(result)
             .is_ok_and(|result| result.disposition == TimedDisposition::Stale)
+}
+
+#[test]
+fn deferred_core_cast_has_decodable_refusal() {
+    use oteryn_protocol_oteryn::actor_spell::decode_spell_cast_result;
+    let payload = unavailable_payload(
+        COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+        SelectedCapabilities::NONE,
+    );
+    assert!(
+        matches!(payload, Ok(bytes) if decode_spell_cast_result(&bytes) == Ok(SpellCastDisposition::Rejected))
+    );
 }

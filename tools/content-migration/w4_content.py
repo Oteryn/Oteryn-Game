@@ -1,13 +1,27 @@
 """Apply W4 donor facts before the native World writer seals the package."""
 
-import hashlib
 import json
 
 SOURCE = "imports/canary/w4-content.json"
+# Crystal 201189f8 data/scripts/lib/shops.lua:1-156, the SupplyShopConfigTable that
+# Battlemart opens, lists no exercise wraps; the Canary capture does.
+CRYSTAL_ABSENT_OFFERS = {"battlemart": frozenset({50293, 50294, 50295})}
+# Crystal 201189f8 poor_soul.lua:19 drops corpse 33891, "some mortal essence"
+# (items.xml:63498), which is no container. Crystal puts none of the
+# poor_soul.lua:69-86 loot into it.
+CRYSTAL_NO_LOOT = frozenset({"poor_soul"})
+# Crystal 201189f8 michael_the_stalwart.lua:24 names corpse 44832 as unconfirmed,
+# and Crystal items.xml has no row for 44832.
+CRYSTAL_ABSENT_CORPSES = frozenset({"michael_the_stalwart"})
 
 
 def read(root):
-    return json.loads((root / SOURCE).read_bytes())
+    data = json.loads((root / SOURCE).read_bytes())
+    for name in CRYSTAL_NO_LOOT:
+        del data["loot"][name]
+    for name in CRYSTAL_ABSENT_CORPSES:
+        del data["corpses"][name]
+    return data
 
 
 def item(number):
@@ -43,6 +57,7 @@ def install(root, package):
         offers = [
             dict(item=item(i), direction=shop["direction"], unit_price=price)
             for i, price in shop["prices"]
+            if i not in CRYSTAL_ABSENT_OFFERS.get(name, ())
         ]
         offers.sort(key=lambda offer: offer["item"]["key"])
         row = dict(kind="Service", identity=identity, offers=offers, fields=[])
@@ -84,29 +99,3 @@ def bind_native(root, creatures):
         profiles["oteryn:creature." + name]["experience"] = xp
     for name, number in data["corpses"].items():
         profiles["oteryn:creature." + name]["details"]["corpse_item"] = item(number)
-
-
-def admit_rootthings(root, items, order):
-    # Crystal's previous bodies are the second stages of the Canary decay chains.
-    # Michael's unconfirmed 44832 has ground flags only. Never admit it as a container.
-    data = read(root)
-    xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
-    expected = {
-        data["corpses"][name]
-        for name in ("rootthing_amber_shaper", "rootthing_nutshell")
-    }
-    for capture in data["rootthing_bodies"]:
-        record = capture["record"]
-        binding = record["production_binding"]
-        number = int(binding["external_id"])
-        if (
-            capture["xml_sha256"] != hashlib.sha256(xml).hexdigest()
-            or binding["target"] != item(number)
-            or record["admission"]["legal_destinations"] != ["Ground"]
-        ):
-            raise ValueError(f"Invalid W4 corpse capture for {number}")
-        expected.remove(number)
-        items["records"].append(record)
-    if expected:
-        raise ValueError(f"Missing W4 bodies {expected}")
-    items["records"].sort(key=order)

@@ -283,5 +283,7 @@
  "\r\n#{}: {} {} ({} → {}) — {}: {}",
  "\r\nDeclaring guild stake: {} gold\r\nOpposing guild stake: {} gold",
  "Server error {code}.",
- "Server error {code}. Connection trace {trace}."
+ "Server error {code}. Connection trace {trace}.",
+ "Looted {} of {} items from 1 corpse",
+ "Looted {} of {} items from {} corpses"
 ]

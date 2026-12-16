@@ -25,6 +25,7 @@ pub(in crate::gameplay_transport) struct FrozenBossDeath {
     pub participants: Vec<FrozenBossParticipant>,
     pub reward: Arc<CreatureRewardRow>,
     pub died_at_unix_ms: u64,
+    pub phosphorus_difficulty: Option<([u8; 16], u8)>,
 }
 
 #[derive(Debug, Clone)]
@@ -264,6 +265,7 @@ impl BossContributions {
             participants,
             reward,
             died_at_unix_ms,
+            phosphorus_difficulty: runtime.phosphorus_final_difficulty(boss),
         };
         if let Some(fight) = self.fights.iter_mut().find(|fight| fight.boss == boss) {
             fight.participants.clear();

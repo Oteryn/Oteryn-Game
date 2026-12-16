@@ -51,9 +51,15 @@ impl crate::play::mailbox::Mailbox {
         &mut self,
         mut events: Vec<oteryn_session::SessionEvent>,
     ) {
+        use oteryn_session::{ServerMessage, SessionEvent};
+        // Console and tracker already consumed loot. Keep it out of the
+        // announcement inbox, status history, and system sound budget.
+        events.retain(|event| {
+            !matches!(event, SessionEvent::ServerMessage(delta)
+                if matches!(delta.value, ServerMessage::PartyLoot(_)))
+        });
         self.convert_events(&mut events);
         crate::play::feature_0023_presentation::state::ui_sound::observe(self, &events);
-        use oteryn_session::SessionEvent;
         let has_map = events.iter().any(|event| {
             matches!(
                 event,

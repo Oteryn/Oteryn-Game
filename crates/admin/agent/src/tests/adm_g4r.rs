@@ -202,6 +202,9 @@ async fn world_state() -> Result<(), WireError> {
                 }
             }
             NodeAdminReply::KickPreview { .. } => return Err("unexpected kick preview".into()),
+            NodeAdminReply::MarketCancelPreview { .. } => {
+                return Err("unexpected market reply".into());
+            }
             NodeAdminReply::CharacterDisconnectPending
             | NodeAdminReply::CharacterDisconnectPreview { .. } => {
                 return Err("unexpected character disconnect reply".into());

@@ -8,6 +8,8 @@ use std::task::Poll;
 
 const SOURCE_ITEM_HOLDER_RETRY_US: u64 = 50_000;
 
+const SOURCE_OWNER_TURNS: usize = 17;
+
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static SOURCE_OWNER_SWEEP_COMPLETE: std::sync::Arc<tokio::sync::Notify>;
@@ -60,6 +62,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .and_then(|map| map.facts.next_movement_decay_time()),
                     )
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
+                    .chain(states.herald_field_schedule.next_due())
+                    .chain(super::quest_callbacks::phosphorus::next_due(
+                        &states, &runtime,
+                    ))
+                    .chain(self.states.quest_callbacks.next_gong_due_us())
                     .chain(
                         self.rooms()
                             .gate_monster_ai()
@@ -142,8 +149,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Rotten slots retain cyclic pre/AI/post order across resumed sweeps;
             // monster melee runs with the AI phase, between them.
             // No whole-population grant is introduced.
-            let start = self.background_start("source-cycle", 16);
-            for index in (start..16).chain(0..start) {
+            let start = self.background_start("source-cycle", SOURCE_OWNER_TURNS);
+            for index in (start..SOURCE_OWNER_TURNS).chain(0..start) {
                 self.background_turn("source-cycle", index + 1, async {
                     match index {
                         0 => {
@@ -241,6 +248,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         14 => {
                             let _ = self.refresh_cake_regeneration().await;
+                        }
+                        15 => {
+                            self.drain_make_believe_arrivals().await;
+                            self.drain_recifar_gong().await;
                         }
                         _ => {
                             if self.ensure_source_map_initialized().await {

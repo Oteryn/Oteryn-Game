@@ -63,6 +63,8 @@ fn scenario_with_stack(name: &'static str, minimum_stack_bytes: usize) -> TestRe
             name,
             if name == super::tower_defence_journey_fixtures::NAME {
                 super::tower_defence_journey_fixtures::START
+            } else if name == super::s06_ripptor_fixtures::NAME {
+                super::s06_ripptor_fixtures::GNOMADNESS_CELL
             } else if name.starts_with("qengine-rewards-qworld-phase-") {
                 super::qworld_phase_steps_fixtures::SOURCE
             } else if name.starts_with("qengine-rewards-l12-cave-explorer") {
@@ -133,6 +135,11 @@ fn scenario_with_stack(name: &'static str, minimum_stack_bytes: usize) -> TestRe
         name,
         super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO
             | super::ordinary_corpse_decay_fixtures::MINT_SCENARIO
+            | super::s06_frosty_sleighs_fixtures::UPGRADES
+            | super::s06_ripptor_fixtures::NAME
+            | "qengine-rewards-frosty-sleighs"
+            | "qengine-rewards-frosty-sleighs-legacy-dialogue"
+            | "qengine-rewards-m25-galthen-native-deaths-ancient-aucar"
     ) {
         // These composed PostgreSQL fixtures overflowed the 128 MiB scenario thread in
         // debug builds. Keep their deeply nested reward and item-dispatch futures bounded
@@ -1099,7 +1106,20 @@ pub(super) async fn exercise(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     name: &str,
 ) -> TestResult {
+    if name.starts_with("qengine-rewards-quest-slice-") {
+        return Box::pin(super::quest_completion_slice_fixtures::exercise(
+            owner, admitted, h, authority, name,
+        ))
+        .await;
+    }
     // Keep each route's future state out of this shared dispatcher's inline state.
+    if name == super::s06_ripptor_fixtures::NAME {
+        return pin_reward_fixture!(super::s06_ripptor_fixtures::exercise(owner, admitted, h)).await;
+    }
+    if name == super::s06_frosty_sleighs_fixtures::UPGRADES {
+        return pin_reward_fixture!(super::s06_frosty_sleighs_fixtures::upgrades(owner, admitted, h))
+            .await;
+    }
     if matches!(
         name,
         "qengine-rewards-frosty-sleighs" | "qengine-rewards-frosty-sleighs-legacy-dialogue"
@@ -1155,6 +1175,9 @@ pub(super) async fn exercise(
             owner, admitted, h
         ))
         .await;
+    }
+    if name == "qengine-rewards-swamp-fever" {
+        return Box::pin(super::worldchg_swamp_fever_fixtures::exercise(owner, admitted, h)).await;
     }
     if name == "qengine-rewards-vampire-hunter" {
         return pin_reward_fixture!(super::vampire_hunter_journey::exercise(owner, admitted, h))
@@ -1311,7 +1334,7 @@ pub(super) async fn exercise(
         .await;
     }
     if name == "qengine-rewards-m23-last-creep" {
-        return pin_reward_fixture!(super::m23_last_creep_fixtures::exercise(owner, admitted, h))
+        return pin_reward_fixture!(super::m23_last_creep_fixtures::exercise(owner, admitted, h,true))
             .await;
     }
     if name == "qengine-rewards-srvgap-disguise" {

@@ -210,6 +210,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(()) => return None,
         }
+        if matches!(target, Some(ItemKey::MapAdded(_))) {
+            match self
+                .use_quest_tool_object(actor, command, &intent, source, target)
+                .await
+            {
+                Ok(Some(outcome)) => return Some(outcome),
+                Ok(None) => {}
+                Err(()) => return None,
+            }
+        }
         if let Some(outcome) = self
             .use_shared_callback_handle(actor, command, source, target)
             .await
@@ -720,6 +730,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     MapDefinition::Item(reference) => {
                         super::item_look::typed_definition(index, reference)?
                     }
+                    MapDefinition::Terrain(_) if entry.facts.appearance_id == 13989 => {
+                        TypedDefinitionRef {
+                            family: "Terrain".into(),
+                            production_key: "oteryn:item.tibia.i13989".into(),
+                            revision_ref: "definition-r1".into(),
+                        }
+                    }
                     MapDefinition::Terrain(_)
                         if entry.facts.appearance_id
                             == oteryn_gameplay_world_change::phase::BOG =>
@@ -747,6 +764,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let dirty_water = lake_target.is_some_and(|id| (12558..=12563).contains(&id));
         let spent_water = lake_target.is_some_and(|id| (12558..=12560).contains(&id));
         let mut deposit = false;
+        let mut authored_desert = false;
         let mut catch_roll = 1;
         let mut fishing_skill = 10;
         // Fishing is the same durable consume/mint owner as cooking, but keeps the rod and
@@ -786,6 +804,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let water_key = &request.station.as_ref()?.production_key;
                 let target_id = item_id(water_key)?;
+                if matches!(target_id, 13988 | 13989) {
+                    let pos = (target_pos.x, target_pos.y, target_pos.floor.checked_neg()?);
+                    let day = self
+                        .root
+                        .world_changes(self.world_id, self.reset_epoch)
+                        .await
+                        .ok()?;
+                    if self.reset_epoch != 0 && day.is_none() {
+                        return disposition(UseDisposition::NothingToUse);
+                    }
+                    let projected = day.is_some_and(|day| {
+                        day.recipes.owns_tile_entry("river_runs_deep", pos, 13989)
+                    });
+                    let rod = entries
+                        .clone()
+                        .find(|entry| entry.item.item_instance_id == source)
+                        .and_then(|entry| item_id(&entry.item.definition.production_key))?;
+                    if !matches!(
+                        (projected, rod, target_id),
+                        (true, 3483, 13989) | (false, 3483, 13988) | (false, 9306, 13989)
+                    ) {
+                        return disposition(UseDisposition::NothingToUse);
+                    }
+                    authored_desert = !projected;
+                }
                 let mechanical_sewer = oteryn_gameplay_items::fishing::is_yalahar_sewer_water(
                     target_id,
                     target_pos.x,
@@ -799,7 +842,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             water_key,
                         )
                         || (entry.item.item_instance_id == source
-                            && mechanical_sewer
+                            && (mechanical_sewer || authored_desert)
                             && entry.item.definition.production_key == "oteryn:item.tibia.i9306")
                 });
                 let Some(rod) = rod else {
@@ -850,84 +893,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     at: now,
                     credited: AtomicBool::new(false),
                 }));
-                let caught = oteryn_gameplay_items::fishing::catches(skill, roll);
-                if use_sewer_nail {
-                    use crate::durability::character_death::PlayerDeathOccurrence;
-                    use oteryn_gameplay_items::fishing::{
-                        MechanicalSewerAttempt, mechanical_sewer_attempt,
-                    };
-                    let shocked =
-                        mechanical_sewer_attempt(target_id, true, true, caught, rolls.shock)
-                            == MechanicalSewerAttempt::Shocked;
-                    let runtime = self.runtime.lock().await;
-                    let mut states = self.states.spell_states.lock().await;
-                    if runtime.owner_fence().is_err() {
-                        return disposition(UseDisposition::StaleState);
-                    }
-                    if shocked
-                        && (!self
-                            .states
-                            .player_trades
-                            .physical(command.game_session_id, Some(source))
-                            || states.is_dead(actor)
-                            || !states.spell_idle(&runtime, actor, command.game_session_id))
-                    {
-                        return disposition(UseDisposition::Rejected);
-                    }
-                    let map = self.bundle_map()?;
-                    let (MapEntryKey::Base(placement), revision, _, _) = map_target? else {
-                        return disposition(UseDisposition::StaleState);
-                    };
-                    if map.facts.pinned().object_revision(placement) != revision {
-                        return disposition(UseDisposition::StaleState);
-                    }
-
-                    map.facts.emit_movement_effect(target_pos, 2);
-                    if shocked {
-                        let session = command.game_session_id;
-                        let Some(current) = states.get(&runtime, actor, session) else {
-                            return disposition(UseDisposition::StaleState);
+                if !oteryn_gameplay_items::fishing::catches(skill, roll) {
+                    if use_sewer_nail {
+                        use oteryn_gameplay_items::fishing::{
+                            MechanicalSewerAttempt, mechanical_sewer_attempt,
                         };
-                        let (mut next, hit) =
-                            crate::spell::actor_conditions::stage_item_health_loss(
-                                current, 35, now,
-                            )
-                            .ok()?;
-                        let death = if hit.health_after == 0 {
-                            states.deaths.try_reserve(1).ok()?;
-                            let occurrence = PlayerDeathOccurrence::from_bytes(
-                                super::SecureIdentifiers.source_think_event_id()?,
-                            )
-                            .ok()?;
-                            Some(super::actor_spell::PlayerDeath {
-                                occurrence,
-                                public_cause: None,
-                                cell: runtime.read_actor_position(actor).ok()?.position(),
-                            })
-                        } else {
-                            let _ = stage_sewer_shock_outfit(&mut next, native, now, &rolls);
-                            next.source_set_batch_revision(current.revision().checked_add(1)?);
-                            None
-                        };
-                        if !states.commit(&runtime, actor, session, next) {
-                            return disposition(UseDisposition::StaleState);
+                        let shock_roll = gathering_roll(
+                            native.source_digest(),
+                            command.game_session_id,
+                            command.command_id,
+                            &request.intent,
+                        )?
+                        .div_ceil(1000);
+                        if mechanical_sewer_attempt(
+                            target_id,
+                            mechanical_sewer,
+                            true,
+                            false,
+                            shock_roll,
+                        ) == MechanicalSewerAttempt::Shocked
+                        {
+                            let runtime = self.runtime.lock().await;
+                            let mut states = self.states.spell_states.lock().await;
+                            if runtime.binding().runtime_scope() != fence.runtime_scope
+                                || runtime.binding().scope_generation()
+                                    != fence.scope_ownership_generation
+                                || !runtime
+                                    .bound_attacker_lease(actor, command.game_session_id)
+                                    .is_ok_and(|lease| {
+                                        lease.character_id().as_bytes()
+                                            == fence.character_id.as_bytes()
+                                            && lease.generation()
+                                                == fence.character_lease_generation
+                                    })
+                            {
+                                return disposition(UseDisposition::Rejected);
+                            }
+                            states.apply_mechanical_fishing_shock(
+                                &runtime,
+                                actor,
+                                command.game_session_id,
+                                self.owner_now().get(),
+                            )?;
                         }
-                        if let Some(death) = death {
-                            states.deaths.push((actor, session, death));
-                        }
-                        map.facts.emit_movement_effect(target_pos, 12); // CONST_ME_ENERGYHIT
-                        self.states.chat.publish_quest_speech(
-                            &runtime,
-                            actor,
-                            session,
-                            "Yikes! That DID hurt!",
-                        );
-                        states.owner_wake.notify_one();
-
-                        return disposition(UseDisposition::Committed);
                     }
-                }
-                if !caught {
                     return fish_refusal(RefusalDetail::FishingNoCatch);
                 }
                 request.tool = Some(rod);
@@ -971,7 +980,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     oteryn_gameplay_items::event_planting::planting_attempt(tool_id, target_id)
                 })
                 .or_else(|| {
-                    oteryn_gameplay_items::fishing::gathering_attempt(
+                    let attempt = if authored_desert {
+                        oteryn_gameplay_items::fishing::authored_desert_catch
+                    } else {
+                        oteryn_gameplay_items::fishing::gathering_attempt
+                    };
+                    attempt(
                         tool_id,
                         target_id,
                         fishing_skill,
@@ -1033,11 +1047,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     after: attempt.after.map_or(0, u32::from),
                     // Crystal items.xml:18875-18881: only spent hole 7237 decays;
                     // the open 7236 made by a pick has no duration/decayTo.
-                    decay: if attempt.after == Some(7237) {
+                    decay: if attempt.after == Some(13988) {
+                        vec![(13989, 1_200_000)]
+                    } else if attempt.after == Some(7237) {
                         vec![(7200, 900_000)]
-                    } else if tool_id == 9306 && attempt.after == Some(4609) {
+                    } else if tool_id == 9306
+                        && oteryn_gameplay_items::fishing::MECHANICAL_FISHING_WATER
+                            .contains(&target_id)
+                    {
                         // Crystal items.xml:13998-14005: spent sewer water recovers in 20 min.
-                        vec![(4597, 1_200_000)]
+                        vec![(u32::from(target_id), 1_200_000)]
                     } else if attempt
                         .after
                         .is_some_and(|id| (12558..=12560).contains(&id))
@@ -1241,9 +1260,6 @@ pub(in crate::gameplay_transport) use crate::durability::item_craft::gathering_r
 mod crystal_parity_tests;
 pub(super) struct FishingRolls {
     pub(super) catch: u32,
-    pub(super) shock: u32,
-    root: GameplayDecisionRoot,
-    occurrence: DecisionOccurrenceId,
 }
 
 pub(super) fn fishing_rolls(
@@ -1263,54 +1279,7 @@ pub(super) fn fishing_rolls(
     let occurrence = DecisionOccurrenceId::from_bytes(occurrence);
     let root = GameplayDecisionRoot::from_bytes(source_digest);
     let catch = deterministic_decision_u64(&root, occurrence, "fishing.catch", 0).ok()?;
-    let shock = deterministic_decision_u64(&root, occurrence, "fishing.sewer_shock", 0).ok()?;
     Some(FishingRolls {
         catch: u32::try_from(crate::spell::uniform_draw(catch, 1, 100_000)).ok()?,
-        shock: u32::try_from(crate::spell::uniform_draw(shock, 1, 100)).ok()?,
-        root,
-        occurrence,
     })
-}
-
-fn stage_sewer_shock_outfit(
-    next: &mut crate::spell::cast::PlayerSpellState,
-    native: &crate::content::native_gameplay::NativeGameplayState,
-    now: u64,
-    rolls: &FishingRolls,
-) -> Option<()> {
-    use crate::foundation::{
-        ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionValues,
-    };
-    let appearance = native
-        .spell_appearances()?
-        .for_creature("oteryn:creature.skeleton", "definition-r1")?;
-    let definition = ConditionDefinition::new(
-        "fishing.sewer_shock",
-        1,
-        ConditionValues::Outfit {
-            look_type: appearance.look_type(),
-            duration_ms: 4_000,
-        },
-    )?
-    .with_appearance(appearance.selection())?;
-    let base_speed = u16::try_from(next.owned_base_speed()).ok()?;
-    next.conditions
-        .apply(
-            &definition,
-            None,
-            ConditionSourceKind::SelfUse,
-            &[],
-            &ApplicationFacts {
-                now,
-                base_speed,
-                mana_shield_capacity: 0,
-                target_reentry_protected: false,
-                source_reentry_protected: false,
-                target_is_player: true,
-                decision_root: &rolls.root,
-                occurrence: rolls.occurrence,
-            },
-        )
-        .ok()?;
-    Some(())
 }

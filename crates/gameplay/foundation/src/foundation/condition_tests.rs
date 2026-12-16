@@ -2055,3 +2055,17 @@ fn tick_cleanup_retains_both_permanent_appearances() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn periodic_turn_retains_cleanse_immunity_until_expiry() {
+    let mut store = ConditionStore::<u64>::new();
+    assert!(!store.has_periodic_state());
+    store.cleanse_immunities.push(CleanseImmunity {
+        key: ConflictKey::Element(DotElement::Fire),
+        until: MS,
+    });
+    assert!(store.has_periodic_state());
+    assert!(!store.expire_non_ticking(MS - 1));
+    assert!(store.expire_non_ticking(MS));
+    assert!(!store.has_periodic_state());
+}

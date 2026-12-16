@@ -184,7 +184,7 @@ macro_rules! composed_methods {
             Some((
                 status,
                 if status == crate::foundation::CommandStatus::Rejected {
-                    oteryn_protocol_oteryn::quick_loot::QuickLootResult { items: Vec::new() }
+                    oteryn_protocol_oteryn::quick_loot::QuickLootResult { items: Vec::new(), committed_corpse_count: None }
                 } else {
                     oteryn_protocol_oteryn::quick_loot::decode_quick_loot_result(&result).ok()?
                 },
@@ -421,6 +421,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     premium,
                     input,
                     selected_corpse: corpse,
+                    include_committed_corpse_count: admitted.continuity.selected_capabilities.contains(
+                        oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1,
+                    ),
                 },
             );
         #[cfg(test)]

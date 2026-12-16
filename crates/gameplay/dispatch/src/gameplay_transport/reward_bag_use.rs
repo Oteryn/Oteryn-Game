@@ -23,6 +23,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         intent: &UseIntent,
         source: Option<ItemKey>,
+        legacy_binding: Option<[u8; 16]>,
     ) -> Result<Option<UseOutcome>, ()> {
         let Some(fence) = command.item_fence else {
             return Ok(None);
@@ -43,6 +44,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(UseOutcome::rejected()));
             }
         };
+        if let Some(EventContainerReplaySource::LegacyBluePresent(id)) = historical {
+            let plain_use = intent.use_with.is_none()
+                && intent.use_with_map_item.is_none()
+                && intent.use_with_position.is_none();
+            let proved =
+                legacy_binding == Some(id) && source.is_none_or(|key| key == ItemKey::Instance(id));
+            if !plain_use || !proved {
+                return Ok(Some(UseOutcome::rejected()));
+            }
+            return match self
+                .use_reward_bag_request(
+                    actor,
+                    command,
+                    id,
+                    [REWARD_BAG_INSTANCE_INTENT_TAG, id.as_slice()].concat(),
+                    UseReceipt::RewardBag(id),
+                )
+                .await
+            {
+                Some(Some(outcome)) => Ok(Some(outcome)),
+                Some(None) => Err(()),
+                None => Ok(Some(UseOutcome::rejected())),
+            };
+        }
         // The existing item-completion route reconciles instance-tagged receipts.
         if matches!(historical, Some(EventContainerReplaySource::InstanceTagged)) {
             return Ok(None);

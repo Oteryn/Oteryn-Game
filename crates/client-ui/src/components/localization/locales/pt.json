@@ -1002,5 +1002,7 @@
  "The sleep action did not complete.": "A ação de dormir não foi concluída.",
  "Refresh Party Hunt before resetting again. The reset may have completed.": "Atualize a caçada em grupo antes de redefini-la novamente. Ela pode já ter sido redefinida.",
  "The party hunt reset did not complete.": "A redefinição da caçada em grupo não foi concluída.",
- "Party hunt reset confirmed.": "Redefinição da caçada em grupo confirmada."
+ "Party hunt reset confirmed.": "Redefinição da caçada em grupo confirmada.",
+ "Looted {} of {} items from 1 corpse": "Saqueou {} de {} itens de 1 cadáver",
+ "Looted {} of {} items from {} corpses": "Saqueou {} de {} itens de {} cadáveres"
 }

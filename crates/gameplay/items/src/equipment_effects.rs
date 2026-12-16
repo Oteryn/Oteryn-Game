@@ -22,6 +22,22 @@ impl EquipmentEffectInput<'_> {
     pub fn contributes_speed(&self) -> bool {
         self.in_own_slot && self.slot != EquipmentSlot::Ammo
     }
+
+    fn contributes_extra_protection(&self) -> bool {
+        // Crystal items.xml:50349–50375 equips these permanent quest vessels in
+        // Ammo. Player::blockHit at player.cpp:3896–3926 includes their resistance.
+        self.in_own_slot
+            && self.slot == EquipmentSlot::Ammo
+            && matches!(
+                self.definition_key,
+                (
+                    "oteryn:item.tibia.i25975"
+                        | "oteryn:item.tibia.i25976"
+                        | "oteryn:item.tibia.i25977",
+                    "definition-r1"
+                )
+            )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -64,6 +80,7 @@ pub fn derive_equipment_effects(
         if !contributes_speed && (item.profile.timed || item.slot != EquipmentSlot::Ammo) {
             continue;
         }
+        let contributes_extra_protection = item.contributes_extra_protection();
         item.profile.abilities.sort();
         for ability in item.profile.abilities {
             // Ordinary resistance stays active for the item's hosted duration.
@@ -86,7 +103,18 @@ pub fn derive_equipment_effects(
             {
                 continue;
             }
-            if !contributes_speed && !matches!(ability, ItemAbility::Light { .. }) {
+            let extra_protection = contributes_extra_protection
+                && matches!(
+                    ability,
+                    ItemAbility::Protection {
+                        field_only: false,
+                        ..
+                    }
+                );
+            if !contributes_speed
+                && !extra_protection
+                && !matches!(ability, ItemAbility::Light { .. })
+            {
                 continue;
             }
             match ability {

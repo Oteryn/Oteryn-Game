@@ -554,6 +554,7 @@ enum ExerciseCase {
     TerminalReadback,
 }
 
+const EXERCISE_TIMING_TRACE: [u8; 16] = [0x55; 16];
 async fn with_busy_commit<F: std::future::Future>(
     root: &crate::durability::DurabilityRoot,
     batch: u32,
@@ -638,7 +639,52 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
     scenario_thread::run_with_stack(
         "loop-training-exercise",
         scenario_thread::LARGE_STACK_BYTES,
-        move || exercise_scenario(case, admin),
+        move || {
+            if !matches!(case, ExerciseCase::SecondStart) {
+                return exercise_scenario(case, admin);
+            }
+            let mut result = Ok(());
+            let lines = oteryn_error_codes::capture(|| {
+                result = exercise_scenario(case, admin);
+            });
+            result?;
+            let timing: Vec<_> = lines
+                .iter()
+                .filter(|line| line.contains("event=exercise_training_timing "))
+                .collect();
+            let trace = crate::gameplay_transport::format_connection_trace(EXERCISE_TIMING_TRACE);
+            assert!(
+                timing
+                    .iter()
+                    .all(|line| line.contains(&format!("trace={trace}")))
+            );
+            let start = timing
+                .iter()
+                .find(|line| line.contains("stage=start command_id=1 "))
+                .ok_or("missing exercise start")?;
+            let charge = timing
+                .iter()
+                .find(|line| line.contains("stage=charge command_id=1 "))
+                .ok_or("missing charge")?;
+            let time = |line: &str, key: &str| {
+                line.split_whitespace()
+                    .filter_map(|part| part.split_once('='))
+                    .find(|(name, _)| *name == key)
+                    .and_then(|(_, v)| v.parse::<u64>().ok())
+                    .ok_or("missing owner time")
+            };
+            let due = time(start, "owner_us")? + 2_000_000;
+            assert_eq!(time(start, "due_owner_us")?, due);
+            assert_eq!(time(charge, "due_owner_us")?, due);
+            assert!(time(charge, "owner_us")? >= due);
+            assert!(charge.contains("charges=499"));
+            assert!(
+                timing
+                    .iter()
+                    .any(|line| line.contains("stage=reuse_running command_id=2 "))
+            );
+            Ok(())
+        },
     )
 }
 
@@ -1093,9 +1139,17 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
         let lead = if split_boundary { 3 } else { 1 };
         let exercise_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - lead));
-        let result = boxed_training_command(&owner, admitted, command, 67, &start, Some(&items))
+        let begin = boxed_training_command(&owner, admitted, command, 67, &start, Some(&items));
+        let result = if second_start {
+            crate::gameplay_transport::connection::with_connection_trace(
+                EXERCISE_TIMING_TRACE,
+                begin,
+            )
             .await
-            .ok_or("known start")?;
+        } else {
+            begin.await
+        }
+        .ok_or("known start")?;
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
         if legacy_mana {
@@ -1305,16 +1359,19 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 crate::gameplay_transport::canonical_uuid(admitted.game_session_id.as_bytes())
             );
             let send = async |id, payload: &[u8]| {
-                boxed_training_command(
-                    &owner,
-                    admitted,
-                    UseCommand {
-                        command_id: id,
-                        ..command
-                    },
-                    COMMAND_TYPE_EXERCISE_TRAINING,
-                    payload,
-                    Some(&items),
+                crate::gameplay_transport::connection::with_connection_trace(
+                    EXERCISE_TIMING_TRACE,
+                    boxed_training_command(
+                        &owner,
+                        admitted,
+                        UseCommand {
+                            command_id: id,
+                            ..command
+                        },
+                        COMMAND_TYPE_EXERCISE_TRAINING,
+                        payload,
+                        Some(&items),
+                    ),
                 )
                 .await
             };

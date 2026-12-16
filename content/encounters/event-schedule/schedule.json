@@ -129,6 +129,14 @@
       "ingame": {
         "spawnrate": 500
       }
+    },
+    {
+      "name": "Fast Exercise",
+      "startdate": "11/12/2024",
+      "enddate": "11/17/2024",
+      "ingame": {
+        "fastexercise": true
+      }
     }
   ],
   "seasonal": [

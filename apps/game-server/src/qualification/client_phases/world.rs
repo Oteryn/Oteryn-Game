@@ -784,43 +784,7 @@ pub(crate) async fn request_fixture_control(
     operation: &'static str,
     argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
-    let argument = argument.into();
-    let socket = required("NODE_BOOT_CONTROL_SOCKET").map_err(|error| error.to_string())?;
-    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tools/qualification/node_boot/provision.py");
-    let output = tokio::task::spawn_blocking(move || {
-        crate::qualification::provision_python()
-            .arg(script)
-            .args(["--socket", &socket, "--session", &session, operation])
-            .args(argument)
-            .output()
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())?;
-    if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    Err(match stderr.split_once("reason=") {
-        Some((_, rest)) => rest
-            .chars()
-            .take_while(|character| character.is_ascii_alphanumeric() || *character == '_')
-            .collect(),
-        None => format!(
-            "status={};stderr_tail={}",
-            output.status,
-            stderr
-                .replace('\n', " | ")
-                .chars()
-                .rev()
-                .take(400)
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect::<String>()
-        ),
-    })
+    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", session, operation, argument).await
 }
 
 async fn walk(
@@ -1250,6 +1214,7 @@ pub(super) async fn journeys(
     }
     drop(client);
     {
+        let core_clients = clients;
         let clients = packet_clients;
         // Default runs retain the ordinary packets alongside the indexed rows.
         // Explicit groups can isolate those packets from the row batch.
@@ -1636,8 +1601,10 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(54) {
                 verdict::indexed("P11.full", async {
-                    full_row_p11::run_packet(clients).await;
-                    release_row_characters(clients).await
+                    full_row_p11::run_packet(clients, core_clients).await;
+                    let packets = release_row_characters(clients).await;
+                    let core = release_row_characters(core_clients).await;
+                    packets.and(core)
                 })
                 .await;
             }
@@ -2166,7 +2133,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(128) {
                 verdict::indexed("M01.client", async {
-                    client_row_m01::run_packet(clients).await;
+                    client_row_m01::run_packet(clients, "M01.client").await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -2425,15 +2392,17 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(165) {
                 verdict::indexed("P10.client", async {
-                    client_row_p10::run_packet(clients).await;
+                    client_row_p10::run_packet(clients, world).await;
                     release_row_characters(clients).await
                 })
                 .await;
             }
             if e2e_row_selected(166) {
                 verdict::indexed("P11.client", async {
-                    client_row_p11::run_packet(clients).await;
-                    release_row_characters(clients).await
+                    client_row_p11::run_packet(clients, core_clients).await;
+                    let packets = release_row_characters(clients).await;
+                    let core = release_row_characters(core_clients).await;
+                    packets.and(core)
                 })
                 .await;
             }
@@ -3776,38 +3745,99 @@ async fn connect_character_with_capabilities(
     index: usize,
     supported_capabilities: &[u32],
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_observed_with_capabilities(clients, tag, index, None, supported_capabilities)
+        .await
+}
+
+async fn connect_character_observed(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    capture: Option<oteryn_dev_client::WireCapture>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_observed_with_capabilities(
+        clients,
+        tag,
+        index,
+        capture,
+        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+    )
+    .await
+}
+
+async fn connect_character_observed_with_capabilities(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    capture: Option<oteryn_dev_client::WireCapture>,
+    supported_capabilities: &[u32],
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
-    let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
-    let (nonce, attempt) = fresh_grant_material(tag)?;
-    let grant = Grant {
-        signing: clients.signing,
-        key_id: clients.key_id,
-        account_id: &clients.accounts[index],
-        character_id: clients.characters[index],
-        world_id: clients.world,
-        channel_id: clients.channel,
-        security_generation: generation,
-        scope_generation: clients.scope_generation,
-        nonce,
-        attempt,
-    };
-    let token = sign_grant(&grant, now_seconds()?);
-    let client = oteryn_dev_client::connect_session_with_capabilities(
-        oteryn_dev_client::JoinRequest {
-            address: clients.address,
-            server_name: "localhost",
-            root_certificate: clients.certificate,
-            schema_revision: 1,
-            character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
-            admission_material: token.as_bytes(),
-            client_build_id: "oteryn-dev-client/world-qualification",
-            deadline: Duration::from_secs(20),
-        },
+    let token = character_admission_token(clients, tag, index).await?;
+    let client = oteryn_dev_client::connect_session_recording_with_capabilities(
+        character_join_request(clients, index, &token)?,
         supported_capabilities,
+        capture,
     )
     .await?;
     verdict::Harness::global().progress("admission");
     Ok(client)
+}
+
+/// One admission attempt without waiting for the previous session to be released.
+async fn connect_character_once(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let token = character_admission_token(clients, tag, index).await?;
+    let client =
+        oteryn_dev_client::connect_session(character_join_request(clients, index, &token)?).await?;
+    verdict::Harness::global().progress("admission");
+    Ok(client)
+}
+
+async fn character_admission_token(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<String> {
+    Ok(if requires_platform_grant(&clients.accounts[index]) {
+        platform_row_grant(clients, index).await?
+    } else {
+        let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
+        let (nonce, attempt) = fresh_grant_material(tag)?;
+        let grant = Grant {
+            signing: clients.signing,
+            key_id: clients.key_id,
+            account_id: &clients.accounts[index],
+            character_id: clients.characters[index],
+            world_id: clients.world,
+            channel_id: clients.channel,
+            security_generation: generation,
+            scope_generation: clients.scope_generation,
+            nonce,
+            attempt,
+        };
+        sign_grant(&grant, now_seconds()?)
+    })
+}
+
+fn character_join_request<'a>(
+    clients: &'a SeamClients<'_>,
+    index: usize,
+    token: &'a str,
+) -> TestResult<oteryn_dev_client::JoinRequest<'a>> {
+    Ok(oteryn_dev_client::JoinRequest {
+        address: clients.address,
+        server_name: "localhost",
+        root_certificate: clients.certificate,
+        schema_revision: 1,
+        character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
+        admission_material: token.as_bytes(),
+        client_build_id: "oteryn-dev-client/world-qualification",
+        deadline: Duration::from_secs(20),
+    })
 }
 
 fn npc_talk_route(
@@ -4291,7 +4321,9 @@ fn check_walker_town_bundle() -> TestResult {
             let observed =
                 land(TOWN, &observer).ok_or("C17b.client observer route has no landing")?;
             assert_eq!(full_row_w01b::distance(observed, caster), 1);
-            assert!(observer.iter().any(|action| matches!(action, TownAction::ChangeFloor { landing, .. } if *landing == grate)));
+            // Crystal collision opens a second sewer entrance (32368,32183), so the
+            // observer may land there; it must still go down to the caster's floor.
+            assert!(observer.iter().any(|action| matches!(action, TownAction::ChangeFloor { landing, .. } if landing.floor == caster.floor)));
         } else {
             missing.push(("C17b.client observer joins caster", start));
         }
@@ -4631,4 +4663,95 @@ fn node_boot_codec_npc_window_decodes_negotiated_quotes() -> TestResult {
         Ok(packed_window)
     );
     Ok(())
+}
+
+async fn platform_row_grant(clients: &SeamClients<'_>, index: usize) -> TestResult<String> {
+    let work = required("NODE_BOOT_PLATFORM_GRANT_DIR")?;
+    let account = clients.accounts[index].clone();
+    let character = uuid_text(&clients.characters[index]);
+    let world = uuid_text(&clients.world);
+    let channel = uuid_text(&clients.channel);
+    let address = clients.address.to_string();
+    let started = std::time::Instant::now();
+    let output = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("python3")
+            .arg(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../tools/qualification/node_boot/platform_grant.py"),
+            )
+            .args([work, account, character, world, channel, address])
+            .output()
+    })
+    .await??;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let detail = stderr.trim();
+        let detail = if detail.starts_with("platform_grant_issuance_failed ")
+            && detail.len() <= 256
+            && detail
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'_' | b'='))
+        {
+            detail
+        } else {
+            "platform_grant_issuance_failed"
+        };
+        return Err(format!(
+            "Platform-issued row grant unavailable total_elapsed_ms={} {detail}",
+            started.elapsed().as_millis()
+        )
+        .into());
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+pub(super) fn requires_platform_grant(account: &str) -> bool {
+    std::env::var("NODE_BOOT_PLATFORM_GRANT_ACCOUNTS")
+        .is_ok_and(|accounts| accounts.split(',').any(|required| required == account))
+}
+
+/// [`request_fixture_control`] against the control socket named by `socket_env`.
+async fn request_fixture_control_at(
+    socket_env: &str,
+    session: String,
+    operation: &'static str,
+    argument: impl Into<Option<String>>,
+) -> Result<String, String> {
+    let argument = argument.into();
+    let socket = required(socket_env).map_err(|error| error.to_string())?;
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/qualification/node_boot/provision.py");
+    let output = tokio::task::spawn_blocking(move || {
+        crate::qualification::provision_python()
+            .arg(script)
+            .args(["--socket", &socket, "--session", &session, operation])
+            .args(argument)
+            .output()
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Err(match stderr.split_once("reason=") {
+        Some((_, rest)) => rest
+            .chars()
+            .take_while(|character| character.is_ascii_alphanumeric() || *character == '_')
+            .collect(),
+        None => format!(
+            "status={};stderr_tail={}",
+            output.status,
+            stderr
+                .replace('\n', " | ")
+                .chars()
+                .rev()
+                .take(400)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect::<String>()
+        ),
+    })
 }

@@ -143,6 +143,7 @@ fn a_failed_chase_search_researches_targets_on_the_next_think() {
             position: channel.position(actor),
             eligible: true,
             invisible: false,
+            recifar_disguise: false,
             health: 100,
             damage: 0,
         })

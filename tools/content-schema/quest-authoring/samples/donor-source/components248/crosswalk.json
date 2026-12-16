@@ -6038,11 +6038,11 @@
   "corpus_manifest_sha256": "9823fd5e25796d5cfcd88a586530a60c0d7a9ca8a4f1130df25afbc2fb21b693",
   "external_wiki_read": false,
   "input_sha256": {
-    "content/quests/definitions/quests-00000-00099.json": "3500bf4285127b97810bd2d99bbe008b9980a3e7366ecc65ab955ed0e5e42b9a",
-    "content/quests/definitions/quests-00100-00199.json": "7441cfa7f76346cd699e3ada108a2c85395f0228b01d023a03fda8d2e7aee5b4",
-    "content/quests/definitions/quests-00200-00299.json": "270006187036eadf4029f48196c03ce9ba50ae50e844ff8b6dc97d6b069b2302",
+    "content/quests/definitions/quests-00000-00099.json": "eca81033a206f5c6e81ddb647ab9a3cc2d33419fbdb1dd33482553c4fe343911",
+    "content/quests/definitions/quests-00100-00199.json": "ff7dd64d78a18e49e0746bdbd7a32cc1bdfdcf310a117629ddf6f5eb6660680c",
+    "content/quests/definitions/quests-00200-00299.json": "24ddca9e56d16cfab39f11a911e6752f65fe41b79cf636ca8d019946892179f2",
     "content/quests/definitions/quests-00300-00351.json": "d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
-    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "3ed8cc46f1fc3a6c320ebf457c6f80cf76c30b9703bb3d401b988ea0609cd853",
+    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "95a786369b4d7420245c0221cbea6a7859686927e422e827f02aa16c207e5229",
     "tools/content-schema/quest-authoring/samples/source_migration/bundle.json": "5f9c5a6aa180e67f638adc7d234b84dcc2514ffb912495ee12fb0bf7cd81ed1e"
   },
   "quests": [

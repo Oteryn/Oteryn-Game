@@ -11,6 +11,7 @@ use std::{
 
 #[derive(Debug, Default)]
 pub(super) struct SeasonalJournal {
+    pub(super) recovered_notice: bool,
     checked_at: Option<Instant>,
     stages: BTreeMap<String, i64>,
     completed: Vec<String>,
@@ -106,6 +107,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             entry.seasons.stages = stages;
             entry.seasons.completed = completed;
             entry.version = next;
+        }
+    }
+
+    // A replacement connection snapshots the new copy, so its first refresh cannot
+    // detect the transition that committed while the original reply was lost.
+    pub(super) fn recover_quest_progress_notice(
+        &self,
+        session: GameSessionId,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+    ) {
+        if let Some(content) = self.quest_log_content.as_ref()
+            && let Ok(mut sessions) = self.states.quest_sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+            && content.receipt_progressed(entry.copy.as_ref(), receipt)
+        {
+            entry.seasons.recovered_notice = true;
         }
     }
 

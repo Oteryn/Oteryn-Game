@@ -236,6 +236,7 @@ fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
                 }
             }
             for (entry, observed, expected) in [
+                (FirstEntryOutcome::AwaitingSpellRepair,true,"spell_repair_returned_false"),
                 (
                     FirstEntryOutcome::RefusedUnavailable,
                     true,
@@ -265,6 +266,8 @@ fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
                             .await?;
                         if entry == FirstEntryOutcome::RefusedUnavailable {
                             assert_eq!(frames, [error_frame(FoundationProtocolError::SessionJoinUnavailable, 1)]);
+                        } else if entry==FirstEntryOutcome::AwaitingSpellRepair {
+                            assert_eq!(frames,[error_frame(FoundationProtocolError::NotSupported,1)]);
                         } else {
                             assert_eq!(frames.is_empty(), expected != "snapshot_flushed");
                         }

@@ -1,6 +1,50 @@
 //! Periodic state refreshes and chase progression.
 
 use super::*;
+
+/// Replace domain 17 from the native World owner. Other domains and command state retain their
+/// own cursors. The serve loop writes the whole snapshot before polling further input.
+pub(super) async fn resync_map<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    let (Some(current), Some(items)) = (&mut session.world_map, &mut session.item_view) else {
+        return Err(ServeEnd::Disconnected);
+    };
+    let mut replacement = SessionMapView::starting_after(current.revision());
+    let Some((sequence, frames)) = world_map_frames(
+        authority,
+        session.actor,
+        session.generation,
+        session.sequence,
+        &mut replacement,
+        items,
+    )
+    .await
+    .flatten() else {
+        return Err(ServeEnd::Disconnected);
+    };
+    // A partially written snapshot can expose new handles before its commit.
+    // Preserve their ordinals across a resumed connection even if writing fails.
+    session.admitted.continuity.item_view = items.continuity();
+    for frame in frames {
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+    }
+    *current = replacement;
+    session.sequence = sequence;
+    session.admitted.continuity.server_sequence = sequence;
+    session.admitted.continuity.world_map_revision = current.revision();
+    session.map_resync_pending = false;
+    Ok(())
+}
+
 use crate::gameplay_transport::appearance_change::observation::ObservationError;
 use oteryn_protocol_oteryn::chat::{line_extended, private_channel_extended};
 
@@ -128,15 +172,22 @@ where
     if !progressed {
         return Ok(());
     }
-    zones_nologout_transport::emit_message(
-        stream,
-        &mut session.admitted,
-        &mut session.sequence,
-        &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
-            "Your questlog has been updated.".into(),
+    tokio::time::timeout(
+        session.policy.interval,
+        zones_nologout_transport::emit_message(
+            stream,
+            &mut session.admitted,
+            &mut session.sequence,
+            &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+                "Your questlog has been updated.".into(),
+            ),
         ),
     )
     .await
+    .map_err(|_| {
+        crate::gameplay_transport::tcp_tls::record_write_timeout();
+        ServeEnd::ControlLost("server_message_timeout")
+    })?
     .ok_or(ServeEnd::Disconnected)
 }
 
@@ -640,6 +691,57 @@ where
         let now = tokio::time::Instant::now();
         session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
     }
+    publish_combat(stream, authority, session, state, true).await
+}
+
+pub(super) async fn publish_combat<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    state: ActorCombatState,
+    synchronize_target_loss: bool,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    // A lethal swing clears the combat lock before the periodic visibility
+    // update. Send the creature's removal first so a client cannot retarget the
+    // stale incarnation. If the observation is busy, keep the last sent state
+    // and retry its publication on the next combat tick.
+    if synchronize_target_loss
+        && state.target.is_none()
+        && let Some(previous) = session
+            .admitted
+            .continuity
+            .combat
+            .sent
+            .and_then(|sent| sent.target)
+        && session
+            .visibility
+            .as_ref()
+            .is_some_and(|view| view.shows_creature(previous))
+    {
+        let mut step = "entity_names";
+        let observation = crate::durability::DurabilityRoot::with_background_holder(
+            authority.background_operation(Box::pin(spatial_entities(
+                stream, authority, session, &mut step,
+            ))),
+        )
+        .await;
+        match observation {
+            Ok(()) => {}
+            Err(
+                ObservationError::HolderBusy
+                | ObservationError::Changed { .. }
+                | ObservationError::RespawnPending,
+            ) => return Ok(()),
+            Err(ObservationError::Unavailable) => {
+                operator_event(&format!("event=visibility_refresh_refused step={step}"));
+                return Err(ServeEnd::Disconnected);
+            }
+        }
+    }
     combat_state(stream, session, state).await
 }
 
@@ -908,7 +1010,7 @@ where
         let refreshed = crate::gameplay_transport::container_view::refresh::refresh(
             authority,
             session.actor,
-            session.admitted.item_fence,
+            Some(session.admitted),
             views,
             view,
         )
@@ -936,53 +1038,21 @@ where
         }
     }
     // VIS-3: entities that moved, entered or left without this actor's step.
-    let Some(view) = session.visibility.as_mut() else {
+    if session.visibility.is_none() {
         return Ok(());
-    };
-    *step = "entity_names";
-    let projection = match Box::pin(crate::gameplay_transport::entity_names::observe_result(
-        authority,
-        session.actor,
-        session.admitted.continuity.selected_capabilities,
-    ))
-    .await
-    {
-        Ok(channel) => {
-            *step = "appearances";
-            Box::pin(session.appearances.refresh_result(
-                stream,
-                authority,
-                session.actor,
-                &mut session.admitted,
-                view,
-                &channel,
-                session.item_view.as_mut(),
-                (session.sequence, session.revision),
-                (false, true),
-            ))
-            .await
-        }
-        Err(AdmissionRefusal::Unavailable) => Err(ObservationError::HolderBusy),
-        Err(error) => {
-            return Err(command::disconnected(
-                "refresh.visibility_inner.world_map_owner",
-                format_args!("{error:?}"),
-            ));
-        }
-    };
-    match projection {
-        Ok((to_sequence, to_revision)) => {
-            session.sequence = to_sequence;
-            session.revision = to_revision;
-            session.admitted.continuity.spatial_revision = session.revision;
+    }
+    match spatial_entities(stream, authority, session, step).await {
+        Ok(()) => {
             *step = "party_skull";
             party_skull::refresh(stream, authority, session, false).await?;
             inventory_capacity::refresh(stream, authority, session).await?;
             guild_emblem::refresh(stream, authority, session).await?;
             // MAP-WIRE-2: tiles in view changed by others (an item dropped, a door opened).
             *step = "world_map";
-            if let (Some(view), Some(items)) =
-                (session.world_map.as_mut(), session.item_view.as_mut())
+            // Keep the requested replacement as the next domain 17 publication.
+            if !session.map_resync_pending
+                && let (Some(view), Some(items)) =
+                    (session.world_map.as_mut(), session.item_view.as_mut())
             {
                 let update = world_map_frames(
                     authority,
@@ -1095,6 +1165,53 @@ where
     }
     Ok(())
 }
+async fn spatial_entities<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    step: &mut &'static str,
+) -> Result<(), ObservationError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    // VIS-3: entities that moved, entered or left without this actor's step.
+    let Some(view) = session.visibility.as_mut() else {
+        return Ok(());
+    };
+    *step = "entity_names";
+    let projection = match Box::pin(crate::gameplay_transport::entity_names::observe_result(
+        authority,
+        session.actor,
+        session.admitted.continuity.selected_capabilities,
+    ))
+    .await
+    {
+        Ok(channel) => {
+            *step = "appearances";
+            Box::pin(session.appearances.refresh_result(
+                stream,
+                authority,
+                session.actor,
+                &mut session.admitted,
+                view,
+                &channel,
+                session.item_view.as_mut(),
+                (session.sequence, session.revision),
+                (false, true),
+            ))
+            .await
+        }
+        Err(AdmissionRefusal::Unavailable) => Err(ObservationError::HolderBusy),
+        Err(_) => Err(ObservationError::Unavailable),
+    };
+    let (to_sequence, to_revision) = projection?;
+    session.sequence = to_sequence;
+    session.revision = to_revision;
+    session.admitted.continuity.spatial_revision = to_revision;
+    Ok(())
+}
+
 pub(super) async fn sounds<S, A>(
     stream: &mut S,
     authority: &A,

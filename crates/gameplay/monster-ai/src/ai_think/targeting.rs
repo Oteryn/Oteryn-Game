@@ -24,6 +24,8 @@ pub struct TargetCandidate {
     pub eligible: bool,
     /// Invisible to a creature that does not sense invisibility.
     pub invisible: bool,
+    /// The live World quest disguise suppresses Recifar cult targeting.
+    pub recifar_disguise: bool,
     pub health: u64,
     pub damage: u64,
 }
@@ -246,6 +248,16 @@ pub fn select_native(
     Some(chosen.actor)
 }
 
+/// Cult members that patrol the native Recifar ruins.
+pub fn recifar_cult_member(creature: &str) -> bool {
+    matches!(
+        creature,
+        "oteryn:creature.cult_initiate"
+            | "oteryn:creature.moonstone_excavator"
+            | "oteryn:creature.moonstone_overseer"
+    )
+}
+
 /// Native damage strategy reads the existing exact-creature contribution owner. A session
 /// or character lease that no longer binds the perceived actor never transfers its damage.
 pub(super) fn with_current_damage(
@@ -259,6 +271,22 @@ pub(super) fn with_current_damage(
         .borrow_combat_death()
         .current_session_damage_shares(creature)
         .ok()?;
+    let members_neutral = players.iter().any(|player| player.recifar_disguise)
+        && runtime
+            .companion_snapshot(creature)
+            .is_ok_and(|current| recifar_cult_member(&current.state.policy.definition_key));
+    // A neutral player must not take a slot in the bounded perception list.
+    let present;
+    let players = if members_neutral {
+        present = players
+            .iter()
+            .copied()
+            .filter(|player| !player.recifar_disguise)
+            .collect::<Vec<_>>();
+        &present
+    } else {
+        players
+    };
     let mut perceived = perceive_mode(native, position, players);
     for candidate in &mut perceived {
         candidate.damage = shares

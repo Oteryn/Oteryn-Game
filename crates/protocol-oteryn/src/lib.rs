@@ -1244,6 +1244,7 @@ pub fn encode_state_delta(
             delta_type,
             payload,
             npc_purchase_attribution: None,
+            dropped_party_loot_tracker_fragments: 0,
         },
     )
 }
@@ -1281,6 +1282,7 @@ pub fn encode_npc_purchase_inventory_delta(
             delta_type: item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
             payload,
             npc_purchase_attribution: Some(NpcPurchaseAttribution(&packed)),
+            dropped_party_loot_tracker_fragments: 0,
         },
     )
 }
@@ -1297,6 +1299,7 @@ fn encode_state_delta_body(
         delta_type,
         payload,
         npc_purchase_attribution,
+        dropped_party_loot_tracker_fragments,
     } = delta;
     if connection_generation == 0
         || server_sequence == 0
@@ -1317,6 +1320,9 @@ fn encode_state_delta_body(
     push_bytes(&mut body, 5, payload);
     if let Some(attribution) = npc_purchase_attribution {
         push_bytes(&mut body, 16, attribution.0);
+    }
+    if dropped_party_loot_tracker_fragments != 0 {
+        push_scalar(&mut body, 17, dropped_party_loot_tracker_fragments);
     }
     Ok(server_frame(
         MessageType::StateDelta,
@@ -1446,6 +1452,37 @@ pub fn encode_protocol_error_with_trace(
     connection_trace: &[u8; 16],
 ) -> Result<Vec<u8>, FoundationProtocolError> {
     encode_command_protocol_error_inner(error, generation, 0, 0, Some(connection_trace))
+}
+
+/// FND-02 §16 resync control for the current connection. It consumes no CommandId.
+pub fn encode_resync_request(
+    generation: u64,
+    last_applied_server_sequence: u64,
+    domain_revisions: &[(u32, u64)],
+) -> Result<Vec<u8>, FoundationProtocolError> {
+    if generation == 0 {
+        return Err(FoundationProtocolError::StaleConnectionGeneration);
+    }
+    if domain_revisions.len() > MAX_STATE_DOMAINS_PER_SYNC {
+        return Err(FoundationProtocolError::PayloadLimitExceeded);
+    }
+    let mut payload = Vec::new();
+    push_scalar(&mut payload, 1, last_applied_server_sequence);
+    let mut seen = BTreeSet::new();
+    for &(domain, revision) in domain_revisions {
+        if domain == 0 || !seen.insert(domain) {
+            return Err(FoundationProtocolError::StateRevisionMismatch);
+        }
+        let mut entry = Vec::new();
+        push_scalar(&mut entry, 1, u64::from(domain));
+        push_scalar(&mut entry, 2, revision);
+        push_bytes(&mut payload, 2, &entry);
+    }
+    let mut output = Vec::new();
+    push_scalar(&mut output, 1, MessageType::ResyncRequest as u64);
+    push_scalar(&mut output, 2, generation);
+    push_bytes(&mut output, 4, &payload);
+    Ok(output)
 }
 
 /// `ProtocolError` with its optional command correlation (zero means not applicable): the
@@ -1712,6 +1749,7 @@ pub struct StateDeltaView<'a> {
     pub delta_type: u32,
     pub payload: &'a [u8],
     pub npc_purchase_attribution: Option<NpcPurchaseAttribution<'a>>,
+    pub dropped_party_loot_tracker_fragments: u64,
 }
 
 /// Ordered command IDs covered by one NPC-purchase inventory replacement.
@@ -1751,6 +1789,7 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
     let (mut domain_id, mut base_revision, mut new_revision, mut delta_type, mut delta_payload) =
         (None, None, None, None, None);
     let mut attribution = None;
+    let mut dropped_party_loot_tracker_fragments = None;
     while cursor < payload.len() {
         let key = read_varint(payload, &mut cursor)?;
         let field = decode_field_number(key)?;
@@ -1776,6 +1815,12 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
                 MAX_NPC_PURCHASE_COMMAND_IDS * 10,
                 FoundationProtocolError::PayloadLimitExceeded,
             )?,
+            17 => read_singular_varint(
+                payload,
+                &mut cursor,
+                wire,
+                &mut dropped_party_loot_tracker_fragments,
+            )?,
             _ => skip_field(payload, &mut cursor, wire)?,
         }
     }
@@ -1792,6 +1837,12 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
     {
         return Err(FoundationProtocolError::MalformedEnvelope);
     }
+    if dropped_party_loot_tracker_fragments.is_some()
+        && (domain_id != Some(zones_nologout::STATE_DOMAIN_SERVER_MESSAGES)
+            || delta_type != Some(zones_nologout::DELTA_TYPE_PARTY_LOOT_NOTICE_V1))
+    {
+        return Err(FoundationProtocolError::MalformedEnvelope);
+    }
     let npc_purchase_attribution = attribution
         .map(NpcPurchaseAttribution::decode)
         .transpose()?;
@@ -1803,6 +1854,7 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
             delta_type,
             payload: delta_payload.unwrap_or(&[]),
             npc_purchase_attribution,
+            dropped_party_loot_tracker_fragments: dropped_party_loot_tracker_fragments.unwrap_or(0),
         }),
         _ => Err(FoundationProtocolError::MalformedEnvelope),
     }
@@ -2351,6 +2403,21 @@ impl<'a> WireEnvelopeView<'a> {
             last_applied_server_sequence: view.last_applied_sequence,
         })
     }
+    /// Validates an admitted ResyncRequest and returns the last sequence applied by the peer.
+    pub fn resync_request(
+        &self,
+        current_connection_generation: u64,
+    ) -> Result<u64, FoundationProtocolError> {
+        self.validate(Direction::ClientToServer, true)?;
+        if self.message_type != MessageType::ResyncRequest {
+            return Err(FoundationProtocolError::MalformedEnvelope);
+        }
+        if self.connection_generation != current_connection_generation {
+            return Err(FoundationProtocolError::StaleConnectionGeneration);
+        }
+        validate_resync_request_ingress(self.payload)
+    }
+
     #[allow(dead_code)]
     pub fn liveness_ack(
         &self,
@@ -2845,8 +2912,9 @@ fn validate_liveness_ack_ingress(
     })
 }
 
-fn validate_resync_request_ingress(payload: &[u8]) -> Result<(), FoundationProtocolError> {
+fn validate_resync_request_ingress(payload: &[u8]) -> Result<u64, FoundationProtocolError> {
     let mut cursor = 0usize;
+    let mut last_applied = None;
     let mut revision_count = 0usize;
     let mut seen_domains = BTreeSet::new();
     while cursor < payload.len() {
@@ -2854,6 +2922,7 @@ fn validate_resync_request_ingress(payload: &[u8]) -> Result<(), FoundationProto
         let field = decode_field_number(key)?;
         let wire = (key & 7) as u8;
         match (field, wire) {
+            (1, _) => read_singular_varint(payload, &mut cursor, wire, &mut last_applied)?,
             (2, 2) => validate_revision_list(
                 payload,
                 &mut cursor,
@@ -2865,7 +2934,7 @@ fn validate_resync_request_ingress(payload: &[u8]) -> Result<(), FoundationProto
             (_, unknown_wire) => skip_field(payload, &mut cursor, unknown_wire)?,
         }
     }
-    Ok(())
+    Ok(last_applied.unwrap_or(0))
 }
 
 const SERVER_ACCEPTED_IDENTITY_FIELDS: &[u32] = &[1, 2, 3];
@@ -3086,7 +3155,7 @@ fn validate_client_ingress_payload(
             validate_bootstrap_ingress(message_type, payload).map(|_| ())
         }
         MessageType::ClientCommand => validate_client_command_ingress(payload),
-        MessageType::ResyncRequest => validate_resync_request_ingress(payload),
+        MessageType::ResyncRequest => validate_resync_request_ingress(payload).map(drop),
         _ => Ok(()),
     }
 }
@@ -3200,4 +3269,22 @@ pub fn decode_framed_envelope(
         return Err(FoundationProtocolError::MalformedFrame);
     }
     decode_wire_envelope(body)
+}
+
+#[test]
+fn map_resync_request_is_generation_bound_and_rejects_duplicate_domains()
+-> Result<(), FoundationProtocolError> {
+    let domain = world_map::STATE_DOMAIN_WORLD_MAP_VIEW;
+    let bytes = encode_resync_request(7, 42, &[(domain, 3)])?;
+    let envelope = decode_wire_envelope(&bytes)?;
+    assert_eq!(envelope.resync_request(7)?, 42);
+    assert_eq!(
+        envelope.resync_request(8),
+        Err(FoundationProtocolError::StaleConnectionGeneration)
+    );
+    assert_eq!(
+        encode_resync_request(7, 42, &[(domain, 3), (domain, 4)]),
+        Err(FoundationProtocolError::StateRevisionMismatch)
+    );
+    Ok(())
 }

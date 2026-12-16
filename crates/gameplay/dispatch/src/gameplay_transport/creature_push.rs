@@ -264,8 +264,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 return Ok(());
                             };
                             permit.check_scope(scope)?;
-                            let (Ok(mut runtime), Ok(mut states)) =
-                                (owner.runtime.try_lock(), owner.states.spell_states.try_lock())
+                            let (Ok(mut runtime), Ok(mut states), Ok(mut attack)) =
+                                (owner.runtime.try_lock(), owner.states.spell_states.try_lock(), owner.states.attack.try_lock())
                             else {
                                 return Ok(());
                             };
@@ -285,7 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 return Ok(());
                             }
                             **disposition = owner.commit_creature_push(
-                                &mut runtime, &mut states, target, from, destination,
+                                &mut runtime, &mut states, &mut attack, target, from, destination,
                             );
                             Ok(())
                         })
@@ -356,7 +356,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     fn commit_creature_push(
         &self,
         runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
+        states: &mut ChannelSpellStates, attack: &mut super::attack::ChannelAttackStates,
         target: ExactActorRef,
         from: MovementLocalPosition,
         destination: MovementLocalPosition,
@@ -398,7 +398,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 to: snapshot.position(),
             });
             super::paced_movement::monster_trap::apply_monster_trap_steps(
-                runtime, states, map, self.owner_now().get(),
+                runtime, states, attack, map, self.owner_now().get(),
             );
         }
         Moved

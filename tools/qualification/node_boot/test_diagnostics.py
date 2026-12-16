@@ -42,6 +42,26 @@ def function(name):
 
 
 class RuntimeEvidenceTests(unittest.TestCase):
+    def test_terminal_join_phase_survives_normal_quota(self):
+        monitor = function("start_runtime_diagnostics").split(
+            "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
+        )[1]
+        script = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0] + """
+emitted = 128
+for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_deadline_expired'):
+    report('oteryn-game-server event=join_progress phase=' + phase +
+           ' entry_stage=resolve_session first_entry=AwaitingSpellRepair cause=private')
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", script, "unused", "test", "1", "0"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("phase=held_unplayable", result.stdout)
+        self.assertIn("phase=spell_repair_returned_false", result.stdout)
+        self.assertIn("phase=spell_repair_deadline_expired", result.stdout)
+        self.assertIn("entry_stage=resolve_session", result.stdout)
+        self.assertNotIn("private", result.stdout)
+
     def test_served_content_revision_is_the_characters_interpretation(self):
         # NBSEAM: the quest and Task Board owners refuse a Character whose stored progression
         # content differs from the served readiness.content_revision (ProgressionContextMismatch).

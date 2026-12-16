@@ -73,6 +73,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
     let all = DailyWorldChanges::roll(7, 6, 13, |_| 0);
     let mut ready = 0;
     let mut qualified = 0;
+    let mut contribution_services = 0;
     for entry in entries {
         let key = entry["key"].as_str().ok_or("key")?;
         assert!(keys.insert(key));
@@ -84,6 +85,16 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
         } else if entry["status"] == "QUALIFIED" {
             qualified += 1;
             assert!(entry["binding"].is_object(), "{key}");
+            if entry["trigger"]["kind"] == "shared_item_contribution" {
+                assert!(
+                    oteryn_gameplay_world_change::owner::contribution_bindings()
+                        .iter()
+                        .any(|(change, _)| change == key)
+                );
+                assert!(!is_active(&all, key));
+                contribution_services += 1;
+                continue;
+            }
             let mut active = all;
             if let Some(kind) = oteryn_gameplay_world_change::counter::CounterKind::from_key(key) {
                 use oteryn_gameplay_world_change::counter::CounterKind as K;
@@ -104,6 +115,10 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                 assert!(!is_active(&active, key), "{key} outside season");
                 active = DailyWorldChanges::roll(7, month, day, |_| 0);
             }
+            if key == "swamp_fever" {
+                active.swamp_fever =
+                    Some(oteryn_gameplay_world_change::owner::ContributionPhase::BelowThreshold);
+            }
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
             }
@@ -121,10 +136,10 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    // READY stays 2 (nomads, the mummy's curse), unchanged by q115. QUALIFIED is 18: the 12
+    // READY stays 2 (nomads, the mummy's curse), unchanged by q115. QUALIFIED is 20: the 12
     // on staging plus one each from the q115 wagons poacher_caves, roshamuul, spirit_grounds,
-    // spring_into_life, thornfire and twisted_waters.
-    assert_eq!((ready, qualified), (2, 18));
+    // spring_into_life, thornfire and twisted_waters, and two from train 2.
+    assert_eq!((ready, qualified, contribution_services), (2, 20, 1));
     assert_eq!(entries.len(), 44);
     for key in [
         "river_runs_deep",

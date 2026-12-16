@@ -425,6 +425,71 @@ impl Owner {
 }
 
 #[test]
+fn quiver_selection_expires_on_level_change_before_the_next_swing() {
+    use crate::durability::character_equipment::EquipmentSnapshot;
+    use crate::durability::item_mint::TypedDefinitionRef;
+
+    let mut owner = owner();
+    assert_eq!(
+        owner.target(T0, Some(owner.rat), 1),
+        AttackIntentDisposition::Ok
+    );
+    let world = owner.room.movement_cells().scope().world_id;
+    let (controller, _) =
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+    let content = controller.active().unwrap().native_gameplay().unwrap();
+    let item = |slot, id| EquippedItem {
+        wear: None,
+        tier: 0,
+        slot,
+        item_instance_id: [slot; 16],
+        definition: TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: format!("oteryn:item.tibia.i{id}"),
+            revision_ref: "definition-r1".into(),
+        },
+        quantity: 1,
+        state_revision: 1,
+    };
+    let digest = content.source_digest();
+    let equipment = EquipmentSnapshot {
+        character: uuid(5),
+        content_digest: digest,
+        character_revision: 1,
+        revision: 1,
+        combat_mode: None,
+        items: vec![item(5, 3350)],
+    };
+    let quiver = [item(10, 35901), item(6, 3447)];
+    let ranged = ranged::loadout(content, &equipment, &quiver, 149)
+        .unwrap()
+        .unwrap();
+    assert_eq!(ranged.projectile.as_ref(), Some(&quiver[1]));
+    let entry = owner
+        .attack
+        .entry(&owner.runtime, owner.player, owner.session)
+        .unwrap();
+    entry.weapon = Some(WeaponFacts {
+        weapon: swing_weapon(content, &equipment.items).unwrap(),
+        item_key: None,
+        ranged: Some(ranged),
+        content_digest: digest,
+        read_at: at(T0),
+    });
+    let due = |level| {
+        owner
+            .attack
+            .weapon_read_due(owner.player, owner.session, &digest, Some(level), at(T0))
+    };
+    assert!(due(149).is_none());
+    assert!(due(150).is_some());
+    let upgraded = ranged::loadout(content, &equipment, &quiver, 150)
+        .unwrap()
+        .unwrap();
+    assert_eq!(upgraded.projectile.as_ref(), Some(&quiver[0]));
+}
+
+#[test]
 fn diamond_arrow_takes_a_scripted_swing_below_and_at_level_150() {
     use super::super::actor_spell::{ChannelSpellStates, tests::FACTS};
     use crate::durability::character_equipment::EquipmentSnapshot;
@@ -440,6 +505,7 @@ fn diamond_arrow_takes_a_scripted_swing_below_and_at_level_150() {
         crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
     let content = controller.active().unwrap().native_gameplay().unwrap();
     let item = |slot, id| EquippedItem {
+        wear: None,
         tier: 0,
         slot,
         item_instance_id: [slot; 16],
@@ -750,6 +816,49 @@ fn a_rat_in_a_protection_zone_and_an_attacker_in_one_are_refused() {
 }
 
 #[test]
+fn p11_dead_creature_clears_held_target_and_refuses_retarget_with_dead_reason() {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let mut owner = owner();
+            let rat = owner.rat;
+            let creature = owner.runtime.visible_entities().creatures[0].actor;
+            assert_eq!(owner.target(T0, Some(rat), 7), AttackIntentDisposition::Ok);
+            assert_eq!(owner.held(), Some(rat));
+            assert!(owner.runtime.kill_creature_for_test(creature));
+            let lines = oteryn_error_codes::capture(|| {
+                owner.attack.settle_held_target(
+                    &owner.runtime,
+                    &owner.room,
+                    owner.player,
+                    owner.session,
+                    at(T0 + 1),
+                );
+                assert_eq!(owner.held(), None);
+                assert_eq!(
+                    owner.target(T0 + 2, Some(rat), 8),
+                    AttackIntentDisposition::TargetNotVisible
+                );
+            });
+            assert!(
+                lines.iter().any(|line| line
+                    .contains("event=attack_target_resolution action=clear command_id=7")
+                    && line.contains("reason=dead")),
+                "{lines:?}"
+            );
+            assert!(
+                lines.iter().any(|line| line
+                    .contains("event=attack_target_resolution action=refuse command_id=8")
+                    && line.contains("reason=dead")),
+                "{lines:?}"
+            );
+        })
+        .expect("start owner test")
+        .join()
+        .expect("owner test");
+}
+
+#[test]
 fn every_target_refusal_has_its_wire_disposition() {
     use AttackIntentDisposition as D;
     for (refusal, disposition) in [
@@ -761,7 +870,11 @@ fn every_target_refusal_has_its_wire_disposition() {
         (TargetRefusal::ReentryProtected, D::ReentryProtected),
         (TargetRefusal::TargetReentryProtected, D::ReentryProtected),
     ] {
-        assert_eq!(refusal_disposition(refusal), disposition, "{refusal:?}");
+        assert_eq!(
+            refusal_reason(refusal).disposition(),
+            disposition,
+            "{refusal:?}"
+        );
     }
 }
 
@@ -1700,7 +1813,7 @@ fn a_bundle_rat_is_held_and_attackable_outside_a_bundle_protection_zone() {
             actor,
             at(T0),
         )
-        .is_none()
+        .is_err()
     );
 }
 

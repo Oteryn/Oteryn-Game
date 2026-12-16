@@ -19,6 +19,8 @@ pub use return_policy::TravelReturnRequirement;
 pub const POSTMAN_TOUR_TRACK: &str =
     "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission01";
 
+pub const TARGUNA_CASH_FARE: u64 = 5000;
+
 /// A paid ticket's purchase time is a Quest-owned Unix-second track.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +61,16 @@ pub struct TravelRoute {
 }
 
 impl TravelRoute {
+    /// Each crossing can be paid for with a single Sail Pass instead of cash.
+    pub fn accepts_sail_pass(&self) -> bool {
+        matches!(
+            (self.service.as_str(), self.route.key.as_str()),
+            ("oteryn:service.travel.captain_bluebear", "targuna")
+                | ("oteryn:service.travel.captain_indigo", "thais")
+        ) && self.route.price == TARGUNA_CASH_FARE
+            && !self.postman
+    }
+
     /// Format the authored destination keyword for dialogue, including multiword place names.
     pub fn display_name(&self) -> String {
         self.keyword
@@ -447,11 +459,9 @@ mod tests {
     }
 
     #[test]
-    fn partial_junkar_routes_are_held_and_preserve_world_change_requirements()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn steamship_routes_follow_world_change_requirements() -> Result<(), Box<dyn std::error::Error>>
+    {
         let model = production_travel_model()?;
-        let mut missing = Vec::new();
-        let mut released = Vec::new();
         for (npc, destinations) in [
             ("junkar_mines", ["kazordoon", "robsons_isle", "thais"]),
             ("junkar_robsons", ["kazordoon", "mines", "thais"]),
@@ -460,24 +470,15 @@ mod tests {
             for destination in destinations {
                 let route =
                     production_route(&model, npc, destination)?.ok_or("production route")?;
-                let expected: &[_] = if (npc, destination) == ("junkar_thais", "kazordoon") {
-                    &["awash", "steamship"]
-                } else {
-                    &["awash"]
+                let (held, expected): (bool, &[_]) = match (npc, destination) {
+                    ("junkar_thais", "kazordoon") => (false, &["steamship"]),
+                    ("junkar_thais", "robsons_isle") => (false, &["awash", "steamship"]),
+                    _ => (true, &["awash"]),
                 };
-                if !route.held {
-                    released.push((npc, destination));
-                }
-                if route.world_changes != expected {
-                    missing.push((npc, destination, route.world_changes));
-                }
+                assert_eq!(route.held, held, "{npc}/{destination}");
+                assert_eq!(route.world_changes, expected, "{npc}/{destination}");
             }
         }
-        assert!(missing.is_empty(), "world change missing: {missing:?}");
-        assert!(
-            released.is_empty(),
-            "PARTIAL Junkar routes released without their world-change owners: {released:?}"
-        );
         Ok(())
     }
 
@@ -606,7 +607,9 @@ mod tests {
             ("captain_greyhound", "ab_dendriel", "ab'dendriel", false),
             ("captain_seahorse", "ab_dendriel", "ab'dendriel", false),
             ("junkar_mines", "robsons_isle", "robson's isle", true),
-            ("junkar_thais", "robsons_isle", "robson's isle", true),
+            // q115 train 2 releases this route with its awash and steamship world
+            // changes (steamship_routes_follow_world_change_requirements).
+            ("junkar_thais", "robsons_isle", "robson's isle", false),
         ] {
             let key = format!("oteryn:npc.{npc}");
             let entry = model
@@ -795,10 +798,12 @@ mod tests {
         // Global Magic Carpet and Petros add the Chemar/Farmine and Petros/Yalahar routes.
         // Lorek also adds the Banuta and Chor routes, Captain Fearless the
         // Ghostship passage to Darashia, and the Horse Station world change
-        // adds Appaloosa's Thais and Palomino's Venore transports.
+        // adds Appaloosa's Thais and Palomino's Venore transports. q115 train 2 adds
+        // Captain Indigo's Sail Pass return to Thais (Crystal 201189f8
+        // data-global/npc/captain_indigo.lua:61-97).
         assert_eq!(
             corrections.len() - corrected.len(),
-            63 + 2 * travora_ports.len() + 3 + 2
+            63 + 2 * travora_ports.len() + 3 + 2 + 1
         );
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
@@ -818,7 +823,11 @@ mod tests {
                 source["selected_fare"].clone()
             };
             assert_eq!(serde_json::json!(row.price), price);
-            assert_eq!(serde_json::json!(row.premium), source["selected_premium"]);
+            if row.key == "oteryn:service.travel.kendra_thais/nostalgia" {
+                assert!(!row.premium, "Tibia Anniversary admits Free accounts");
+            } else {
+                assert_eq!(serde_json::json!(row.premium), source["selected_premium"]);
+            }
             match row.key.as_str() {
                 // The native Marapur landing is one tile north of the donor destination.
                 "oteryn:service.travel.melian/marapur"
@@ -848,8 +857,12 @@ mod tests {
                     row.quest_gate.as_deref(),
                     Some("oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor"),
                 );
-            } else if row.key == "oteryn:service.travel.petros/issavi" {
-                // The paid NPC travel transaction now enforces the Scarab Cheese guard.
+            } else if row.key == "oteryn:service.travel.petros/issavi"
+                || row
+                    .key
+                    .starts_with("oteryn:service.travel.captain_sinbeard/")
+            {
+                // The paid NPC travel transaction enforces the Scarab Cheese guard.
                 assert!(!row.held);
                 let guard = &facts["travel_guard_conditions"]["value"];
                 assert_eq!(guard["kind"], "INVENTORY_GATE");
@@ -861,9 +874,11 @@ mod tests {
                 };
                 assert_eq!(gate.track, "oteryn:quest-progress/storage/2500");
                 assert_eq!((gate.minimum, gate.maximum), (20, None));
+            } else if row.key == "oteryn:service.travel.kendra_thais/nostalgia" {
+                assert!(!row.held);
+                assert_eq!(row.world_changes, ["tibia_anniversary"]);
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
-                || row.key == "oteryn:service.travel.kendra_thais/nostalgia"
             {
                 assert!(row.held, "{}", row.key);
             }
@@ -1177,6 +1192,10 @@ mod tests {
                 "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest",
             ),
             (
+                "captain_max/yalahar",
+                "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/the_way_to_yalahar",
+            ),
+            (
                 "jack_fate/goroma",
                 "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_goroma",
             ),
@@ -1211,14 +1230,14 @@ mod tests {
                 assert!(row.yalahar_town_gate.is_some());
             }
         }
-        // These donor routes cannot be safely offered with the currently admitted owners.
-        for key in ["captain_max/yalahar", "captain_bluebear/targuna"] {
-            assert!(
-                rows.iter()
-                    .find(|row| row.key == format!("oteryn:service.travel.{key}"))
-                    .ok_or(key)?
-                    .held
-            );
+        for key in [
+            "oteryn:service.travel.captain_bluebear/targuna",
+            "oteryn:service.travel.captain_indigo/thais",
+        ] {
+            let passage = rows.iter().find(|row| row.key == key).ok_or(key)?;
+            assert!(!passage.held, "{key}");
+            assert_eq!(passage.price, super::TARGUNA_CASH_FARE, "{key}");
+            assert!(!passage.postman, "{key}");
         }
         Ok(())
     }

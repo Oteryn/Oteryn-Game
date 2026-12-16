@@ -183,6 +183,14 @@ def donor_inputs():
             "broken_servant_sentry",
             "avar_tar",
             "ezebeth",
+            "the_beggar_king",
+            "jacob",
+            "elliott",
+            "marvin",
+            "jondrin",
+            "barazbaz",
+            "sholley",
+            "barnabas_dee",
             "irmana",
             "percybald",
             "raymond_striker",
@@ -1213,7 +1221,9 @@ def build():
             "cael",
             ["yes"],
             [
-                storage(frontier + "questline", 27, 27, preserve=True),
+                # The donor asks for the Warmaster outfit, which questline 27 stands for;
+                # Chrak and Ongulf move the questline on to 28 and 29 after it.
+                storage(frontier + "questline", 27, 27, 29, preserve=True),
                 storage(frontier + "warmaster_addon_" + str(bit), -1, 1, 0),
             ],
             take=[(item, 1)],
@@ -1533,7 +1543,8 @@ def build():
         [
             storage(stage, 1, 2),
             storage(barbarian + "mission01", 1, 2),
-            storage(barbarian + "mead_success_sips", -1, 0, 2147483647),
+            # Crystal 201189f8 npc/sven.lua:145-150 refills only MeadTotalSips;
+            # the saved success streak carries into the next round.
             storage(barbarian + "mead_total_sips", 0, 0, 2147483647),
         ],
         take=[(5902, 1)],
@@ -1839,6 +1850,298 @@ def build():
         {"outfit": "oteryn:outfit.glooth_engineer", "addons": 3}
     ]
     callbacks[-1]["completes"] = True
+    # Dark Trails writers between the beggar report and the seance. Each guard,
+    # Item and foreign Oramond write is the donor's; Oramond keeps its tracks.
+    oramond = prefix + "u10_50/oramond_quest/"
+
+    def dark_source(npc, lines):
+        path = "data-global/npc/" + npc + ".lua"
+        return f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
+
+    def dark_offer(npc, words, topic, next_topic, guards, reply):
+        offers.append(
+            {
+                "npc": "oteryn:npc." + npc,
+                "keywords": words,
+                "topic": topic,
+                "next_topic": next_topic,
+                "storage": [
+                    storage(g["track"], g["minimum"], g["minimum"], g["maximum"], True)
+                    for g in guards
+                ],
+                "reply": reply,
+            }
+        )
+
+    def dark_reward(name, npc, words, states, reply, lines, topic=0, **extra):
+        add(
+            "dark-trails-" + name,
+            "dark_trails_quest",
+            npc,
+            words,
+            states,
+            topic=topic,
+            source=dark_source(npc, lines),
+            **extra,
+        )
+        callbacks[-1]["reply"] = reply
+
+    def oramond_write(states=(), state_ops=()):
+        return [
+            {
+                "quest": "oteryn:quest.oramond_quest",
+                "storage": list(states),
+                **({"state_ops": list(state_ops)} if state_ops else {}),
+            }
+        ]
+
+    king_gate = [
+        requirement(dark + "mission01", 2),
+        requirement(dark + "mission02", 1),
+        requirement(oramond + "to_take_roots/door", 1),
+    ]
+    dark_offer(
+        "the_beggar_king",
+        ["mission"],
+        0,
+        1,
+        king_gate,
+        ["So I guess you are the one that the magistrate is sending to look after us, eh? "],
+    )
+    dark_offer(
+        "the_beggar_king",
+        ["yes"],
+        1,
+        2,
+        king_gate,
+        [
+            "Fine. But the first thing you have to know is that we are not the city's problem. We are just trying to survive. We usually seek shelter in the sewers.",
+            "There we are comparatively warm and safe. At least we were. But recently something has changed. There is {something} in the sewers. And it is hunting us.",
+        ],
+    )
+    dark_offer(
+        "the_beggar_king",
+        ["something"],
+        2,
+        3,
+        king_gate,
+        [
+            "Yeah. No one has seen it and lived to tell the tale. People are missing and sometimes there are {traces} of blood or someone heard a scream, but that's all. We have no idea if the killer is a man or a beast, but there is something out there"
+        ],
+    )
+    dark_offer(
+        "the_beggar_king",
+        ["traces"],
+        3,
+        4,
+        king_gate,
+        [
+            "Some of the more daring of us tried to follow the tracks that were left, but they always lost the trail close to the {abandoned sewers}, in the east of the sewer system."
+        ],
+    )
+    dark_reward(
+        "beggar-king-sewers",
+        "the_beggar_king",
+        ["abandoned sewers"],
+        [storage(dark + "mission02", 1, 2)],
+        [
+            "Some parts of the sewers were abandoned when they were beyond repair due to old age and earthquakes. ...",
+            "That part was never truly well liked. There were rumours that the workers found some ancient structures there and that it was ripe with accidents during the construction. ...",
+            "The city sealed those parts off, and I have no idea how anything could get in or out without the permission of the magistrate. ... ",
+            "But since you are investigating on their behalf, you might work out some agreement with them, if you're mad enough to enter the sewers at all. ... ",
+            "However, you will have to talk to one of the Glooth Brothers who are responsible for the sewer system's maintenance. You'll find them somewhere down there.",
+        ],
+        "87-97",
+        topic=4,
+        requires=king_gate[:1] + king_gate[2:],
+    )
+    for brother in ("jacob", "elliott"):
+        dark_reward(
+            brother + "-sewers-permission",
+            brother,
+            ["abandoned sewers"],
+            [storage(dark + "mission04", -1, 1, 1)],
+            [
+                "Wow, you already did it, that's fast. I'm used to a more laid-back attitude from most people. It's a shame to risk losing you to some collapsing tunnels, but a deal is a deal. ...",
+                "I hereby grant you the permission to enter the abandoned part of the sewers. Take care, man! ...",
+                "If you find something interesting, come back to talk about the {abandoned sewers}.",
+            ],
+            "57-77",
+            # The Mission 05 report owns this keyword once the sewers are explored.
+            requires=[requirement(dark + "mission05", -1, 0)],
+        )
+        callbacks[-1]["participants"] = oramond_write(
+            [storage(oramond + "the_ancient_sewers/mission", 22, -1)]
+        )
+    votes_gate = [
+        requirement(dark + "mission07", 1),
+        requirement(votes, 1, 2147483647),
+    ]
+    dark_offer(
+        "marvin",
+        ["funding"],
+        0,
+        1,
+        votes_gate,
+        [
+            "So far you earned x votes. Each single vote can be spent on a different topic or you're also able to cast all your votes on one voting. ...",
+            "Well in the topic b you have the possibility to vote for the funding of the {archives}, import of bug {milk} or street {repairs}.",
+        ],
+    )
+    dark_offer(
+        "marvin",
+        ["archives"],
+        1,
+        2,
+        votes_gate,
+        ["How many of your x votes do you want to cast?"],
+    )
+    dark_offer(
+        "marvin",
+        ["1"],
+        2,
+        3,
+        votes_gate,
+        ["Did I get that right: You want to cast 1 of your votes on funding the {archives}?"],
+    )
+    dark_reward(
+        "marvin-archives-vote",
+        "marvin",
+        ["yes"],
+        [storage(dark + "mission08", -1, 1, 0)],
+        [
+            "Thanks, you successfully cast your vote. Feel free to continue gathering votes by helping the city! Farewell."
+        ],
+        "77-85",
+        topic=3,
+        # The vote spend below carries the voting-point guard.
+        requires=votes_gate[:1],
+    )
+    callbacks[-1]["participants"] = oramond_write(
+        state_ops=[
+            {
+                "track": votes,
+                "from": {"kind": "between", "minimum": 1, "maximum": 2147483647},
+                "effect": {"kind": "add", "value": -1},
+            }
+        ]
+    )
+    necrometer_gate = [
+        requirement(dark + "mission09", 1),
+        requirement(dark + "mission10", -1, 0),
+        requirement(dark + "oramond_task_probing", 1),
+    ]
+    dark_offer(
+        "jondrin",
+        ["necrometer"],
+        0,
+        1,
+        necrometer_gate,
+        [
+            "A necrometer? Have you any idea how rare and expensive a necrometer is? There is no way I could justify giving a necrometer to an inexperienced adventurer. Hm, although ... if you weren't inexperienced that would be a different matter. ...",
+            "Did you do any measuring task for Doubleday lately?",
+        ],
+    )
+    dark_reward(
+        "jondrin-necrometer",
+        "jondrin",
+        ["yes"],
+        [storage(dark + "mission10", -1, 1, 0)],
+        [
+            "Indeed I heard you did a good job out there. <sigh> I guess that means I can hand you one of our necrometers. Handle it with care."
+        ],
+        "66-70",
+        topic=1,
+        give=(21124, 1),
+        requires=necrometer_gate[:1] + necrometer_gate[2:],
+    )
+    dark_reward(
+        "barazbaz-notebook",
+        "barazbaz",
+        ["notebook"],
+        [storage(dark + "mission12", -1, 1, 0)],
+        [
+            "I know that handwriting you describe! It belongs to a traveller from far away. Magistrate Sholley introduced him to me and she was quite excited to learn more about our city's past. ...",
+            "I should have thought of him right in the beginning when I heard the stuff you mentioned. But I haven't seen him for a while. You should ask Sholley about her friend to learn about his whereabouts.",
+        ],
+        "78-85",
+        take=[(11450, 1)],
+        requires=[requirement(dark + "mission11", 1)],
+    )
+    dark_reward(
+        "sholley-friend",
+        "sholley",
+        ["friend"],
+        [storage(dark + "mission13", -1, 1, 0)],
+        [
+            "So you have proven yourself a true friend of our city. It's hard to believe but I think your words only give substance to suspicions my heart had harboured since quite a while. ...",
+            "So Harsin is probably not the person he appeared to be. Actually I haven't heard from him for quite a while. He was resident in the local bed and breakfast hotel. You should be able to find him there or at least to learn about his whereabouts.",
+        ],
+        "57-64",
+        requires=[
+            requirement(dark + "mission12", 1),
+            requirement(votes, 50, 2147483647),
+        ],
+    )
+    powder = oramond + "the_powder_of_the_stars/mission"
+    dark_offer(
+        "barnabas_dee",
+        ["seance"],
+        0,
+        1,
+        [requirement(powder, 1), requirement(dark + "mission16", -1, 0)],
+        ["Ah! Did you bring me the peppermoon bell pollen I asked for?"],
+    )
+    dark_offer(
+        "barnabas_dee",
+        ["seance"],
+        0,
+        2,
+        [requirement(dark + "mission15", 2, 2)],
+        ["Ah! Well done! Now we shall proceed with the seance, yes?"],
+    )
+    dark_reward(
+        "barnabas-pollen",
+        "barnabas_dee",
+        ["yes"],
+        [storage(dark + "mission15", 1, 2)],
+        ["Ah! Well done! Now we shall proceed with the seance, yes?"],
+        "74-82",
+        topic=1,
+        take=[(21089, 15)],
+        next_topic=2,
+    )
+    callbacks[-1]["participants"] = oramond_write([storage(powder, 1, -1)])
+    callbacks[-1]["failure_reply"] = [
+        "No no no, I need 15 doses of freshly harvested pollen! Please, harvest those 15 doses yourself, to make absolutely sure you have first-rate quality. I am afraid nothing less will do."
+    ]
+    callbacks[-1]["failure_topic"] = 0
+    seance = [requirement(dark + "mission15", 2)]
+    for topic, reply in [
+        (2, ["Splendid. Let me make the final preparations... There. Are you ready, too?"]),
+        (
+            3,
+            [
+                "So let us begin. Please concentrate with me. Concentrate! ...",
+                "Concentrate! ...",
+                "Concentrate! ...",
+                "Concentrate! ...",
+                "Concentrate! ...",
+                "Do you feel something?",
+            ],
+        ),
+        (4, ["Yes, take care, the gate is opening! Can you see a bright light?"]),
+    ]:
+        dark_offer("barnabas_dee", ["yes"], topic, topic + 1, seance, reply)
+    dark_reward(
+        "barnabas-seance",
+        "barnabas_dee",
+        ["yes"],
+        [storage(dark + "mission15", 2, 3)],
+        ["Ahhhhhhhh! "],
+        "116-121",
+        topic=5,
+    )
     # Reward guards load before the native kill adapter installs this exact track.
     declarations.append(
         {
@@ -3329,6 +3632,24 @@ def build():
             callback["sources"] = [
                 f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
             ]
+    add(
+        "swamp-fever-donation",
+        "swamp_fever_world_change",
+        "ottokar",
+        ["yes"],
+        [],
+        take=[(12517, 1)],
+        topic=2,
+        source="docs/reference/WPKG-CONTRACT-NOTES.md#integrated-wcontrib-source-contract-notes",
+    )
+    callbacks[-1].update(
+        repeatable=True,
+        world_contribution="swamp_fever",
+        reply=["I'll use this medicine to help prevent the next outbreak."],
+        failure_reply=["You need a medicine pouch to donate."],
+    )
+    source_offer("ottokar", ["donate medicine"], 0, 2, [])
+    offers[-1]["reply"] = ["Will you donate a medicine pouch to help prevent the next outbreak?"]
     from questpc7_selected_rewards import (
         GOLDEN_OWNED_PROMPT,
         golden_owned_confirmation,
@@ -3431,6 +3752,98 @@ def build():
         "phillip", ["book"], 0, 1, [storage(book_stage, -1, 0, 0, preserve=True)]
     )
     offers[-1]["reply"] = ["A creature escaped from my book. Will you track it down?"]
+
+    quest_handoff_start = len(callbacks)
+    handoff_track_start = len(declarations)
+    # Global identifies the opening mission. Crystal supplies the exact storage writes.
+    tusks = "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/"
+    add(
+        "bloody-tusks-into-the-grave",
+        "bloody_tusks_quest",
+        "an_ominous_bat",
+        ["hi", "hello", "hail"],
+        [storage(tusks + "questline", 0, 1), storage(tusks + "into_the_grave", 0, 1)],
+        source="Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/an_ominous_bat.lua:53-69",
+    )
+    callbacks[-1].update(minimum_level=250, reply=["The grave is calling you."])
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+    )
+
+    dream = prefix + "u12_00/the_dream_courts/"
+    court = "the_dream_courts_quest"
+    vanys = "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vanys.lua:"
+    add(
+        "dream-courts-join-summer", court, "vanys", ["task"],
+        [
+            storage(dream + "main/questline", 0, 1, 1),
+            storage(dream + "main/the_summer_court", 0, 1),
+            storage(dream + "main/the_winter_court", 0, 0, preserve=True),
+            storage(dream + "ward_stones/questline", 0, 1),
+        ],
+        give=(30132, 1), topic=2, source=vanys + "98-113",
+    )
+    callbacks[-1].update(
+        minimum_level=250, requires_premium=True,
+        reply=["Take this dream talisman and empower the eight ward stones."],
+    )
+    add(
+        "dream-courts-report-ward-stones", court, "vanys", ["task"],
+        [
+            storage(dream + "main/the_summer_court", 1, 1, preserve=True),
+            storage(dream + "ward_stones/count", 8, 8, 2147483647, preserve=True),
+            storage(dream + "ward_stones/questline", 1, 2),
+            storage(dream + "the_seven_keys/questline", 0, 1, 1),
+        ],
+        topic=2, source=vanys + "90-97",
+    )
+    callbacks[-1].update(
+        minimum_level=250, requires_premium=True,
+        reply=["The ward stones are empowered. Find the seven keys in the Dream Labyrinth."],
+    )
+
+    ice = prefix + "u8_0/the_ice_islands/"
+    ice_quest = "the_ice_islands_quest"
+    crystal_timer = ice + "memory_crystal"
+    lurik = "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:"
+    declarations.append({
+        "key": crystal_timer, "quest": "oteryn:quest." + ice_quest,
+        "initial": 0, "min": 0, "max": 9223372036854775807, "writable": True,
+        "sources": [lurik + "143-149"],
+    })
+    source_offer("lurik", ["mission"], 0, 3, [storage(ice + "questline", 33, 33, preserve=True)])
+    offers[-1]["reply"] = ["Have you retrieved the memory crystal?"]
+    add(
+        "waterskin-of-mead-memory-crystal-report", ice_quest, "lurik", ["yes"],
+        [storage(ice + "questline", 33, 34), storage(ice + "mission08", 2, 4, 3)],
+        take=[(7281, 1)], topic=3, source=lurik + "143-149",
+    )
+    callbacks[-1].update(
+        reply=["Give me some time to evaluate the information. Then ask about your mission."],
+        state_ops=[stamp(crystal_timer)],
+    )
+    add(
+        "waterskin-of-mead-mine-handoff", ice_quest, "lurik", ["mission"],
+        [
+            storage(ice + "questline", 34, 35),
+            storage(ice + "mission08", 4, 4, preserve=True),
+            storage(ice + "mission09", 0, 1),
+            storage(ice + "formorgar_mines_door", 0, 1, 1),
+        ],
+        source=lurik + "109-120",
+    )
+    callbacks[-1].update(
+        reply=["Investigate the Formorgar Mines. Here is how to open the old mining door."],
+        state_ops=[elapsed(crystal_timer, 300)],
+    )
+
+    handoff_document = {
+        "schema": 1,
+        "tracks": declarations[handoff_track_start:],
+        "callbacks": sorted(callbacks[quest_handoff_start:], key=lambda row: row["key"]),
+    }
+    del declarations[handoff_track_start:]
+    del callbacks[quest_handoff_start:]
 
     # Distinct order ranks choose the shared three documents' actual USE branch.
     parent_quest = "oteryn:quest.dreamer_s_challenge_quest"
@@ -3887,6 +4300,92 @@ def build():
             callback["sources"].append(
                 "https://tibia.fandom.com/index.php?curid=94999&oldid=875550"
             )
+
+    machinery_callbacks_start = len(callbacks)
+    machinery = "machinery_of_war_quest"
+    machinery_prefix = "oteryn:quest-progress/m07/machinery_of_war/"
+    machinery_source = (
+        "https://web.archive.org/web/20251001000000id_/"
+        "https://tibia.fandom.com/wiki/Machinery_of_War_Quest/Spoiler#Task_3:_War_plans"
+    )
+    war_plans = machinery_prefix + "war_plans"
+    add(
+        "machinery-war-plans-commission", machinery, "baxter", ["war plans"],
+        [storage(war_plans, 0, 1)], source=machinery_source,
+    )
+    callbacks[-1].update(
+        minimum_level=50,
+        requires=[
+            requirement(machinery_prefix + track, count)
+            for track, count in [
+                ("sites_repaired", 6), ("ballistae_burned", 8),
+                ("catapults_burned", 8), ("tower_wheels_burned", 6),
+            ]
+        ],
+        reply=["Study the blackboard in the Orc Fortress, then report what you find."],
+    )
+    add(
+        "machinery-war-plans-report", machinery, "baxter", ["war plans"],
+        [storage(war_plans, 2, 3)], source=machinery_source,
+    )
+    callbacks[-1].update(
+        minimum_level=50, experience=1000,
+        reply=["I will take these plans to the king."],
+    )
+    machinery_document = {
+        "schema": 1,
+        "tracks": [{
+            "key": war_plans,
+            "quest": "oteryn:quest." + machinery,
+            "initial": 0, "min": 0, "max": 3, "writable": True,
+            "sources": [machinery_source],
+        }],
+        "callbacks": callbacks[machinery_callbacks_start:],
+    }
+    del callbacks[machinery_callbacks_start:]
+    validate_callbacks(machinery_document)
+
+    wicked_callbacks_start = len(callbacks)
+    wicked = "no_rest_for_the_wicked_quest"
+    wicked_prefix = "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/"
+    wicked_source = (
+        "https://web.archive.org/web/20251001000000id_/"
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
+    )
+    essences = wicked_prefix + "lai/initial_essences"
+    wicked_tracks = [
+        {
+            "key": essences,
+            "quest": "oteryn:quest." + wicked,
+            "initial": 0,
+            "min": 0,
+            "max": 1,
+            "writable": True,
+            "sources": [wicked_source],
+        }
+    ]
+    add(
+        "nrwicked-fernlor-investigation", wicked, "fernlor", ["mission"],
+        [storage(wicked_prefix + "questlog", 0, 1)], source=wicked_source,
+    )
+    callbacks[-1]["reply"] = [
+        "Investigate the disturbance on Azzilon. Take my teleporter and speak to Lai in the castle."
+    ]
+    add(
+        "nrwicked-lai-initial-essences", wicked, "lai", ["essences"],
+        [storage(essences, 0, 1)], take=[(49909, 100)], source=wicked_source,
+    )
+    callbacks[-1]["requires"] = [requirement(wicked_prefix + "questlog", 1)]
+    callbacks[-1]["reply"] = [
+        "I can use these essences to help protect you from the mist in the catacombs."
+    ]
+    wicked_document = {
+        "schema": 1,
+        "tracks": wicked_tracks,
+        "callbacks": callbacks[wicked_callbacks_start:],
+    }
+    del callbacks[wicked_callbacks_start:]
+    validate_callbacks(wicked_document)
     # L12: owner-selected fixed hunting trials; native deaths are the only counter writer.
     for label, family, quest, npc, level, counts, materials in [
         (
@@ -4633,6 +5132,7 @@ def build():
     numbered_key_document = {"schema": 1, "callbacks": numbered_keys["callbacks"]}
     validate_callbacks(numbered_key_document)
     outfit_document = {"schema": 1, "callbacks": outfit_completions}
+    validate_callbacks(handoff_document)
     validate_callbacks(outfit_document)
     validate_callbacks(
         {
@@ -4680,9 +5180,10 @@ def build():
         "content/spells.manifest.json": (
             json.dumps(gameplay, indent=2, sort_keys=True) + "\n"
         ).encode(),
-        "content/quests/npc-callbacks/outfit-completions.json": encoded(
-            outfit_document
-        ),
+        "content/quests/npc-callbacks/machinery-of-war.json": encoded(machinery_document),
+        "content/quests/npc-callbacks/no-rest-for-the-wicked.json": encoded(wicked_document),
+        "content/quests/npc-callbacks/quest-handoffs.json": encoded(handoff_document),
+        "content/quests/npc-callbacks/outfit-completions.json": encoded(outfit_document),
         "content/quests/shared-reward-callbacks.json": encoded(
             {
                 "schema": 1,
@@ -5029,6 +5530,34 @@ def build():
         c for c in authored["callbacks"]
         if c["key"] not in smith_keys and not c["key"].startswith(("oteryn:quest-callback/q115-", "oteryn:quest-callback/authored-q115-"))
     ]
+    plans_key = "oteryn:quest-callback/authored-machinery-war-plans"
+    plans_position = {"x": 32824, "y": 31689, "floor": -9}
+    authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] != plans_key]
+    before_mastermind = next(
+        i for i, row in enumerate(authored["callbacks"])
+        if row["key"] == "oteryn:quest-callback/authored-mastermind"
+    )
+    authored["callbacks"].insert(before_mastermind, {
+        "key": plans_key,
+        "quest": "oteryn:quest." + machinery,
+        "trigger": "use",
+        "actor_kind": "player",
+        "selector": {
+            "position": None, "unique": None, "action": None, "appearance": None,
+            "native": {"position": plans_position, "appearance": 2602, "ordinal": 2},
+        },
+        "reversible": False,
+        "passages": [],
+        "storage": [storage(war_plans, 1, 2)],
+        "requires_world_admission": True,
+        "offerings": [],
+        "return_on_failure": False,
+        "success_message": "Report the orcs' plans to Baxter.",
+        "sources": [
+            "oteryn-authored:machinery-of-war:blackboard:region-z09-x128-y123.b3",
+            machinery_source,
+        ],
+    })
     authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
     generated[authored_path] = encoded(authored)
     return generated
@@ -5281,6 +5810,7 @@ def validate_callbacks(document, world_callbacks=()):
                             bool(callback["take"])
                             and (
                                 callback.get("give")
+                                or callback.get("world_contribution")
                                 or 1 <= callback.get("experience", 0) <= 100000000
                             )
                         )

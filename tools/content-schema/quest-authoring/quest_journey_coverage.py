@@ -79,9 +79,11 @@ def evidence(root, known_keys):
         path = TESTS.joinpath(*modules).with_suffix(".rs")
         source = (root / path).read_text()
         pattern = rf"(?m)^#\[test\]\s*\n(?:#\[(?!ignore\b)[^\n]+\]\s*\n)*fn {re.escape(function)}\("
-        if not re.search(pattern, source):
+        declaration = re.search(pattern, source)
+        if not declaration:
             raise ValueError(f"{reference} is missing a test declaration")
-        entries[key] = (status, f"[`{reference}`](../../{path})", scope)
+        line = source.count("\n", 0, declaration.end()) + 1
+        entries[key] = (status, f"[`{reference}`](../../{path}#L{line})", scope)
     return entries
 
 
@@ -113,7 +115,7 @@ def render(root=ROOT):
         "",
         f"Server evidence covers {counts['Journey']} selected journeys, {counts['Slice']}",
         f"slices and {counts['Other lane']} quests assigned to other lanes.",
-        f"The remaining {counts['Unmapped']} definitions have no mapped journey.",
+        f"The remaining {counts['Unmapped']} definitions have no linked server evidence in this census.",
         "A source hold describes definition data and may coexist with an admitted",
         "Oteryn route. Unmapped rows can have implementation or component tests.",
         "This census records test scope from source. PostgreSQL execution and",

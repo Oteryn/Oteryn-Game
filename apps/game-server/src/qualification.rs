@@ -2105,6 +2105,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
             entry_deadline: Duration::from_secs(20),
         },
         GameplaySeamOwners {
+            analytics_spool: None,
             premium_client,
             platform_enforcement_enabled: false,
             chat_relay_keys_file: None,
@@ -2143,6 +2144,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
                 )
                 .map_err(|error| format!("required gameplay capabilities: {error:?}"))?,
             runtime: &runtime,
+            revision_sequencer: Default::default(),
             movement_cells: &movement_cells,
             door: &door,
             chest: &chest,

@@ -1682,10 +1682,17 @@ fn combat_refusal_case(expert: bool) -> Result<(), Box<dyn Error>> {
                     let results = combat_command_results(&frames)?;
                     assert_eq!(results.len(), commands.len());
                     assert_eq!(authority.combat_changes.get(), limit - 1);
-                    let mut busy =
-                        attack::encode_attack_intent_result(AttackIntentDisposition::Rejected);
+                    // A root-busy attack target answers Foundation's retryable busy
+                    // refusal (b46-fix-pvp-amulet-io); expert modes keep the typed one.
+                    let busy = if expert {
+                        let mut busy =
+                            attack::encode_attack_intent_result(AttackIntentDisposition::Rejected);
+                        append_command_refusal_detail(&mut busy, &caps, RefusalDetail::Busy);
+                        busy
+                    } else {
+                        oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()
+                    };
                     let mut limited = Vec::new();
-                    append_command_refusal_detail(&mut busy, &caps, RefusalDetail::Busy);
                     append_command_refusal_detail(&mut limited, &caps, RefusalDetail::RateLimited);
                     let last_pair = &results[results.len() - 2..];
                     assert_eq!(

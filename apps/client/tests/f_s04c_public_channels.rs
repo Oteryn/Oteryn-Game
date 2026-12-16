@@ -91,13 +91,15 @@ async fn respond(
     wait_seconds: u32,
 ) -> Result<(), Error> {
     let payload = chat::encode_chat_intent(&intent).map_err(|error| format!("{error:?}"))?;
-    let expected = wire::encode_client_command(
+    // Every ordinary command names the admitted GameSession `id(1)` (field 16).
+    let expected = wire::encode_client_command_for_session(
         1,
         &wire::ClientCommandValue {
             command_id,
             command_type: chat::COMMAND_TYPE_CHAT_INTENT,
             payload: &payload,
         },
+        &id(1),
     )?;
     let received = tokio::time::timeout(DEADLINE, read_frame(peer))
         .await

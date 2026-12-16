@@ -394,7 +394,7 @@ pub(in crate::gameplay_transport) async fn resume_npc_talk(
     if let Some(outcome) = super::seasonal::resume(admission, actor, command).await {
         return Some(outcome);
     }
-    if let Some(outcome) = super::cake::resume(admission, actor, command).await {
+    if let Some(outcome) = super::world_contributions::resume(admission, actor, command).await {
         return Some(outcome);
     }
     if let Some(outcome) = super::carried_demand::resume(admission, actor, command).await {
@@ -403,7 +403,7 @@ pub(in crate::gameplay_transport) async fn resume_npc_talk(
     if let Some(outcome) = super::grizzly::resume(admission, actor, command).await {
         return Some(outcome);
     }
-    if let Some(outcome) = super::catalogue::resume(admission, command).await {
+    if let Some(outcome) = super::catalogue::resume(admission, command, None).await {
         return Some(outcome);
     }
     if let Some(outcome) = super::quest_dialogue::resume(admission, command).await {
@@ -412,22 +412,22 @@ pub(in crate::gameplay_transport) async fn resume_npc_talk(
     if let Some(outcome) = super::endgame::resume(admission, command).await {
         return Some(outcome);
     }
-    if let Some(outcome) = super::monk::resume(admission, command).await {
+    if let Some(outcome) = super::monk::resume(admission, command, false).await {
         return Some(outcome);
     }
     if let Some(outcome) = super::viola::resume(admission, command).await {
         return Some(outcome);
     }
-    if let Some(outcome) = super::catalogue::resume(admission, command).await {
+    if let Some(outcome) = super::catalogue::resume(admission, command, None).await {
         return Some(outcome);
     }
     if let Some(outcome) = super::classic_quests::resume(admission, command).await {
         return Some(outcome);
     }
-    if let Some(outcome) = super::liquid_black::resume(admission, command).await {
+    if let Some(outcome) = super::liquid_black::resume(admission, command, None).await {
         return Some(outcome);
     }
-    if let Some(outcome) = super::threatened_dreams::resume(admission, command).await {
+    if let Some(outcome) = super::threatened_dreams::resume(admission, command, None).await {
         return Some(outcome);
     }
     if let Some(outcome) = admission.resume_paid_travel(actor, command).await {

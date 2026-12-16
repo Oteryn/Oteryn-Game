@@ -341,6 +341,409 @@
       "requires_premium": true
     },
     {
+      "key": "oteryn:quest-reward/dark-trails-barazbaz-notebook",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.barazbaz",
+      "keywords": [
+        "notebook"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission12",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i11450",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I know that handwriting you describe! It belongs to a traveller from far away. Magistrate Sholley introduced him to me and she was quite excited to learn more about our city's past. ...",
+        "I should have thought of him right in the beginning when I heard the stuff you mentioned. But I haven't seen him for a while. You should ask Sholley about her friend to learn about his whereabouts."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barazbaz.lua:78-85:sha256:9a046702f78dc2351c2345061fee6c4dc8697cea1c7d73b899da9599042c2812"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission11",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dark-trails-barnabas-pollen",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i21089",
+          "count": 15
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah! Well done! Now we shall proceed with the seance, yes?"
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:74-82:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_powder_of_the_stars/mission",
+              "minimum": 1,
+              "maximum": 1,
+              "set": -1
+            }
+          ]
+        }
+      ],
+      "failure_reply": [
+        "No no no, I need 15 doses of freshly harvested pollen! Please, harvest those 15 doses yourself, to make absolutely sure you have first-rate quality. I am afraid nothing less will do."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/dark-trails-barnabas-seance",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ahhhhhhhh! "
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:116-121:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dark-trails-beggar-king-sewers",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.the_beggar_king",
+      "keywords": [
+        "abandoned sewers"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Some parts of the sewers were abandoned when they were beyond repair due to old age and earthquakes. ...",
+        "That part was never truly well liked. There were rumours that the workers found some ancient structures there and that it was ripe with accidents during the construction. ...",
+        "The city sealed those parts off, and I have no idea how anything could get in or out without the permission of the magistrate. ... ",
+        "But since you are investigating on their behalf, you might work out some agreement with them, if you're mad enough to enter the sewers at all. ... ",
+        "However, you will have to talk to one of the Glooth Brothers who are responsible for the sewer system's maintenance. You'll find them somewhere down there."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_beggar_king.lua:87-97:sha256:e53a642fd569eea72ed3f400a1f4779a083a9ebfaa6c6cea268cc53b5da7296e"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission01",
+          "minimum": 2,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/to_take_roots/door",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dark-trails-elliott-sewers-permission",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.elliott",
+      "keywords": [
+        "abandoned sewers"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission04",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Wow, you already did it, that's fast. I'm used to a more laid-back attitude from most people. It's a shame to risk losing you to some collapsing tunnels, but a deal is a deal. ...",
+        "I hereby grant you the permission to enter the abandoned part of the sewers. Take care, man! ...",
+        "If you find something interesting, come back to talk about the {abandoned sewers}."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elliott.lua:57-77:sha256:542a009f0eb6775ed8c5680ff6fbd20801d7847f3b99bf3cc445e6223a77baa0"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission05",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+              "minimum": 22,
+              "maximum": 22,
+              "set": -1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dark-trails-jacob-sewers-permission",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.jacob",
+      "keywords": [
+        "abandoned sewers"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission04",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Wow, you already did it, that's fast. I'm used to a more laid-back attitude from most people. It's a shame to risk losing you to some collapsing tunnels, but a deal is a deal. ...",
+        "I hereby grant you the permission to enter the abandoned part of the sewers. Take care, man! ...",
+        "If you find something interesting, come back to talk about the {abandoned sewers}."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/jacob.lua:57-77:sha256:ebbfee8d5058bdfec0e01a79d4eb86a004b3f3a22db564e4782109eb8a1efcd9"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission05",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+              "minimum": 22,
+              "maximum": 22,
+              "set": -1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dark-trails-jondrin-necrometer",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.jondrin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission10",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i21124",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Indeed I heard you did a good job out there. <sigh> I guess that means I can hand you one of our necrometers. Handle it with care."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/jondrin.lua:66-70:sha256:9b78488af490e1af850c0c965f87724a51db0bf503a28b764a6921b6aa431425"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission09",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/oramond_task_probing",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dark-trails-marvin-archives-vote",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission08",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thanks, you successfully cast your vote. Feel free to continue gathering votes by helping the city! Farewell."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/marvin.lua:77-85:sha256:589a9cd84890871da5a75b74d2ebac733a2b2d63f0368329ed53ce56307720fb"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission07",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dark-trails-sholley-friend",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.sholley",
+      "keywords": [
+        "friend"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission13",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "So you have proven yourself a true friend of our city. It's hard to believe but I think your words only give substance to suspicions my heart had harboured since quite a while. ...",
+        "So Harsin is probably not the person he appeared to be. Actually I haven't heard from him for quite a while. He was resident in the local bed and breakfast hotel. You should be able to find him there or at least to learn about his whereabouts."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sholley.lua:57-64:sha256:c3a8a9d2d485f06ea92e6fd18088b50fbf4d6d852cc422fa1c6aab70eb7cb6b6"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission12",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": 50,
+          "maximum": 2147483647
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/deepling-helmet",
       "quest": "oteryn:quest.outfit_and_addon_quests",
       "npc": "oteryn:npc.navigator",
@@ -469,7 +872,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
           "minimum": 27,
-          "maximum": 27,
+          "maximum": 29,
           "set": 27,
           "preserve": true
         },
@@ -530,7 +933,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
           "minimum": 27,
-          "maximum": 27,
+          "maximum": 29,
           "set": 27,
           "preserve": true
         },
@@ -1311,7 +1714,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:8a74db4ace0bb91a62a08ff3e3d5350c10ff23ff898a01edf7cb657fe121207b"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
       ],
       "fee": {
         "gold": 500000000,
@@ -1347,7 +1750,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:8a74db4ace0bb91a62a08ff3e3d5350c10ff23ff898a01edf7cb657fe121207b"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
       ],
       "requires_outfits": [
         "oteryn:outfit.golden"
@@ -1382,7 +1785,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:8a74db4ace0bb91a62a08ff3e3d5350c10ff23ff898a01edf7cb657fe121207b"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
       ],
       "fee": {
         "gold": 250000000,
@@ -1421,7 +1824,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:8a74db4ace0bb91a62a08ff3e3d5350c10ff23ff898a01edf7cb657fe121207b"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
       ],
       "requires_addons": [
         {
@@ -1456,7 +1859,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:8a74db4ace0bb91a62a08ff3e3d5350c10ff23ff898a01edf7cb657fe121207b"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
       ],
       "completes": true,
       "requires_addons": [
@@ -1495,7 +1898,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:8a74db4ace0bb91a62a08ff3e3d5350c10ff23ff898a01edf7cb657fe121207b"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
       ],
       "fee": {
         "gold": 250000000,
@@ -1535,7 +1938,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:8a74db4ace0bb91a62a08ff3e3d5350c10ff23ff898a01edf7cb657fe121207b"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:da21153a65bd554bf21f6797c8a6c5e7d6140e9b41c30392f81ac3fd21d738b1"
       ],
       "completes": true,
       "requires_addons": [
@@ -10535,6 +10938,37 @@
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b",
         "https://tibia.fandom.com/wiki/Sam%27s_Old_Backpack_Quest/Spoiler#Transcripts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/swamp-fever-donation",
+      "quest": "oteryn:quest.swamp_fever_world_change",
+      "npc": "oteryn:npc.ottokar",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12517",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I'll use this medicine to help prevent the next outbreak."
+      ],
+      "sources": [
+        "docs/reference/WPKG-CONTRACT-NOTES.md#integrated-wcontrib-source-contract-notes"
+      ],
+      "repeatable": true,
+      "world_contribution": "swamp_fever",
+      "failure_reply": [
+        "You need a medicine pouch to donate."
       ]
     }
   ],

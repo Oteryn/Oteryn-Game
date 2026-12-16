@@ -792,6 +792,118 @@
       ]
     },
     {
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "seance"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_powder_of_the_stars/mission",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission16",
+          "minimum": -1,
+          "maximum": 0,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ah! Did you bring me the peppermoon bell pollen I asked for?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "seance"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ah! Well done! Now we shall proceed with the seance, yes?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Splendid. Let me make the final preparations... There. Are you ready, too?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So let us begin. Please concentrate with me. Concentrate! ...",
+        "Concentrate! ...",
+        "Concentrate! ...",
+        "Concentrate! ...",
+        "Concentrate! ...",
+        "Do you feel something?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yes, take care, the gate is opening! Can you see a bright light?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.bo_ques",
       "keywords": [
         "cookbook"
@@ -1161,7 +1273,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
           "minimum": 27,
-          "maximum": 27,
+          "maximum": 29,
           "set": 27,
           "preserve": true
         },
@@ -1659,7 +1771,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
           "minimum": 27,
-          "maximum": 27,
+          "maximum": 29,
           "set": 27,
           "preserve": true
         },
@@ -6039,6 +6151,41 @@
       ]
     },
     {
+      "npc": "oteryn:npc.jondrin",
+      "keywords": [
+        "necrometer"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission09",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission10",
+          "minimum": -1,
+          "maximum": 0,
+          "set": -1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/oramond_task_probing",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "A necrometer? Have you any idea how rare and expensive a necrometer is? There is no way I could justify giving a necrometer to an inexperienced adventurer. Hm, although ... if you weren't inexperienced that would be a different matter. ...",
+        "Did you do any measuring task for Doubleday lately?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.jorge",
       "keywords": [
         "replica rewards",
@@ -6723,6 +6870,26 @@
       ]
     },
     {
+      "npc": "oteryn:npc.lurik",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 33,
+          "maximum": 33,
+          "set": 33,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Have you retrieved the memory crystal?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.lynda",
       "keywords": [
         "angelina"
@@ -6908,6 +7075,88 @@
       ],
       "msg_contains": true,
       "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "funding"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So far you earned x votes. Each single vote can be spent on a different topic or you're also able to cast all your votes on one voting. ...",
+        "Well in the topic b you have the possibility to vote for the funding of the {archives}, import of bug {milk} or street {repairs}."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "archives"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "How many of your x votes do you want to cast?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "1"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Did I get that right: You want to cast 1 of your votes on funding the {archives}?"
+      ]
     },
     {
       "npc": "oteryn:npc.miraia",
@@ -7646,6 +7895,18 @@
       ],
       "reply": [
         "Shall I teach you how to make a feather hat?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ottokar",
+      "keywords": [
+        "donate medicine"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [],
+      "reply": [
+        "Will you donate a medicine pouch to help prevent the next outbreak?"
       ]
     },
     {
@@ -9103,6 +9364,143 @@
       ],
       "reply": [
         "Can you take ten sips of our mead without passing out?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.the_beggar_king",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission01",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/to_take_roots/door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So I guess you are the one that the magistrate is sending to look after us, eh? "
+      ]
+    },
+    {
+      "npc": "oteryn:npc.the_beggar_king",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission01",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/to_take_roots/door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Fine. But the first thing you have to know is that we are not the city's problem. We are just trying to survive. We usually seek shelter in the sewers.",
+        "There we are comparatively warm and safe. At least we were. But recently something has changed. There is {something} in the sewers. And it is hunting us."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.the_beggar_king",
+      "keywords": [
+        "something"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission01",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/to_take_roots/door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yeah. No one has seen it and lived to tell the tale. People are missing and sometimes there are {traces} of blood or someone heard a scream, but that's all. We have no idea if the killer is a man or a beast, but there is something out there"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.the_beggar_king",
+      "keywords": [
+        "traces"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission01",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/to_take_roots/door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Some of the more daring of us tried to follow the tracks that were left, but they always lost the trail close to the {abandoned sewers}, in the east of the sewer system."
       ]
     },
     {

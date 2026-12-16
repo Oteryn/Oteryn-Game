@@ -1,4 +1,5 @@
 //! MOUNTTAME: carried item USE on a current creature or map machine.
+mod music_box_cues;
 pub(super) mod quest_objects;
 
 use super::{
@@ -314,7 +315,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(result));
             }
             if let Some(result) = self
-                .use_quest_tool_object(actor, command, &intent, source)
+                .use_quest_tool_object(actor, command, &intent, source, item_target)
                 .await?
             {
                 return Ok(Some(result));
@@ -349,10 +350,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         intent: &UseIntent,
         source: Option<ItemKey>,
+        item_target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
-        let target = match &intent.use_with_map_item {
-            Some(MapUseTarget::Object(target)) => Some(target),
-            None if intent.use_with.is_none() && intent.use_with_position.is_none() => None,
+        let direct = intent.use_with_map_item.is_none();
+        let (target, added_key) = match (&intent.use_with_map_item, item_target) {
+            (Some(MapUseTarget::Object(target)), _) => (Some(target), None),
+            (Some(MapUseTarget::Item(_)), Some(ItemKey::MapAdded(key))) => (None, Some(key)),
+            (None, _) if intent.use_with.is_none() && intent.use_with_position.is_none() => {
+                (None, None)
+            }
             _ => return Ok(None),
         };
         let source = match (&intent.target, source) {
@@ -391,6 +397,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         resolved.placement_key,
                         callback.effects.weapon_destruction.is_some(),
                     ))
+            }));
+        } else if let Some(key) = added_key {
+            tools.extend(callbacks.iter().filter_map(|callback| {
+                (quest_objects::accepts(callback) && matches(map, callback, key)).then_some((
+                    callback.item_on_target.as_ref()?,
+                    key,
+                    callback.effects.weapon_destruction.is_some(),
+                ))
             }));
         } else {
             let runtime = self.runtime.lock().await;
@@ -462,6 +476,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .then_some((item, required, key, roll))
             });
         let Some((selected, required, key, roll)) = selected else {
+            if tools
+                .iter()
+                .all(|(tool, _, _)| super::world_respawns::timira_water::is_dump_tool(tool))
+            {
+                return Ok(None);
+            }
             return Ok(target.map(|_| outcome(UseDisposition::NothingToUse)));
         };
         let weapon_attack = if roll {
@@ -490,7 +510,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let direct = target.is_none();
         let derived_target;
         let target = if let Some(target) = target {
             target
@@ -972,6 +991,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let attempted = result.as_ref().ok().and_then(|receipt| receipt.as_ref());
         if let Some(subject) = &retained.subject {
             let mut runtime = self.runtime.lock().await;
+            // Crystal music_box.lua: the tamed creature's cue, captured before its removal.
+            let cues = if attempted.map(|receipt| receipt.outcome) == Some(0) {
+                self.bundle_map().and_then(|map| {
+                    music_box_cues::capture(&runtime, subject.actor, rule)
+                        .map(|speech| (&map.facts, speech))
+                })
+            } else {
+                None
+            };
             if subject
                 .settle(&mut runtime, attempted.map(|receipt| receipt.outcome))
                 .is_none()
@@ -981,6 +1009,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(None);
                 }
                 return Err(reject);
+            }
+            if let Some((facts, speech)) = cues {
+                music_box_cues::publish(facts, speech);
             }
         }
         match result {

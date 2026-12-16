@@ -91,8 +91,10 @@ mod damage_ledger;
 mod controlled_companion_native_tests;
 #[path = "carrier/echo_warden.rs"]
 pub mod echo_warden;
+pub mod moonsnow;
 pub mod native_source_death;
 pub mod native_translation_events;
+mod phosphorus;
 mod primal;
 pub mod rotten_blood;
 mod rotten_blood_presentation;
@@ -105,6 +107,7 @@ pub mod soul_war_player_source;
 pub mod soul_war_spite;
 #[path = "carrier/soulpit.rs"]
 pub mod soulpit;
+pub mod thalassara_fanatic;
 #[cfg(test)]
 mod w01_health_events_native_tests;
 #[cfg(test)]
@@ -129,6 +132,8 @@ mod fixtures;
 
 mod forge_creature;
 mod hazard;
+#[path = "carrier/jail.rs"]
+mod jail;
 
 pub mod mimar;
 #[path = "carrier/monster_summon_admission.rs"]
@@ -399,6 +404,7 @@ pub struct CurrentOwnerExactActorLookup<'a> {
 pub struct CurrentOwnerExactActorCommit<'a> {
     owner_cycle: Option<&'a mut oteryn_gameplay_foundation::foundation::ScopeRuntimeFence>,
     content: Option<&'a ChannelContentPin>,
+    raid_spawns: Option<&'a raid_spawn::RaidSpawnLedger>,
     carrier: &'a mut ChannelActorCarrier,
     continuity: &'a NamespaceContinuityGuard,
     /// The owner clock (ms) of this turn, recorded on each commit's receipt and contributor.
@@ -773,6 +779,8 @@ pub struct VisibleRuntimeActor {
 pub struct VisibleRuntimeEntities {
     pub players: Vec<VisibleRuntimeActor>,
     pub creatures: Vec<VisibleRuntimeActor>,
+    /// Committed lethal slots before corpse projection or while native death handlers run.
+    pub settling_creatures: Vec<VisibleRuntimeActor>,
     /// NPC-RT-1: the placed NPC actors (`EntityKind::Npc`).
     pub npcs: Vec<VisibleRuntimeActor>,
 }
@@ -1023,6 +1031,7 @@ pub struct ChannelActorCarrier {
     /// ascending source order, so a source is found by binary search (`spawn_index`) and
     /// the iteration order is the canonical (source, point ordinal) order.
     spawns: Vec<SpawnRealization>,
+    spawn_kill_gates: Vec<spawn_realization::SpawnKillGate>,
     native_summons: NativeSummonLinks,
     native_summon_deaths: [Option<NativeSummonDeath>; 64],
     native_summon_death_cursor: usize,
@@ -1056,6 +1065,7 @@ pub struct ChannelActorCarrier {
     /// HOUSE-TRANSFER-1 custody metadata only; all actor state stays in `slots`.
     house_custody: Vec<house_custody::HouseResident>,
     activity_transfers: Vec<activity_transfer::ActivityFrozenPlayer>,
+    jail_cells: Vec<jail::JailGuard>,
     cloak_blood_events: Vec<soul_war_native_health_events::CommittedCloakBloodEvent>,
     movement_latest: Vec<native_translation_events::CommittedMovementOccurrence>,
     movement_observed_us: u64,
@@ -1227,6 +1237,7 @@ pub struct ScopeRuntimeV1 {
     activity_form_actor: Option<ExactActorRef>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
     world_event_leech_until_ms: i64,
+    world_loot_exclusion: Option<(&'static str, &'static str)>,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
     creature_cycles: std::collections::BTreeMap<&'static str, raid_spawn::CreatureCycleCursor>,
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
@@ -1379,6 +1390,7 @@ impl ChannelRuntimeV1 {
             boss_spawns: Vec::new(),
             activity_form_actor: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
+            world_loot_exclusion: None,
             world_change_cycles: None,
             world_event_leech_until_ms: 0,
             creature_cycles: Default::default(),
@@ -1435,6 +1447,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: None,
             now_us: None,
         }
@@ -1451,6 +1464,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: Some(now_ms),
             now_us: None,
         }
@@ -1466,6 +1480,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: Some(now_us / 1_000),
             now_us: Some(now_us),
         }
@@ -1550,6 +1565,7 @@ impl ChannelRuntimeV1 {
                 // the free list itself, so other owner work between windows is never undone.
                 // One pass over the occupied index for all of them (Codex 4242270322).
                 let spawns = std::mem::take(&mut self.carrier.spawns);
+                self.carrier.spawn_kill_gates.clear();
                 self.carrier.remove_all(
                     &self.continuity,
                     spawns
@@ -1862,6 +1878,7 @@ impl ChannelActorCarrier {
             corpse_projections: Vec::new(),
             death_reward_occurrences: Vec::new(),
             spawns: Vec::new(),
+            spawn_kill_gates: Vec::new(),
             native_summons: NativeSummonLinks::default(),
             native_summon_deaths: [None; 64],
             native_summon_death_cursor: 0,
@@ -1878,6 +1895,7 @@ impl ChannelActorCarrier {
             house_custody: Vec::new(),
             encounter_reservation: None,
             activity_transfers: Vec::new(),
+            jail_cells: Vec::new(),
             cloak_blood_events: Vec::new(),
             movement_latest: Vec::new(),
             movement_observed_us: 0,
@@ -2261,6 +2279,7 @@ impl ChannelActorCarrier {
         // here (SPAWN-CEILINGS-1: that would cost every removal O(spawn points)); every reader
         // of `SpawnCellState::live` checks the exact generation (`creature_alive`, `remove`),
         // so the stale reference reads as gone.
+        self.jail_cells.retain(|guard| guard.actor != actor_ref);
         Ok((actor, index))
     }
 

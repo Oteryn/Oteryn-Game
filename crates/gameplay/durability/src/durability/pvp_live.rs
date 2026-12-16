@@ -120,6 +120,19 @@ pub struct LivePvpFacts {
     world_id: [u8; 16],
     actor_placement: [u8; 16],
     target_placement: [u8; 16],
+    target_session: GameSessionId,
+    target_connection: crate::foundation::ConnectionGeneration,
+}
+
+impl LivePvpFacts {
+    pub fn matches_equipment_fence(
+        &self,
+        fence: &super::item_transfer::CurrentCharacterItemFence,
+    ) -> bool {
+        fence.character_id.as_bytes() == &self.target
+            && fence.game_session_id == self.target_session
+            && fence.connection_generation == self.target_connection
+    }
 }
 
 /// Both identities come from independently current admitted sessions, never from command bytes.
@@ -176,6 +189,37 @@ impl LivePvpActors {
             && visible.players.len() == self.placements.len()
     }
 }
+
+/// Fence membership changes for the two players, including joining a guild
+/// when a character has no membership yet. Unrelated guild writers remain free.
+pub async fn lock_swing_guilds(
+    tx: &mut Transaction<'_, Postgres>,
+    attacker: [u8; 16],
+    target: [u8; 16],
+) -> std::result::Result<(), super::DurabilityError> {
+        sqlx::query(
+            "SELECT 1 FROM game_character_roots
+             WHERE character_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)
+             ORDER BY character_id FOR KEY SHARE NOWAIT",
+        )
+        .bind(attacker.as_slice())
+        .bind(target.as_slice())
+        .execute(&mut **tx)
+        .await?;
+        // Guild writers lock the parent before changing membership. The attacker's guild
+        // also protects the allies used for group retaliation. Read facts after both locks.
+        sqlx::query(
+            "SELECT 1 FROM game_guilds WHERE guild_id IN (
+                 SELECT guild_id FROM game_guild_members
+                 WHERE character_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)
+             ) ORDER BY guild_id FOR SHARE NOWAIT",
+        )
+        .bind(attacker.as_slice())
+        .bind(target.as_slice())
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
 
 pub async fn read_live_pvp_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -328,6 +372,8 @@ pub async fn read_prepared_live_pvp(
         world_id,
         actor_placement: actor.placement_identity(),
         target_placement: target.placement_identity(),
+        target_session: actors.target_session,
+        target_connection: current.current_connection_generation(),
     })
 }
 

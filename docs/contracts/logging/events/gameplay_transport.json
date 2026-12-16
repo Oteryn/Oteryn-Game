@@ -96,6 +96,20 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "attack_target_resolution",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "action",
+        "command_id",
+        "reason",
+        "target_generation",
+        "target_identity"
+      ],
+      "codes": [],
+      "note": "Typed attack target refusal or loss. Clear uses the command that selected the target; refusal uses the incoming command. The target reference is opaque."
+    },
+    {
       "event": "bloodjaw_target_refused",
       "level": "warn",
       "span": false,
@@ -349,6 +363,20 @@
       ],
       "codes": [],
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Exercise-weapon training batch commit failed; kind is the failure class, outcome is deferred or disconnect. The pending occurrence and charges are retained."
+    },
+    {
+      "event": "exercise_training_timing",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "charges",
+        "command_id",
+        "due_owner_us",
+        "owner_us",
+        "stage"
+      ],
+      "codes": [],
+      "note": "Trace-correlated exercise timing on the server owner clock. Stage start or reuse means a successful START, with the first charge due time. Charge means one live charge counted, on the START trace and command, with its scheduled due time. Reuse_running means START refused during a run and reports its next tick. Reuse_cooldown means START refused before reuse was eligible and reports the eligibility time. Charges are remaining live charges where supplied. The envelope timestamp is emission time. No player or item identifiers."
     },
     {
       "event": "familiar_login_failure",
@@ -678,6 +706,12 @@
       "level": "info",
       "span": false,
       "fields": [
+        "caller",
+        "held_ms",
+        "holder_connection_generation",
+        "holder_lease_generation",
+        "holder_trace",
+        "waiter",
         "stage"
       ],
       "codes": [],
@@ -1088,6 +1122,14 @@
       "fields": [],
       "codes": [],
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
+    },
+    {
+      "event": "step_rejected_make_believe",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The step waits for the Make-Believe arrival of the same session."
     },
     {
       "event": "step_rejected_movement",

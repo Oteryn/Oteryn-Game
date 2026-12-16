@@ -1,5 +1,5 @@
 //! CHARACTER-INFO-1 transport seam. Native owners resolve identity and facts.
-use crate::durability::character_title::CharacterInfoReadError;
+use crate::durability::character_title::{CharacterInfoReadError, TitleSelection};
 use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterInfoRefusal, CharacterTitle, PageRequest};
 use crate::durability::character_title::TitleSelection;
 
@@ -33,6 +33,7 @@ pub enum CharacterInfoReply {
     Payload(Vec<u8>),
     TitleIneligible(CharacterTitle),
     Refused(CharacterInfoRefusal),
+    TitleIneligible(CharacterTitle),
     Rejected,
     Terminal(oteryn_protocol_oteryn::FoundationProtocolError),
 }

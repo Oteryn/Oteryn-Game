@@ -61,7 +61,9 @@ pub use rope::{
     LadderTarget, is_bundle_rope_spot, is_rope_spot_item, prepare_bundle_ladder,
     prepare_bundle_rope,
 };
-pub use scripted_teleport::prepare_scripted_quest_teleport_facing;
+pub use scripted_teleport::{
+    QuestTeleportPolicy, prepare_quest_teleport_with_policy, prepare_scripted_quest_teleport_facing,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use {
     crate::foundation::{
@@ -270,6 +272,9 @@ pub type Cell = (i32, i32, i32);
 /// only the few cells it considers, so an implementation answers by lookup, not by a set built
 /// per step.
 pub trait CellBlocker: Sync {
+    fn permits_house_door(&self, _cell: LogicalCell) -> bool {
+        false
+    }
     fn blocks(&self, cell: LogicalCell) -> bool;
     /// Current House placement state may release an exact immutable solid.
     fn releases_static_blocker(&self, _cell: LogicalCell) -> bool {
@@ -558,8 +563,12 @@ pub fn resolve_teleport_arrival(
 
 /// The floor table of the bundle `cells` run over; `None` on a fixture or source World.
 pub fn table_of(cells: &NativeEntryMovementCells) -> Option<&FloorTable> {
+    bundle_map(cells).map(|map| &map.floors)
+}
+
+fn bundle_map(cells: &NativeEntryMovementCells) -> Option<&super::boot::BundleMap> {
     match cells.index() {
-        NativeMovementCollisionIndex::Bundle(index) => Some(&index.map().floors),
+        NativeMovementCollisionIndex::Bundle(index) => Some(index.map()),
         _ => None,
     }
 }
@@ -833,7 +842,10 @@ fn destination(
         if entry_blocked(cell) {
             Ground::Blocked
         } else {
-            base_ground(cell)
+            match base_ground(cell) {
+                Ground::Blocked if closed.permits_house_door(logical(cell)) => Ground::Walkable,
+                ground => ground,
+            }
         }
     };
     let ((x, y, z), starts_stairhop) = resolve_landing_with_teleports(
@@ -896,6 +908,13 @@ fn destination(
         },
         starts_stairhop,
     ))
+}
+
+impl crate::movement::speed::GroundSpeedSource for BundleStepProof<'_> {
+    fn ground_speed(&self, cell: LogicalCell) -> u16 {
+        use crate::movement::speed::GroundSpeedSource;
+        bundle_map(self.cells).map_or(0, |map| GroundSpeedSource::ground_speed(map, cell))
+    }
 }
 
 impl BundleStepProof<'_> {

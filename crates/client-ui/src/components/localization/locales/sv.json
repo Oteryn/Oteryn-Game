@@ -1002,5 +1002,7 @@
  "The sleep action did not complete.": "Sovåtgärden slutfördes inte.",
  "Refresh Party Hunt before resetting again. The reset may have completed.": "Uppdatera gruppjakten innan du återställer igen. Återställningen kan redan ha genomförts.",
  "The party hunt reset did not complete.": "Gruppjakten återställdes inte.",
- "Party hunt reset confirmed.": "Återställningen av gruppjakten har bekräftats."
+ "Party hunt reset confirmed.": "Återställningen av gruppjakten har bekräftats.",
+ "Looted {} of {} items from 1 corpse": "Plockade upp {} av {} föremål från 1 lik",
+ "Looted {} of {} items from {} corpses": "Plockade upp {} av {} föremål från {} lik"
 }

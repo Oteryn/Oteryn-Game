@@ -15,20 +15,25 @@ use std::time::Duration;
 
 #[test]
 fn shipped_wooden_bars_2292_break_and_restore() -> TestResult {
-    cut_shipped_bar((32809, 32580), (32809, 32581), 2292, 3146)
+    cut_shipped_bar((32809, 32580), (32809, 32581), 2292, 3146,false)
 }
 
 #[test]
 fn shipped_wooden_bars_2295_break_and_restore() -> TestResult {
-    cut_shipped_bar((33124, 32151), (33123, 32151), 2295, 3145)
+    cut_shipped_bar((33124, 32151), (33123, 32151), 2295, 3145,false)
 }
 
 #[test]
 fn shipped_wooden_bars_2296_break_and_restore() -> TestResult {
-    cut_shipped_bar((33124, 32151), (33124, 32150), 2296, 3145)
+    cut_shipped_bar((33124, 32151), (33124, 32150), 2296, 3145,false)
 }
 
-fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearance: u16, debris: u16) -> TestResult {
+#[test]
+fn hotkey_wooden_bars_2292_break_and_restore() -> TestResult {
+    cut_shipped_bar((32809, 32580), (32809, 32581), 2292, 3146,true)
+}
+
+fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearance: u16, debris: u16, hotkey: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -156,8 +161,12 @@ fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearanc
         assert!(spell_blocked()?);
         let mut placement = map.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
+        let sword_ref = native
+            .item_index()
+            .and_then(|index| index.definition_ref("Item", sword, "definition-r1"))
+            .ok_or("sword definition")?;
         let payload = encode_item_use_intent(&UseIntent {
-            target: UseTarget::Item(std::num::NonZeroU64::MIN),
+            target: if hotkey { UseTarget::ItemByDefinition(sword_ref) } else { UseTarget::Item(std::num::NonZeroU64::MIN) },
             use_with: None,
             use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
                 placement,
@@ -166,10 +175,6 @@ fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearanc
             use_with_position: None,
         })
         .map_err(debug)?;
-        let sword_ref = native
-            .item_index()
-            .and_then(|index| index.definition_ref("Item", sword, "definition-r1"))
-            .ok_or("sword definition")?;
         // Advance the owner clock instead of sleeping between weapon rolls.
         let mut last_attempt_started = 0;
         for _ in 0..80 {
@@ -184,7 +189,7 @@ fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearanc
                 admitted,
                 command,
                 &payload,
-                Some(sword_ref),
+                (!hotkey).then_some(sword_ref),
             )
             .await?;
             assert_eq!(
@@ -209,7 +214,7 @@ fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearanc
         assert!((last_attempt_started + decay..=owner.owner_now().get() + decay).contains(&due));
         let command = admitted.continuity.next_command_id;
         let (_, stale, _) = super::item_craft_fixtures::exchange(
-            &owner, admitted, command, &payload, Some(sword_ref),
+            &owner, admitted, command, &payload, (!hotkey).then_some(sword_ref),
         ).await?;
         assert_eq!(stale, UseDisposition::StaleState);
         assert_eq!(map.facts().object_revision(key), 1);

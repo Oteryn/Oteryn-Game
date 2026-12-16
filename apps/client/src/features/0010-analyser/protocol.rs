@@ -192,6 +192,19 @@ pub(in crate::play) fn reduce(
                     mailbox.pushed.own_hit_flash = true;
                 }
             }
+            SessionEvent::ServerMessage(delta) => {
+                if let oteryn_session::ServerMessage::PartyLoot(loot) = &delta.value
+                    && (loot.tracker.is_some() || loot.dropped_tracker_fragments != 0)
+                {
+                    let (race, items) = loot
+                        .tracker
+                        .as_ref()
+                        .map_or((None, &[][..]), |tracker| (tracker.race, tracker.items.as_slice()));
+                    oteryn_client_ui::analyser::protocol::party_loot_tracker(
+                        &mut mailbox.analyser, race, items, loot.dropped_tracker_fragments,
+                    );
+                }
+            }
             SessionEvent::GatedSnapshotReplaced(delta) if delta.value.domain_id == 15 => {
                 // oteryn-choice: recovery cannot replay facts. Start a fresh measurement interval.
                 oteryn_client_ui::analyser::protocol::recover(&mut mailbox.analyser);

@@ -340,7 +340,7 @@ async fn bundle_channel_frame_admission(
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) \
          SELECT p.world_id,0,a.server_artifact_digest,convert_from(p.proof,'UTF8')::jsonb->'context'->>'map_revision',\
-          a.server_artifact_digest,a.client_artifact_digest,a.frame_binding_digest,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM') \
+          a.server_artifact_digest,a.client_artifact_digest,a.frame_binding_digest,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM') \
          FROM {PROOF} JOIN game_content_activations a ON a.world_id=p.world_id AND a.channel_id=p.channel_id \
          ORDER BY a.activation_sequence DESC LIMIT 1"
     )))

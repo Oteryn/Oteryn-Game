@@ -1743,6 +1743,9 @@
         "ADM_TARGET_NOT_FOUND",
         "ADM_TARGET_UNAVAILABLE",
         "ADM_UNKNOWN_OPERATION",
+        "APPEARANCE_COMBINATION_INVALID",
+        "APPEARANCE_NOT_REVERSIBLE",
+        "APPEARANCE_STATE_BUSY",
         "AUDIENCE_NOT_ALLOWED",
         "BROADCAST_EXPIRED",
         "BROADCAST_RATE_LIMITED",
@@ -1752,12 +1755,14 @@
         "CHAR_CMD_NAME_UNAVAILABLE",
         "CHAR_CMD_OWNER_MISMATCH",
         "CHAR_CMD_STALE_PRECONDITION",
+        "COSMETIC_NOT_ENTITLED",
         "CURSOR_STALE",
         "DELETION_SCHEDULE_SUPERSEDED",
         "DELETION_STATUS_UNAVAILABLE",
         "EVENT_FAMILY_DENIED",
         "EVIDENCE_CUT_INCOMPLETE",
         "MESSAGE_INVALID",
+        "OUTFIT_UNKNOWN",
         "SCOPE_DENIED",
         "SESSION_GENERATION_MISMATCH",
         "SESSION_NOT_ACTIVE",
@@ -2030,6 +2035,130 @@
         "GM"
       ]
     },
+    "GuildDisbandImpact": {
+      "type": "object",
+      "properties": {
+        "guild_gold": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "invitations": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "members": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "pending_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "previous_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "previous_revision",
+        "pending_revision",
+        "members",
+        "invitations",
+        "guild_gold"
+      ]
+    },
+    "GuildDisbandResult": {
+      "type": "object",
+      "properties": {
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "job_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "pending_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "stages": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "job_id",
+        "pending_revision",
+        "stages"
+      ]
+    },
+    "GuildMemberRemoveResult": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "previous_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "removed_rank": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 20,
+          "minimum": 2
+        },
+        "revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "character_id",
+        "removed_rank",
+        "previous_revision",
+        "revision"
+      ]
+    },
+    "GuildRenameResult": {
+      "type": "object",
+      "properties": {
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "name": {
+          "type": "string"
+        },
+        "previous_name": {
+          "type": "string"
+        },
+        "previous_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "previous_name",
+        "name",
+        "previous_revision",
+        "revision"
+      ]
+    },
     "HostHash": {
       "type": "string",
       "maxLength": 64,
@@ -2052,6 +2181,91 @@
       "type": "string",
       "enum": [
         "day"
+      ]
+    },
+    "HouseModerationImpact": {
+      "type": "object",
+      "properties": {
+        "acl_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "bound_to_other": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "contents_digest": {
+          "type": "string"
+        },
+        "drain_batches": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "house_key": {
+          "type": "string"
+        },
+        "item_count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "owner_character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "ownership_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "sale": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HouseSaleImpact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "world_id",
+        "house_key",
+        "owner_character_id",
+        "revision",
+        "ownership_generation",
+        "acl_revision",
+        "item_count",
+        "bound_to_other",
+        "contents_digest",
+        "drain_batches"
+      ]
+    },
+    "HouseModerationResult": {
+      "type": "object",
+      "properties": {
+        "house_key": {
+          "type": "string"
+        },
+        "job_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "ownership_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "house_key",
+        "job_id",
+        "ownership_generation"
       ]
     },
     "HouseOccupancyFilters": {
@@ -2151,6 +2365,39 @@
         "bucket_start",
         "occupied",
         "total"
+      ]
+    },
+    "HouseSaleImpact": {
+      "type": "object",
+      "properties": {
+        "due_at_unix_ms": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offer_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "price": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "recipient": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "rent": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "offer_id",
+        "recipient",
+        "price",
+        "rent",
+        "due_at_unix_ms"
       ]
     },
     "IncidentCutState": {
@@ -2706,6 +2953,294 @@
       "additionalProperties": false,
       "required": [
         "lines"
+      ]
+    },
+    "MaintenanceAction": {
+      "type": "string",
+      "enum": [
+        "ENTER_MAINTENANCE",
+        "EXIT_MAINTENANCE",
+        "DRAIN",
+        "RESTART"
+      ]
+    },
+    "MaintenanceChannel": {
+      "type": "object",
+      "properties": {
+        "active_sessions": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "admission_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "admission_state": {
+          "$ref": "#/$defs/WorldState"
+        },
+        "channel_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "reconnecting_sessions": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "registration_revision": {
+          "type": "string"
+        },
+        "runtime_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope_ownership_generation": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "channel_id",
+        "node_id",
+        "registration_revision",
+        "scope_ownership_generation",
+        "admission_state",
+        "ready",
+        "active_sessions",
+        "reconnecting_sessions"
+      ]
+    },
+    "MaintenancePlan": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/MaintenanceAction"
+        },
+        "build_revision": {
+          "type": "string"
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MaintenanceChannel"
+          }
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MaintenanceStage"
+          }
+        },
+        "window": {
+          "$ref": "#/$defs/MaintenanceWindow"
+        },
+        "world_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "window",
+        "world_id",
+        "node_id",
+        "build_revision",
+        "channels",
+        "stages"
+      ]
+    },
+    "MaintenanceResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "preview"
+            },
+            "plan": {
+              "$ref": "#/$defs/MaintenancePlan"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "plan"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "admitted"
+            },
+            "maintenance_job_id": {
+              "type": "string"
+            },
+            "node_id": {
+              "type": "string"
+            },
+            "plan_digest": {
+              "type": "string"
+            },
+            "window": {
+              "$ref": "#/$defs/MaintenanceWindow"
+            },
+            "world_id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "maintenance_job_id",
+            "plan_digest",
+            "world_id",
+            "node_id",
+            "window"
+          ]
+        }
+      ]
+    },
+    "MaintenanceStage": {
+      "type": "object",
+      "properties": {
+        "deadline_unix_us": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/$defs/MaintenanceStageKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "permission",
+        "deadline_unix_us"
+      ]
+    },
+    "MaintenanceStageKind": {
+      "type": "string",
+      "enum": [
+        "close_admission",
+        "open_admission",
+        "drain",
+        "save",
+        "restart",
+        "verify_readiness"
+      ]
+    },
+    "MaintenanceWindow": {
+      "type": "object",
+      "properties": {
+        "ends_at_unix_us": {
+          "type": "string"
+        },
+        "starts_at_unix_us": {
+          "type": "string"
+        },
+        "window_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "window_id",
+        "starts_at_unix_us",
+        "ends_at_unix_us"
+      ]
+    },
+    "MarketCancelResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "gold": {
+              "type": "integer",
+              "format": "uint64",
+              "maximum": 999999999999,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "gold_returned"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "gold"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "gold": {
+              "type": "integer",
+              "format": "uint64",
+              "maximum": 999999999999,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "gold_held"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "gold"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "item_units": {
+              "type": "integer",
+              "format": "uint32",
+              "maximum": 64000,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "items_returned"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "item_units"
+          ]
+        }
       ]
     },
     "MarketPriceRow": {
@@ -3374,6 +3909,30 @@
           "$ref": "#/$defs/GmGrantResult"
         },
         {
+          "$ref": "#/$defs/GuildDisbandImpact"
+        },
+        {
+          "$ref": "#/$defs/GuildDisbandResult"
+        },
+        {
+          "$ref": "#/$defs/GuildMemberRemoveResult"
+        },
+        {
+          "$ref": "#/$defs/GuildRenameResult"
+        },
+        {
+          "$ref": "#/$defs/HouseModerationImpact"
+        },
+        {
+          "$ref": "#/$defs/HouseModerationResult"
+        },
+        {
+          "$ref": "#/$defs/HouseModerationResult"
+        },
+        {
+          "$ref": "#/$defs/HouseModerationResult"
+        },
+        {
           "$ref": "#/$defs/IncidentTimelinePage"
         },
         {
@@ -3390,6 +3949,12 @@
         },
         {
           "$ref": "#/$defs/LogsResult"
+        },
+        {
+          "$ref": "#/$defs/MaintenanceResult"
+        },
+        {
+          "$ref": "#/$defs/MarketCancelResult"
         },
         {
           "$ref": "#/$defs/MessageResult"
@@ -3417,6 +3982,9 @@
         },
         {
           "$ref": "#/$defs/NotationResult"
+        },
+        {
+          "$ref": "#/$defs/OutfitCorrectionResult"
         },
         {
           "$ref": "#/$defs/Overview"
@@ -3475,6 +4043,67 @@
         {
           "$ref": "#/$defs/WorldStateResult"
         }
+      ]
+    },
+    "OutfitCorrectionResult": {
+      "type": "object",
+      "properties": {
+        "appearance_revision": {
+          "type": "string"
+        },
+        "character_revision": {
+          "type": "string"
+        },
+        "display_look": {
+          "$ref": "#/$defs/OutfitDisplayLook"
+        },
+        "projection_revision": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "display_look",
+        "appearance_revision",
+        "character_revision",
+        "projection_revision"
+      ]
+    },
+    "OutfitDisplayLook": {
+      "type": "object",
+      "properties": {
+        "addons": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "colours": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "mount_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outfit_key": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outfit_key",
+        "colours",
+        "addons"
       ]
     },
     "Overview": {

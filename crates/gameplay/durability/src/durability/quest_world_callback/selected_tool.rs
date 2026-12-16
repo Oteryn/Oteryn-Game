@@ -25,6 +25,10 @@ pub struct QuestWorldToolContext {
     pub(super) selected_tool: Option<SelectedQuestTool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) survey: Option<SurveyUse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::durability) timira_group: Option<([u8; 16], u64)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::durability) phosphorus: Option<super::phosphorus_world::PhosphorusSelection>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +40,8 @@ pub(crate) struct SelectedQuestTool {
     pub intent: Vec<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) target: Option<SelectedGroundTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) projected_source: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub direct: bool,
 }
@@ -55,6 +61,8 @@ impl From<QuestWorldContext> for QuestWorldToolContext {
             paid_arrivals: Vec::new(),
             selected_tool: None,
             survey: None,
+            timira_group: None,
+            phosphorus: None,
         }
     }
 }
@@ -66,6 +74,20 @@ impl QuestWorldToolContext {
 
     pub fn with_paid_arrivals(mut self, arrivals: Vec<PaidArrival>) -> Self {
         self.paid_arrivals = arrivals;
+        self
+    }
+
+    /// The shared attempt is retained from the exact native lever admission.
+    pub fn with_timira_group(mut self, session: [u8; 16], command: u64) -> Self {
+        self.timira_group = Some((session, command));
+        self
+    }
+
+    pub fn with_phosphorus(
+        mut self,
+        selection: super::phosphorus_world::PhosphorusSelection,
+    ) -> Self {
+        self.phosphorus = Some(selection);
         self
     }
 
@@ -92,6 +114,25 @@ impl QuestWorldContext {
         source: [u8; 16],
         intent: Vec<u8>,
     ) -> Option<QuestWorldToolContext> {
+        self.with_selected_station_tool(source, intent, None)
+    }
+
+    /// A Channel-projected quest target has a World placement and a live Item handle.
+    pub fn with_selected_projected_tool(
+        self,
+        source: [u8; 16],
+        intent: Vec<u8>,
+        placement: u64,
+    ) -> Option<QuestWorldToolContext> {
+        self.with_selected_station_tool(source, intent, Some(placement))
+    }
+
+    fn with_selected_station_tool(
+        self,
+        source: [u8; 16],
+        intent: Vec<u8>,
+        projected_source: Option<u64>,
+    ) -> Option<QuestWorldToolContext> {
         if source == [0; 16] || intent.is_empty() || intent.len() > 4096 {
             return None;
         }
@@ -100,18 +141,25 @@ impl QuestWorldContext {
         if matches!(decoded.target, UseTarget::WorldObject(_))
             || decoded.use_with.is_some()
             || decoded.use_with_position.is_some()
-            || (!direct && !matches!(decoded.use_with_map_item, Some(MapUseTarget::Object(_))))
+            || !matches!(
+                (&decoded.use_with_map_item, projected_source),
+                (None | Some(MapUseTarget::Object(_)), None)
+                    | (Some(MapUseTarget::Item(_)), Some(_))
+            )
         {
             return None;
         }
         Some(QuestWorldToolContext {
             world: self,
             paid_arrivals: Vec::new(),
+            timira_group: None,
+            phosphorus: None,
             selected_tool: Some(SelectedQuestTool {
                 source,
                 intent,
-                bare: decoded.use_with_map_item.is_none(),
+                bare: direct,
                 target: None,
+                projected_source,
                 direct,
             }),
             survey: None,
@@ -128,6 +176,46 @@ pub(super) struct SelectedGroundTarget {
 }
 
 impl QuestWorldContext {
+    /// Direct corpse USE binds the selected ground instance and its exact wire intent.
+    pub fn with_direct_ground_use(
+        self,
+        intent: Vec<u8>,
+        target: [u8; 16],
+        actor_position: [i32; 3],
+        target_position: [i32; 3],
+    ) -> Option<QuestWorldToolContext> {
+        if target == [0; 16] || intent.len() > 4096 {
+            return None;
+        }
+        let decoded = decode_use_intent_target(&USE_CAPABILITIES, &intent).ok()?;
+        if !matches!(decoded.target, UseTarget::Item(_))
+            || decoded.use_with.is_some()
+            || decoded.use_with_position.is_some()
+            || decoded.use_with_map_item.is_some()
+        {
+            return None;
+        }
+        Some(QuestWorldToolContext {
+            world: self,
+            paid_arrivals: Vec::new(),
+            timira_group: None,
+            phosphorus: None,
+            selected_tool: Some(SelectedQuestTool {
+                source: target,
+                intent,
+                direct: true,
+                bare: true,
+                target: Some(SelectedGroundTarget {
+                    item: target,
+                    actor_position,
+                    target_position,
+                }),
+                projected_source: None,
+            }),
+            survey: None,
+        })
+    }
+
     /// The current map-handle owner supplies the Ground instance and actor position.
     pub fn with_selected_ground_tool(
         self,
@@ -151,6 +239,8 @@ impl QuestWorldContext {
         Some(QuestWorldToolContext {
             world: self,
             paid_arrivals: Vec::new(),
+            timira_group: None,
+            phosphorus: None,
             selected_tool: Some(SelectedQuestTool {
                 source,
                 intent,
@@ -161,6 +251,7 @@ impl QuestWorldContext {
                     actor_position,
                     target_position,
                 }),
+                projected_source: None,
             }),
             survey: None,
         })

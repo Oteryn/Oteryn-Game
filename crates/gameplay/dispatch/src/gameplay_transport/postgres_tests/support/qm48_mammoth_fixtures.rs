@@ -1,5 +1,6 @@
 use super::fixture::{Harness, debug};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
 use oteryn_gameplay_world::map::view::MapFacts;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -31,6 +32,372 @@ pub(super) const BEAR: Position = Position {
 const EMPTY_HORN: &str = "oteryn:item.tibia.i7140";
 const FULL_HORN: &str = "oteryn:item.tibia.i7141";
 const HUG: &str = "oteryn:quest-callback/barbarian-test/hug-bear";
+
+const DANKWART: &str = "oteryn:npc.dankwart";
+const TAVERN: Position = Position {
+    x: 32202,
+    y: 31160,
+    floor: -7,
+};
+const MAMMOTH_APPROACH: Position = Position { y: AT.y - 1, ..AT };
+const MUG: &str = "oteryn:item.tibia.i2880";
+const ICE_ISLANDS_BEFORE_SVEN_ROUND_FIX: &str =
+    "8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d";
+
+pub(super) fn journey_world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    start: Position,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    super::qc_pinned_world::crop(native, start, &[BARREL, TAVERN, BEAR, AT])
+}
+
+pub(super) async fn journey(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::classic_quest_native_fixtures::{use_object, use_tool};
+    use super::classic_quests_fixtures::{install_published, progress, travel};
+    use super::qengine_rewards_fixtures::wire_conversation;
+    use super::quest_world_callbacks_fixtures::{
+        input_item, native_journal_description_and_resume,
+    };
+    use super::shards_research_fixtures::speak_quest_wire as speak;
+    use oteryn_gameplay_quests::quest::reward_callbacks;
+    use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+    use oteryn_protocol_oteryn::npc_service::{CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition};
+
+    super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        admitted,
+        &[
+            CAPABILITY_NPC_SERVICE_V1,
+            oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
+        ],
+    )?;
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    drop(bytes);
+    let [sven, dankwart] =
+        install_published(owner, admitted, ["oteryn:npc.sven", DANKWART], &npcs).await?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "Sven item fence lookup")?
+        .ok_or("Sven item fence")?;
+    let story = barbarian_mead::TRACKS[0];
+    let start = horn_start(BARREL);
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 0);
+    for (source, item, count) in [
+        (951, "oteryn:item.tibia.i5902", 64),
+        (952, "oteryn:item.tibia.i3031", 15),
+    ] {
+        input_item(
+            owner,
+            fence.item_fence(),
+            &Offering {
+                position: start,
+                item: item.into(),
+                count,
+            },
+            source,
+            true,
+        )
+        .await?;
+    }
+
+    let rewards = reward_callbacks::offered_for(
+        owner
+            .quest_catalogue
+            .as_ref()
+            .ok_or("Sven quest catalogue")?,
+    )?;
+    let briefing = rewards
+        .iter()
+        .find(|callback| callback.key == "oteryn:quest-reward/sven-start")
+        .ok_or("Sven's native briefing")?;
+    assert_eq!(
+        wire_conversation(
+            owner,
+            admitted,
+            sven,
+            briefing,
+            false,
+            vec!["hi", "barbarian", "test", "yes", "yes"],
+        )
+        .await?
+        .0,
+        NpcIntentDisposition::Ok
+    );
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 1);
+    assert_eq!(mead_streak(h).await?, -1);
+    // Resume the actual briefing receipt under the definition saved before the fix.
+    let mut save = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *save)
+        .await?;
+    for statement in [
+        "UPDATE game_character_quest_states SET definition_hash = decode($1, 'hex') WHERE quest_key = $2 AND character_id = encode($3, 'hex')::uuid",
+        "UPDATE game_character_quest_receipts SET definition_hash = decode($1, 'hex') WHERE quest_key = $2 AND character_id = encode($3, 'hex')::uuid",
+    ] {
+        let updated = sqlx::query(statement)
+            .bind(ICE_ISLANDS_BEFORE_SVEN_ROUND_FIX)
+            .bind(barbarian_mead::QUEST)
+            .bind(fence.character_id.as_bytes().as_slice())
+            .execute(&mut *save)
+            .await?;
+        assert_eq!(updated.rows_affected(), 1);
+    }
+    save.commit().await?;
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+
+    // Spend another honeycomb only when native barrel use has exhausted the round.
+    for _ in 0..64 {
+        let streak = mead_streak(h).await?;
+        speak(owner, admitted, sven, &["hi", "mead", "yes"]).await?;
+        assert_eq!(progress(owner, admitted, owner.character, story).await?, 2);
+        assert_eq!(
+            mead_streak(h).await?,
+            streak,
+            "Sven refills the round without resetting the saved streak"
+        );
+        assert_eq!(
+            progress(owner, admitted, owner.character, barbarian_mead::TRACKS[3]).await?,
+            0
+        );
+        for _ in 0..22 {
+            assert_eq!(
+                use_object(owner, admitted, BARREL, 2).await?,
+                UseDisposition::Committed
+            );
+            if progress(owner, admitted, owner.character, story).await? != 2 {
+                break;
+            }
+        }
+        if progress(owner, admitted, owner.character, story).await? == 3 {
+            break;
+        }
+        assert_eq!(progress(owner, admitted, owner.character, story).await?, 1);
+    }
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 3);
+    assert_eq!(
+        progress(owner, admitted, owner.character, barbarian_mead::TRACKS[2]).await?,
+        9
+    );
+    speak(owner, admitted, sven, &["hi", "barbarian mead"]).await?;
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 4);
+    let map = owner.bundle_map().ok_or("Sven's native barrel map")?;
+    let barrel = oteryn_world_bundle::bundle::placement_key(BARREL.floor, BARREL.x, BARREL.y, 2)
+        .ok_or("Sven's native barrel placement")?;
+    assert!(
+        map.facts.quest_callback_capacity(barrel, map.facts.object_revision(barrel), 0),
+        "the mead trial leaves its barrel available for the earned horn"
+    );
+    tokio::time::sleep(WORLD_USE_WITH_COOLDOWN).await;
+    assert_eq!(
+        use_tool(owner, admitted, 7140, BARREL, 2, 0).await?,
+        UseDisposition::Committed
+    );
+
+    travel(owner, admitted, horn_start(BEAR)).await?;
+    owner.clock_origin -= WORLD_USE_WITH_COOLDOWN;
+    assert_eq!(
+        use_tool(owner, admitted, 7141, BEAR, 2, 0).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_object(owner, admitted, BEAR, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 5);
+    travel(owner, admitted, start).await?;
+    speak(owner, admitted, sven, &["hi", "bear hugging"]).await?;
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 6);
+
+    travel(owner, admitted, TAVERN).await?;
+    buy_mead(owner, admitted, dankwart).await?;
+    assert_eq!(filled_mead_mugs(h).await?, 3);
+    let purchases: (i64, i64) = sqlx::query_as(
+        "SELECT count(*), coalesce(sum(total_gold_units), 0)::bigint FROM game_npc_trades
+         WHERE npc_key = $1 AND item_definition_production_key = $2 AND fluid_subtype = 16",
+    )
+    .bind(DANKWART)
+    .bind(MUG)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(purchases, (3, 15));
+    let mug = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|items| items.definition_ref("Item", MUG, "definition-r1"))
+        .ok_or("native mug definition")?;
+    travel(owner, admitted, MAMMOTH_APPROACH).await?;
+    assert_eq!(
+        use_object(owner, admitted, AT, 1).await?,
+        UseDisposition::Rejected
+    );
+    let drink = oteryn_protocol_oteryn::world_object::encode_item_use_intent(
+        &oteryn_protocol_oteryn::world_object::UseIntent {
+            target: oteryn_protocol_oteryn::world_object::UseTarget::Item(
+                std::num::NonZeroU64::MIN,
+            ),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        },
+    )
+    .map_err(debug)?;
+    for offset in 0..3 {
+        owner.clock_origin -= std::time::Duration::from_secs(1);
+        let (next, result, _) = super::item_craft_fixtures::exchange_selected(
+            owner,
+            *admitted,
+            admitted.continuity.next_command_id,
+            &drink,
+            Some(mug),
+            offset,
+        )
+        .await?;
+        *admitted = next;
+        assert_eq!(
+            result,
+            UseDisposition::Committed,
+            "drink Dankwart's mug {}",
+            offset + 1
+        );
+    }
+    assert_eq!(filled_mead_mugs(h).await?, 0);
+    assert_eq!(
+        use_object(owner, admitted, AT, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        progress(owner, admitted, owner.character, MISSION).await?,
+        2
+    );
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 7);
+    travel(owner, admitted, start).await?;
+    speak(owner, admitted, sven, &["hi", "mammoth"]).await?;
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 8);
+
+    let awards: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_character_quest_receipts WHERE transition_key = 'oteryn:quest-reward/sven-mammoth-report' AND completes),
+                (SELECT count(*) FROM game_account_achievements WHERE achievement_key = 'oteryn:achievement/honorary_barbarian'),
+                (SELECT count(*) FROM game_account_achievements WHERE achievement_key = 'oteryn:achievement/bearhugger')",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(awards, (1, 1, 1));
+    let saved_definition: String = sqlx::query_scalar(
+        "SELECT encode(definition_hash, 'hex') FROM game_character_quest_states WHERE quest_key = $1 AND character_id = encode($2, 'hex')::uuid",
+    )
+    .bind(barbarian_mead::QUEST)
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(saved_definition, ICE_ISLANDS_BEFORE_SVEN_ROUND_FIX);
+    let journal = native_journal_description_and_resume(
+        owner,
+        admitted,
+        "The Ice Islands Quest",
+        "The Honorary Barbarian",
+        true,
+    )
+    .await?;
+    assert!(
+        journal.to_lowercase().contains("honorary barbarian"),
+        "{journal}"
+    );
+    Ok(())
+}
+
+async fn mead_streak(h: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key = $1")
+            .bind(barbarian_mead::TRACKS[2])
+            .fetch_optional(&h.pool)
+            .await?
+            .unwrap_or(-1),
+    )
+}
+
+async fn filled_mead_mugs(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_fluid_states f JOIN game_item_instances i USING (item_instance_id)
+         WHERE i.lifecycle = 1 AND i.definition_production_key = $1 AND f.fluid_subtype = 16",
+    )
+    .bind(MUG)
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+async fn buy_mead(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use oteryn_protocol_oteryn::npc_service::{self as wire, NpcIntentDisposition, NpcTradeSide};
+    let book = owner
+        .states
+        .chat
+        .npc_talk()
+        .ok_or("Sven journey NPC book")?;
+    let entry = book.get(DANKWART).ok_or("Dankwart's authored shop")?;
+    let runtime = owner.runtime.lock().await;
+    let items = crate::gameplay_transport::item_ref_admission::pinned_index(
+        &runtime,
+        owner.active_generation,
+    )
+    .ok_or("Dankwart item index")?;
+    let (index, (offer, _)) = oteryn_gameplay_npc::npc_command::projected(entry.offers(), items)
+        .enumerate()
+        .find(|(_, (offer, source))| {
+            offer.side == NpcTradeSide::Buy && source.item.key == MUG && source.sub_type == Some(16)
+        })
+        .ok_or("Dankwart must sell a mug of mead")?;
+    drop(runtime);
+    assert_eq!(offer.unit_price, 5);
+    let command = admitted.continuity.next_command_id;
+    let talk = |text: &str| {
+        wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+            npc_actor: npc,
+            text: text.into(),
+        })
+        .map_err(debug)
+    };
+    let purchase = wire::encode_npc_trade_intent(&wire::NpcTradeIntent {
+        npc_actor: npc,
+        catalogue_revision: book.catalogue_revision(),
+        offer_index: u32::try_from(index)?,
+        side: NpcTradeSide::Buy,
+        quantity: 1,
+        expected_unit_price: offer.unit_price,
+    })
+    .map_err(debug)?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    // The native fluid receipt owns one vessel. Buy each of the three distinct mugs.
+    let requests = ["hi", "trade", "buy mug 1", "buy mug 2", "buy mug 3"];
+    let mut commands = vec![
+        (command, wire::COMMAND_TYPE_NPC_TALK_INTENT, talk("hi")?),
+        (
+            command + 1,
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            talk("trade")?,
+        ),
+    ];
+    commands.extend((command + 2..command + 5).map(|id| {
+        (id, wire::COMMAND_TYPE_NPC_TRADE_INTENT, purchase.clone())
+    }));
+    let replies = super::quest_world_callbacks_fixtures::wire_commands(owner, admitted, commands)
+        .await?;
+    for (response, request) in replies.iter().zip(requests) {
+        assert_eq!(
+            wire::decode_npc_intent_result(response).map_err(debug)?,
+            NpcIntentDisposition::Ok,
+            "Dankwart: {request}"
+        );
+    }
+    Ok(())
+}
 
 pub(super) fn horn_start(position: Position) -> Position {
     if position == BARREL {

@@ -656,8 +656,17 @@ mod main_native_contract {
         for stage in arena.stages {
             track(&stage.track, &arena.quest, stage.goal)?;
         }
-        // The claims include three Devil Helmet markers and one Dragon Corpse marker.
-        assert_eq!(additions.len(), 75);
+        // q115 train 2 lowers the Annual Autumn Vintage journal, so the loader's
+        // vintage extension (autumn_vintage.rs) admits its production track.
+        track(
+            crate::quest::autumn_vintage::PROGRESS,
+            crate::quest::autumn_vintage::QUEST,
+            5,
+        )?;
+        // The claims include three Devil Helmet markers and one Dragon Corpse marker;
+        // the q115 train 2 Panpipe claim set adds its `kv/panpipe` marker and the
+        // vintage its production track.
+        assert_eq!(additions.len(), 77);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -697,11 +706,17 @@ mod main_native_contract {
                 max: 3,
             })
         );
+        // Q03 adds the Insectoid costume claims track.
         // Poacher Caves adds three journal tracks, the Oramond survey two and the
         // Horse Station its rental start.
         // Kilmaresh adds three investigation tracks; the q115 batches add their own.
         // Lightbearer adds the mission and first deed claim tracks.
-        assert_eq!(before.tracks.len(), 2_692);
+        // Against origin/staging (2_692) the q115 train 2 merge adds 23: six Frosty
+        // Percht Sleigh and six Nightmare Isles tracks, two each for Annual Autumn
+        // Vintage and Bewitched, and one each for Insectoid Outfits, Between the Lines,
+        // Machinery of War, No Rest for the Wicked, Primal Ordeal, the Ice Islands and
+        // Threatened Dreams.
+        assert_eq!(before.tracks.len(), 2_715);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -767,12 +782,14 @@ mod main_native_contract {
             native_kills::extend(before.clone())?,
         )?)?;
         crate::quest::world_callbacks::retain_tinder_box_predecessor(&mut expected)?;
+        let mut expected = crate::quest::autumn_vintage::extend(expected)?;
         // The loader retains the Dream Warden predecessors before the published pins.
         crate::quest::reward_callbacks::retain_dream_warden_predecessors(&mut expected)?;
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
         crate::quest::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut expected);
         crate::quest::reward_callbacks::retain_shadows_predecessor(&mut expected)?;
         crate::quest::npc_rules::retain_kilmaresh_predecessor(&mut expected)?;
+        crate::quest::loader::retain_quest_binding_predecessors(&mut expected)?;
         crate::quest::published_quest_pins::retain_daily_predecessors(&mut expected);
         assert_eq!(expected.tracks, after.tracks);
         assert_eq!(expected.transitions, after.transitions);

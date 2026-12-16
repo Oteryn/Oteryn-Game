@@ -40,6 +40,14 @@ pub struct DepotObservation {
 /// The owning fresh-admission authority. Production composes the real owners;
 /// nothing on the transport side can mark a connection admitted.
 pub trait FreshAdmissionAuthority {
+    fn reconcile_jail(
+        &self,
+        _admitted: AdmittedSession,
+        _joining: bool,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
     /// Check the exact controller before command ingress reaches any owner hooks.
     fn command_controller_current(&self, admitted: AdmittedSession) -> impl Future<Output = bool> {
         async move {
@@ -804,6 +812,16 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    fn use_quest_corpse(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _item: ItemKey,
+        _intent: &[u8],
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> + Send {
+        async { Ok(None) }
+    }
+
     fn use_map_item(
         &self,
         _actor: ExactActorRef,
@@ -881,6 +899,19 @@ pub trait FreshAdmissionAuthority {
         async { Ok(None) }
     }
 
+    fn use_event_item_with_binding(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: UseIntent,
+        source: Option<ItemKey>,
+        _legacy_binding: Option<[u8; 16]>,
+        visible_target: bool,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, crate::gameplay_transport::ReceiptOutcome>>
+    {
+        self.use_event_item(actor, command, intent, source, visible_target)
+    }
+
     fn use_consume_transform(
         &self,
         _actor: ExactActorRef,
@@ -950,7 +981,7 @@ pub trait FreshAdmissionAuthority {
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-        _source: ItemKey,
+        _source: super::super::house_destroy::wooden_bars::Source,
         _target: super::super::house_destroy::wooden_bars::Target,
     ) -> std::pin::Pin<Box<dyn Future<Output = Option<UseOutcome>> + Send + '_>> {
         Box::pin(async { None })

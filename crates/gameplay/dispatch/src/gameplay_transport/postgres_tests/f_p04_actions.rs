@@ -103,7 +103,7 @@ fn postgres_case(
                         wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1],
                 ).ok_or("Task Board capabilities")?;
                 let mut tx = h.pool.begin().await?;
-                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'p04-map',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2026-11-09 05:00:00+00','2026-11')")
+                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'p04-map',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2026-11-09 09:00:00+00','2026-11')")
                     .bind(world.as_bytes().as_slice()).bind(pin.identity().server_artifact_digest().as_slice())
                     .bind(pin.identity().client_artifact_digest().as_slice())
                     .bind(pin.frame_binding().digest().as_slice()).execute(&mut *tx).await?;
@@ -571,7 +571,7 @@ fn task_board_paid_reroll_replays_after_lost_ack_and_old_generation_cannot_charg
 
 async fn advance_reset(h: &Harness) -> TestResult {
     let mut tx = h.pool.begin().await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT e.world_id,e.reset_epoch+1,e.target_digest,e.map_revision,e.server_digest,e.client_digest,e.frame_digest,e.calendar,e.calendar_revision,e.activated_at+interval '7 days',to_char(((e.activated_at+interval '7 days') AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM') FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch)")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT e.world_id,e.reset_epoch+1,e.target_digest,e.map_revision,e.server_digest,e.client_digest,e.frame_digest,e.calendar,e.calendar_revision,e.activated_at+interval '7 days',to_char(game_server_save_day(e.activated_at+interval '7 days'),'YYYY-MM') FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch)")
         .execute(&mut *tx).await?;
     sqlx::query("UPDATE game_world_reset_active SET reset_epoch=reset_epoch+1")
         .execute(&mut *tx)

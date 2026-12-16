@@ -26,11 +26,15 @@ from collections import Counter, defaultdict
 from pathlib import Path
 import json
 
-plan = json.loads(Path("content/quests/missions/completion-binding-plan.json").read_bytes())
+plan = json.loads(
+    Path("content/quests/missions/completion-binding-plan.json").read_bytes()
+)
 stages, reach, pending, singleton = Counter(), Counter(), Counter(), defaultdict(list)
 for quest in plan["records"]:
     kinds = [row["event_identity_associations"]["kind"] for row in quest["stages"]]
-    missing = {kind for kind, row in zip(kinds, quest["stages"]) if not row["runtime_enabled"]}
+    missing = {
+        kind for kind, row in zip(kinds, quest["stages"]) if not row["runtime_enabled"]
+    }
     stages.update(kinds)
     reach.update(set(kinds))
     pending.update(missing)

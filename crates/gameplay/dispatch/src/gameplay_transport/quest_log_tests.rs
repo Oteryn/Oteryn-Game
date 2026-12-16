@@ -1211,6 +1211,59 @@ mod connection {
     }
 
     #[test]
+    fn quest_log_notice_respects_server_message_deadline_under_backpressure() -> TestResult {
+        std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+            run(async {
+                use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
+                tokio::time::pause();
+                let authority = QuestAuthority::new(Some(listed()));
+                *authority.receipt.borrow_mut() =
+                    Some(Facts::with(&[(RATS_START, 1), (RATS_STAGE, 2)]));
+                let admitted = session(SessionContinuity {
+                    quest_log: QuestLogContinuity {
+                        tracked: TrackedQuests::new(&[RATS_INDEX]).ok_or("tracked")?,
+                        ..QuestLogContinuity::FRESH
+                    },
+                    ..selected(&[CAPABILITY_QUEST_LOG_V1, oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1])
+                })?;
+                let (mut server, mut client) = tokio::io::duplex(1);
+                let serve = serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS);
+                tokio::pin!(serve);
+                let read_delta = async {
+                    loop {
+                        let length = client.read_u32().await?;
+                        let mut frame = vec![0; length as usize];
+                        client.read_exact(&mut frame).await?;
+                        let envelope = decode_wire_envelope(&frame)?;
+                        if envelope.message_type() == MessageType::StateDelta {
+                            let delta = decode_state_delta(envelope.payload())?;
+                            assert_eq!(delta.domain_id, STATE_DOMAIN_QUEST_LOG);
+                            return Ok::<_, Box<dyn Error>>(());
+                        }
+                    }
+                };
+                tokio::select! {
+                    result = read_delta => result?,
+                    end = &mut serve => return Err(format!("ended before quest delta: {end:?}").into()),
+                }
+                // Leave the peer open and stop reading. The notice cannot fit in the stream.
+                let end = tokio::time::timeout(
+                    IDLE_LIVENESS.interval + std::time::Duration::from_millis(1),
+                    &mut serve,
+                )
+                .await?;
+                let ConnectionEnd::AdmittedThenControlLost(admitted) = end else {
+                    return Err(format!("unexpected end: {end:?}").into());
+                };
+                assert_eq!(admitted.continuity.server_message_revision, 0);
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?.join().map_err(|_| "quest notice test panicked")??;
+        Ok(())
+    }
+
+    #[test]
     fn quest_log_update_notice_once_per_frame() -> TestResult {
         std::thread::Builder::new()
             .stack_size(64 << 20)
