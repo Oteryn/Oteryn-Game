@@ -608,6 +608,13 @@ def qualified_shards():
             alawar_static.SHARD,
             crystal_delta_ground.SHARD,
             *activity_static.TRAVERSAL_SHARDS.values(),
+            # Further activity-static publications: the Cook and Marapur quest
+            # shards and the Herald lever geometry are qualified, not census.
+            activity_static.COOK_SHARD,
+            activity_static.QUEST_OBJECT_SHARD,
+            activity_static.QUEST_GROUND_SHARD,
+            "content/world/terrain/terrain-08889-08889.json",
+            "content/world/objects/objects-13115-13115.json",
             feroxa_static.SHARD,
             blood_vestibule_ground.SHARD,
             cradle_arena_ground.SHARD,

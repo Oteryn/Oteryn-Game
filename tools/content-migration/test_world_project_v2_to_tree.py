@@ -400,6 +400,11 @@ def test_package_tree_contract():
             40598,
             40601,
             40603,
+            # q115 train 2: three 20 Years a Cook Items and the Magnolia torch.
+            44525,
+            44527,
+            44528,
+            54610,
             48227,
             49362,
             36547,
@@ -514,7 +519,7 @@ def test_package_tree_contract():
         )["record_count"],
         "NPC": 1296,
         "Dialogue": 859,
-        "Service.Trade": 326,
+        "Service.Trade": 329,  # q115 train 2: Battlemart, Cael and the Lootmonger.
         "Service.Travel": 59,
         "Service.Bank": 2,
         "Service.Promotion": 7,
@@ -572,7 +577,7 @@ def test_package_tree_contract():
         "index": "content/dialogues/definitions/index.json",
     }
     assert manifest["families"]["Service.Trade"] == {
-        "records": 326,
+        "records": 329,  # q115 train 2: Battlemart, Cael and the Lootmonger.
         "index": "content/services/trade/index.json",
     }
     assert manifest["families"]["Service.Travel"] == {

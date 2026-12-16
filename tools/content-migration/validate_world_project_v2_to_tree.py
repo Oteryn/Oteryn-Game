@@ -43,6 +43,13 @@ def source_qualified_item_references(reference, root):
     from qready1_cradle_item_profiles import extend_records as cradle
 
     cradle(records, root)
+    # q115 train 2 reference extensions, in the converter's order.
+    from cook_quest_items import extend_references as cook
+
+    cook(records, root)
+    from magnolia_torch import extend_references as magnolia_torch
+
+    magnolia_torch(records, root)
     from cake_bridge_reference import extend_records as cake_bridge
 
     cake_bridge(records, root)
@@ -65,6 +72,9 @@ def source_qualified_item_references(reference, root):
     ordinary_corpses(records, root)
     from ordinary_corpse_cohort import extend_item_references as extend_third_quarter_references
     extend_third_quarter_references(records, root)
+    from w4_content import extend_corpses as w4_corpses
+
+    w4_corpses(root, records)
     return records
 
 
@@ -110,7 +120,8 @@ REWARD_CLAIM_COUNT += len(engclaim_native.CASES) + len(nrwicked_native.records()
 # StarterKit likewise (tools/content-schema/starter-kit-authoring).
 STARTER_KIT_COUNT = 1
 SERVICE_FAMILY_COUNTS = {
-    "Service.Trade": 326,
+    # q115 train 2 admits the Battlemart, Cael and Lootmonger trade services.
+    "Service.Trade": 329,
     "Service.Travel": 59,
     "Service.Bank": 2,
     "Service.Promotion": 7,
@@ -1013,6 +1024,12 @@ def validate_creature_families(
         for row in declarations.get("authoring_profiles", [])
         if row["target"]["family"] != "Encounter"
     }
+    # The converter binds the W4 Crystal corpse Items onto their Creature profiles;
+    # bind a copy so the shared declarations stay the legacy input.
+    from w4_content import bind_corpses
+
+    legacy_profiles = copy.deepcopy(legacy_profiles)
+    bind_corpses(ROOT, legacy_profiles)
     # The successor explicitly materializes MRL's null default; preserve all other legacy facts.
     for key, profile in list(legacy_profiles.items()):
         if key[0] == "Creature":
