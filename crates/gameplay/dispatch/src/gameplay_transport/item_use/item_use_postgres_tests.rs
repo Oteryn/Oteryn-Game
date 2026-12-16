@@ -11,6 +11,26 @@ use tokio::sync::Mutex;
 mod item_use_view_refresh_tests;
 pub(in crate::gameplay_transport) mod wire_dispatch;
 
+tokio::task_local! {
+    static POTION_CONTAINER_READS: std::cell::Cell<usize>;
+}
+
+pub(crate) fn run_potion_bag_read_budget_regression(admin: String) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            postgres_fixture::runtime()
+                .map_err(|error| error.to_string())?
+                .block_on(POTION_CONTAINER_READS.scope(std::cell::Cell::new(0), async {
+                    scenario(admin, None, false, None, false, None, None).await
+                }))
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "potion container read test panicked")?
+        .map_err(Into::into)
+}
+
 // The transport fixture already has an independently fenced active session; it has no
 // fresh-admission claim receipt. Supply its snapshot directly from the real item reader,
 // and forward equipment/container observations and USE to the production owner.
@@ -81,6 +101,9 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
         target: ItemKey,
     ) -> Option<super::super::container_view::ContainerObservation> {
+        if target == ItemKey::Instance(id(110)) {
+            let _ = POTION_CONTAINER_READS.try_with(|reads| reads.set(reads.get() + 1));
+        }
         self.0.observe_container(actor, fence, target).await
     }
     async fn observe_character_equipment(
@@ -592,6 +615,10 @@ async fn scenario(
         encode_use_item_intent(std::num::NonZeroU64::new(4).expect("potion handle")),
     ];
     let output = wire_dispatch::exchange(&owner, admitted, &payloads).await?;
+    let potion_read_budget = POTION_CONTAINER_READS.try_with(std::cell::Cell::get).ok();
+    if let Some(reads) = potion_read_budget {
+        assert_eq!(reads, 0, "the first potion USE must bypass container observation");
+    }
     let results = wire_results(&output)?;
     assert_eq!(
         results,
@@ -655,6 +682,17 @@ async fn scenario(
             empty, 1,
             "current mana variants return the donor's large empty flask exactly once"
         );
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return harness.cleanup().await;
+    }
+    if potion_read_budget.is_some() {
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(110).as_slice()).fetch_one(&harness.pool).await?;
+        assert_eq!(remaining, 1, "replay must keep the first potion debit");
         drop(owner);
         drop(authority);
         drop(seal);
