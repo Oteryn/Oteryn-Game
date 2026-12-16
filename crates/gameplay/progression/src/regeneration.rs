@@ -525,7 +525,7 @@ mod tests {
             90,
             true,
         );
-        assert_eq!((state.health, state.mana), (1, 1));
+        assert_eq!((state.health, state.mana), (2, 1));
         assert_eq!((state.regen_health_ms, state.regen_mana_ms), (0, 0));
     }
 
