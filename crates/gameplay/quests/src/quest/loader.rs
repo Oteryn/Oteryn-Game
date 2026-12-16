@@ -321,6 +321,7 @@ pub(crate) fn retain_quest_binding_predecessors(
                 "nrwicked-lai-initial-essences",
             ][..],
         ),
+        (super::podzilla::QUEST, None, None, &["podzilla/accept"][..]),
     ] {
         if catalogue.definition_hash(quest).is_none() {
             continue;
