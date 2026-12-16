@@ -181,6 +181,7 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           mold_dir="$RUNNER_TEMP/mold-2.42.1-x86_64-linux"
           "$mold_dir/bin/mold" --version
+          echo "MOLD_PATH=$mold_dir/bin/mold" >> "$GITHUB_ENV"
           echo "MOLD_PRELOAD=$mold_dir/lib/mold/mold-wrapper.so" >> "$GITHUB_ENV"
       - name: Run the single real PostgreSQL map-rotation case
         env:
