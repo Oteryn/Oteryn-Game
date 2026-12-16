@@ -1661,6 +1661,12 @@ async fn grant_premium(
 }
 
 #[cfg(test)]
+#[path = "qualification_fixture/p04_spawn_bounty.rs"]
+mod p04_spawn_bounty;
+#[cfg(test)]
+pub(crate) use tests::exercise_busy_spawn;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1759,7 +1765,7 @@ mod tests {
                     .map_err(debug)?
                     .block_on(async {
                         let harness = Harness::create(admin, "spawn_holder", false).await?;
-                        let result = exercise_busy_spawn(&harness).await;
+                        let result = exercise_busy_spawn(&harness, 1).await;
                         harness.cleanup().await?;
                         result
                     })
@@ -1770,8 +1776,9 @@ mod tests {
             .map_err(Into::into)
     }
 
-    async fn exercise_busy_spawn(
+    pub(crate) async fn exercise_busy_spawn(
         harness: &crate::bestiary_postgres_harness::Harness,
+        repetitions: u16,
     ) -> crate::bestiary_postgres_harness::TestResult {
         use crate::bestiary_postgres_harness::{SESSION, debug, id, scope};
         use crate::foundation::GameSessionId;
@@ -1812,6 +1819,18 @@ mod tests {
         let reservation = channel.reserve_fresh_session(session)?;
         let player = channel.commit_fresh_session(reservation)?;
         channel.initialize_first_entry_position(player)?;
+        if repetitions > 1 {
+            let fence = crate::bestiary_postgres_harness::fence(1)?;
+            channel.bind_attacker_lease(
+                player,
+                session,
+                crate::foundation::CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes())?,
+                    fence.character_lease_generation,
+                )?,
+            )?;
+            channel.use_classic_creature_deaths()?;
+        }
         let channel = Mutex::new(channel);
         let owners = SpawnOwners {
             runtime: &channel,
@@ -1831,75 +1850,95 @@ mod tests {
         let root = &harness.root;
         let authority = root.open_character_authority(&seal).await.map_err(debug)?;
         assert!(root.maintain_ready_once().await?);
-        let mut busy = (match root.checkout_ready().checkout_outcome() {
-            oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
-            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
-                Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
-            }
-            oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
-        })?;
-        assert!(!root.has_ready_demand());
-        let request = format!(
-            "spawn {} canary:creature/rat\n",
-            uuid_text(session.as_bytes())
-        );
-        let spawn = spawn(
-            root,
-            &authority,
-            &harness.node,
-            &config,
-            Some(&native),
-            Some(owners),
-            request.as_bytes(),
-        );
-        tokio::pin!(spawn);
-        poll_fn(|cx| match spawn.as_mut().poll(cx) {
-            Poll::Ready(reply) => Poll::Ready(Err(format!(
-                "spawn completed while the holder was busy: {reply}"
-            ))),
-            Poll::Pending if root.has_ready_demand() => Poll::Ready(Ok(())),
-            Poll::Pending => Poll::Pending,
-        })
-        .await?;
-
-        assert_eq!(
-            busy.return_to_pool_observed().await,
-            PoolConnectionReturnDisposition::ReturnedToIdle
-        );
-        // Try the later owner before polling spawn again so the race has a fixed order.
-        let competing =
-            DurabilityRoot::with_holder_owner(async { root.checkout_ready().checkout_outcome() })
-                .await;
-        if !matches!(competing, crate::durability::CheckoutOutcome::Busy(_)) {
-            return Err("the later owner took the returned holder before the waiting spawn".into());
-        }
-
-        let reply = spawn.await;
-        let channel = channel.lock().await;
-        let census = channel.positioned_actor_census()?;
-        let [
-            (_, player_position, Some(actual_session)),
-            (creature, creature_position, None),
-        ] = census.as_slice()
-        else {
-            return Err(
-                format!("expected one player and one spawned creature, reply={reply}").into(),
-            );
+        let bounty = if repetitions > 1 {
+            Some(super::p04_spawn_bounty::SpawnBounty::seed(harness, &room, repetitions).await?)
+        } else {
+            None
         };
-        assert_eq!(*actual_session, session);
-        assert!(
-            wild_spawn::adjacent_cells(player_position.position())
-                .contains(&creature_position.position())
-        );
-        let identity = creature
-            .placement_identity()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        assert_eq!(
-            reply,
-            format!("spawned {identity} {}", creature.actor_local_generation())
-        );
+        for sequence in 1..=repetitions {
+            let mut busy = (match root.checkout_ready().checkout_outcome() {
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                    Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
+                }
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+            })?;
+            assert!(!root.has_ready_demand());
+            let request = format!(
+                "spawn {} canary:creature/rat\n",
+                uuid_text(session.as_bytes())
+            );
+            let spawn = spawn(
+                root,
+                &authority,
+                &harness.node,
+                &config,
+                Some(&native),
+                Some(owners),
+                request.as_bytes(),
+            );
+            tokio::pin!(spawn);
+            poll_fn(|cx| match spawn.as_mut().poll(cx) {
+                Poll::Ready(reply) => Poll::Ready(Err(format!(
+                    "spawn completed while the holder was busy: {reply}"
+                ))),
+                Poll::Pending if root.has_ready_demand() => Poll::Ready(Ok(())),
+                Poll::Pending => Poll::Pending,
+            })
+            .await?;
+
+            assert_eq!(
+                busy.return_to_pool_observed().await,
+                PoolConnectionReturnDisposition::ReturnedToIdle
+            );
+            // Try the later owner before polling spawn again so the race has a fixed order.
+            let competing =
+                DurabilityRoot::with_holder_owner(async { root.checkout_ready().checkout_outcome() })
+                    .await;
+            if !matches!(competing, crate::durability::CheckoutOutcome::Busy(_)) {
+                return Err("the later owner took the returned holder before the waiting spawn".into());
+            }
+
+            let reply = spawn.await;
+            let mut runtime = channel.lock().await;
+            let census = runtime.positioned_actor_census()?;
+            let [
+                (_, player_position, Some(actual_session)),
+                (creature, creature_position, None),
+            ] = census.as_slice()
+            else {
+                return Err(
+                    format!("expected one player and one spawned creature, reply={reply}").into(),
+                );
+            };
+            assert_eq!(*actual_session, session);
+            assert!(
+                wild_spawn::adjacent_cells(player_position.position())
+                    .contains(&creature_position.position())
+            );
+            let identity = creature
+                .placement_identity()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            assert_eq!(
+                reply,
+                format!("spawned {identity} {}", creature.actor_local_generation())
+            );
+            if let Some(bounty) = &bounty {
+                let occurrence = bounty.kill(&mut runtime, *creature, player, session, sequence)?;
+                drop(runtime);
+                bounty.credit(&authority, occurrence, sequence).await?;
+            }
+        }
+        if let Some(bounty) = bounty {
+            {
+                let mut runtime = channel.lock().await;
+                runtime.drive_spawn_respawns(0, |_, _| true)?;
+                assert_eq!(runtime.take_spawn_drive_visits().0, 0);
+            }
+            bounty.assert_credited(repetitions).await?;
+        }
         Ok(())
     }
 

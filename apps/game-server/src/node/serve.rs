@@ -22,7 +22,7 @@ mod public_house_catalogue;
 mod qualification_fixture;
 #[cfg(test)]
 pub(crate) use qualification_fixture::{
-    W11_BOSS_LEVEL, W11_BOSS_PROFILE, fixture_build_spec, fixture_gear_claim,
+    W11_BOSS_LEVEL, W11_BOSS_PROFILE, exercise_busy_spawn, fixture_build_spec, fixture_gear_claim,
     p04_delivery_weight_revision, reserve_p04_delivery_bag,
 };
 #[cfg(test)]
