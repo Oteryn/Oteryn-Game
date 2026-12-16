@@ -293,6 +293,13 @@ def chest_transitions() -> set[str]:
     }
 
 
+# Premium applies to individual sources. The other banana palm remains free.
+PREMIUM_CLAIMS = {
+    "kv.bananapremium", "kv.honeyflower", "kv.stealhring1", "kv.stealhring2",
+    "kv.trollcave1", "kv.weddingring1", "kv.weddingring2",
+}
+
+
 def build_records(claims: list, manifest: dict, items: dict,
                   charge_evidence: list | None = None,
                   transitions: set | None = None) -> tuple[list, list]:
@@ -363,6 +370,8 @@ def build_records(claims: list, manifest: dict, items: dict,
             },
             "readiness": "ready" if ready else "waiting_item_semantics",
         }
+        if marker in PREMIUM_CLAIMS:
+            record["claim"]["requires_premium"] = True
         if claim.get("quest"):
             record["quest"] = claim["quest"]
         if marker == "kv.legiondawnport":
@@ -475,7 +484,10 @@ def validate(records: list, items: dict, source_checks: list | None = None,
         if key in keys:
             errors.append(f"{key}: duplicate claim key")
         keys.add(key)
-        if record["claim"] != {"per": "character", "repeat": {"kind": "once"}}:
+        expected = {"per": "character", "repeat": {"kind": "once"}}
+        if key.removeprefix("oteryn:reward-claim.") in PREMIUM_CLAIMS:
+            expected["requires_premium"] = True
+        if record["claim"] != expected:
             errors.append(f"{key}: only per-character once claims are in scope")
         if not record["placements"]:
             errors.append(f"{key}: a claim needs at least one placement")

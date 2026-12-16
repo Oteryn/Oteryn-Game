@@ -104,6 +104,16 @@ fn scenario_case(
     let crystal_journey = name == crystal_warlord::NAME;
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
+    let premium_classic_reward = matches!(
+        classic_native,
+        Some(
+            "q6-stealth-ring"
+                | "q6-studded-legs"
+                | "q6-studded-shield"
+                | "q7-troll-cave"
+                | "q7-wedding-ring"
+        )
+    );
     let barbarian = classic_native == Some("barbarian-test");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
     let tinder_ice = name == "tinder-box/ice-3-20358-crack";
@@ -2732,6 +2742,7 @@ fn scenario_case(
             || m03_pits
             || classic_ice
             || classic_native == Some("nightmare-teddy")
+            || premium_classic_reward
             || (m01b_explore && callback.admission.as_ref().is_some_and(|a| a.premium))
             // The Stampede binding carries its Premium admission on the quest.
             || name == super::super::m01c_stampede_entry_fixtures::NAME
@@ -3129,6 +3140,7 @@ fn scenario_case(
             || explorer
             || classic_ice
             || classic_native == Some("nightmare-teddy")
+            || premium_classic_reward
             || name.contains("l8-hunter-")
             || koshei
             || paradox_source_probe

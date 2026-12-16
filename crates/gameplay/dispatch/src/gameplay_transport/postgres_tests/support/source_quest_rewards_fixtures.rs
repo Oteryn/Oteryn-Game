@@ -78,12 +78,26 @@ pub(super) fn legacy_world_owned(claim: &str) -> TestResult<bool> {
     Ok(false)
 }
 
+pub(super) fn premium_chest(claim: &str) -> bool {
+    matches!(
+        claim,
+        "oteryn:reward-claim.kv.bananapremium"
+            | "oteryn:reward-claim.kv.honeyflower"
+            | "oteryn:reward-claim.kv.stealhring1"
+            | "oteryn:reward-claim.kv.stealhring2"
+            | "oteryn:reward-claim.kv.trollcave1"
+            | "oteryn:reward-claim.kv.weddingring1"
+            | "oteryn:reward-claim.kv.weddingring2"
+    )
+}
+
 pub(super) async fn reward_premium(
     h: &super::fixture::Harness,
     claim: &str,
 ) -> TestResult<Option<SpellPremiumCoordinator>> {
     if claim != "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_oasis"
         && claim != "oteryn:reward-claim.quest.u7_8.hunter_outfits.elane_crossbow"
+        && !premium_chest(claim)
         && !paradox_reward(claim)
         && !claim.starts_with("oteryn:reward-claim.quest.u7_8.the_shattered_isles.")
         && !claim.starts_with("oteryn:reward-claim.quest.u8_54.the_new_frontier.")
@@ -119,4 +133,31 @@ pub(super) async fn admit_reward_character(
         super::questpc8_magic_sword_fixtures::raise_level(owner, admitted, 20, 203).await?;
     }
     Ok(())
+}
+
+pub(super) fn free_account(harness: &Harness) -> SpellPremiumCoordinator {
+    let (_, clock, activation, mut evidence) = purchase_fixture::current(super::fixture::id(40));
+    evidence.state = crate::durability::premium_fence::EntitlementState::None;
+    evidence.entitlement_id = None;
+    let consumer = std::sync::Arc::new(crate::premium::PremiumConsumer::default());
+    consumer.prove_for_test(evidence);
+    SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(harness.root.clone()),
+    )
+}
+
+pub(super) async fn premium_claim_snapshot(harness: &Harness) -> TestResult<serde_json::Value> {
+    Ok(sqlx::query_scalar(
+        "SELECT jsonb_build_object(
+            'items', (SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id) FROM game_item_instances i),
+            'quests', (SELECT jsonb_agg(to_jsonb(q) ORDER BY quest_key) FROM game_character_quest_states q),
+            'tracks', (SELECT jsonb_agg(to_jsonb(t) ORDER BY track_key) FROM game_character_quest_tracks t),
+            'claims', (SELECT count(*) FROM game_reward_claims),
+            'reservations', (SELECT count(*) FROM game_reward_claim_mint_reservations),
+            'receipts', (SELECT count(*) FROM game_reward_claim_mint_receipts),
+            'audit', (SELECT count(*) FROM game_item_audit_outbox))",
+    ).fetch_one(&harness.pool).await?)
 }

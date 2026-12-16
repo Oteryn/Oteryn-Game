@@ -131,6 +131,8 @@ pub(super) async fn exercise(
             .await
         }
         "q6-studded-shield" => {
+            let account = super::super::fixture::id(40);
+            owner.release_premium(account, admitted.game_session_id);
             claim(
                 owner,
                 admitted,
@@ -145,6 +147,7 @@ pub(super) async fn exercise(
                 },
             )
             .await?;
+            owner.admit_premium(account, admitted.game_session_id);
             // The second palm stands on a separate platform; the fixture lands there.
             relocate(owner, admitted, p(31982, 32195, 5)).await?;
             claim(
