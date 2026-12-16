@@ -126,6 +126,59 @@ where
     )
 }
 
+/// The death owner supplies the Bless percentage captured at the exact lethal creature hit.
+pub fn calculate_progression_with_bless<O, R, S, M, const N: usize>(
+    snapshot: &CurrentProgressionSnapshot<S, M>,
+    operation_context: &ProgressionRevisionContext<R>,
+    operation_policy_revision: &R,
+    operation: &ProgressionOperation<O, R>,
+    policy: &FiniteProgressionPolicy<R, N>,
+    bless_reduction_percent: u8,
+) -> Result<StagedProgressionOutcome<S, M>, ProgressionCalculationError>
+where
+    R: PartialEq,
+    S: Clone,
+    M: Clone,
+{
+    calculate_progression_with_death_rule(
+        snapshot,
+        operation_context,
+        operation_policy_revision,
+        operation,
+        policy,
+        bless_reduction_percent,
+        DeathExperienceRule::Standard,
+    )
+}
+
+pub fn calculate_progression_with_death_rule<O, R, S, M, const N: usize>(
+    snapshot: &CurrentProgressionSnapshot<S, M>,
+    operation_context: &ProgressionRevisionContext<R>,
+    operation_policy_revision: &R,
+    operation: &ProgressionOperation<O, R>,
+    policy: &FiniteProgressionPolicy<R, N>,
+    bless_reduction_percent: u8,
+    death_rule: DeathExperienceRule,
+) -> Result<StagedProgressionOutcome<S, M>, ProgressionCalculationError>
+where
+    R: PartialEq,
+    S: Clone,
+    M: Clone,
+{
+    calculate_progression_with_death_modifiers(
+        snapshot,
+        operation_context,
+        operation_policy_revision,
+        operation,
+        policy,
+        DeathLossModifiers {
+            bless_reduction_percent,
+            opponent_levels: 0,
+        },
+        death_rule,
+    )
+}
+
 /// Death facts captured by the owner at settlement.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DeathLossModifiers {
@@ -349,6 +402,17 @@ pub fn calculate_level_up_vital_change(
 #[cfg(test)]
 mod death_experience_tests {
     use super::*;
+
+    #[test]
+    fn unfair_fight_loss_keeps_the_minimum_fraction() {
+        for (opponent_levels, expected) in [(0, 1_000), (50, 1_000), (100, 500), (300, 200)] {
+            let modifiers = DeathLossModifiers {
+                bless_reduction_percent: 0,
+                opponent_levels,
+            };
+            assert_eq!(modifiers.unfair_fight_loss(50, 1_000), expected);
+        }
+    }
 
     #[test]
     fn progression_death_uses_next_level_span_at_every_level()
