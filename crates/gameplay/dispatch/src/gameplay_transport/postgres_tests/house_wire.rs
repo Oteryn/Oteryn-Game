@@ -917,6 +917,207 @@ async fn verify_guild_acl(
     Ok(())
 }
 
+#[test]
+fn legacy_acl_save_after_ordered_acl_move_out_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| {
+        run(async |admin| {
+            reset();
+            let h = Harness::create_with_admission_seed(admin, "house_acl_move_out", true, false)
+                .await?;
+            h.run_clean(legacy_acl_after_move_out).await
+        })
+    })
+}
+
+async fn legacy_acl_after_move_out(h: &Harness) -> TestResult {
+    use crate::durability::{fresh_admission::FreshAdmissionStore, guild_chat_fixture as history};
+
+    prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let deps = Dependencies::new()?;
+    let owner = deps.owner(h, &authority);
+    super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
+    let mut seller = deps.admitted;
+    seller.first_entry = FirstEntryOutcome::Positioned;
+    seller.item_fence = item_fence_of(
+        FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(seller.game_session_id)
+            .await?
+            .0,
+    );
+    seller.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[6, 49, 515])
+            .ok_or("House guild ACL capability")?;
+    let digest = owner
+        .runtime
+        .lock()
+        .await
+        .content_pin()
+        .server_artifact_digest();
+    sqlx::query(
+        "WITH property AS (
+            INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest,
+                owner_character_id,owner_account_id,acquisition_receipt_ref,paid_until)
+            SELECT world_id,$1,'private_house',3,100,$2,character_id,account_id,
+                game_character_uuid_v7(),statement_timestamp()+interval '30 days'
+            FROM game_character_roots WHERE character_id=encode($3,'hex')::uuid RETURNING *
+         ), slot AS (
+            INSERT INTO game_account_housing_slots(account_id,world_id,house_key)
+            SELECT owner_account_id,world_id,house_key FROM property
+         )
+         INSERT INTO game_house_ownership(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref)
+         SELECT world_id,house_key,owner_character_id,ownership_generation,acquisition_receipt_ref FROM property",
+    )
+    .bind(HOUSE)
+    .bind(digest.as_slice())
+    .bind(id(41).as_slice())
+    .execute(&h.pool)
+    .await?;
+    let mut ordered = Vec::new();
+    scalar(&mut ordered, 1, 1);
+    scalar(&mut ordered, 2, 1);
+    bytes(&mut ordered, 3, b"House *");
+    scalar(&mut ordered, 4, 1);
+    assert_eq!(
+        send(&owner, &mut seller, 6252, &intent(4, &ordered)).await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Ok, 2)
+        )
+    );
+
+    // Seed an empty, drained disposition and its release audit in the release transaction.
+    let mut tx = h.pool.begin().await?;
+    let operation: String = sqlx::query_scalar(
+        "WITH clock AS (SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS ms)
+         INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,ownership_revision,
+            state,noticed_at,due_at,frozen_at,drained_at,census_count,census_digest)
+         SELECT world_id,house_key,owner_character_id,ownership_generation,
+            3,ms-86400000,ms,ms,ms,0,sha256(''::bytea)
+         FROM game_house_properties CROSS JOIN clock WHERE house_key=$1
+         RETURNING operation_id::text",
+    )
+    .bind(HOUSE)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_house_disposition_audit_outbox(event_id,operation_id,envelope,occurred_at,expires_at,envelope_sha256)
+         SELECT game_character_uuid_v7(),operation_id,decode('01','hex'),drained_at,
+            drained_at+2592000000,sha256(decode('01','hex'))
+         FROM game_house_dispositions WHERE operation_id=$1::text::uuid",
+    )
+    .bind(&operation)
+    .execute(&mut *tx)
+    .await?;
+    let released: bool = sqlx::query_scalar("SELECT game_house_move_out_release($1::text::uuid)")
+        .bind(&operation)
+        .fetch_one(&mut *tx)
+        .await?;
+    assert!(released);
+    tx.commit().await?;
+
+    let buyer_id = history::sid(90, 1);
+    history::historical_character(
+        &h.pool,
+        90,
+        crate::domain::CharacterId::from_bytes(buyer_id).map_err(debug)?,
+        history::sid(90, 2),
+        id(42),
+        "House Buyer",
+    )
+    .await?;
+    let buyer_fence =
+        history::historical_session(&h.pool, 90, super::fixture::fence(1)?.item_fence()).await?;
+    // The historical session starts reconnectable. Seed the buyer's active holder
+    // before exercising the normal ACL authority checks.
+    let mut session_seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *session_seed)
+        .await?;
+    sqlx::query(
+        "UPDATE game_durability_reconnect_sessions SET session_state=2
+         WHERE game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(buyer_fence.game_session_id.as_bytes().as_slice())
+    .execute(&mut *session_seed)
+    .await?;
+    session_seed.commit().await?;
+    // Install the buyer's acquisition on the vacant property and keep its anchor and slot in sync.
+    sqlx::query(
+        "WITH property AS (
+            UPDATE game_house_properties p SET state=3,owner_character_id=b.character_id,
+                owner_account_id=b.account_id,ownership_generation=p.ownership_generation+1,
+                revision=p.revision+1,acquisition_receipt_ref=game_character_uuid_v7(),
+                paid_until=statement_timestamp()+interval '30 days'
+            FROM game_character_roots b WHERE p.house_key=$1 AND p.state=1
+                AND b.character_id=encode($2,'hex')::uuid RETURNING p.*
+         ), slot AS (
+            INSERT INTO game_account_housing_slots(account_id,world_id,house_key)
+            SELECT owner_account_id,world_id,house_key FROM property
+         )
+         UPDATE game_house_ownership a SET owner_character_id=p.owner_character_id,
+            ownership_revision=p.ownership_generation,acquisition_receipt_ref=p.acquisition_receipt_ref
+         FROM property p WHERE (a.world_id,a.house_key)=(p.world_id,p.house_key)",
+    )
+    .bind(HOUSE)
+    .bind(buyer_id.as_slice())
+    .execute(&h.pool)
+    .await?;
+    let stale: (String, String, bool) = sqlx::query_as(
+        "SELECT a.ownership_generation::text,p.ownership_generation::text,a.ordered_rules
+         FROM game_house_acl_guild_ranks a JOIN game_house_properties p USING(world_id,house_key)
+         WHERE a.house_key=$1 AND a.list_key='guest'",
+    )
+    .bind(HOUSE)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(stale, ("1".into(), "3".into(), true));
+
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reservation = runtime
+            .reserve_fresh_session(buyer_fence.game_session_id)
+            .map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        actor
+    };
+    super::bind_admitted_lease(&deps.runtime, actor, buyer_fence).await?;
+    deps.initialize_player(&owner, actor, buyer_fence.game_session_id)
+        .await;
+    let mut buyer = AdmittedSession {
+        game_session_id: buyer_fence.game_session_id,
+        runtime_actor: Some(actor),
+        item_fence: Some(buyer_fence),
+        controller: None,
+        ..seller
+    };
+    buyer.continuity.next_command_id = 1;
+    let snapshot = guild_snapshot(&owner, &mut buyer, wire::HouseAclSelector::Guest).await?;
+    assert_eq!(snapshot.revision, 3);
+    assert_eq!(snapshot.guild_selectors, Some(vec![]));
+    let legacy = wire::encode_house_guild_acl(id(42), HOUSE, false, snapshot.revision, &[])
+        .map_err(debug)?;
+    assert_eq!(
+        send(&owner, &mut buyer, 6252, &legacy).await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Ok, 4)
+        )
+    );
+    Ok(())
+}
+
 async fn guild_snapshot(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
