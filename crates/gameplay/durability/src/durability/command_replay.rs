@@ -88,12 +88,20 @@ impl CommittedCommandKey {
                     CommittedCommandFamily::Market(_) => return Err(DurabilityError::InvalidStoredState),
                 };
                 let query = sqlx::query_as::<_, (bool, Vec<u8>)>(sql)
-                    .bind(sqlx::types::Uuid::from_bytes(*self.fence.game_session_id.as_bytes()))
+                    .bind(sqlx::types::Uuid::from_bytes(
+                        *self.fence.game_session_id.as_bytes(),
+                    ))
                     .bind(self.command.command_id().get().to_string())
-                    .bind(sqlx::types::Uuid::from_bytes(*self.fence.character_id.as_bytes()));
+                    .bind(sqlx::types::Uuid::from_bytes(
+                        *self.fence.character_id.as_bytes(),
+                    ));
                 let row = if family == CommittedCommandFamily::WorldEvent {
-                    query.bind(sqlx::types::Uuid::from_bytes(*self.fence.runtime_scope.world_id().as_bytes()))
-                        .fetch_optional(&mut **tx).await?
+                    query
+                        .bind(sqlx::types::Uuid::from_bytes(
+                            *self.fence.runtime_scope.world_id().as_bytes(),
+                        ))
+                        .fetch_optional(&mut **tx)
+                        .await?
                 } else {
                     query.fetch_optional(&mut **tx).await?
                 };
@@ -105,7 +113,8 @@ impl CommittedCommandKey {
                     } else {
                         Ok(CommittedCommandReply::TeamFinder(accepted))
                     }
-                }).transpose()
+                })
+                .transpose()
             }
         }
     }

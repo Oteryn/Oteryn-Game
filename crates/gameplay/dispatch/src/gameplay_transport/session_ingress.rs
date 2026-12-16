@@ -50,7 +50,10 @@ struct SessionIngress {
     active: bool,
     activity_recovery: bool,
     pending_delivery: Option<PendingDelivery>,
-    team_finder_notice: Option<(CommittedCommandKey, super::team_finder_leader::TeamFinderNotice)>,
+    team_finder_notice: Option<(
+        CommittedCommandKey,
+        super::team_finder_leader::TeamFinderNotice,
+    )>,
     pending_owner_receipt: Option<PendingOwnerReceipt>,
     pending_use: Option<pending_use::PendingUseReceipt>,
     // The terminal USE can precede restoration of the controller needed by its quest.

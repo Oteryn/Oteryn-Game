@@ -13,7 +13,9 @@ impl SessionCommands {
             && let Some(entry) = commands.get(&admitted.game_session_id)
             && let Ok(mut state) = entry.lock()
             && state.active
-            && state.pending_delivery.is_some_and(|pending| pending.committed_receipt == Some(key))
+            && state
+                .pending_delivery
+                .is_some_and(|pending| pending.committed_receipt == Some(key))
         {
             state.team_finder_notice = Some((key, notice));
         }
