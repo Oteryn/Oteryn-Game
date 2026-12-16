@@ -396,7 +396,19 @@ pub(in crate::node) async fn run(context: Option<Context<'_>>, stop: &Cancellati
         if let Some(id) = pending
             && let Err(error) = reconcile(&context, id).await
         {
-            eprintln!("event=adm_creature_spawn state=reconcile error={error:?}");
+            crate::node::serve::emit(
+                crate::node::serve::PROCESS,
+                &oteryn_error_codes::Line::new(
+                    oteryn_error_codes::Level::Warn,
+                    "node",
+                    "adm_creature_spawn",
+                )
+                .field("state", oteryn_error_codes::FieldValue::Token("reconcile"))
+                .field(
+                    "error",
+                    oteryn_error_codes::FieldValue::Owned(format!("{error:?}")),
+                ),
+            );
         }
         if crate::node::cancellation::first(
             tokio::time::sleep(Duration::from_millis(250)),

@@ -249,7 +249,12 @@ pub(super) async fn run(
         if let Some(operator) = &operator
             && let Err(error) = super::admin_socket::raid::schedule::fire_due(operator).await
         {
-            eprintln!("event=raid_operator_schedule state=retry error={error:?}");
+            emit(
+                PROCESS,
+                &Line::new(Level::Warn, "node", "raid_operator_schedule")
+                    .field("state", FieldValue::Token("retry"))
+                    .field("error", FieldValue::Owned(format!("{error:?}"))),
+            );
         }
         creature_cycles::observe(&scheduler, generation).await;
         if scheduler.reset_epoch != 0 {
