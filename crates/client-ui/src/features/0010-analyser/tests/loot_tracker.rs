@@ -661,7 +661,7 @@ fn loot_tracker_overflow_replay_counts_only_unexpired_receipts()
     let platinum = AnalyserFact::KillLoot {
         race: None,
         corpse_items: vec![AnalyserItemCount {
-            item_type: NonZeroU32::MIN,
+            item_type: NonZeroU32::new(3035).ok_or("platinum coin")?,
             count: NonZeroU16::MIN,
         }],
         gold: 100,
@@ -672,17 +672,17 @@ fn loot_tracker_overflow_replay_counts_only_unexpired_receipts()
     let filler = AnalyserFact::KillLoot {
         race: None,
         corpse_items: vec![AnalyserItemCount {
-            item_type: NonZeroU32::new(2).ok_or("filler item")?,
+            item_type: NonZeroU32::new(3031).ok_or("gold coin")?,
             count: NonZeroU16::MIN,
         }],
-        gold: 0,
+        gold: 1,
     };
     for _ in 0..super::tracking::MAX_RECENT {
         apply_at(&mut panel, std::slice::from_ref(&filler), 51);
     }
 
-    // Resolve only the platinum page so the filler receipts stay unresolved.
-    panel.catalogue_pending = vec![1];
+    assert_eq!(panel.omitted_drops, 2);
+    assert!(super::protocol::catalogue_request(&mut panel).is_some());
     use oteryn_client_runtime::{
         CommandStatus,
         analyser::{ItemInfo, encode_reply},
@@ -694,15 +694,23 @@ fn loot_tracker_overflow_replay_counts_only_unexpired_receipts()
             command_id: 1,
             server_sequence: 3,
             status: CommandStatus::Accepted,
-            payload: encode_reply(&[ItemInfo {
-                item_type: 1,
-                name: "Platinum coin".into(),
-                coin_worth: 100,
-            }])?,
+            payload: encode_reply(&[
+                ItemInfo {
+                    item_type: 3031,
+                    name: "Gold coin".into(),
+                    coin_worth: 1
+                },
+                ItemInfo {
+                    item_type: 3035,
+                    name: "Platinum coin".into(),
+                    coin_worth: 100
+                },
+            ])?,
         },
     ));
     assert_eq!(panel.tracked_loot_receipts, 1);
     assert_eq!(panel.pending_drop_alerts.len(), 1);
-    assert!(panel.loot_tracked.contains(&1));
+    assert!(panel.loot_tracked.contains(&3035));
+    assert!(panel.pending_drop_groups.is_empty());
     Ok(())
 }

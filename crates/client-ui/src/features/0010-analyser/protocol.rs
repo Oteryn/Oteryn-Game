@@ -22,7 +22,14 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
         } = fact
         {
             receipt = receipt.saturating_add(1);
-            tracking::receive(panel, receipt, *race, corpse_items, &mut tracked_entries);
+            tracking::receive(
+                panel,
+                receipt,
+                now,
+                *race,
+                corpse_items,
+                &mut tracked_entries,
+            );
         }
     }
     // Eviction can unblock an earlier receipt whose history was already recorded.
@@ -58,7 +65,7 @@ pub fn party_loot_tracker(
     panel.loot_receipt_sequence = panel.loot_receipt_sequence.saturating_add(1);
     let sequence = panel.loot_receipt_sequence;
     let mut tracked = tracking::TrackedEntries::new();
-    tracking::receive_drop(panel, sequence, race, items, &mut tracked, false);
+    tracking::receive_drop(panel, sequence, now, race, items, &mut tracked, false);
     tracking::update_deadlines(panel, &tracked);
     let key = super::Tool::LootTracker.key();
     let mut report = panel
