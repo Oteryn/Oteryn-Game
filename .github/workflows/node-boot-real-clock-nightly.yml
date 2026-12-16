@@ -10,6 +10,10 @@ on:
         type: choice
         options: [full, entry]
         default: full
+      isolate_entry:
+        description: Stop the separate PvP node before the entry smoke check (diagnostic only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -61,8 +65,14 @@ jobs:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           OTERYN_NODE_BOOT_REAL_CLOCK: "1"
           QUALIFICATION_SCOPE: ${{ inputs.scope || 'full' }}
+          ISOLATE_ENTRY: ${{ inputs.isolate_entry && '1' || '0' }}
         run: |
           set -euo pipefail
+          if [[ "$ISOLATE_ENTRY" == 1 && "$QUALIFICATION_SCOPE" != entry ]]; then
+            printf 'Entry isolation requires scope=entry\n' >&2
+            exit 2
+          fi
+          export NODE_BOOT_ISOLATE_ENTRY="$ISOLATE_ENTRY"
           case "$QUALIFICATION_SCOPE" in
             full)
               printf '## Real-clock Node Boot: full qualification\n' >> "$GITHUB_STEP_SUMMARY"
@@ -79,6 +89,9 @@ jobs:
           evidence="$RUNNER_TEMP/node-boot-evidence.txt"
           bash tools/qualification/node_boot/run.sh | tee "$evidence"
           grep -Fxq 'NODE_BOOT_RESULT=NODE_BOOT_PASS' "$evidence"
+          if [[ "$ISOLATE_ENTRY" == 1 ]]; then
+            grep -Fxq 'NODE_BOOT_EVIDENCE entry_isolation=ready pvp_process=stopped' "$evidence"
+          fi
           if [[ "$QUALIFICATION_SCOPE" == entry ]]; then
             grep -Eq '^SEAM_EVIDENCE world_fixture role=core phase=first_entry position=' "$evidence"
             grep -Eq '^SEAM_EVIDENCE e2e_all scenario=C19a\.client status=CAPTURED( |$)' "$evidence"

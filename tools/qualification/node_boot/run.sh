@@ -238,6 +238,18 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_B
   NODE_BOOT_WORLD=0 bash "$GAME_SOURCE/tools/qualification/node_boot/run.sh"
 fi
 if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
+# Diagnostic arm for the real-clock C19a entry lane only. Full qualification
+# still needs both worlds live for its multiplayer scenarios.
+readonly NODE_BOOT_ISOLATE_ENTRY="${NODE_BOOT_ISOLATE_ENTRY:-0}"
+case "$NODE_BOOT_ISOLATE_ENTRY" in
+  0) ;;
+  1)
+    [[ "$NODE_BOOT_LIFECYCLE/$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$NODE_BOOT_KEEP_STACK/$NODE_BOOT_REUSE_STACK/$NODE_BOOT_D150_LEGACY" == native_reference/1/0/0/0/0 &&
+      "${NODE_BOOT_SKIP_BASIC:-0}/${OTERYN_NODE_BOOT_REAL_CLOCK:-0}/${NODE_BOOT_E2E_ONLY:-}/${OTERYN_E2E_ROW_BATCH:-}" == 1/1/rows/146:1 ]] ||
+      blocked entry_isolation_requires_real_clock_c19a
+    ;;
+  *) blocked invalid_entry_isolation ;;
+esac
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
@@ -1399,7 +1411,7 @@ stage() { # name prerequisite... -- function
   case "$name" in
     seam_stages|spell_scenarios) start_runtime_diagnostics "$name" ;;
   esac
-  if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
+  if [[ "$name" == seam_stages && "${NODE_BOOT_ISOLATE_ENTRY:-0}" == 0 && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
   set +e
@@ -1839,7 +1851,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID" "NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
   fi
-  if [[ "$NODE_BOOT_WORLD" == 1 && ${STATUS[pvp_character_bootstrap]:-} == PASS ]]; then
+  if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_ISOLATE_ENTRY" == 0 && ${STATUS[pvp_character_bootstrap]:-} == PASS ]]; then
     # MP01's PvP rows run against the Open PvP World's own node and database.
     test_env+=("NODE_BOOT_PVP_ADDRESS=127.0.0.1:$PVP_GAME_PORT" "NODE_BOOT_PVP_CONTROL_SOCKET=$PVP_BASE/run/control.sock"
       "NODE_BOOT_PVP_DATABASE_URL=${ADMIN_URL%/*}/$PVP_DATABASE" "NODE_BOOT_PVP_WORLD_ID=$PVP_WORLD_ID"
@@ -2099,6 +2111,12 @@ pvp_world_shutdown() { # the Open PvP World's node ends cleanly before the lifec
   for _ in $(seq 1 30); do node_signal -0 "$PVP_NODE_PID" 2>/dev/null || break; sleep 1; done
   grep -q "event=shutdown .*state=complete" "$WORK/pvp-node.log" || pvp_fail "PvP node did not shut down cleanly"
   [[ ! -e "$PVP_BASE/run/control.sock" ]] || fail "PvP socket left after graceful shutdown"
+  if [[ "$NODE_BOOT_ISOLATE_ENTRY" == 1 ]]; then
+    if node_signal -0 "$PVP_NODE_PID" 2>/dev/null; then
+      pvp_fail "PvP node remained live before isolated entry"
+    fi
+    evidence "entry_isolation=ready pvp_process=stopped"
+  fi
   evidence "pvp_world shutdown=complete socket=removed"
 }
 
@@ -2136,11 +2154,16 @@ else
     stage pvp_world_ready node_assigned_ready -- pvp_world_ready
     stage pvp_character_bootstrap pvp_world_ready -- pvp_character_bootstrap
   fi
-  stage "$seam_stage_name" character_bootstrap -- seam_stages
+  if [[ "$NODE_BOOT_ISOLATE_ENTRY" == 1 ]]; then
+    stage pvp_world_shutdown pvp_world_ready -- pvp_world_shutdown
+    stage "$seam_stage_name" character_bootstrap pvp_character_bootstrap pvp_world_shutdown -- seam_stages
+  else
+    stage "$seam_stage_name" character_bootstrap -- seam_stages
+  fi
 fi
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
-if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 && "$NODE_BOOT_ISOLATE_ENTRY" == 0 ]]; then
   stage pvp_world_shutdown pvp_world_ready -- pvp_world_shutdown
 fi
 stage graceful_shutdown node_assigned_ready -- graceful_shutdown
