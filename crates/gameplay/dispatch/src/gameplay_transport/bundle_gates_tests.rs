@@ -1436,6 +1436,13 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/q115_feaster.rs", 1),
     // The player-trade relog fixture binds its test-only room as both rooms (import + construction).
     ("gameplay_transport/postgres_tests/player_trade_relog.rs", 2),
+    // The w10 Primal lever and w11 Soul War reward gate cases bind their test-only room as both
+    // rooms (import + construction); they never build a bundle World.
+    ("gameplay_transport/postgres_tests/w10_primal_lever.rs", 2),
+    (
+        "gameplay_transport/postgres_tests/w11_soul_war_reward_gate.rs",
+        2,
+    ),
     ("gameplay_transport/postgres_tests/wrath_payback.rs", 1),
 ];
 
