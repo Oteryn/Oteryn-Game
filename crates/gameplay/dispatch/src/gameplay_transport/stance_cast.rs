@@ -356,15 +356,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return SpellCastOutcome::rejected();
         };
         let before = state.cooldowns.clone();
+        let now = self.owner_now();
         if state
-            .commit_stance_receipt(prepared, receipt, spell, self.owner_now())
+            .commit_stance_receipt(prepared, receipt, spell, now)
             .is_err()
         {
             return SpellCastOutcome::rejected();
         }
         let vitals = (state.revision(), state.vitals());
         let after = state.cooldowns.clone();
-        states.record_cooldown_changes(&runtime, actor, session, &before, &after, None, None);
+        states.record_cooldown_changes(
+            &runtime,
+            actor,
+            session,
+            &before,
+            &after,
+            None,
+            Some(super::spell_cooldowns::CooldownCommit {
+                command_id: prepared.command_id,
+                clock_us: now.get(),
+            }),
+        );
         SpellCastOutcome {
             refusal_detail: None,
             disposition: if prepared.matches_command(actor, session, command_id) {
