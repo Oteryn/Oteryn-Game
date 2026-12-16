@@ -858,7 +858,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if source_ordinal.is_some_and(|source| source != ordinal) {
         return false;
     }
-    if let Some(outcome) = &callback.effects.random_outcome {
+    if let Some(outcome) = &callback.effects.random_outcome
+        && callback.selector.native.is_none()
+    {
         return callback.selector.matches_position(Position {
             x: pos.x,
             y: pos.y,

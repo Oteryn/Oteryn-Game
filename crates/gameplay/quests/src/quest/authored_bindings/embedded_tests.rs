@@ -941,3 +941,62 @@ fn q115_pirate_scenario_lowers_npc_capture_and_terrain_to_native_transitions() -
     );
     Ok(())
 }
+
+#[test]
+fn thieves_guild_admission_reconciles_the_exact_book_hold() -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.the_thieves_guild_quest";
+    let evidence = RecipeEvidence::embedded()?;
+    let recipe = evidence.recipes.get(QUEST).ok_or("Thieves Guild recipe")?;
+    assert!(recipe.complete);
+    assert!(
+        !recipe.data_holds,
+        "the exact native book resolves the SOURCE hold"
+    );
+
+    let shard: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/definitions/quests-00200-00299.json"
+    )))
+    .map_err(|error| error.to_string())?;
+    let quest = shard["records"]
+        .as_array()
+        .ok_or("quest records")?
+        .iter()
+        .map(|row| &row["definition"])
+        .find(|row| row["identity"]["key"] == QUEST)
+        .ok_or("Thieves Guild definition")?;
+    let hold = quest["missing_data"]
+        .as_array()
+        .ok_or("quest holds")?
+        .iter()
+        .find(|hold| hold["code"] == "claim_native_lowering_missing")
+        .ok_or("guild book SOURCE hold")?;
+    assert!(native_claim_item_evidence::resolves_thieves_book(
+        quest, hold
+    ));
+
+    let mut foreign = quest.clone();
+    foreign["source_refs"]["quest"]["revision"] = "another-revision".into();
+    assert!(!native_claim_item_evidence::resolves_thieves_book(
+        &foreign, hold
+    ));
+    let mut wrong_claim = quest.clone();
+    let claim = wrong_claim["source_refs"]["claims"]
+        .as_array_mut()
+        .ok_or("claim refs")?
+        .iter_mut()
+        .find(|claim| claim["key"] == hold["source_key"])
+        .ok_or("guild book claim ref")?;
+    claim["revision"] = "another-revision".into();
+    assert!(!native_claim_item_evidence::resolves_thieves_book(
+        &wrong_claim,
+        hold
+    ));
+    let mut wrong_hold = hold.clone();
+    wrong_hold["code"] = "claim_item_semantics_missing".into();
+    assert!(!native_claim_item_evidence::resolves_thieves_book(
+        quest,
+        &wrong_hold
+    ));
+    Ok(())
+}

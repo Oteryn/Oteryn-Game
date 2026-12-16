@@ -213,7 +213,7 @@ the_rookie_guard_quest	Slice	m09_rookie_reward::m09_rookie_guard_two_rewards_onc
 the_secret_library_quest	Journey	questpc8_secret_library::questpc8_secret_library_raft_research_fiddle_gail_oberon_and_access	Selected raft, research, fiddle, report, Oberon and access.
 the_shattered_isles_quest	Journey	shattered_isles_journey::shattered_isles_full_journey_earns_four_passages	Selected route and four earned passages.
 the_spirit_will_get_you_quest	Journey	r4_d08_the_spirit_will_get_you_quest::r4_d08_the_spirit_will_get_you_quest_journey_and_reload	Staging covers the chosen confession route through native item use and dialogue, then reloads the same completed character.
-the_thieves_guild_quest	Slice	quest_catalogue_chests_qchk5::quest_catalogue_chests_qchk5_the_thieves_guild_use_replay_and_refusal	Staging exercises 5 mapped reward claims through dispatch. The entry route has no continuous case.
+the_thieves_guild_quest	Journey	thieves_guild_journey::thieves_guild_full_journey_earns_dagger_and_bert_trade	Dorian’s eight missions, journal completion, Black Bert’s trade gate, and the one-of-three reward with replay.
 the_travelling_trader_quest	Journey	questpc8_remaining_routes::questpc8_remaining_trader_complete_native_journey	Native trader itinerary.
 the_white_raven_monastery_quest	Journey	qengine_rewards::questl2_passages::questl2_passage_batch_white_raven_full_journey	Brooch, paid passage, Costello, crypt and diary return.
 threatened_dreams_quest	Journey	threatened_dreams_journey::threatened_dreams_fresh_journey_earns_feyrist_access_and_claims_the_fairy_treasure	One character earns Feyrist access, recovers the fairy treasure once and reads the journal. Other Feyrist objectives have separate cases.
