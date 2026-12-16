@@ -58,7 +58,7 @@ fn scenario() -> TestResult {
 
         let stow = async |command, source| -> TestResult<_> {
             let permit = owner.spell_lane_permit().await.map_err(debug)?;
-            Ok(h.root
+            h.root
                 .stash_conversion(
                     &permit,
                     &authority,
@@ -81,7 +81,7 @@ fn scenario() -> TestResult {
                     &NativeItemWeights(native),
                 )
                 .await
-                .map_err(debug)?)
+                .map_err(debug)
         };
         assert_eq!(stow(1, 160).await?.outcome, StashOutcome::Committed);
 
