@@ -2385,11 +2385,19 @@ struct FamiliarFinishProgress {
 }
 
 impl FamiliarFinishProgress {
-    fn check_deadline(&self) -> Result<(), FamiliarLoginError> {
+    fn report_deadline(&self, stage: &'static str) {
+        operator_event(&format!(
+            "event=familiar_finish_deadline stage={stage} retained_receipt={}",
+            self.committed.is_some(),
+        ));
+    }
+
+    fn check_deadline(&self, stage: &'static str) -> Result<(), FamiliarLoginError> {
         if self
             .deadline
             .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
         {
+            self.report_deadline(stage);
             return Err(FamiliarLoginError::FinalFence(
                 DurabilityError::RootPassDeadlineExceeded,
             ));
@@ -2431,7 +2439,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             FamiliarOwnerEvent::Login(_, fence) => *fence,
             _ => self.familiar_lifecycle_fence(session, login_budget).await?,
         };
-        let (progression, loaded, unix) = familiar_login_checkout(
+        let snapshot_started = tokio::time::Instant::now();
+        let snapshot = familiar_login_checkout(
             login_budget,
             async || {
                 self.root
@@ -2440,8 +2449,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             familiar_progression_checkout_unavailable,
         )
-        .await
-        .map_err(|error| FamiliarLoginError::progression("lifecycle_snapshot", error))?
+        .await;
+        if login_budget.is_some() {
+            crate::gameplay_transport::record_slow_join_phase(
+                "familiar_lifecycle_snapshot",
+                snapshot_started,
+            );
+        }
+        let (progression, loaded, unix) = snapshot
+            .map_err(|error| FamiliarLoginError::progression("lifecycle_snapshot", error))?
         .ok_or(())?;
         // Terminal events need no equipment. Only fresh preparation uses this read.
         let is_end = matches!(
@@ -2458,9 +2474,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(Some)
         };
         let now = self.owner_now();
+        let locks_started = tokio::time::Instant::now();
         let mut runtime = self.runtime.lock().await;
         let _measurement = FamiliarOwnerTurnMeasurement(std::time::Instant::now());
         let mut states = self.states.spell_states.lock().await;
+        if login_budget.is_some() {
+            crate::gameplay_transport::record_slow_join_phase("familiar_owner_locks", locks_started);
+        }
         if !current_owner(&runtime, &fence, actor, session)
             || runtime.content_pin().server_artifact_digest() != content.source_digest()
             || owned.binding().actor != actor
@@ -2759,20 +2779,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return Err(error);
                     }
                     error.report(finish_attempts);
-                    (runtime, states) = tokio::time::timeout_at(budget.deadline, async {
+                    let locks_started = tokio::time::Instant::now();
+                    let guards = tokio::time::timeout_at(budget.deadline, async {
                         let runtime = self.runtime.lock().await;
                         let states = self.states.spell_states.lock().await;
                         (runtime, states)
                     })
-                    .await
-                    .map_err(|_| {
+                    .await;
+                    crate::gameplay_transport::record_slow_join_phase(
+                        "familiar_retained_owner_locks",
+                        locks_started,
+                    );
+                    (runtime, states) = guards.map_err(|_| {
+                        finish.report_deadline("retained_owner_locks");
                         FamiliarLoginError::FinalFence(DurabilityError::RootPassDeadlineExceeded)
                     })?;
-                    if tokio::time::Instant::now() >= budget.deadline {
-                        return Err(FamiliarLoginError::FinalFence(
-                            DurabilityError::RootPassDeadlineExceeded,
-                        ));
-                    }
+                    finish.check_deadline("after_retained_owner_locks")?;
                     // Recheck the live owner with the same pending operation and
                     // any already-observed receipt before physical installation.
                     prepared = states
@@ -2937,7 +2959,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            finish.check_deadline()?;
+            finish.check_deadline("before_write")?;
+            let write_started = tokio::time::Instant::now();
             let result = if let Some(deadline) = finish.deadline {
                 self.root
                     .write_familiar_owner_state_by(
@@ -2968,6 +2991,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
             };
+            if finish.deadline.is_some() {
+                crate::gameplay_transport::record_slow_join_phase("familiar_owner_write", write_started);
+            }
             #[cfg(test)]
             if let Some(held) = held_for_test {
                 assert!(
@@ -3031,12 +3057,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | FamiliarStateOutcome::AlreadyCommitted(value) => value,
             });
         }
-        finish.check_deadline()?;
+        finish.check_deadline("before_final_fence")?;
+        let fence_started = tokio::time::Instant::now();
         let fresh =
             crate::gameplay_transport::character_gameplay_fence::current_once(self, session, false)
-                .await
-                .map_err(FamiliarLoginError::FinalFence)?
-                .ok_or(Refused("final_fence"))?;
+                .await;
+        if finish.deadline.is_some() {
+            crate::gameplay_transport::record_slow_join_phase("familiar_final_fence_read", fence_started);
+            if matches!(&fresh, Err(DurabilityError::RootPassDeadlineExceeded)) {
+                finish.report_deadline("final_fence_read");
+            }
+        }
+        let fresh = fresh
+            .map_err(FamiliarLoginError::FinalFence)?
+            .ok_or(Refused("final_fence"))?;
         let mut expected = prepared.fence;
         if let Some(receipt) = &finish.committed {
             expected.expected_character_revision = receipt.committed_character_revision();

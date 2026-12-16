@@ -674,6 +674,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .unwrap_or_else(|_| {
                         AdmissionRetryBudget::for_root(&game_session_id, self.root)
                     });
+            let access_started = tokio::time::Instant::now();
             let access = self
                 .refresh_and_apply_spell_access_with_budget(
                     actor,
@@ -681,6 +682,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(&login_budget),
                 )
                 .await;
+            crate::gameplay_transport::record_slow_join_phase("familiar_spell_access", access_started);
             // #2199: a familiar Login that did not complete restored neither the stored familiar
             // nor its cooldowns, so the entry fails closed like the other post-position owners.
             let (login, login_attempts) = Box::pin(familiar_login::run(

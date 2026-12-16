@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Qualification scope (entry runs a single World smoke row)
+        type: choice
+        options: [full, entry]
+        default: full
 
 permissions:
   contents: read
@@ -14,7 +20,7 @@ concurrency:
 
 jobs:
   node-boot:
-    name: Node boot / shipped binaries against the real Platform
+    name: ${{ inputs.scope == 'entry' && 'Node boot / real-clock World entry only' || 'Node boot / shipped binaries against the real Platform' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -54,9 +60,27 @@ jobs:
         env:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           OTERYN_NODE_BOOT_REAL_CLOCK: "1"
+          QUALIFICATION_SCOPE: ${{ inputs.scope || 'full' }}
         run: |
           set -euo pipefail
+          case "$QUALIFICATION_SCOPE" in
+            full)
+              printf '## Real-clock Node Boot: full qualification\n' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            entry)
+              printf '## Real-clock Node Boot: World entry smoke only (C19a.client server capture)\n' >> "$GITHUB_STEP_SUMMARY"
+              export NODE_BOOT_WORLD=1 NODE_BOOT_SKIP_BASIC=1 NODE_BOOT_E2E_ONLY=rows OTERYN_E2E_ROW_BATCH=146:1
+              ;;
+            *)
+              printf 'Unknown qualification scope: %s\n' "$QUALIFICATION_SCOPE" >&2
+              exit 2
+              ;;
+          esac
           evidence="$RUNNER_TEMP/node-boot-evidence.txt"
           bash tools/qualification/node_boot/run.sh | tee "$evidence"
           grep -Fxq 'NODE_BOOT_RESULT=NODE_BOOT_PASS' "$evidence"
+          if [[ "$QUALIFICATION_SCOPE" == entry ]]; then
+            grep -Eq '^SEAM_EVIDENCE world_fixture role=core phase=first_entry position=' "$evidence"
+            grep -Eq '^SEAM_EVIDENCE e2e_all scenario=C19a\.client status=CAPTURED( |$)' "$evidence"
+          fi
           grep -E '^(NODE_BOOT_EVIDENCE |SEAM_EVIDENCE |NODE_BOOT_RESULT=)' "$evidence" >> "$GITHUB_STEP_SUMMARY" || true

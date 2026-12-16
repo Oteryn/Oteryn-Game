@@ -365,6 +365,17 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Exercise-weapon training batch commit failed; kind is the failure class, outcome is deferred or disconnect. The pending occurrence and charges are retained."
     },
     {
+      "event": "familiar_finish_deadline",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "retained_receipt"
+      ],
+      "codes": [],
+      "note": "Familiar login stopped at an existing deadline. Stage is a closed local boundary; retained_receipt means a durable receipt was already observed. No owner identifiers or error text are logged."
+    },
+    {
       "event": "familiar_login_failure",
       "level": "warn",
       "span": false,
