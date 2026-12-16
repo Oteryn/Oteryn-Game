@@ -17,11 +17,6 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 use oteryn_protocol_oteryn::actor_spell;
 
 #[test]
-fn first_dragon_spell_dispatch_publishes_the_entire_essence_health_pool_postgres() -> TestResult {
-    scenario(true, "linked_dragon_essence", 3)
-}
-
-#[test]
 fn all_charms_outgoing_ordinary_cripple_real_cast() -> TestResult {
     scenario(false, "cripple", 3)
 }
@@ -151,7 +146,7 @@ fn all_charms_outgoing_ordinary_enflame_legacy_impact_is_byte_identical_and_logs
     enflame_wire_case(admin, false)
 }
 
-fn scenario(native_path: bool, charm: &'static str, stage: u8) -> TestResult {
+pub(super) fn scenario(native_path: bool, charm: &'static str, stage: u8) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
