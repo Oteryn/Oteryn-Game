@@ -281,6 +281,28 @@ fn log(step: &'static str, event: &'static str, code: ErrorCode, detail: Option<
     emit(PROCESS, &line);
 }
 
+pub(super) fn log_completed_stages() {
+    let snapshot = snapshot();
+    for step in [
+        Step::Configuration,
+        Step::Bundle,
+        Step::Database,
+        Step::Activation,
+        Step::Maps,
+        Step::Spawns,
+        Step::Bind,
+    ] {
+        let row = &snapshot.steps[step as usize];
+        if let (Status::Ok, Some(duration)) = (row.status, row.duration_ms) {
+            let mut line = Line::new(Level::Info, "node", "boot_stage")
+                .field("stage", FieldValue::Token(step.name()))
+                .field("ms", FieldValue::U64(duration));
+            line.trace = BOOT_TRACE.get().map(String::as_str);
+            emit(PROCESS, &line);
+        }
+    }
+}
+
 pub(super) fn ready() {
     report().state = State::Ready;
 }

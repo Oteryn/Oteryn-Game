@@ -3213,6 +3213,9 @@ impl Readiness<'_> {
                         | GuardPublicationDisposition::Existing,
                     )) => {
                         if matches!(self.scope, RuntimeScopeRefV1::Channel { .. }) {
+                            if ready {
+                                boot_report::log_completed_stages();
+                            }
                             event(&format!(
                                 "event=readiness ready={ready} ownership_generation={}",
                                 self.generation

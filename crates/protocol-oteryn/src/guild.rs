@@ -182,7 +182,7 @@ pub fn decode_guild_text_intent(bytes: &[u8]) -> Result<GuildTextIntent, GuildWi
         return Err(Malformed);
     }
     let edit = match tag {
-        1 => GuildTextEdit::Message(guild_chat_text(body, 255, false)?.to_owned()),
+        1 => GuildTextEdit::Message(guild_chat_text(body, 255, true)?.to_owned()),
         2 => {
             let (target, title) = body.split_first_chunk::<16>().ok_or(Malformed)?;
             GuildTextEdit::Title {
@@ -268,6 +268,7 @@ mod guild_text_tests {
         id[6] = 0x70;
         id[8] = 0x80;
         for edit in [
+            GuildTextEdit::Message(String::new()),
             GuildTextEdit::Message("a".repeat(255)),
             GuildTextEdit::Title {
                 character: id,

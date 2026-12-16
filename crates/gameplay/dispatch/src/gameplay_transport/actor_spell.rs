@@ -1208,10 +1208,9 @@ impl ChannelSpellStates {
         let death = self.deaths.iter().position(|(dead, session, death)| {
             *dead == actor && *session == game_session_id && death.occurrence == occurrence
         })?;
-        let mut next = self.get(runtime, actor, game_session_id)?.respawned(now)?;
-        if let Some(vitals) = vitals {
-            next.restore_saved_vitals(vitals.health(), vitals.mana());
-        }
+        let next = self
+            .get(runtime, actor, game_session_id)?
+            .respawned_with_vitals(now, vitals.map(|vitals| (vitals.health(), vitals.mana())))?;
         let vitals = (next.revision(), next.vitals());
         if !self.commit(runtime, actor, game_session_id, next) {
             return None;

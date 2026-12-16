@@ -7,7 +7,7 @@ use oteryn_client_runtime::{
 };
 use sha2::{Digest, Sha256};
 use std::{
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
@@ -103,11 +103,7 @@ impl Record {
             digest: Sha256::digest(&command.payload).to_vec(),
         };
         let bytes = serde_json::to_vec(&record).map_err(io::Error::other)?;
-        let temporary = self.0.with_extension("tmp");
-        let mut file = std::fs::File::create(&temporary)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        std::fs::rename(temporary, &self.0)
+        crate::atomic_file::publish_durable(&self.0, &bytes)
     }
 
     pub(crate) fn clear_completed(&self, expected: &[u8]) {
@@ -644,6 +640,49 @@ mod tests {
         assert!(reentered.store_panel().confirmed_purchase.is_none());
         let (_, _, _, next) = confirm()?;
         assert_ne!(purchase_id(&next)?, purchase_id(&original)?);
+        Ok(())
+    }
+
+    #[test]
+    fn hunting_checkout_replays_exact_confirmation_after_restart()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let record = Record::at(directory.path(), "server", "character");
+        let mut id = [1; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        let original = ServerMechanicCommand {
+            capability: wire::CAPABILITY_STORE_V1,
+            command_type: wire::COMMAND_TYPE_STORE_PURCHASE,
+            payload: wire::encode_purchase_request(&wire::StorePurchaseRequest {
+                purchase_request_id: id,
+                offer_key: "store:xp-boost-1".into(),
+                catalog_revision: "store-r1".into(),
+                price: 30,
+                currency: "TIBIA_COIN".into(),
+                requested_name: None,
+            })
+            .map_err(|error| io::Error::other(format!("{error:?}")))?,
+        };
+
+        let (link, _, outbox) = crate::play::play_channel();
+        lock(&link.mailbox).connection.store_receipt = Some(record.clone());
+        assert!(outbox.retain_store_confirmation(&original));
+        drop((link, outbox));
+
+        let (restarted, _, outbox) = crate::play::play_channel();
+        lock(&restarted.mailbox).connection.store_receipt = Some(record.clone());
+        outbox.store_initialize(true, false);
+        let retry = {
+            let mut mailbox = lock(&restarted.mailbox);
+            mailbox.store.purchase_confirmed = true;
+            oteryn_client_ui::store::purchase(&mut mailbox.store)
+                .ok_or("restored hunting checkout")?
+        };
+        assert_eq!(retry, original);
+        assert!(outbox.retain_store_confirmation(&retry));
+        record.clear_completed(&retry.payload);
+        assert!(record.load().is_none());
         Ok(())
     }
 

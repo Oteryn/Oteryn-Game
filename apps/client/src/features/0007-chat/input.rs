@@ -96,11 +96,13 @@ fn enqueue_message(
     recipient: &str,
     completion: Option<&ChatCompletion>,
 ) -> bool {
-    if crate::play::feature_0036_chat_guild_room::input::setmotd(mailbox, commands) {
+    if let Some(queued) =
+        super::super::feature_0036_chat_guild_room::input::setmotd(mailbox, commands)
+    {
         if let Some(completion) = completion {
-            completion.finish(mailbox.chat.pending);
+            completion.finish(queued);
         }
-        return mailbox.chat.pending;
+        return queued;
     }
     // A selected channel tab receives the composer text; the fixed tabs use the speech modes.
     let intent = if mailbox.chat.console.current.is_some() {
