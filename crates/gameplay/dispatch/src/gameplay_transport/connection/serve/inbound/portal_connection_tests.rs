@@ -31,7 +31,7 @@ fn liveness_probe_answered_during_slow_durability_pass() -> TestResult {
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let session = admitted(false)?;
         let served = async {
-            let end = serve_admitted_actor(&mut server, session, &authority, policy).await;
+            let end = serve_admitted_actor(&mut server, session, &authority, policy, None).await;
             drop(server);
             end
         };
