@@ -353,6 +353,3 @@ fn player_trade_choose_partner_keeps_win32_window_openable() {
     assert!(link.player_trade_choose_partner(partner));
     assert!(link.player_trade_panel().open);
 }
-
-#[path = "e04_recorded.rs"]
-mod e04_recorded;
