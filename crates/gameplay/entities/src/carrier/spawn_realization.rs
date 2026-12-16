@@ -1290,7 +1290,7 @@ impl ChannelRuntimeV1 {
             .as_ref()
             .is_some_and(|choice| choice.creature == *creature)
         {
-            rate = rate.saturating_add(100);
+            rate = rate.saturating_mul(2);
         }
         timing.respawn_delay_micros = scheduled_events::scale_respawn_delay_micros(
             scheduled_events::scale_respawn_delay_micros(
