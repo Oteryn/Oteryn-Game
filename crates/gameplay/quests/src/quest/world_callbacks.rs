@@ -2105,6 +2105,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .any(|r| r.ground.is_some()))
                 && ((!callback.has_state_writes()
                     && callback.effects.shared_ritual.is_none()
+                    && super::world_contributions::pump_coal(callback).is_none()
                     && callback.shared_encounter_offering().is_none()
                     && callback.effects.reward_draw.is_none()
                     && !callback.has_fenced_scene())

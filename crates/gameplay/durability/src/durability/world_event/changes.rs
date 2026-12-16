@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 mod bindings;
 pub mod callbacks;
 pub mod civic;
+pub(in crate::durability) mod contributions;
 pub mod counters;
 pub(crate) mod timed_hatch;
 pub mod seasonal;
@@ -269,6 +270,7 @@ pub(super) async fn record(
             return Err(DurabilityError::InvalidStoredState);
         }
         bindings::verify(tx, world, &day, required).await?;
+        contributions::record_save(tx, world, epoch).await?;
         counters::project(tx, world, &mut day).await?;
         return Ok(day);
     }
@@ -330,6 +332,7 @@ if new_reset {selected.recipes=oteryn_gameplay_world_change::recipes::Selected::
         return Err(DurabilityError::InvalidStoredState);
     }
     bindings::capture(tx, world, &selected).await?;
+    contributions::record_save(tx, world, epoch).await?;
     Ok(selected)
 }
 
@@ -340,10 +343,7 @@ pub async fn load(
     world: WorldId,
     epoch: u64,
 ) -> Result<Option<DailyWorldChanges>, DurabilityError> {
-    lock_admission_relations(tx).await?;
-    let current: Option<String> = sqlx::query_scalar("SELECT a.reset_epoch::text FROM game_world_reset_active a WHERE world_id=encode($1,'hex')::uuid AND NOT EXISTS(SELECT 1 FROM game_world_reset_jobs j WHERE j.world_id=a.world_id AND j.phase='RETIRING')")
-        .bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    if current.as_deref() != Some(epoch.to_string().as_str()) {
+    if contributions::current_epoch(tx, world).await? != Some(epoch) {
         return Ok(None);
     }
     record(tx, world, epoch,false).await.map(Some)
