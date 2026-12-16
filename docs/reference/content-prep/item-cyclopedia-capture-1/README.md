@@ -56,7 +56,9 @@ from ounces to centi-ounces by multiplying by 100.
 Tibia Global 15.12 reduced the gold coin to 0.01 oz and the small, medium and
 large empty potion flasks to 0.75, 1.00 and 1.35 oz. The retained capture agrees
 with these weights. It also records platinum and crystal coins at 0.10 oz.
-Canary's `items.xml` still lists gold at 0.10 oz and the old flask weights.
+Canary's `items.xml` still lists gold at 0.10 oz and the old flask weights. The
+importer retains the staging inventory weight of 0.10 oz for gold through the
+checked correction in `weight-corrections.json`.
 [TibiaWiki 15.12 update](https://tibia.fandom.com/wiki/Updates/15.12.c7d92c)
 and [Gold Coin](https://tibia.fandom.com/wiki/Gold_Coin), fetched 2026-11-29.
 

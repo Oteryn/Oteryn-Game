@@ -3033,6 +3033,35 @@ mod tests {
                     assert_eq!(torch, ok_claims("oteryn:item.tibia.i16094"), "{key}");
                     continue;
                 }
+                // xdecay admits these held items as Crystal decay stages.
+                let decay_claim = match id {
+                    9446 => Some((2, 0, vec![], false)),
+                    9447 => Some((6, 0, vec![], true)),
+                    11585 => Some((1, 0, vec![], false)),
+                    12731 => Some((5, 40, vec![], false)),
+                    12732 => Some((5, 40, vec![EquipmentBaseVocation::Druid], false)),
+                    12733 => Some((5, 40, vec![EquipmentBaseVocation::Paladin], true)),
+                    12741 => Some((5, 40, vec![EquipmentBaseVocation::Sorcerer], false)),
+                    _ => None,
+                };
+                if let Some((slot, level, vocations, reserves_left_hand_group)) = decay_claim {
+                    let equipment = equipment.unwrap_or_else(|| panic!("missing {key}"));
+                    let mut claims = equipment.claims().iter().filter_map(|(slot, claim)| {
+                        claim.as_ref().ok().map(|claim| (*slot, claim))
+                    });
+                    let (actual_slot, claim) = claims.next().unwrap_or_else(|| panic!("{key}"));
+                    assert!(claims.next().is_none(), "{key}");
+                    assert_eq!((actual_slot, claim.level), (slot, level), "{key}");
+                    assert_eq!(claim.slots, [slot], "{key}");
+                    assert_eq!(claim.vocations, vocations, "{key}");
+                    let groups = if reserves_left_hand_group {
+                        &["oteryn:equipment-group.non_quiver_left_hand"][..]
+                    } else {
+                        &[]
+                    };
+                    assert_eq!(claim.groups, groups, "{key}");
+                    continue;
+                }
                 assert!(
                     equipment.is_none_or(|policy| policy
                         .claims()
@@ -3868,9 +3897,11 @@ mod tests {
         // i12670 (timed_item_profiles.py; i21124 is the Dark Trails term above).
         // Recounted against origin/staging 06e9e18eed, which already holds
         // i54396-i54399, i54412-i54415 and i54678-i54681 in spell-native-profiles.json.
+        // xdecay adds 201 distinct Items against staging 1ba2acf1cc:
+        // 208 original primary keys minus five already in SRX-1 and two held lamp forms.
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 2 + 7 + 1 + 23
+            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 2 + 7 + 1 + 23 + 201
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
@@ -7586,7 +7617,23 @@ mod equipment_projection_tests {
             );
         }
 
-        assert!(content.item_policy_for_source_id(50192).is_none());
+        // xdecay admits the enchanted werewolf helmet as a Crystal decay stage.
+        let helmet = content
+            .item_policy_for_source_id(50192)
+            .ok_or("xdecay helmet")?;
+        let Field::Known(temporal) = &helmet.record().semantics.temporal else {
+            return Err("missing xdecay helmet deadline".into());
+        };
+        assert_eq!(
+            temporal.consumption_mode,
+            Field::Known(crate::content::ReferenceTemporalMode::DurableAbsoluteDeadline),
+        );
+        assert_eq!(
+            temporal.duration,
+            Field::Known(crate::content::ReferenceMilliseconds(3_600_000))
+        );
+        assert!(matches!(&temporal.decay_target, Field::Known(target)
+            if target.key == "oteryn:item.tibia.i22114" && target.revision == "definition-r1"));
         Ok(())
     }
 

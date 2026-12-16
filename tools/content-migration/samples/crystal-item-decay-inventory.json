@@ -7,8 +7,8 @@
         "present but unqualified": 2848
       },
       "after": {
-        "qualified and runnable": 1983,
-        "present but unqualified": 1384
+        "qualified and runnable": 2013,
+        "present but unqualified": 1354
       }
     },
     "fields": {
@@ -26,8 +26,8 @@
         "present but unqualified": 8
       },
       "after": {
-        "qualified and runnable": 2,
-        "present but unqualified": 6
+        "present but unqualified": 7,
+        "qualified and runnable": 1
       }
     },
     "light sources": {
@@ -36,7 +36,8 @@
         "qualified and runnable": 5
       },
       "after": {
-        "qualified and runnable": 21
+        "qualified and runnable": 20,
+        "present but unqualified": 1
       }
     },
     "magic walls and similar": {
@@ -53,8 +54,8 @@
         "qualified and runnable": 105
       },
       "after": {
-        "qualified and runnable": 336,
-        "present but unqualified": 110
+        "qualified and runnable": 333,
+        "present but unqualified": 113
       }
     },
     "other worn items": {
@@ -72,8 +73,8 @@
         "qualified and runnable": 8
       },
       "after": {
-        "present but unqualified": 4,
-        "qualified and runnable": 30
+        "present but unqualified": 3,
+        "qualified and runnable": 31
       }
     }
   },
@@ -426,9 +427,9 @@
     {"id":4336,"name":"dead merlkin","kind":"corpses","duration":"300","decayTo":"4337","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
     {"id":4337,"name":"dead merlkin","kind":"corpses","duration":"300","decayTo":"4338","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
     {"id":4338,"name":"dead merlkin","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
-    {"id":4339,"name":"dead sibang","kind":"corpses","duration":"300","decayTo":"4340","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
-    {"id":4340,"name":"dead sibang","kind":"corpses","duration":"300","decayTo":"4341","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
-    {"id":4341,"name":"dead sibang","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
+    {"id":4339,"name":"dead sibang","kind":"corpses","duration":"300","decayTo":"4340","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":4340,"name":"dead sibang","kind":"corpses","duration":"300","decayTo":"4341","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":4341,"name":"dead sibang","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":4342,"name":"dead crocodile","kind":"corpses","duration":"300","decayTo":"4343","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":4343,"name":"dead crocodile","kind":"corpses","duration":"300","decayTo":"4344","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":4344,"name":"dead crocodile","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
@@ -615,7 +616,7 @@
     {"id":6042,"name":"dead chicken","kind":"corpses","duration":"10","decayTo":"4330","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
     {"id":6043,"name":"dead kongra","kind":"corpses","duration":"10","decayTo":"4333","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
     {"id":6044,"name":"dead merlkin","kind":"corpses","duration":"10","decayTo":"4336","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
-    {"id":6045,"name":"dead sibang","kind":"corpses","duration":"10","decayTo":"4339","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
+    {"id":6045,"name":"dead sibang","kind":"corpses","duration":"10","decayTo":"4339","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":6046,"name":"dead crocodile","kind":"corpses","duration":"10","decayTo":"4342","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":6047,"name":"dead carniphila","kind":"corpses","duration":"10","decayTo":"4345","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":6048,"name":"dead hydra","kind":"corpses","duration":"10","decayTo":"4348","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
@@ -791,9 +792,9 @@
     {"id":8129,"name":"slain reaper","kind":"corpses","duration":"300","decayTo":"8130","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":8130,"name":"slain reaper","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":8132,"name":"slain mutated pumpkin","kind":"corpses","duration":"10","decayTo":"8133","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":8133,"name":"slain mutated pumpkin","kind":"corpses","duration":"300","decayTo":"8134","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":8134,"name":"slain mutated pumpkin","kind":"corpses","duration":"300","decayTo":"8135","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":8135,"name":"slain mutated pumpkin","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
+    {"id":8133,"name":"slain mutated pumpkin","kind":"corpses","duration":"300","decayTo":"8134","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":8134,"name":"slain mutated pumpkin","kind":"corpses","duration":"300","decayTo":"8135","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":8135,"name":"slain mutated pumpkin","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":8136,"name":"remains of an elemental","kind":"corpses","duration":"10","decayTo":"8141","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":false},
     {"id":8137,"name":"remains of an elemental","kind":"corpses","duration":"10","decayTo":"8140","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":false},
     {"id":8138,"name":"remains of an elemental","kind":"corpses","duration":"10","decayTo":"8139","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":false},
@@ -1692,10 +1693,10 @@
     {"id":20149,"name":"dead guzzlemaw","kind":"corpses","duration":"300","decayTo":"20150","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":20150,"name":"dead guzzlemaw","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":20151,"name":"dead guzzlemaw","kind":"corpses","duration":"10","decayTo":"20148","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
-    {"id":20152,"name":"dead silencer","kind":"corpses","duration":"300","decayTo":"20153","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
-    {"id":20153,"name":"dead silencer","kind":"corpses","duration":"300","decayTo":"20154","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
-    {"id":20154,"name":"dead silencer","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
-    {"id":20155,"name":"dead silencer","kind":"corpses","duration":"10","decayTo":"20152","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
+    {"id":20152,"name":"dead silencer","kind":"corpses","duration":"300","decayTo":"20153","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":20153,"name":"dead silencer","kind":"corpses","duration":"300","decayTo":"20154","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":20154,"name":"dead silencer","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":20155,"name":"dead silencer","kind":"corpses","duration":"10","decayTo":"20152","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":20156,"name":"dead chocking fear","kind":"corpses","duration":"300","decayTo":"20157","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":20157,"name":"dead chocking fear","kind":"corpses","duration":"300","decayTo":"20158","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":20158,"name":"dead chocking fear","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
@@ -2251,9 +2252,9 @@
     {"id":28804,"name":"dead Lily of Night","kind":"corpses","duration":"300","decayTo":"28805","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
     {"id":28805,"name":"dead Lily of Night","kind":"corpses","duration":"10","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
     {"id":28806,"name":"dead frost flower asura","kind":"corpses","duration":"10","decayTo":"28807","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":28807,"name":"dead frost flower asura","kind":"corpses","duration":"300","decayTo":"28808","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
-    {"id":28808,"name":"dead frost flower asura","kind":"corpses","duration":"300","decayTo":"28809","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
-    {"id":28809,"name":"dead frost flower asura","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
+    {"id":28807,"name":"dead frost flower asura","kind":"corpses","duration":"300","decayTo":"28808","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":28808,"name":"dead frost flower asura","kind":"corpses","duration":"300","decayTo":"28809","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":28809,"name":"dead frost flower asura","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":28810,"name":"dead arctic faun","kind":"corpses","duration":"10","decayTo":"28811","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
     {"id":28811,"name":"dead arctic faun","kind":"corpses","duration":"300","decayTo":"28812","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":28812,"name":"dead arctic faun","kind":"corpses","duration":"300","decayTo":"28813","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
@@ -3402,22 +3403,22 @@
     {"id":54387,"name":"dead jaracal","kind":"corpses","duration":"300","decayTo":"54388","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
     {"id":54388,"name":"dead jaracal","kind":"corpses","duration":"300","decayTo":"54389","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
     {"id":54389,"name":"dead jaracal","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":true},
-    {"id":54396,"name":"shattered remains","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54397,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54396","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54398,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54397","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54399,"name":"shattered remains","kind":"corpses","duration":"10","decayTo":"54398","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54404,"name":"dead radiant paragon","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54405,"name":"dead radiant paragon","kind":"corpses","duration":"300","decayTo":"54404","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54406,"name":"dead radiant paragon","kind":"corpses","duration":"300","decayTo":"54405","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54407,"name":"dead radiant paragon","kind":"corpses","duration":"10","decayTo":"54406","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
+    {"id":54396,"name":"shattered remains","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54397,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54396","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54398,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54397","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54399,"name":"shattered remains","kind":"corpses","duration":"10","decayTo":"54398","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54404,"name":"dead radiant paragon","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54405,"name":"dead radiant paragon","kind":"corpses","duration":"300","decayTo":"54404","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54406,"name":"dead radiant paragon","kind":"corpses","duration":"300","decayTo":"54405","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54407,"name":"dead radiant paragon","kind":"corpses","duration":"10","decayTo":"54406","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":54408,"name":"dead devoted radiant paragon","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":54409,"name":"dead devoted radiant paragon","kind":"corpses","duration":"300","decayTo":"54408","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":54410,"name":"dead devoted radiant paragon","kind":"corpses","duration":"300","decayTo":"54409","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":54411,"name":"dead devoted radiant paragon","kind":"corpses","duration":"10","decayTo":"54410","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
-    {"id":54412,"name":"shattered remains","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54413,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54412","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54414,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54413","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54415,"name":"shattered remains","kind":"corpses","duration":"10","decayTo":"54414","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
+    {"id":54412,"name":"shattered remains","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54413,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54412","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54414,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54413","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54415,"name":"shattered remains","kind":"corpses","duration":"10","decayTo":"54414","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":54416,"name":"dead devoted radiant acolyte","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":54417,"name":"dead devoted radiant acolyte","kind":"corpses","duration":"300","decayTo":"54416","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":54418,"name":"dead devoted radiant acolyte","kind":"corpses","duration":"300","decayTo":"54417","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
@@ -3452,10 +3453,10 @@
     {"id":54675,"name":"dead moonstone miner","kind":"corpses","duration":"300","decayTo":"54676","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":54676,"name":"dead moonstone miner","kind":"corpses","duration":"300","decayTo":"54677","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":54677,"name":"dead moonstone miner","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
-    {"id":54678,"name":"shattered remains","kind":"corpses","duration":"10","decayTo":"54679","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54679,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54680","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54680,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54681","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
-    {"id":54681,"name":"shattered remains","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"separate corpse owner","projected":false},
+    {"id":54678,"name":"shattered remains","kind":"corpses","duration":"10","decayTo":"54679","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54679,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54680","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54680,"name":"shattered remains","kind":"corpses","duration":"300","decayTo":"54681","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":54681,"name":"shattered remains","kind":"corpses","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":105,"name":"poison field","kind":"fields","duration":"248","decayTo":"0","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
     {"id":2118,"name":"fire field","kind":"fields","duration":"200","decayTo":"2119","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
     {"id":2119,"name":"fire field","kind":"fields","duration":"148","decayTo":"2120","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
@@ -3472,7 +3473,7 @@
     {"id":2140,"name":"ashes","kind":"fields","duration":"5","decayTo":"2137","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"cyclic source chain cannot use the finite stage receipt owner","projected":false},
     {"id":10182,"name":"rush wood","kind":"fields","duration":"45","decayTo":"0","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
     {"id":43297,"name":"agony field","kind":"fields","duration":"248","decayTo":"0","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
-    {"id":169,"name":"scarab cheese","kind":"food","duration":"1800","decayTo":"3120","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":169,"name":"scarab cheese","kind":"food","duration":"1800","decayTo":"3120","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"native Item, collision facts, or chain target unqualified","projected":true},
     {"id":229,"name":"ice cream cone","kind":"food","duration":"120","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":7372,"name":"ice cream cone","kind":"food","duration":"120","decayTo":null,"showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"Crystal has no runnable ItemType deadline","projected":true},
     {"id":7373,"name":"ice cream cone","kind":"food","duration":"120","decayTo":null,"showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"Crystal has no runnable ItemType deadline","projected":true},
@@ -3481,7 +3482,7 @@
     {"id":7376,"name":"ice cream cone","kind":"food","duration":"120","decayTo":null,"showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"Crystal has no runnable ItemType deadline","projected":true},
     {"id":7377,"name":"ice cream cone","kind":"food","duration":"120","decayTo":null,"showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"Crystal has no runnable ItemType deadline","projected":true},
     {"id":2912,"name":"lit candelabrum","kind":"light sources","duration":"180","decayTo":"2913","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
-    {"id":2915,"name":"lit lamp","kind":"light sources","duration":"180","decayTo":"2916","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":2915,"name":"lit lamp","kind":"light sources","duration":"180","decayTo":"2916","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"successor has appearance qualification only","projected":false},
     {"id":2918,"name":"lit candlestick","kind":"light sources","duration":"240","decayTo":"2919","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":2919,"name":"used candlestick","kind":"light sources","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":2921,"name":"lit torch","kind":"light sources","duration":"600","decayTo":"2923","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
@@ -3593,7 +3594,7 @@
     {"id":4813,"name":"shallow water","kind":"other","duration":"1200","decayTo":"633","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"terrain replacement uses a separate owner","projected":false},
     {"id":4814,"name":"shallow water","kind":"other","duration":"1200","decayTo":"634","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"terrain replacement uses a separate owner","projected":false},
     {"id":4829,"name":"witches' cap spot","kind":"other","duration":"86400","decayTo":null,"showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
-    {"id":4837,"name":"icicle","kind":"other","duration":"600","decayTo":"0","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
+    {"id":4837,"name":"icicle","kind":"other","duration":"600","decayTo":"0","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"present but unqualified","gap":"native Item, collision facts, or chain target unqualified","projected":true},
     {"id":4851,"name":"smashed stone head","kind":"other","duration":"30","decayTo":"4850","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"native Item, collision facts, or chain target unqualified","projected":true},
     {"id":4996,"name":"remains of a canopic jar","kind":"other","duration":"300","decayTo":"4995","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"native Item, collision facts, or chain target unqualified","projected":true},
     {"id":5462,"name":"sugar cane","kind":"other","duration":"240","decayTo":"5470","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
@@ -3715,7 +3716,7 @@
     {"id":11257,"name":"unknown item","kind":"other","duration":"10","decayTo":"11258","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"cyclic source chain cannot use the finite stage receipt owner","projected":false},
     {"id":11258,"name":"unknown item","kind":"other","duration":"10","decayTo":"11257","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"cyclic source chain cannot use the finite stage receipt owner","projected":false},
     {"id":11361,"name":"presence of the emperor","kind":"other","duration":"60","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
-    {"id":11585,"name":"helmet of the deep","kind":"other","duration":"21600","decayTo":"5460","showduration":"1","stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":11585,"name":"helmet of the deep","kind":"other","duration":"21600","decayTo":"5460","showduration":"1","stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"native Item, collision facts, or chain target unqualified","projected":true},
     {"id":12285,"name":"magic tile","kind":"other","duration":"1","decayTo":"12286","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"terrain replacement uses a separate owner","projected":false},
     {"id":12286,"name":"magic tile","kind":"other","duration":"2","decayTo":"12287","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"terrain replacement uses a separate owner","projected":false},
     {"id":12287,"name":"magic tile","kind":"other","duration":"2","decayTo":"12288","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"terrain replacement uses a separate owner","projected":false},
@@ -3733,7 +3734,7 @@
     {"id":12732,"name":"shimmer rod","kind":"other","duration":"604800","decayTo":"0","showduration":"0","stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":12733,"name":"shimmer bow","kind":"other","duration":"604800","decayTo":"0","showduration":"0","stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":12741,"name":"shimmer wand","kind":"other","duration":"604800","decayTo":"0","showduration":"0","stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
-    {"id":12804,"name":"cup of molten gold","kind":"other","duration":"36000","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
+    {"id":12804,"name":"cup of molten gold","kind":"other","duration":"36000","decayTo":"0","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"native Item, collision facts, or chain target unqualified","projected":true},
     {"id":13843,"name":"harvested ice flower","kind":"other","duration":"14400","decayTo":"13842","showduration":null,"stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
     {"id":13988,"name":"shallow water","kind":"other","duration":"1200","decayTo":"13989","showduration":null,"stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"terrain replacement uses a separate owner","projected":false},
     {"id":14030,"name":"flower pot","kind":"other","duration":"72000","decayTo":"14031","showduration":null,"stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
@@ -3964,7 +3965,7 @@
     {"id":3099,"name":"dwarven ring","kind":"rings and amulets with duration","duration":"3600","decayTo":"0","showduration":"1","stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
     {"id":3100,"name":"ring of healing","kind":"rings and amulets with duration","duration":"450","decayTo":"0","showduration":"1","stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"worn-duration pair or equipment effect is unqualified","projected":true},
     {"id":6300,"name":"death ring","kind":"rings and amulets with duration","duration":"480","decayTo":"0","showduration":"1","stopduration":null,"before":"qualified and runnable","after":"qualified and runnable","projected":true},
-    {"id":12670,"name":"star ring","kind":"rings and amulets with duration","duration":"600","decayTo":"0","showduration":"1","stopduration":null,"before":"present but unqualified","after":"present but unqualified","gap":"worn-duration pair or equipment effect is unqualified","projected":false},
+    {"id":12670,"name":"star ring","kind":"rings and amulets with duration","duration":"600","decayTo":"0","showduration":"1","stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":16264,"name":"prismatic ring","kind":"rings and amulets with duration","duration":"3600","decayTo":"0","showduration":"1","stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":22134,"name":"enchanted werewolf amulet","kind":"rings and amulets with duration","duration":"3600","decayTo":"22060","showduration":"1","stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
     {"id":23526,"name":"collar of blue plasma","kind":"rings and amulets with duration","duration":"1800","decayTo":"0","showduration":"1","stopduration":null,"before":"present but unqualified","after":"qualified and runnable","projected":true},
