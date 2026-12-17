@@ -1275,7 +1275,7 @@
     },
     {
       "quest": "oteryn:quest.secret_service_quest",
-      "reason": "no qualified terminal release binding; native stage evidence missing for s1, s2, s3, s4, s5, s6, s7, s8, s9; reward delivery binding missing"
+      "reason": "no qualified terminal release binding; native stage evidence missing for s2, s3, s4, s5, s6, s7, s8, s9; reward delivery binding missing"
     },
     {
       "quest": "oteryn:quest.serpentine_tower_quest",

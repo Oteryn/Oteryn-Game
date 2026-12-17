@@ -28,6 +28,7 @@
 mod civic;
 mod journal_source;
 pub mod loader;
+mod playable_journals;
 mod source_texts;
 mod travelling_trader;
 
@@ -175,7 +176,10 @@ impl QuestLogCatalogue {
         let mut by_key = BTreeMap::new();
         let mut initial = BTreeMap::new();
         for quest in quests {
-            if !valid_quest_key(&quest.key) || state.definition_hash(&quest.key).is_none() {
+            if !valid_quest_key(&quest.key)
+                || (state.definition_hash(&quest.key).is_none()
+                    && !playable_journals::projects_existing_warmaster(state, &quest.key))
+            {
                 return Err(E::UnknownQuest(quest.key));
             }
             if quest.title.is_empty()
@@ -186,7 +190,14 @@ impl QuestLogCatalogue {
                 return Err(E::CapacityExceeded);
             }
             let mut own = |track: &str| match state.track(track) {
-                Some(declared) if declared.quest == quest.key => {
+                Some(declared)
+                    if declared.quest == quest.key
+                        || playable_journals::uses_parent_track(
+                            &quest.key,
+                            &declared.quest,
+                            track,
+                        ) =>
+                {
                     initial.insert(track.to_owned(), declared.initial);
                     Ok(())
                 }
@@ -424,7 +435,14 @@ impl QuestLogContent {
             Some(state) => (self.revision(state.pinned_content_revision)?, false),
         };
         let quest = &catalogue.quests[catalogue.index_of(&active.key)?];
+        let outfit = playable_journals::is_outfit(&quest.key);
+        let reached = |mission: &QuestLogMission| {
+            catalogue
+                .value(facts, &mission.track)
+                .is_some_and(|saved| saved >= mission.end_value)
+        };
         let completed = completed
+            || (outfit && !quest.missions.is_empty() && quest.missions.iter().all(reached))
             || (quest.key == super::arena_completion::JOURNAL_QUEST
                 && super::arena_completion::JOURNAL_TRACKS
                     .iter()
@@ -433,7 +451,9 @@ impl QuestLogContent {
             return None;
         }
         let (track, at_least) = quest.start.as_ref()?;
-        (catalogue.value(facts, track)? >= *at_least).then_some((catalogue, quest, completed))
+        let started = catalogue.value(facts, track)? >= *at_least
+            || (outfit && quest.missions.iter().any(reached));
+        started.then_some((catalogue, quest, completed))
     }
 
     /// Detect a committed update to a journal start, completion, mission track or rendered value.

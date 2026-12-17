@@ -345,6 +345,24 @@ pub(super) async fn exercise(
     talk(owner, admitted, cheaty, 201, "talk").await?;
     talk(owner, admitted, cheaty, 202, "yes").await?;
     assert_eq!(stage(h, STORY).await?, Some(1));
+    talk_expecting(
+        owner,
+        admitted,
+        cheaty,
+        203,
+        "talk",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    let assignment_receipts: (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE transition_key='oteryn:quest-reward/authored-cook/accept'),
+                count(*) FILTER (WHERE completes)
+         FROM game_character_quest_receipts WHERE quest_key=$1",
+    )
+    .bind(QUEST)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(assignment_receipts, (1, 0));
     arrive(owner, admitted, tile(HIDEOUT_APPROACH)).await?;
     walk(owner, admitted, StepDirection::West).await?;
     assert_eq!(at(owner, admitted).await?, HIDEOUT_ARRIVAL);

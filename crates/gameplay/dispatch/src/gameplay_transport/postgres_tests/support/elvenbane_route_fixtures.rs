@@ -6,6 +6,7 @@ pub(super) async fn exploration(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     member: &mut AdmittedSession,
     pool: &sqlx::PgPool,
+    check_journal: bool,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let version: i32 = sqlx::query_scalar("SELECT current_setting('server_version_num')::int")
@@ -52,6 +53,9 @@ pub(super) async fn exploration(
         Some(1),
         "source basement exploration must earn phase1"
     );
+    if check_journal {
+        super::elvenbane_journey_fixtures::journal(owner, member, 1, 0).await?;
+    }
     let defender_phase = &oteryn_gameplay_quests::quest::native_kill_goals::load()
         .map_err(debug)?
         .iter()
@@ -204,6 +208,9 @@ pub(super) async fn exploration(
         Some(2),
         "only earned basement and poison crossing admit the Dragon stage"
     );
+    if check_journal {
+        super::elvenbane_journey_fixtures::journal(owner, member, 2, 0).await?;
+    }
     eprintln!(
         "ELVENBANE_EXPLORATION POSTGRES_CASE_COMPLETED basement=earned poison=earned dragon_floor=earned elapsed_ms={}",
         started.elapsed().as_millis()

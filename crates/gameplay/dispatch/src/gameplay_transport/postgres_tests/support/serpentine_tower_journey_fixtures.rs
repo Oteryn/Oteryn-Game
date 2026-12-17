@@ -310,7 +310,14 @@ async fn play(h: &Harness) -> TestResult {
     progress(&owner, &admitted, h, 3).await?;
 
     for open in [false, true] {
-        use_object(&mut owner, &mut admitted, LEVER, 1, UseDisposition::Committed).await?;
+        use_object(
+            &mut owner,
+            &mut admitted,
+            LEVER,
+            1,
+            UseDisposition::Committed,
+        )
+        .await?;
         for wall in walls {
             assert_eq!(hidden_placement(&owner, wall, 1)?, open);
         }
@@ -532,11 +539,12 @@ async fn progress(
     Ok(())
 }
 
-async fn reconnect(
+pub(super) async fn reconnect(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     old: AdmittedSession,
     h: &Harness,
 ) -> TestResult<AdmittedSession> {
+    let predecessor = old.item_fence.ok_or("predecessor item fence")?;
     assert_eq!(
         owner.logout_session(old).await,
         LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
@@ -552,6 +560,11 @@ async fn reconnect(
         .await
         .map_err(|()| "successor fence")?
         .ok_or("successor session")?;
+    assert_eq!(fence.character_id, predecessor.character_id);
+    assert_eq!(
+        fence.character_lease_generation,
+        predecessor.character_lease_generation + 1
+    );
     let decided = owner
         .read_admission_position(fence)
         .await

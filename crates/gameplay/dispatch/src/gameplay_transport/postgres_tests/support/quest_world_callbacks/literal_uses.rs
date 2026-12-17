@@ -258,7 +258,7 @@ fn exercise_case(
                 crate::durability::quest_state::QuestTransitionOutcome::Committed(_)
             ));
             drop(slot);
-            if main_era_save {
+            if main_era_save && callback.effects.timed_item_placement.is_none() {
                 let main = owner.quest_catalogue.as_deref().ok_or("main catalogue")?;
                 let active = main
                     .with_fixture_transition(
@@ -340,8 +340,15 @@ fn exercise_case(
         }
         if callback.effects.timed_item_placement.is_some() {
             let result = super::super::q115_thieves_guild_fixtures::exercise(
-                &h, &mut owner, admitted, &callback, target, stage.ok_or("Cathedral stage")?,
-            ).await;
+                &h,
+                &mut owner,
+                admitted,
+                &callback,
+                target,
+                stage.ok_or("Cathedral stage")?,
+                main_era_save,
+            )
+            .await;
             drop(owner);
             drop(authority);
             drop(seal);
