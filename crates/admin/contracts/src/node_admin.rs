@@ -59,6 +59,9 @@ macro_rules! commands {
                 op.validate_target(&request.target).map_err(|_| ErrorCode::AdmInvalidParams)?;
                 op.validate_versioned_params(request.operation_version, &request.params)
                     .map_err(|_| ErrorCode::AdmInvalidParams)?;
+                if matches!(op, Operation::WorldRaidSchedule | Operation::WorldRaidTrigger | Operation::WorldSpawnCreature) {
+                    crate::adm_g13::Command::decode(request)?;
+                }
                 if op == Operation::CharacterOutfitCorrect { crate::gpo_8::validate_controls(request)?; }
                 let decoded = match op {
                     $(Operation::$variant => serde_json::from_value::<$params>(request.params.clone())
@@ -112,8 +115,11 @@ commands! {
     WorldBroadcastPublish("world.broadcast.publish"): BroadcastPublishParams => BroadcastPublishResult,
     WorldMaintenanceControl("world.maintenance.control"): MaintenanceParams => MaintenanceResult,
     WorldMotdSet("world.motd.set"): MotdParams => MotdResult,
+    WorldRaidSchedule("world.raid.schedule"): adm_g13::RaidScheduleParams => adm_g13::RaidScheduleResult,
+    WorldRaidTrigger("world.raid.trigger"): adm_g13::RaidTriggerParams => adm_g13::RaidTriggerResult,
     WorldRestart("world.restart"): RestartParams => RestartResult,
     WorldSaveNow("world.save_now"): ReadParams => SaveReceipt,
+    WorldSpawnCreature("world.spawn.creature"): adm_g13::CreatureSpawnParams => adm_g13::CreatureSpawnResult,
     WorldStateSet("world.state.set"): WorldStateParams => WorldStateResult,
 }
 
@@ -170,6 +176,9 @@ pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
     Operation::PlayerGmGrant,
     Operation::PlayerKick,
     Operation::WorldMaintenanceControl,
+    Operation::WorldRaidSchedule,
+    Operation::WorldRaidTrigger,
+    Operation::WorldSpawnCreature,
     Operation::WorldStateSet,
 ];
 

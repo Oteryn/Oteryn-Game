@@ -56,6 +56,8 @@ mod item_corrections;
 mod market_cancel;
 #[path = "admin_placement.rs"]
 mod placement;
+pub(in crate::node) mod raid;
+pub(in crate::node) mod spawn;
 pub(super) mod staff_rename;
 #[path = "world_maintenance.rs"]
 mod world_maintenance;
@@ -66,6 +68,8 @@ const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(super) struct Scope<'a> {
+    pub spawn: Option<spawn::Context<'a>>,
+    pub raid: Option<raid::Context<'a, 'a, 'a>>,
     pub world: String,
     pub channel: String,
     pub registration: NodeRegistrationFact,
@@ -306,6 +310,8 @@ pub async fn execute_offline_character_admin(
         None
     };
     let scope = Scope {
+        spawn: None,
+        raid: None,
         world,
         channel: uuid_text(channel_id.as_bytes()),
         registration,
@@ -547,8 +553,11 @@ async fn execute_with_receipt(
         | NodeCommand::WorldBroadcastPublish(_)
         | NodeCommand::WorldMaintenanceControl(_)
         | NodeCommand::WorldMotdSet(_)
+        | NodeCommand::WorldRaidSchedule(_)
+        | NodeCommand::WorldRaidTrigger(_)
         | NodeCommand::WorldRestart(_)
         | NodeCommand::WorldSaveNow(_)
+        | NodeCommand::WorldSpawnCreature(_)
         | NodeCommand::WorldStateSet(_) => {
             prepare(
                 root,
@@ -562,17 +571,32 @@ async fn execute_with_receipt(
             .await
         }
     };
-    let (tx, reply) = match prepared {
-        Ok(Prepared::Commit(tx, receipt)) => (tx, Node(Reply::Completed { receipt })),
-        Ok(Prepared::CommitRefusal(tx, receipt)) => (tx, NoEffect(receipt)),
-        Ok(Prepared::Replied(reply)) | Err(reply) => return Node(reply),
+    // Leave the block before reusing the holder for a retained completion.
+    let replied = 'commit: {
+        // Move the result into a temporary so its holder borrow ends with this
+        // statement, before any publish below.
+        let (tx, reply) = match std::convert::identity(prepared) {
+            Ok(Prepared::Commit(tx, receipt)) => (tx, Node(Reply::Completed { receipt })),
+            Ok(Prepared::CommitRefusal(tx, receipt)) => (tx, NoEffect(receipt)),
+            Ok(Prepared::Replied(reply)) | Err(reply) => break 'commit reply,
+        };
+        return match commit_holder_transaction(tx, deadline).await {
+            Ok(()) => match reply {
+                Node(Reply::Completed { receipt }) => {
+                    Node(spawn::publish(&mut holder, scope, receipt).await)
+                }
+                reply => reply,
+            },
+            Err(HolderCommitError::Commit(error)) if authority_deadline_elapsed(&error) => {
+                Node(refused(E::AdmExpired))
+            }
+            Err(error) => Node(admin_commit_reply(error)),
+        };
     };
-    match commit_holder_transaction(tx, deadline).await {
-        Ok(()) => reply,
-        Err(HolderCommitError::Commit(error)) if authority_deadline_elapsed(&error) => {
-            Node(refused(E::AdmExpired))
-        }
-        Err(error) => Node(admin_commit_reply(error)),
+    // A retained completion still publishes a placement a lost reply left pending.
+    match replied {
+        Reply::Completed { receipt } => Node(spawn::publish(&mut holder, scope, receipt).await),
+        reply => Node(reply),
     }
 }
 
@@ -796,6 +820,9 @@ async fn prepare_in(
                         | Operation::HouseTransfer
                         | Operation::MarketOfferCancel
                         | Operation::WorldMaintenanceControl
+                        | Operation::WorldRaidSchedule
+                        | Operation::WorldRaidTrigger
+                        | Operation::WorldSpawnCreature
                 )
         }) {
             let mut target =
@@ -948,6 +975,16 @@ async fn prepare_in(
                     canonical_preview,
                 )
                 .await?
+            }
+            NodeCommand::WorldRaidSchedule(params) => {
+                raid::schedule::admit(tx, scope, &input.envelope, &request_json, params, attempt)
+                    .await?
+            }
+            NodeCommand::WorldRaidTrigger(params) => {
+                raid::trigger(tx, scope, request, &request_json, params, attempt).await?
+            }
+            NodeCommand::WorldSpawnCreature(params) => {
+                spawn::place(tx, scope, request, &request_json, params, attempt).await?
             }
             NodeCommand::WorldStateSet(params) => {
                 let (result, planned) =
@@ -1537,6 +1574,8 @@ mod tests {
     ) -> Result<(), WireError> {
         use crate::bestiary_postgres_harness::{CHANNEL, CHARACTER, SESSION, WORLD, id};
         let scope = Scope {
+            spawn: None,
+            raid: None,
             world: uuid_text(&id(WORLD)),
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),
@@ -1703,6 +1742,8 @@ mod tests {
     ) -> Result<(), WireError> {
         use crate::bestiary_postgres_harness::{CHANNEL, WORLD, id};
         let scope = Scope {
+            spawn: None,
+            raid: None,
             world: uuid_text(&id(WORLD)),
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),

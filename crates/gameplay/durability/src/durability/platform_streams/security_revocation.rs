@@ -160,12 +160,45 @@ async fn apply(
     }
     for row in rows {
         let generation = admission_generation(&row)?;
-        let revoked = item.cause == 3
-            || generation.is_none_or(|g| u128::from(g) < item.native_security_generation as u128);
+        let revoked = generation
+            .is_none_or(|g| u128::from(g) < item.native_security_generation as u128)
+            || (item.cause == 3
+                && account_ban_covers_grant(admission_issued_at(&row)?, item.effective_at_ms));
         sqlx::query("UPDATE game_durability_reconnect_sessions SET admission_security_generation=$2::text::numeric,security_revoked=security_revoked OR $3 WHERE game_session_id=$1::text::uuid")
             .bind(row.try_get::<String,_>("game_session_id")?).bind(generation.map(|g| g.to_string())).bind(revoked).execute(&mut **tx).await?;
     }
     Ok(RecordOutcome::Applied)
+}
+
+/// A Platform account ban leaves the native generation unchanged. Its
+/// publication time fences immutable grants issued before it. New grants
+/// issued after a lift can carry that same generation.
+pub(in crate::durability) fn account_ban_covers_grant(
+    issued_at: Option<i64>,
+    banned_at_ms: i64,
+) -> bool {
+    issued_at.is_none_or(|issued_at| i128::from(issued_at) * 1000 <= i128::from(banned_at_ms))
+}
+
+fn admission_issued_at(row: &sqlx::postgres::PgRow) -> Result<Option<i64>, DurabilityError> {
+    row.try_get::<Option<String>, _>("operation_json")?
+        .map(|encoded| {
+            super::super::fresh_admission::decode_operation(
+                &encoded,
+                super::super::MAX_FRESH_OPERATION_BYTES,
+            )
+            .map(|operation| operation.authorization.credential_times.0)
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+#[test]
+fn account_ban_fences_same_generation_preban_grants_only() {
+    assert!(account_ban_covers_grant(None, 19_001));
+    assert!(account_ban_covers_grant(Some(18), 19_001));
+    assert!(account_ban_covers_grant(Some(19), 19_001));
+    assert!(!account_ban_covers_grant(Some(20), 19_001));
 }
 
 /// `None` when the session carries no admission-generation evidence (a session written before
