@@ -28,8 +28,27 @@ pub(in crate::gameplay_transport) struct PaleCountBlocker<'a> {
     pub closed_lair: Option<PaleCountLair>,
 }
 
+fn inside(lair: PaleCountLair, position: MovementLocalPosition) -> bool {
+    lair.area().contains(RaidPosition {
+        x: position.x,
+        y: position.y,
+        floor: position.floor,
+    })
+}
+
 impl PaleCountBlocker<'_> {
-    pub(in crate::gameplay_transport) fn closed_lair(
+    /// The closed lair blocks entry only. A player still inside (offline at evacuation,
+    /// or an ejection that failed) walks out on their own.
+    pub(in crate::gameplay_transport) fn closed_lair_from(
+        access: Option<PaleCountAccess>,
+        generation: crate::foundation::ScopeOwnershipGeneration,
+        from: Option<MovementLocalPosition>,
+    ) -> Option<PaleCountLair> {
+        Self::closed_lair(access, generation)
+            .filter(|lair| !from.is_some_and(|from| inside(*lair, from)))
+    }
+
+    fn closed_lair(
         access: Option<PaleCountAccess>,
         generation: crate::foundation::ScopeOwnershipGeneration,
     ) -> Option<PaleCountLair> {
@@ -153,14 +172,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             };
             let from = before.position();
-            if !lair.area().contains(RaidPosition {
-                x: from.x,
-                y: from.y,
-                floor: from.floor,
-            }) {
+            if !inside(lair, from) {
                 continue;
             }
-            let proof = prepare_quest_encounter_ejection(
+            // One blocked ejection must not strand the rest or stall the raid step;
+            // the closed lair still lets that player walk out.
+            let Ok(proof) = prepare_quest_encounter_ejection(
                 &runtime,
                 self.movement_cells(),
                 actor,
@@ -168,12 +185,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 before,
                 destination,
                 &doors,
-            )
-            .map_err(|_| ())?;
-            let after = runtime
-                .commit_source_step(proof)
-                .map_err(|_| ())?
-                .position();
+            ) else {
+                super::super::operator_event("event=pale_count_ejection_skipped reason=ejection_refused");
+                continue;
+            };
+            let Ok(after) = runtime.commit_source_step(proof) else {
+                super::super::operator_event("event=pale_count_ejection_skipped reason=commit_refused");
+                continue;
+            };
+            let after = after.position();
             states.stage_special_movement_step(
                 &runtime,
                 map,
@@ -194,6 +214,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, after),
             );
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_gameplay_encounter_rules::raid::CataloguePosition;
+
+    #[test]
+    fn a_closed_pale_count_lair_blocks_entry_but_lets_a_player_inside_walk_out()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let at = |x, y| CataloguePosition { x, y, floor: 7 };
+        let lair = PaleCountLair {
+            from: at(100, 100),
+            to: at(110, 110),
+            exit: at(99, 99),
+        };
+        let generation = crate::foundation::ScopeOwnershipGeneration::new(1)?;
+        let access = Some(PaleCountAccess {
+            lair,
+            identity: RaidStepIdentity {
+                firing_id: [9; 16],
+                channel: crate::foundation::ChannelId::decode(&[2; 16])?,
+                generation,
+                ordinal: 1,
+            },
+            deadline: None,
+        });
+        let position = |x, y| MovementLocalPosition { x, y, floor: 7 };
+        assert!(PaleCountBlocker::closed_lair_from(access, generation, Some(position(99, 99))).is_some());
+        assert!(PaleCountBlocker::closed_lair_from(access, generation, Some(position(105, 105))).is_none());
         Ok(())
     }
 }

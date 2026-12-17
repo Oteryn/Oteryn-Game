@@ -163,6 +163,17 @@ pub(in crate::durability) async fn credit(
     {
         return Ok(false);
     }
+    // A full or drained pump takes no more coal, so the caller rolls back the debit.
+    if kind == ContributionKind::AwashCoal {
+        if load(tx, world, epoch).await?.is_none() {
+            return Ok(false);
+        }
+        let save = read_save(tx, world, epoch).await?;
+        let pumped = stock(tx, world, epoch, kind, save.pump_carry).await?;
+        if save.awash_drained || pumped.saturating_add(u64::from(amount)) > PUMP_COAL {
+            return Ok(false);
+        }
+    }
     let mut hash = Sha256::new();
     hash.update(b"oteryn:world-contribution-command:v1");
     hash.update(command.game_session_id().as_bytes());

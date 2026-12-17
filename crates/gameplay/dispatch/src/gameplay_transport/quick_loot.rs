@@ -3,7 +3,7 @@ use super::{
     ComposedFreshAdmission,
     capabilities::OfferedCapability,
     connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand},
-    item_view::{ItemKey, ItemViewSnapshotDomain, SessionItemView},
+    item_view::{ItemHandleTable, ItemKey, ItemViewSnapshotDomain, SessionItemView},
 };
 use crate::durability::item_loop_move::QuickLootCommand;
 use crate::durability::item_loop_move::QuickLootInput;
@@ -391,7 +391,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 payload,
                 request: Some(request),
             } => {
-                let Some(request) = resolve_targets(view, request, |identity| {
+                let Some(request) = resolve_targets(view.map(SessionItemView::table), request, |identity| {
                     runtime.bound_corpse(identity).map(|corpse| corpse.item.item_instance_id)
                 }) else {
                     return refused(Refusal::Stale);
@@ -525,13 +525,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 fn resolve_targets(
-    view: Option<&SessionItemView>,
+    table: Option<&ItemHandleTable>,
     mut request: wire::QuickLootRequest,
     bound_corpse: impl FnOnce([u8; 16]) -> Option<[u8; 16]>,
 ) -> Option<wire::QuickLootRequest> {
     if let Some(target) = request.corpse {
         let handle = wire::decode_target_handle(target)?;
-        request.corpse = Some(match view?.table().resolve_ground_use(handle)? {
+        // A click inside the open corpse names the item; the durable owner finds its corpse root.
+        request.corpse = Some(match table?.resolve_quick_loot_target(handle)? {
             ItemKey::Entity(identity) => bound_corpse(identity)?,
             // Durable Ground custody, reach and loot rights survive projection eviction.
             ItemKey::Instance(instance) => instance,
@@ -540,7 +541,7 @@ fn resolve_targets(
     }
     if let Some(target) = request.recipient_id {
         let handle = wire::decode_target_handle(target)?;
-        request.recipient_id = Some(view?.table().resolve_inventory(handle)?);
+        request.recipient_id = Some(table?.resolve_inventory(handle)?);
     }
     Some(request)
 }
@@ -548,4 +549,33 @@ fn resolve_targets(
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static STALL_QUICK_LOOT_COMMIT: std::cell::Cell<bool>;
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+    use crate::gameplay_transport::item_view::View;
+
+    #[test]
+    fn quick_loot_v2_resolves_an_item_shown_in_the_open_corpse() {
+        let corpse = [7; 16];
+        let loot = [8; 16];
+        let mut table = ItemHandleTable::default();
+        table
+            .replace(View::Container, &[ItemKey::Instance(corpse), ItemKey::Instance(loot)])
+            .expect("open corpse view");
+        let handle = table.handle(&ItemKey::Instance(loot)).expect("loot handle");
+        let request = wire::QuickLootRequest {
+            action: wire::QuickLootAction::Click,
+            corpse: Some(wire::encode_target_handle(handle)),
+            category: None,
+            recipient: None,
+            recipient_id: None,
+            fallback_to_main: false,
+            filter_mode: None,
+            filter_definition_ref: None,
+        };
+        let resolved = resolve_targets(Some(&table), request, |_| None).expect("not stale");
+        assert_eq!(resolved.corpse, Some(loot));
+    }
 }

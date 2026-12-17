@@ -542,9 +542,9 @@ impl DurabilityRoot {
                         OR (g.runtime_scope_ownership_generation<$4::text::numeric
                           AND (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id))))
                       AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
-                      AND ($5::bytea IS NULL OR i.item_instance_id=CASE WHEN $13::boolean THEN encode($5,'hex')::uuid ELSE COALESCE(
+                      AND ($5::bytea IS NULL OR i.item_instance_id=COALESCE(
                           (SELECT corpse FROM game_corpse_loot_origin(encode($5,'hex')::uuid,encode($1,'hex')::uuid)),
-                          CASE WHEN NOT $10::boolean THEN encode($5,'hex')::uuid END) END)
+                          CASE WHEN NOT $10::boolean THEN encode($5,'hex')::uuid END))
                       AND (r.loot_table_family<>'PlayerDeath' OR ($12::boolean AND $5::bytea IS NOT NULL))
                     ORDER BY i.item_instance_id LIMIT $6 FOR UPDATE OF i")
                     .bind(world.as_slice()).bind(channel.as_ref().map(<[u8;16]>::as_slice)).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
@@ -552,8 +552,7 @@ impl DurabilityRoot {
                     .bind(instance.as_ref().map(<[u8;16]>::as_slice))
                     // Nearby Quick Loot never empties a player's body; only an explicit
                     // click on that corpse does.
-                    .bind(request.action == QuickLootAction::Click)
-                    .bind(command_type == wire::COMMAND_TYPE_QUICK_LOOT_V2).fetch_all(&mut *tx).await?;
+                    .bind(request.action == QuickLootAction::Click).fetch_all(&mut *tx).await?;
                 let mut result=QuickLootResult { items: Vec::new(), committed_corpse_count: include_committed_corpse_count.then_some(0) };
                 for corpse in corpses {
                     let corpse_id=uuid_text(corpse.try_get("item_instance_id")?)?;

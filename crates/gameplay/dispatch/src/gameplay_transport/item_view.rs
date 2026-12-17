@@ -373,6 +373,16 @@ impl ItemHandleTable {
         admitted.then_some(slot.key)
     }
 
+    /// Quick Loot command 6253 names a corpse on the ground or an item shown in the open corpse.
+    pub(super) fn resolve_quick_loot_target(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
+        let contained = slot.views & (1 << View::Container as u8) != 0;
+        match slot.key {
+            ItemKey::Entity(_) | ItemKey::Instance(_) if contained => Some(slot.key),
+            _ => self.resolve_ground_use(handle),
+        }
+    }
+
     pub(super) fn resolve_inventory(&self, handle: ItemHandle) -> Option<[u8; 16]> {
         let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
         match slot.key {

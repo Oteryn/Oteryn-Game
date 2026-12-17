@@ -1000,9 +1000,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let raid_access = super::raid_live_world::PaleCountBlocker {
             inner: &door_access,
             closed_lair: self.bundle_map().and_then(|_| {
-                super::raid_live_world::PaleCountBlocker::closed_lair(
+                super::raid_live_world::PaleCountBlocker::closed_lair_from(
                     states.pale_count_access,
                     runtime.binding().scope_generation(),
+                    origin.map(|origin| origin.position()),
                 )
             }),
         };
