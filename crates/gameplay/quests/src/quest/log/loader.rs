@@ -260,6 +260,16 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     entries.retain(|entry| entry.key != super::super::monk_shrines::QUEST);
     entries.push(super::super::monk_shrines::journal());
+    entries.sort_by(|a, b| a.key.cmp(&b.key));
+    let fire_feathered = super::super::fire_feathered_native::journal();
+    if lowered
+        .catalogue()
+        .track(super::super::fire_feathered_native::PERSONAL_COMPLETION)
+        .is_some()
+    {
+        let index = entries.partition_point(|entry| entry.key < fire_feathered.key);
+        entries.insert(index, fire_feathered);
+    }
     if let Some(journal) = drift_watch_journal(lowered) {
         entries.push(journal);
     }
