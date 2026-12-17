@@ -338,6 +338,7 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
     catalogue.authored_bindings = base.authored_bindings;
     catalogue.native_recipe_evidence = base.native_recipe_evidence;
     retain_alawar_predecessor(&mut catalogue, &rules)?;
+    retain_corym_door_predecessor(&mut catalogue);
     retain_draconia_predecessor(&mut catalogue, &rules)?;
     catalogue.completion_sets = rules;
     Ok(catalogue)
@@ -404,6 +405,43 @@ fn retain_draconia_predecessor(
             defaults: BTreeMap::new(),
         });
     Ok(())
+}
+
+// The new door flags start absent. Accept the prior Corym programme and its
+// immutable receipts with exactly those flags and writers removed.
+fn retain_corym_door_predecessor(catalogue: &mut QuestStateCatalogue) {
+    let quest = "oteryn:quest.hidden_threats_quest";
+    let actions = [45974, 45975, 45976];
+    let door_keys =
+        actions.map(|action| format!("oteryn:quest-callback/questpc7-corym-works-door-{action}"));
+    if !door_keys
+        .iter()
+        .all(|key| catalogue.transition(key).is_some())
+    {
+        return;
+    }
+    let door_tracks = actions.map(|action| format!("oteryn:quest-progress/storage/{action}"));
+    let tracks: BTreeMap<_, _> = catalogue
+        .tracks
+        .iter()
+        .filter(|(key, track)| track.quest == quest && !door_tracks.contains(key))
+        .map(|(key, track)| (key.clone(), track.clone()))
+        .collect();
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(key, transition)| transition.quest == quest && !door_keys.contains(key))
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    let hash = super::definition_hash(quest, &tracks, &transitions);
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash: super::published_quest_pins::published_hash(quest, hash),
+            defaults: BTreeMap::new(),
+        });
 }
 
 // The original approach and the two independent chest transitions have the same

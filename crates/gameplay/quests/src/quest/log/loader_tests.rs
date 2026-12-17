@@ -127,6 +127,10 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Nightmare in the Tar Pits",
                 "Creatures of the Nightmare Isles",
             ]
+        } else if key == "oteryn:quest.hidden_threats_quest" {
+            // The native journal (log/loader.rs append_classic_journals) binds the
+            // concealed Corym chamber kill goal; the source has no missions.
+            vec!["Concealed Corym Chamber"]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
             assert!(admitted.shown_in_quest_log);

@@ -289,6 +289,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    append_classic_journals(lowered, &mut entries);
     let costume_journal = super::super::hive_access::costume_journal();
     if lowered
         .catalogue()
@@ -425,6 +426,56 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
     })
+}
+
+fn append_classic_journals(lowered: &LoweredQuestState, entries: &mut Vec<QuestLogQuest>) {
+    for (key, title, start, missions) in [(
+        "oteryn:quest.hidden_threats_quest",
+        "Hidden Threats Quest",
+        "oteryn:quest-progress/questpc7/hidden/programme",
+        &[(
+            "Concealed Corym Chamber",
+            "oteryn:quest-progress/questpc7/hidden/kills",
+            0,
+            5,
+            "Defeat five Coryms in the concealed chamber.",
+            "You defeated five Coryms. Search the cache for valuables.",
+        )][..],
+    )] {
+        if lowered.catalogue().track(start).is_none()
+            || missions
+                .iter()
+                .any(|(_, track, _, _, _, _)| lowered.catalogue().track(track).is_none())
+        {
+            continue;
+        }
+        entries.retain(|entry| entry.key != key);
+        let missions = missions
+            .iter()
+            .map(|&(name, track, start_value, end_value, active, done)| {
+                let mut stages = (start_value..end_value)
+                    .map(|value| (value, JournalText::Text(active.into())))
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                stages.insert(end_value, JournalText::Text(done.into()));
+                QuestLogMission {
+                    name: name.into(),
+                    track: track.into(),
+                    start_value,
+                    end_value,
+                    journal: QuestJournal::PerStage(stages),
+                }
+            })
+            .collect();
+        entries.push(QuestLogQuest {
+            key: key.into(),
+            title: title.into(),
+            kind: QuestLogKind::Storyline,
+            shown_in_quest_log: true,
+            start: Some((start.into(), 1)),
+            hide_when_completed: false,
+            missions,
+        });
+    }
 }
 
 fn child_of_destiny_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
