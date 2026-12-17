@@ -47,7 +47,17 @@ def capture_sources(source_root):
         "chest.lua": {"ChestUnique": {3164}},
         "item.lua": {
             "ItemAction": {8009, 8010, 8011, 8012, 55023},
-            "ItemUnique": {2241, 2242, 2243, 2244, *range(2250, 2256), 3162, 3163, 9030, 9234},
+            "ItemUnique": {
+                2241,
+                2242,
+                2243,
+                2244,
+                *range(2250, 2256),
+                3162,
+                3163,
+                9030,
+                9234,
+            },
         },
         "tile_pick.lua": {"TilePickAction": {101}},
         "door_key.lua": {"KeyDoorAction": {4601}},
