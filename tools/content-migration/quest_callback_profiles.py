@@ -444,7 +444,7 @@ Q115_ROSHAMUUL_ITEMS = frozenset(
 )
 
 
-def _requested_inputs(root, extra_keys=(), railway=True):
+def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admission=False):
     # Retain both the selected startup source cohort and authored callback custody.
     sys.path.insert(0, str(root / "tools/content-schema/world-authoring"))
     from quest_chest_bindings import (
@@ -782,6 +782,10 @@ def _requested_inputs(root, extra_keys=(), railway=True):
             for task in grizzly["tasks"]
             if task.get("item")
         )
+    if not native_profile_admission:
+        # Header lowering leaves the ITEMCAP cohort to its own registrar.
+        # Native callbacks still need their source-qualified custody profiles.
+        authored_keys.difference_update(itemcap_cohort)
     return keys, authored_keys, authored_callbacks
 
 
@@ -923,7 +927,9 @@ def canonical_native_profile(root, definition, matches, source_items):
 def admit(
     root, generated, profile_path, manifest_path, order, canonical, extra_keys=()
 ):
-    keys, authored_keys, authored_callbacks = _requested_inputs(root, extra_keys)
+    keys, authored_keys, authored_callbacks = _requested_inputs(
+        root, extra_keys, native_profile_admission=True
+    )
     import container_native
     import lion_trial_item_profiles
 

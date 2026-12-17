@@ -1,5 +1,10 @@
 use super::*;
 use crate::foundation::{MessageType, decode_wire_envelope};
+use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+use oteryn_protocol_oteryn::house_transfer as wire;
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
+};
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 
@@ -816,4 +821,110 @@ pub(super) async fn with_contended_house_step<T>(
     }
     drop(runtime);
     Ok(operation.await)
+}
+
+pub(super) async fn drive_frames(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    exit: bool,
+) -> TestResult<(ConnectionEnd, Vec<u8>)> {
+    let mut body = vec![8, if exit { 2 } else { 1 }, 18, TRANSFER_TEST_HOUSE.len() as u8];
+    body.extend_from_slice(TRANSFER_TEST_HOUSE.as_bytes());
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id: admitted.continuity.next_command_id,
+            command_type: wire::COMMAND_TYPE_HOUSE_TRANSFER,
+            payload: &body,
+        },
+    )
+    .map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    client
+        .write_all(&(frame.len() as u32).to_be_bytes())
+        .await?;
+    client.write_all(&frame).await?;
+    client.shutdown().await?;
+    let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+    drop(server);
+    let mut output = Vec::new();
+    client.read_to_end(&mut output).await?;
+    Ok((end, output))
+}
+
+pub(super) async fn drive(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    exit: bool,
+) -> TestResult<(AdmittedSession, CommandStatus, Vec<u8>)> {
+    let (end, output) = drive_frames(owner, admitted, exit).await?;
+    let next = match end {
+        ConnectionEnd::AdmittedThenDisconnected(s) | ConnectionEnd::AdmittedThenClosed(s, _) => s,
+        _ => return Err(format!("transfer end: {end:?}").into()),
+    };
+    let mut at = 0;
+    let mut result = None;
+    let mut destination_snapshot = false;
+    let tracker_selected = !exit && admitted.continuity.selected_capabilities.contains(
+        oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
+    );
+    let mut destination_tracker = false;
+    let mut destination_committed = false;
+    while at < output.len() {
+        let n = u32::from_be_bytes(output[at..at + 4].try_into()?) as usize;
+        let envelope = decode_wire_envelope(&output[at + 4..at + 4 + n]).map_err(debug)?;
+        at += 4 + n;
+        if envelope.message_type() == MessageType::CommandResult {
+            let reply = decode_command_result(envelope.payload()).map_err(debug)?;
+            assert!(result.is_none());
+            result = Some((reply.status, reply.payload.to_vec()));
+        } else if envelope.message_type() == MessageType::SnapshotBegin
+            && result
+                .as_ref()
+                .is_some_and(|(status, _)| *status == CommandStatus::Accepted)
+        {
+            destination_snapshot = true;
+            assert_eq!(
+                envelope.connection_generation(),
+                next.continuity.connection_generation
+            );
+        } else if tracker_selected && destination_snapshot && envelope.message_type() == MessageType::SnapshotChunk {
+            let (_, domains) = oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
+            destination_tracker |= domains.iter().any(|domain| {
+                domain.domain_id == oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER
+            });
+        } else if destination_snapshot && envelope.message_type() == MessageType::SnapshotCommit {
+            destination_committed = true;
+        }
+    }
+    let (status, payload) = result.ok_or_else(|| format!("missing House result: exit={exit}"))?;
+    if status == CommandStatus::Accepted {
+        let receipt = owner
+            .root
+            .house_transfer_recovery(next.game_session_id)
+            .await?
+            .ok_or("missing receipt")?;
+        assert_eq!(receipt.ack.world, *admitted.world_id.as_bytes());
+        assert_eq!(receipt.ack.channel, *admitted.channel_id.as_bytes());
+        assert_eq!(
+            receipt.ack.house.as_deref(),
+            if exit { None } else { Some(TRANSFER_TEST_HOUSE) }
+        );
+        assert_eq!(
+            receipt.ack.selection,
+            admitted.continuity.selected_capabilities.as_slice()
+        );
+        assert_eq!(
+            payload,
+            wire::encode_house_transfer_ack(&receipt.ack).map_err(debug)?
+        );
+        assert!(
+            destination_snapshot,
+            "scope acknowledgement must precede the destination snapshot"
+        );
+        if tracker_selected {
+            assert!(destination_tracker && destination_committed);
+        }
+    }
+    Ok((next, status, payload))
 }

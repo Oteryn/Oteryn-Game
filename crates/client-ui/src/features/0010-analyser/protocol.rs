@@ -22,7 +22,14 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
         } = fact
         {
             receipt = receipt.saturating_add(1);
-            tracking::receive(panel, receipt, *race, corpse_items, &mut tracked_entries);
+            tracking::receive(
+                panel,
+                receipt,
+                now,
+                *race,
+                corpse_items,
+                &mut tracked_entries,
+            );
         }
     }
     // Eviction can unblock an earlier receipt whose history was already recorded.
@@ -58,7 +65,7 @@ pub fn party_loot_tracker(
     panel.loot_receipt_sequence = panel.loot_receipt_sequence.saturating_add(1);
     let sequence = panel.loot_receipt_sequence;
     let mut tracked = tracking::TrackedEntries::new();
-    tracking::receive_drop(panel, sequence, race, items, &mut tracked, false);
+    tracking::receive_drop(panel, sequence, now, race, items, &mut tracked, false);
     tracking::update_deadlines(panel, &tracked);
     let key = super::Tool::LootTracker.key();
     let mut report = panel
@@ -253,6 +260,8 @@ pub fn reset(panel: &mut Panel) {
         npc_prices: std::mem::take(&mut panel.npc_prices),
         supply_quotes: std::mem::take(&mut panel.supply_quotes),
         supply_quote_pending: panel.supply_quote_pending,
+        supply_quote_retry_at: panel.supply_quote_retry_at,
+        supply_quote_refusals: panel.supply_quote_refusals,
         npc_prices_pending: std::mem::take(&mut panel.npc_prices_pending),
         price_input: std::mem::take(&mut panel.price_input),
         goal_xp: remaining,
@@ -285,16 +294,31 @@ pub fn recover(panel: &mut Panel) {
 }
 
 fn unquoted_supplies(panel: &Panel) -> impl Iterator<Item = u32> + '_ {
-    panel.supply.keys().copied().filter(|id| {
-        panel.open
-            && panel.capabilities.npc_prices
-            && panel
-                .item_info
-                .get(id)
-                .is_some_and(|info| info.coin_worth == 0)
-            && !panel.supply_quotes.contains_key(id)
-            && !panel.supply_prices.contains_key(id)
-    })
+    let ready = panel.open
+        && panel.capabilities.npc_prices
+        && panel.npc_prices_pending.is_empty()
+        && panel
+            .supply_quote_retry_at
+            .is_none_or(|deadline| std::time::Instant::now() >= deadline);
+    panel
+        .supply
+        .keys()
+        .chain(
+            panel
+                .reports
+                .values()
+                .flat_map(|report| report.supply.keys()),
+        )
+        .copied()
+        .filter(move |id| {
+            ready
+                && panel
+                    .item_info
+                    .get(id)
+                    .is_some_and(|info| info.coin_worth == 0)
+                && !panel.supply_quotes.contains_key(id)
+                && !panel.supply_prices.contains_key(id)
+        })
 }
 
 /// Fetch bounded identity pages for observed items and explicit tracker selections.
@@ -333,18 +357,20 @@ pub fn catalogue_request(
             CAPABILITY_ANALYSER_NPC_PRICES_V1, COMMAND_TYPE_ANALYSER_NPC_PRICES,
             encode_npc_sell_price_request,
         };
-        if panel.npc_prices_pending.is_empty() {
-            let supplies: Vec<_> = unquoted_supplies(panel).take(MAX_ITEMS).collect();
-            if !supplies.is_empty() {
-                let payload = encode_npc_sell_price_request(&supplies).ok()?;
-                panel.npc_prices_pending = supplies;
-                panel.supply_quote_pending = true;
-                return Some(oteryn_client_runtime::raw_feature::FeatureCommand {
-                    capability: CAPABILITY_ANALYSER_NPC_PRICES_V1,
-                    kind: COMMAND_TYPE_ANALYSER_NPC_PRICES,
-                    payload,
-                });
-            }
+        let mut seen = std::collections::BTreeSet::new();
+        let supplies: Vec<_> = unquoted_supplies(panel)
+            .filter(|&id| seen.insert(id))
+            .take(MAX_ITEMS)
+            .collect();
+        if !supplies.is_empty() {
+            let payload = encode_npc_sell_price_request(&supplies).ok()?;
+            panel.npc_prices_pending = supplies;
+            panel.supply_quote_pending = true;
+            return Some(oteryn_client_runtime::raw_feature::FeatureCommand {
+                capability: CAPABILITY_ANALYSER_NPC_PRICES_V1,
+                kind: COMMAND_TYPE_ANALYSER_NPC_PRICES,
+                payload,
+            });
         }
         panel.feedback = if remaining == 0 {
             Some(tr!(
@@ -502,6 +528,8 @@ pub fn npc_prices_result(
     {
         if supply {
             panel.supply_quotes.extend(rows);
+            panel.supply_quote_refusals = 0;
+            panel.supply_quote_retry_at = None;
             return true;
         }
         std::sync::Arc::make_mut(&mut panel.npc_prices).extend(rows);
@@ -509,6 +537,16 @@ pub fn npc_prices_result(
             "NPC prices received. Request again if more items remain"
         ));
         return true;
+    }
+    if supply {
+        panel.supply_quote_refusals += 1;
+        let delay = if panel.supply_quote_refusals >= 2 {
+            panel.supply_quote_refusals = 0;
+            std::time::Duration::from_secs(5)
+        } else {
+            std::time::Duration::from_secs(1)
+        };
+        panel.supply_quote_retry_at = Some(std::time::Instant::now() + delay);
     }
     panel.feedback = Some(
         refusal_feedback(result.status, &result.payload)

@@ -318,16 +318,16 @@ impl StrikeCastModifiers {
         canonical_hex: ConditionBuffDelta,
     ) -> Result<Self, Error> {
         let a = attributes.resolved_for_policy();
+        let now = now_ms.checked_mul(1000).ok_or(Error::InvalidCondition)?;
         let damage_percent = u32::try_from(
             caster
                 .conditions
-                .damage_dealt_percent_with_hex_at(
-                    now_ms.checked_mul(1000).ok_or(Error::InvalidCondition)?,
-                    canonical_hex,
-                )
+                .damage_dealt_percent_with_hex_at(now, canonical_hex)
                 .ok_or(Error::InvalidCondition)?,
         )
-        .map_err(|_| Error::InvalidMagnitude)?;
+        .map_err(|_| Error::InvalidMagnitude)?
+        .checked_add(caster.divine_empowerment_percent(attributes.binding.actor, now))
+        .ok_or(Error::InvalidMagnitude)?;
         Ok(Self {
             // Crystal's delayed Combat reads current gem and Focus bonuses.
             source_bonus: needed(a.source_damage_multiplier_percent)?,
@@ -2282,6 +2282,71 @@ mod tests {
         .expect("player")
     }
 
+    fn baseline_attributes(actor: ExactActorRef) -> MagnitudeOwnedAttributes {
+        MagnitudeOwnedAttributes {
+            policy: MagnitudePolicy::BaselineTest,
+            item_augments: vec![],
+            owner_revisions: None,
+            binding: MagnitudeOwnerBinding {
+                actor,
+                session: GameSessionId::decode(&id(3)).expect("session"),
+                character: CharacterId::decode(&id(4)).expect("character"),
+                lease_generation: 1,
+                player_revision: 1,
+                content_digest: [0; 32],
+            },
+            base_critical_chance_permyriad: None,
+            base_critical_extra_permyriad: None,
+            equipment_critical_chance_permyriad: None,
+            equipment_critical_extra_permyriad: None,
+            fatal_chance_permyriad: None,
+            armor_penetration_permyriad: None,
+            elemental_pierce_permyriad: None,
+            wheel_effects: None,
+            wheel_flat_damage: None,
+            wheel_flat_healing: None,
+            source_damage_multiplier_percent: None,
+            source_healing_multiplier_percent: None,
+            healing_dealt_percent: None,
+            monster_armor_disabled: None,
+            inactive_extra_stages: None,
+        }
+    }
+
+    #[test]
+    fn planted_strike_snapshots_divine_empowerment_until_impact() {
+        let actor = ExactActorRef::transport_fixture(
+            WorldId::decode(&id(1)).expect("world"),
+            ChannelId::decode(&id(2)).expect("channel"),
+        );
+        let attributes = baseline_attributes(actor);
+        let mut caster = player();
+        let tile = crate::spell::chain::TilePosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
+        caster.install_divine_empowerment(actor, vec![tile], tile, 2_000_000, 1_000_000, 15, 0);
+        let snapshot = StrikeCastModifiers::capture(
+            &attributes,
+            &caster,
+            "Divine Grenade",
+            1_000,
+            ConditionBuffDelta::default(),
+        )
+        .expect("plant");
+        assert_eq!(snapshot.damage_percent, 115);
+        let expired = StrikeCastModifiers::capture(
+            &attributes,
+            &caster,
+            "Divine Grenade",
+            2_000,
+            ConditionBuffDelta::default(),
+        )
+        .expect("plant after expiry");
+        assert_eq!(expired.damage_percent, 100);
+    }
+
     #[test]
     fn pvp_spell_damage_applies_current_equipment_for_every_element() {
         for (element, kind) in [
@@ -2323,34 +2388,7 @@ mod tests {
                     dispel_paralysis_targets: vec![],
                     resolve_critical_and_fatal_once: false,
                 });
-                let attributes = MagnitudeOwnedAttributes {
-                    policy: MagnitudePolicy::BaselineTest,
-                    item_augments: vec![],
-                    owner_revisions: None,
-                    binding: MagnitudeOwnerBinding {
-                        actor,
-                        session: GameSessionId::decode(&id(3)).expect("session"),
-                        character: CharacterId::decode(&id(4)).expect("character"),
-                        lease_generation: 1,
-                        player_revision: 1,
-                        content_digest: [0; 32],
-                    },
-                    base_critical_chance_permyriad: None,
-                    base_critical_extra_permyriad: None,
-                    equipment_critical_chance_permyriad: None,
-                    equipment_critical_extra_permyriad: None,
-                    fatal_chance_permyriad: None,
-                    armor_penetration_permyriad: None,
-                    elemental_pierce_permyriad: None,
-                    wheel_effects: None,
-                    wheel_flat_damage: None,
-                    wheel_flat_healing: None,
-                    source_damage_multiplier_percent: None,
-                    source_healing_multiplier_percent: None,
-                    healing_dealt_percent: None,
-                    monster_armor_disabled: None,
-                    inactive_extra_stages: None,
-                };
+                let attributes = baseline_attributes(actor);
                 let mut target = player();
                 target.install_equipped_element_protection(
                     kind,

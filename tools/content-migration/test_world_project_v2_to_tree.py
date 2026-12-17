@@ -419,6 +419,9 @@ def test_package_tree_contract():
             48340,
             48401,
             48396,
+            # LF train: the initial Rootthing corpse stages.
+            48402,
+            48397,
         )
     ], "only the exact source-qualified reference extensions are admitted"
     # Replaying an extension with a changed semantic fact must refuse, not normalize it.

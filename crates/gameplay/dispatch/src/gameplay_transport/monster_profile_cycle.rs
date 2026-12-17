@@ -152,10 +152,20 @@ pub(super) enum ProfileProgress {
     Complete,
 }
 
+const PROFILES_PER_PASS: usize = 32;
+
+pub(super) fn native_think_root(native: &NativeGameplayState) -> GameplayDecisionRoot {
+    let seed = native.source_digest();
+    #[cfg(test)]
+    let seed = native_ai_seed_for_test(seed);
+    GameplayDecisionRoot::from_bytes(seed)
+}
+
 pub(super) enum ProfileTurnStop {
     MonsterPushCommitted,
     Unavailable,
     Retry(super::HolderBusy),
+    FreshCheckoutBusy(super::HolderBusy),
     GhuloshBeam(Option<Box<crate::durability::SemanticPassReturn<Option<ProfileSqlResult>>>>),
 }
 
@@ -165,6 +175,7 @@ impl std::fmt::Debug for ProfileTurnStop {
             Self::MonsterPushCommitted => "MonsterPushCommitted",
             Self::Unavailable => "Unavailable",
             Self::Retry(_) => "Retry",
+            Self::FreshCheckoutBusy(_) => "FreshCheckoutBusy",
             Self::GhuloshBeam(_) => "GhuloshBeam",
         })
     }
@@ -333,6 +344,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CheckoutOutcome::Busy(busy) => {
                 #[cfg(test)]
                 native_owner_turn(room, "profile_checkout", "refused");
+                if !has_due_source
+                    && !states.primal_callbacks.has_native_due(execution_now)
+                    && !states.soul_war_callbacks.has_native_due(execution_now)
+                    && !states.native_callbacks.has_native_due(execution_now)
+                    && !states.rotten_blood_callbacks.has_native_due(execution_now)
+                    && native_pending.is_none()
+                    && primal_pending.is_none()
+                    && !runtime.has_pending_source_creature_deaths()
+                    && !runtime.rotten_movement_pending()
+                    && !states.spite_steps.creatures.is_pending()
+                    && !states.rotten_area.pending()
+                    && states.source_death_action.is_none()
+                {
+                    return Err(ProfileTurnStop::FreshCheckoutBusy(busy));
+                }
                 return Err(ProfileTurnStop::Retry(busy));
             }
             CheckoutOutcome::Failed(error) => {
@@ -473,10 +499,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     native_owner_turn(room, "profile_guard", "movement_before_think");
                     return Err(crate::durability::DurabilityError::Unavailable);
                 }
-                let seed = native.source_digest();
-                #[cfg(test)]
-                let seed = native_ai_seed_for_test(seed);
-                let root = GameplayDecisionRoot::from_bytes(seed);
+                let root = native_think_root(native);
                 let bloodjaw_players = if wave_enabled {
                     bloodjaw_targeting::current_players(runtime, states)
                 } else { None };
@@ -578,7 +601,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             None => {
                                 #[cfg(test)]
                                 native_owner_turn(room, "native_reservation", "begin");
-                                Arc::new(table.reserve_current_thinks(runtime,now)
+                                Arc::new(table.reserve_current_thinks_up_to(runtime, now, PROFILES_PER_PASS)
                                     .inspect(|_batch| {
                                         #[cfg(test)]
                                         native_owner_turn(room, "native_reservation", if _batch.occurrences().is_empty() { "empty" } else { "nonempty" });

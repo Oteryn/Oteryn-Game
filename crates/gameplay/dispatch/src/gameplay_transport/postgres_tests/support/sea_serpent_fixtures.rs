@@ -18,7 +18,10 @@ pub(super) async fn exercise(
     let catalogue = owner.quest_catalogue.clone().ok_or("quest catalogue")?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
-    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("spell lane")?;
     let context = {
         let runtime = owner.runtime.lock().await;
         QuestWorldContext {
@@ -201,7 +204,10 @@ pub(super) async fn exercise(
             UseDisposition::Committed
         );
         let feedback = owner.states.chat.drain(session);
-        let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+        let permit = owner
+            .optional_spell_lane_permit()
+            .await
+            .ok_or("spell lane")?;
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let replay = slot
             .commit_world_callback(
@@ -227,11 +233,29 @@ pub(super) async fn exercise(
         assert!(feedback.iter().any(|line| matches!(line, oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. } if text == expected)));
         drop(slot);
         drop(permit);
+        let stored = owner
+            .root
+            .read_character_quest_state(owner.character, fence.character_id)
+            .await?;
+        for change in &receipt.changes {
+            assert_eq!(stored.tracks().get(&change.track), Some(&change.after));
+        }
+        assert!(
+            receipt
+                .changes
+                .iter()
+                .any(|change| change.track == sea_serpent::TRACKS[5])
+        );
         assert_eq!(
             super::quest_world_callbacks_fixtures::wire(owner, admitted, 7001, 2, payload).await?,
             result
         );
         assert!(owner.states.chat.drain(session).is_empty());
+        let replayed = owner
+            .root
+            .read_character_quest_state(owner.character, fence.character_id)
+            .await?;
+        assert_eq!(replayed.tracks(), stored.tracks());
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
         )

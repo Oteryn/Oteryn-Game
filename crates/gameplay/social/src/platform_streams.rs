@@ -639,6 +639,7 @@ impl StreamPuller {
 enum Failure {
     NotIssued,
     CursorRead,
+    RequestEncode,
     Pull(PullFailure),
     Malformed,
     ApplyRejected,
@@ -662,7 +663,7 @@ async fn pull_once(
         .await
         .map_err(|_| Failure::CursorRead)?;
     let body =
-        request_body(puller.stream, after.as_deref(), PAGE_LIMIT).ok_or(Failure::NotIssued)?;
+        request_body(puller.stream, after.as_deref(), PAGE_LIMIT).ok_or(Failure::RequestEncode)?;
     let raw = tokio::time::timeout(
         PULL_TIMEOUT,
         post_json(&puller.http, &puller.endpoint, body, MAX_PAGE_BYTES),
@@ -758,6 +759,7 @@ fn revocation_failure_line(failure: Failure) -> oteryn_error_codes::Line<'static
 
     let result = match failure {
         Failure::NotIssued => "not_issued",
+        Failure::RequestEncode => "request_encode",
         Failure::CursorRead | Failure::Pull(_) => "read_failed",
         Failure::Malformed => "invalid_page",
         Failure::ApplyRejected => "apply_rejected",

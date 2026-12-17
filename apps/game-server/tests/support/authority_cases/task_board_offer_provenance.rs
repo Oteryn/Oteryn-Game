@@ -114,7 +114,6 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
                     cause: QuestCause::Command(CommandRef::new(fence.game_session_id, id)),
                     action,
                     payload_binding: vec![ordinal as u8],
-                    fee_change: None,
                 },
                 Arc::clone(&catalogue),
                 None,

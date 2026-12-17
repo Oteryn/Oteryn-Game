@@ -1151,13 +1151,13 @@ mod tests {
     }
 
     #[test]
-    fn grenade_detonation_keeps_cast_magic_level_and_wheel_grade() {
+    fn grenade_detonation_keeps_cast_magic_level_and_wheel_grade()
+    -> Result<(), super::super::native::Error> {
         use super::super::native::{Facts, Plan};
         let compiled = grenade_profile();
         let mut f = facts();
-        let Plan::Delayed(cast) = compiled
-            .plan(Facts::Delayed(&f), &mut |_, _| panic!("no cast damage"))
-            .unwrap()
+        let Plan::Delayed(cast) =
+            compiled.plan(Facts::Delayed(&f), &mut |_, _| panic!("no cast damage"))?
         else {
             panic!("expected delayed cast")
         };
@@ -1170,18 +1170,21 @@ mod tests {
         };
         f.event = Event::DelayedOccurrence;
         f.now_ms = schedule.due_ms;
-        let current = f.current.as_mut().unwrap();
-        current.inputs.magic_level = 200;
         // Cast inputs give (214 + [400, 600]) multiplied by the grade-two bonus.
         let mut bounds_by_grade = Vec::new();
         for stage in 0..=3 {
-            f.current.as_mut().unwrap().stage = stage;
-            let Plan::Delayed(result) = compiled
-                .plan(Facts::Delayed(&f), &mut |low, high| {
-                    bounds_by_grade.push((low, high));
-                    low
-                })
-                .unwrap()
+            f.current = Some(CasterSnapshot {
+                inputs: FormulaInputs {
+                    magic_level: 200,
+                    ..f.cast.inputs
+                },
+                stage,
+                ..f.cast.clone()
+            });
+            let Plan::Delayed(result) = compiled.plan(Facts::Delayed(&f), &mut |low, high| {
+                bounds_by_grade.push((low, high));
+                low
+            })?
             else {
                 panic!("expected delayed occurrence")
             };
@@ -1195,6 +1198,7 @@ mod tests {
             ));
         }
         assert_eq!(bounds_by_grade, [(982, 1302); 4]);
+        Ok(())
     }
 
     #[test]

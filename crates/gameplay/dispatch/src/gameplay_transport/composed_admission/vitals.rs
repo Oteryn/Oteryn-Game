@@ -233,6 +233,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         states.house_vitals(&runtime, actor, session, fence)
     }
 
+    pub(in crate::gameplay_transport) fn advance_actor_regeneration(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        self.active_generation?.native_gameplay()?;
+        let session = admitted.game_session_id;
+        let mut runtime = self.runtime.try_lock().ok()?;
+        let mut states = self.states.spell_states.try_lock().ok()?;
+        if !current_vitals_owner(
+            &runtime,
+            &states,
+            actor,
+            session,
+            admitted.continuity.connection_generation,
+        ) || states.is_dead(actor)
+        {
+            return None;
+        }
+        // Resting tiers and their effects are qualified by the full owner pass.
+        if actor_spell::qualified_protection_zone(&mut runtime, self.movement_cells(), actor)? {
+            return None;
+        }
+        let state = states.get_mut(&runtime, actor, session)?;
+        state
+            .advance_native_regeneration(self.owner_now().get(), false)
+            .then(|| (state.revision(), state.vitals()))
+    }
+
     pub(in crate::gameplay_transport) async fn tick_actor_vitals(
         &self,
         actor: ExactActorRef,

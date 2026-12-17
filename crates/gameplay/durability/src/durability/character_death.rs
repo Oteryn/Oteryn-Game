@@ -20,7 +20,6 @@
 //! commit and the placement never loses the recorded respawn (Reference first
 //! player death §4.5, DEATH-RESTART-SAFETY-1).
 
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
 };
@@ -46,6 +45,7 @@ use crate::domain::progression::{
     ProgressionRevisionContext,
 };
 use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
 use oteryn_simulation_determinism::ExactI64;
 use sha2::{Digest, Sha256};
@@ -834,7 +834,9 @@ fn prepare_death_build_loss(
         build_families(&before),
         experience,
         lost,
-        |family, level| formula.stored_required(before.legacy_mana(), before.vocation(), family, level),
+        |family, level| {
+            formula.stored_required(before.legacy_mana(), before.vocation(), family, level)
+        },
     )
     .map_err(|_| CharacterProgressionError::BuildStateMismatch)?;
     let mut skills = [(0, 0); 7];
@@ -2394,7 +2396,9 @@ mod death_build_postgres {
                     use oteryn_gameplay_foundation::foundation::condition::{
                         ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionStore,
                     };
-                    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+                    use oteryn_simulation_determinism::{
+                        DecisionOccurrenceId, GameplayDecisionRoot,
+                    };
                     let seal = h.recovery.seal_current().map_err(debug)?;
                     let authority = h
                         .root
@@ -2785,5 +2789,4 @@ mod death_build_postgres {
         })
     }
     include!("character_death/m51_pit_death_tests.rs");
-
 }

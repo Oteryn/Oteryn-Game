@@ -240,7 +240,7 @@ fn native_monster_think_emits_one_authored_voice_when_due() -> Result<(), String
         let voices = behavior
             .voices
             .as_mut()
-            .expect("native projection retains the Rat voice");
+            .ok_or("native projection lost the Rat voice")?;
         assert_eq!(voices.entries[0].text, "Meep!");
         // Make the due roll certain without changing the admitted content fixture on disk.
         voices.chance_ppm = 1_000_000;
@@ -254,7 +254,7 @@ fn native_monster_think_emits_one_authored_voice_when_due() -> Result<(), String
         let step = CREATURE_THINK_INTERVAL_MILLIS;
         let due_tick = interval.div_ceil(step);
         for tick in 1..=due_tick + 1 {
-            let now = table.due(rat).expect("active Rat still has a think");
+            let now = table.due(rat).ok_or("active Rat has no scheduled think")?;
             let reports = think(&mut table, &mut runtime, &players, now)?;
             assert_eq!(reports.len(), 1);
             assert_eq!(
@@ -749,7 +749,7 @@ fn catalog_think(
         root: &super::super::think_tests::root(),
         revisions: &super::super::think_tests::revisions(),
     };
-    let future = state.think_current(sequence, &facts, runtime, reader, None);
+    let future = state.think_current(sequence, &facts, runtime, Some(reader), None);
     let mut future = std::pin::pin!(future);
     let mut context = std::task::Context::from_waker(std::task::Waker::noop());
     match std::future::Future::poll(future.as_mut(), &mut context) {

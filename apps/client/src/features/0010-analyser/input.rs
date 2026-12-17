@@ -208,6 +208,9 @@ pub(in crate::play) fn resolve_items(
         && commands.send(PlayCommand::Feature(command)).is_err()
     {
         mailbox.analyser.catalogue_pending.clear();
+        if std::mem::take(&mut mailbox.analyser.supply_quote_pending) {
+            mailbox.analyser.npc_prices_pending.clear();
+        }
         mailbox.analyser.feedback = Some(tr!("Session ended"));
     }
 }

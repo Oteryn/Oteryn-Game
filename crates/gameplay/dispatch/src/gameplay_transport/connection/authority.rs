@@ -1571,6 +1571,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Classify a server-projected Item definition using the active generation.
+    /// False keeps container observation for containers and unknown definitions.
+    fn is_projected_non_container(
+        &self,
+        _definition: std::num::NonZeroU32,
+    ) -> impl Future<Output = bool> {
+        std::future::ready(false)
+    }
+
     /// Legacy authorities keep capability14's original20 bound.
     fn observe_container_with_house_capacity(
         &self,
@@ -2359,6 +2368,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Drive local regeneration when the periodic owner turn is waiting.
+    fn tick_native_regeneration(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+    ) -> Option<(u64, ActorVitals)> {
+        None
+    }
+
     /// ATTACK-1b: one `ATTACK_TARGET_INTENT` (command 11) of the admitted actor, applied by the
     /// Channel owner; `None` stops attacking. `command_id` is the CommandId of the command, whose
     /// `CommandRef` starts the new target's swing lineage.
@@ -2549,3 +2567,6 @@ pub trait FreshAdmissionAuthority {
         async { GraceExpiryResult::NotApplicable }
     }
 }
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) use composed::{TRANSFER_GUARD_BARRIER, TransferGuard};

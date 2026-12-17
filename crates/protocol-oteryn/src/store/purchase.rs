@@ -266,7 +266,8 @@ mod name_input_tests {
 mod paid_pending_tests {
     use super::*;
     #[test]
-    fn paid_pending_is_selected_and_legacy_purchase_bytes_are_unchanged() {
+    fn paid_pending_is_selected_and_legacy_purchase_bytes_are_unchanged()
+    -> Result<(), StoreWireError> {
         for code in [
             StorePurchaseCode::StaleQuote,
             StorePurchaseCode::OfferUnavailable,
@@ -300,5 +301,21 @@ mod paid_pending_tests {
             Ok(vec![8, 7])
         );
         assert_eq!(decode_purchase_result_selected(true, &[8, 7]), Ok(pending));
+        let accepted = StorePurchaseResult {
+            code: StorePurchaseCode::Accepted,
+            order_id: Some([0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]),
+            operation_id: Some([0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2]),
+        };
+        let identified_pending = StorePurchaseResult {
+            code: StorePurchaseCode::PaidAwaitingDelivery,
+            ..accepted.clone()
+        };
+        assert!(encode_purchase_result_selected(true, &identified_pending).is_err());
+        // Code 7 must fail decoding when identifiers appear on the wire.
+        let mut bytes = encode_purchase_result_selected(true, &accepted)?;
+        assert_eq!(&bytes[..2], &[8, 1]);
+        bytes[1] = 7;
+        assert!(decode_purchase_result_selected(true, &bytes).is_err());
+        Ok(())
     }
 }

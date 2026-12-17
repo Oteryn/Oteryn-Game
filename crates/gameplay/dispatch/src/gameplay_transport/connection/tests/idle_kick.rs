@@ -17,6 +17,7 @@ struct IdleAuthority {
     fight: Cell<bool>,
     unknown: Cell<bool>,
     logouts: Cell<usize>,
+    logout_notice_revision: Cell<u64>,
     steps: Cell<usize>,
 }
 
@@ -32,6 +33,7 @@ impl IdleAuthority {
             fight: Cell::new(false),
             unknown: Cell::new(false),
             logouts: Cell::new(0),
+            logout_notice_revision: Cell::new(0),
             steps: Cell::new(0),
         }
     }
@@ -90,7 +92,9 @@ impl FreshAdmissionAuthority for IdleAuthority {
         );
         Err(RefusalDetail::SlotLocked)
     }
-    async fn logout(&self, _: AdmittedSession) -> LogoutReply {
+    async fn logout(&self, admitted: AdmittedSession) -> LogoutReply {
+        self.logout_notice_revision
+            .set(admitted.continuity.tutorial_revision);
         self.logouts.set(self.logouts.get() + 1);
         if self.unknown.get() {
             LogoutReply::Unknown
@@ -266,6 +270,7 @@ fn idle_kick_unavailable_exemptions_defer_setup_and_tick_without_resetting_deadl
                 assert_eq!(client.receive().await?, MessageType::StateDelta);
                 assert!(client.receive().await.is_err());
                 assert_eq!((client.warnings, owner.logouts.get()), (1, 1));
+                assert_eq!(owner.logout_notice_revision.get(), 1);
                 Ok(())
             },
         )

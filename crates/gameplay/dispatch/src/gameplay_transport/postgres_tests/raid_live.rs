@@ -1,12 +1,13 @@
 //! Real durable raid claim -> current Bundle/Item read -> live native actors.
-//! The terrain fixture is explicitly open; catalogue coordinates, counts,
+//! Most scenarios use an open terrain fixture; the Hare uses pinned Kazordoon tiles.
+//! Catalogue coordinates, counts,
 //! delays, creatures and end policy are the unmodified source selection.
 #[path = "raid_live/cake.rs"]
 mod cake;
-#[path = "raid_live/operator_trigger.rs"]
-mod operator_trigger;
 #[path = "raid_live/defence.rs"]
 mod defence;
+#[path = "raid_live/operator_trigger.rs"]
+mod operator_trigger;
 #[path = "raid_live/salgadora.rs"]
 mod salgadora;
 
@@ -23,6 +24,16 @@ use oteryn_gameplay_encounter_rules::raid::{
 };
 use oteryn_gameplay_entities::carrier::RaidSpawnOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+
+const HALLOWEEN_HARE: &str = "oteryn:raid.kazordoon_raids.the_halloween_hare";
+
+#[test]
+fn w05d_hare_spawns_once_when_the_kazordoon_landmark_is_occupied() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_case_with_admin(admin, "w05d_hare_dispatch", HALLOWEEN_HARE, 1, false)
+}
 
 #[test]
 fn q115_gaz_haragoth_raid_boss_death_records_world_epoch() -> TestResult {
@@ -94,6 +105,16 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
         eprintln!("RAIDS_GLOBAL POSTGRES_CASE_COMPLETED {name} route_less=true");
         return Ok(());
     };
+    run_case_with_admin(admin, name, key, expected, boss)
+}
+
+fn run_case_with_admin(
+    admin: String,
+    name: &'static str,
+    key: &'static str,
+    expected: usize,
+    boss: bool,
+) -> TestResult {
     let stack = if key == salgadora::KEY { 256 } else { 64 } << 20;
     let result = std::thread::Builder::new()
         .stack_size(stack)
@@ -279,6 +300,7 @@ async fn scenario(
     let phased_boss = key.as_str() == "raid:venore.dracola";
     let gaz_opening = key.as_str() == "raid:roshamuul.gaz_haragoth_opening";
     let token_raid = key.as_str() == "raid:svargrond.zushuka";
+    let hare = key.as_str() == HALLOWEEN_HARE;
     let flower = key.as_str() == "oteryn:raid.raid.dryad_invasion";
     let catalogue = RaidCatalogue::embedded().map_err(debug)?;
     let selected = catalogue
@@ -324,7 +346,7 @@ async fn scenario(
         assert_eq!(selected.definition.announcements[0].delay_ms, 1_000);
         assert_eq!(selected.definition.announcements[0].text,
             "Stampede! The Ape God has stirred up Tiquanda's elephants again!");
-    } else {
+    } else if !hare {
         assert!(selected.definition.announcements.is_empty());
     }
     let margin = i32::from(token_raid || gaz_opening);
@@ -335,20 +357,30 @@ async fn scenario(
     };
     let to = (u16::try_from(area.to.x + margin)?, u16::try_from(area.to.y + margin)?);
     let native_floor = i8::try_from(area.from.floor.checked_neg().ok_or("native floor")?)?;
-    let world = if salgadora {
+    // The archived Kazordoon mapper coordinate is the centre of the authored
+    // area and the exact tile the player occupies in this regression.
+    let hare_landmark = (32624, 32018);
+    let (world, entry) = if hare {
+        let at = oteryn_gameplay_quests::quest::world_callbacks::Position {
+            x: hare_landmark.0,
+            y: hare_landmark.1,
+            floor: native_floor,
+        };
+        (super::qc_pinned_world::crop(native, at, &[at])?, hare_landmark)
+    } else if salgadora {
         use oteryn_gameplay_quests::quest::world_callbacks::Position;
         let mut sites = vec![Position { x: to.0, y: to.1, floor: native_floor }];
         if defence {
             let crate::map::overlay::TilePos { x, y, floor } = defence::MAYOR_APPROACH;
             sites.push(Position { x, y, floor });
         }
-        super::qc_pinned_world::crop(
+        (super::qc_pinned_world::crop(
             native,
             Position { x: from.0, y: from.1, floor: native_floor },
             &sites,
-        )?
+        )?, from)
     } else {
-        crate::map::spell_tiles::tests::movement_arena::rectangle(from, to, native_floor)
+        (crate::map::spell_tiles::tests::movement_arena::rectangle(from, to, native_floor), from)
     };
     deps.room = activated.qualified_room().clone();
     let cells = world
@@ -376,8 +408,8 @@ async fn scenario(
             world.frame_binding_digest(deps.admitted.world_id),
             world.map_revision_digest(),
             crate::content::NativeEntryStart {
-                x: i32::from(from.0),
-                y: i32::from(from.1),
+                x: i32::from(entry.0),
+                y: i32::from(entry.1),
                 floor: area.from.floor,
             },
         )
@@ -389,7 +421,7 @@ async fn scenario(
         active.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        (i32::from(from.0), i32::from(from.1), area.from.floor),
+        (i32::from(entry.0), i32::from(entry.1), area.from.floor),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         deps.admitted.world_id,
@@ -467,6 +499,62 @@ async fn scenario(
         harness, &owner, &key, &selected, firing, bundle_digest, contention,
     )
     .await?;
+    if hare {
+        let occupied = crate::foundation::MovementLocalPosition {
+            x: i32::from(hare_landmark.0),
+            y: i32::from(hare_landmark.1),
+            floor: area.from.floor,
+        };
+        {
+            let runtime = deps.runtime.lock().await;
+            assert_eq!(runtime.read_actor_position(deps.actor).map_err(debug)?.position(), occupied);
+            assert!(!runtime.native_summon_cell_free(occupied));
+        }
+        let session = deps.admitted.game_session_id;
+        let messages = &owner.states.server_messages;
+        assert!(messages.join(session, 1));
+        let mut progress = crate::gameplay_transport::raid_live::RaidEffectProgress::default();
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, 0, &mut progress)
+            .await
+            .map_err(|_| "Hare effects at the save tick")?;
+        assert_eq!(
+            messages.take(session, 1),
+            Some(oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+                "Beware, beware the halloween hare.".into(),
+            )),
+        );
+        let mut retry = crate::gameplay_transport::raid_live::RaidEffectProgress::default();
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, 60_000, &mut retry)
+            .await
+            .map_err(|_| "Hare effects on replay")?;
+        assert_eq!(messages.take(session, 1), None);
+        let runtime = deps.runtime.lock().await;
+        let actors = runtime.raid_creatures(firing).map_err(debug)?;
+        let [status] = actors.as_slice() else {
+            return Err("expected exactly one Hare spawn".into());
+        };
+        let RaidSpawnOutcome::Placed(actor) = status.outcome else {
+            return Err("Hare placement refused".into());
+        };
+        assert!(status.alive);
+        let at = runtime.read_actor_position(actor).map_err(debug)?.position();
+        assert_ne!(at, occupied);
+        assert!(first_area.contains(RaidPosition { x: at.x, y: at.y, floor: at.floor }));
+        assert_eq!(
+            runtime.companion_snapshot(actor).map_err(debug)?.state.policy.definition_key,
+            selected.definition.waves[0].entries[0].creature.as_str(),
+        );
+        drop(runtime);
+        let placed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_world_raid_creature_placements WHERE placed",
+        )
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(placed, 1);
+        return Ok(());
+    }
     if contention {
         use crate::durability::{DB_PASS_DEADLINE, DurabilityRoot, ROOT_RECOVERY_WINDOW};
         use std::time::Duration;

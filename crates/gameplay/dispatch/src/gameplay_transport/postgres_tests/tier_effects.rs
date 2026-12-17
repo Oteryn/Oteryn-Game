@@ -8,26 +8,36 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{CharacterLease, ExactActorRef, GameSessionId, WorldId};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::equipment_move::equipment_effects_owner::equipped_offence;
+use oteryn_gameplay_foundation::scheduled_events::{ExaltationOverload, Schedule, test_clock};
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros, deterministic_decision_u64,
 };
 
 #[test]
 fn global_transcendence_periodic_avatar_and_condition_checkpoint_postgres() -> TestResult {
+    run_transcendence(false)
+}
+
+#[test]
+fn exaltation_overload_october_transcendence_uses_the_avatar_owner_and_expires() -> TestResult {
+    run_transcendence(true)
+}
+
+fn run_transcendence(october: bool) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            run(async move |_| scenario(admin).await).map_err(|error| error.to_string())
+            run(async move |_| scenario(admin, october).await).map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "Transcendence scenario thread panicked")??;
     Ok(())
 }
 
-async fn scenario(admin: String) -> TestResult {
+async fn scenario(admin: String, october: bool) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "tier_transcendence", true, false).await?;
     prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -70,7 +80,7 @@ async fn scenario(admin: String) -> TestResult {
             .map_err(debug)?;
     }
     deps.initialize(&owner).await;
-    {
+    if !october {
         let runtime = deps.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         let state = states
@@ -105,6 +115,11 @@ async fn scenario(admin: String) -> TestResult {
     // the action gate. The pair tests the active-Avatar exclusion independently of RNG.
     const PERIOD: u64 = 2_000_000;
     let first = owner.owner_now().get() / PERIOD + 1;
+    let chance = if october {
+        i64::from(ExaltationOverload::October2026.transcendence_permyriad())
+    } else {
+        235
+    };
     let wins = |window| {
         deterministic_decision_u64(
             &root,
@@ -113,7 +128,7 @@ async fn scenario(admin: String) -> TestResult {
             window,
         )
         .is_ok_and(|draw| {
-            oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(draw, 0, 10_000) < 235
+            oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(draw, 0, 10_000) < chance
         })
     };
     let idle = (first..first + 20_000)
@@ -125,6 +140,15 @@ async fn scenario(admin: String) -> TestResult {
     let clock = NativeOwnerClock::new(&owner);
     let idle = idle * PERIOD;
     let active = active * PERIOD;
+    let october_schedule = if october {
+        Some(Schedule::parse(
+            r#"{"events":[{"name":"Exaltation Overload","startdate":"01/01/2030",
+                "enddate":"01/01/2030","ingame":{"exaltation_overload":"october_2026"}}]}"#,
+        ).map_err(debug)?)
+    } else {
+        None
+    };
+    let _event = october_schedule.map(|schedule| test_clock::set(schedule, 1_893_456_000));
     clock.set(idle);
     h.root.await_ready().await?;
     tick_combat(&owner, actor, session).await?;

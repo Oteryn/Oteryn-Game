@@ -35,6 +35,7 @@ pub enum ObservationError {
     /// A Character between a durable death and its respawn placement: its appearance state
     /// is fenced until the placement consumes the pending respawn. Not a lost observer.
     RespawnPending,
+    ObjectLookUnavailable,
     Unavailable,
 }
 
@@ -43,6 +44,7 @@ pub(super) enum ReadFailure {
     Durable(crate::durability::DurabilityError),
     Changed { current_revision: Option<u64> },
     RespawnPending,
+    ObjectLookUnavailable,
 }
 
 tokio::task_local! {
@@ -182,6 +184,7 @@ async fn observe_until(
                 Ok(Err(ObservationError::Changed { current_revision }))
             }
             Some(ReadFailure::RespawnPending) => Ok(Err(ObservationError::RespawnPending)),
+            Some(ReadFailure::ObjectLookUnavailable) => Ok(Err(ObservationError::ObjectLookUnavailable)),
             None => Ok(observation.ok_or(ObservationError::Unavailable)),
         }
     };
@@ -217,6 +220,7 @@ async fn observe_until(
     };
     result.map_err(|error| match error {
         error if error.is_holder_unavailable() => ObservationError::HolderBusy,
+        crate::durability::DurabilityError::RootPassDeadlineExceeded if periodic => ObservationError::HolderBusy,
         _ => ObservationError::Unavailable,
     })?
 }
@@ -533,17 +537,14 @@ async fn observe_once(
                     note_none(admission.active_generation, "content")?.native_gameplay(),
                     "content",
                 )?;
-                let source_id = note_none(
-                    creature.state.object_look_type,
-                    "content reason=object_look_missing",
-                )?;
-                wire::Look::Item {
-                    definition_ref: note_none(
-                        native.object_look_item_ref(source_id),
-                        "content reason=object_look_item_ref",
-                    )?
-                    .get(),
-                }
+                let source_id =
+                    note_none(creature.state.object_look_type, "content reason=object_look_missing")?;
+                let Some(definition_ref) = native.object_look_item_ref(source_id) else {
+                    operator_event("event=appearance_observation_failed class=content reason=object_look_item_ref");
+                    *failure = Some(ReadFailure::ObjectLookUnavailable);
+                    return None;
+                };
+                wire::Look::Item { definition_ref: definition_ref.get() }
             };
             bindings.push(wire::Binding {
                 context,

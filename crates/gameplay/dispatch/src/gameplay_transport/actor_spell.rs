@@ -805,7 +805,7 @@ impl ChannelSpellStates {
         now: SemanticTimeMicros,
     ) -> bool {
         self.get_mut(runtime, actor, game_session_id)
-            .is_some_and(|state| state.make_playable(now).is_ok())
+            .is_some_and(|state| state.reattach(now).is_ok())
     }
 
     /// The session left the actor (control loss): no command is accepted until [`Self::resume`].
@@ -837,7 +837,7 @@ impl ChannelSpellStates {
         }
         self.index(actor, game_session_id)
             .and_then(|index| self.actors.get_mut(index))
-            .is_some_and(|(_, _, state)| state.make_playable(now).is_ok())
+            .is_some_and(|(_, _, state)| state.reattach(now).is_ok())
     }
 
     /// The House path retains the exact same condition owner across control
@@ -1211,10 +1211,9 @@ impl ChannelSpellStates {
         let death = self.deaths.iter().position(|(dead, session, death)| {
             *dead == actor && *session == game_session_id && death.occurrence == occurrence
         })?;
-        let mut next = self.get(runtime, actor, game_session_id)?.respawned(now)?;
-        if let Some(vitals) = vitals {
-            next.restore_saved_vitals(vitals.health(), vitals.mana());
-        }
+        let next = self
+            .get(runtime, actor, game_session_id)?
+            .respawned_with_vitals(now, vitals.map(|vitals| (vitals.health(), vitals.mana())))?;
         let vitals = (next.revision(), next.vitals());
         if !self.commit(runtime, actor, game_session_id, next) {
             return None;
@@ -3606,13 +3605,18 @@ impl ChannelSpellStates {
                     percent
                 }))
             };
-            let tick = runtime.apply_next_creature_periodic_tick(
+            let tick = match runtime.apply_next_creature_periodic_tick(
                 target,
                 now.get(),
                 facts,
                 &mut lookup,
                 observations,
-            )?;
+            ) {
+                Ok(tick) => tick,
+                // Earlier ticks and their recoil have already committed.
+                Err(_) if !receipt.ticks.is_empty() => break,
+                Err(error) => return Err(error),
+            };
             for impact in &tick.impacts {
                 if let Some(source) = impact.source
                     && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {

@@ -393,6 +393,10 @@ pub(super) async fn apply(
     {
         Ok(PurchaseOutcome::Committed(receipt)) => {
             drop(slot);
+            if matches!(&receipt.service, PurchaseService::Promotion(_)) {
+                // GEM_INIT uses the same Character sequencer as the purchase.
+                let _ = Box::pin(admission.initialize_atelier_session(fence.item_fence())).await;
+            }
             if receipt.quest_transition.is_some() {
                 Box::pin(admission.refresh_quest_session(command.game_session_id, false)).await;
             }

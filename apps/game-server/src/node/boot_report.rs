@@ -239,11 +239,26 @@ pub(super) fn revision(revision: &str) {
 }
 
 pub(super) fn loaded(step: Step, count: usize) {
-    report().update(step, Status::Ok, None, Some(count as u64));
+    completed(step, Some(count as u64));
 }
 
 pub(super) fn ok(step: Step) {
-    report().update(step, Status::Ok, None, None);
+    completed(step, None);
+}
+
+fn completed(step: Step, loaded: Option<u64>) {
+    let duration = {
+        let mut report = report();
+        report.update(step, Status::Ok, None, loaded);
+        report.steps[step as usize].duration_ms
+    };
+    if let Some(ms) = duration {
+        let mut line = Line::new(Level::Info, "node", "boot_stage")
+            .field("stage", FieldValue::Token(step.name()))
+            .field("ms", FieldValue::U64(ms));
+        line.trace = BOOT_TRACE.get().map(String::as_str);
+        emit(PROCESS, &line);
+    }
 }
 
 pub(super) fn complete<T>(step: Step, result: Result<T, BootError>) -> Result<T, BootError> {
@@ -279,6 +294,28 @@ fn log(step: &'static str, event: &'static str, code: ErrorCode, detail: Option<
     line.trace = BOOT_TRACE.get().map(String::as_str);
     line.detail = detail;
     emit(PROCESS, &line);
+}
+
+pub(super) fn log_completed_stages() {
+    let snapshot = snapshot();
+    for step in [
+        Step::Configuration,
+        Step::Bundle,
+        Step::Database,
+        Step::Activation,
+        Step::Maps,
+        Step::Spawns,
+        Step::Bind,
+    ] {
+        let row = &snapshot.steps[step as usize];
+        if let (Status::Ok, Some(duration)) = (row.status, row.duration_ms) {
+            let mut line = Line::new(Level::Info, "node", "boot_stage")
+                .field("stage", FieldValue::Token(step.name()))
+                .field("ms", FieldValue::U64(duration));
+            line.trace = BOOT_TRACE.get().map(String::as_str);
+            emit(PROCESS, &line);
+        }
+    }
 }
 
 pub(super) fn ready() {

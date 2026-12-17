@@ -127,10 +127,13 @@ impl GuildTextRequest {
                 // Keep the proposal bytes for matching immutable receipts from older writers.
                 received.to_owned()
             }
-            GuildCommand::SetMessage => crate::durability::chat_text::ChatText::parse(received)
-                .map_err(|_| GuildError::InvalidInput)?
-                .as_str()
-                .to_owned(),
+            GuildCommand::SetMessage if received.is_empty() => String::new(),
+            GuildCommand::SetMessage if received.len() <= 255 => {
+                crate::durability::chat_text::ChatText::parse(received)
+                    .map_err(|_| GuildError::InvalidInput)?
+                    .as_str()
+                    .to_owned()
+            }
             _ => return Err(GuildError::InvalidInput),
         };
         Ok(Self {

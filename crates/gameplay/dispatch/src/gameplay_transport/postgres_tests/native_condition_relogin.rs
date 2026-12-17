@@ -57,6 +57,22 @@ fn spell_cooldowns_postgres_relogin_keep_remaining_time_and_drop_expired() -> Te
     on_thread(admin, Case::Cooldowns)
 }
 
+#[test]
+fn g05_single_cleanup_logout_retries_late_condition_holder_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(admin, Case::G05Cleanup)
+}
+
+#[test]
+fn c20c_first_logout_retries_late_monk_fence_checkout_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(admin, Case::C20cFirstLogout)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Weeping,
@@ -64,6 +80,8 @@ enum Case {
     Environment,
     PveLogout,
     Cooldowns,
+    G05Cleanup,
+    C20cFirstLogout,
 }
 
 const SPELL_COOLDOWN_US: u64 = 60_000_000;
@@ -215,6 +233,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.clock_origin -= Duration::from_millis(750);
     let _clock = owner.freeze_owner_clock_for_test();
     let elapsed_at_save = owner.owner_now().get() - applied_at;
+    if case == Case::C20cFirstLogout {
+        return logout_with_late_contention(h, &owner, admitted, case).await;
+    }
     let original_retry = if case == Case::PveLogout {
         let LogoutReply::Result(LogoutResult::InFight { retry_after_ms }) =
             owner.logout_session(admitted).await
@@ -328,6 +349,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     );
     let fresh_fence = fresh.item_fence.ok_or("fresh lease fence")?;
     assert!(fresh_fence.character_lease_generation > saved.lease_generation);
+    if case == Case::G05Cleanup {
+        return logout_with_late_contention(h, &fresh_owner, fresh, case).await;
+    }
     if let Some(original_retry) = original_retry {
         let actor = fresh.runtime_actor.ok_or("fresh actor")?;
         assert!(
@@ -469,6 +493,38 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert_eq!(current.lease_generation, saved.lease_generation);
         assert_eq!(current.conditions, saved.conditions);
     }
+    Ok(())
+}
+
+async fn logout_with_late_contention(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    case: Case,
+) -> TestResult {
+    use crate::gameplay_transport::composed_admission::{
+        CONDITION_RELEASE_PROBE, HolderCheckoutProbe, MONK_RELEASE_PROBE,
+    };
+    let stage = if case == Case::G05Cleanup {
+        &CONDITION_RELEASE_PROBE
+    } else {
+        &MONK_RELEASE_PROBE
+    };
+    let probe = std::sync::Arc::new(HolderCheckoutProbe::default());
+    let release = stage.scope(
+        std::cell::Cell::new(Some(probe.clone())),
+        owner.logout_command(admitted, 1),
+    );
+    let (reply, contention) = tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::join!(release, probe.contend(&h.root))
+    }).await?;
+    contention?;
+    assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
+    assert_eq!(
+        FreshAdmissionStore::from_root(h.root.clone())
+            .current_session(admitted.game_session_id).await?.session_state(),
+        crate::foundation::GameSessionState::Terminal,
+    );
     Ok(())
 }
 

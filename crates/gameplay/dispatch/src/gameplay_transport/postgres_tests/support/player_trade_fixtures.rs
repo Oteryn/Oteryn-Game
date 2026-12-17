@@ -74,10 +74,33 @@ pub(super) enum CapacityCase {
 }
 
 #[derive(Clone, Copy)]
-enum ReadCase { Priority, AcceptDuringMovement }
+enum ReadCase {
+    Priority,
+    AcceptDuringMovement,
+    LookDuringMovement,
+    RecoverAfterMovement,
+    MissingPartner,
+    StalePartnerFence,
+}
+
+pub(super) fn run_missing_partner() -> TestResult {
+    run_trade_case(false, false, Some(ReadCase::MissingPartner), false, false, None)
+}
 
 pub(super) fn run_accept_during_movement() -> TestResult {
     run_trade_case(false, false, Some(ReadCase::AcceptDuringMovement), false, false, None)
+}
+
+pub(super) fn run_look_during_movement() -> TestResult {
+    run_trade_case(false, false, Some(ReadCase::LookDuringMovement), false, false, None)
+}
+
+pub(super) fn run_sight_with_stale_partner_fence() -> TestResult {
+    run_trade_case(false, false, Some(ReadCase::StalePartnerFence), false, false, None)
+}
+
+pub(super) fn run_recover_after_movement() -> TestResult {
+    run_trade_case(false, false, Some(ReadCase::RecoverAfterMovement), false, false, None)
 }
 
 pub(super) fn run_capacity_interleaving(case: CapacityCase) -> TestResult {
@@ -777,7 +800,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         None
     };
     if let Some(case) = read_priority {
-        return read_priority_case(h, &owner, &admitted, &targets, matches!(case, ReadCase::AcceptDuringMovement)).await;
+        return read_priority_case(h, &owner, &admitted, &targets, case).await;
     }
 
     if let Some(drive) = client {
@@ -1753,7 +1776,7 @@ async fn read_priority_case(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &[AdmittedSession],
     targets: &[EntityRef],
-    accept_during_movement: bool,
+    case: ReadCase,
 ) -> TestResult {
     use crate::gameplay_transport::session_ingress::SessionCommandStream;
     for session in admitted {
@@ -1826,7 +1849,85 @@ async fn read_priority_case(
         .ok_or("ready trade")?;
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
-    if accept_during_movement {
+    if matches!(case, ReadCase::StalePartnerFence) {
+        let room = owner.rooms().gate_attack_target().ok_or("trade sight room")?;
+        let actors = [
+            admitted[0].runtime_actor.ok_or("first actor")?,
+            admitted[1].runtime_actor.ok_or("partner actor")?,
+        ];
+        let sight = {
+            let runtime = owner.runtime.lock().await;
+            let objects = owner.door.lock().await;
+            let from = runtime.read_actor_position(actors[0]).map_err(debug)?.position();
+            let to = runtime.read_actor_position(actors[1]).map_err(debug)?.position();
+            crate::durability::native_world_read::TradeSightRead::prepare(
+                room, &runtime, &*objects, from, to,
+            ).map_err(debug)?
+        };
+        let fences = [
+            admitted[0].item_fence.ok_or("first fence")?,
+            admitted[1].item_fence.ok_or("partner fence")?,
+        ];
+        for side in 0..2 {
+            let command = CommandRef::new(
+                admitted[side].game_session_id,
+                CommandId::new(2).map_err(debug)?,
+            );
+            let result = sight.read(owner.root, owner.character, owner.holder, room, &fences, command).await?;
+            assert_eq!(result, Some(true));
+            let mut stale_fences = fences;
+            stale_fences[1 - side].character_lease_generation += 1;
+            let result = sight.read(owner.root, owner.character, owner.holder, room, &stale_fences, command).await?;
+            assert_eq!(result, None);
+        }
+        return Ok(());
+    }
+    if matches!(case, ReadCase::MissingPartner) {
+        owner.states.player_trades.remove_live_for_test(admitted[1].game_session_id)
+            .ok_or("partner live state")?;
+        let session = admitted[0].game_session_id;
+        let (_, state, inventory_changed) =
+            owner.trade_observation(session).await.ok_or("closed trade state")?;
+        assert_eq!((state.phase, state.reason, inventory_changed), (4, 4, false));
+        assert!(!owner.states.player_trades.open(session));
+        return Ok(());
+    }
+    if matches!(case, ReadCase::LookDuringMovement) {
+        use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+            .map_err(debug)?;
+        let registered = Arc::new(Notify::new());
+        let mut look = std::pin::pin!(DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+            Arc::clone(&registered),
+            reserved_trade_command(
+                owner, admitted[0], &mut streams[0], 2,
+                Intent::Look { trade_id, counter_offer: true }, None,
+            ),
+        )));
+        tokio::time::timeout(crate::gameplay_transport::COMMAND_HOLDER_WINDOW, async {
+            tokio::select! {
+                () = registered.notified() => Ok(()),
+                result = &mut look => Err(format!("Look returned before movement: {result:?}")),
+            }
+        }).await??;
+        {
+            let mut runtime = owner.runtime.try_lock().map_err(|_| "Look held the runtime")?;
+            let partner = admitted[1].runtime_actor.ok_or("partner")?;
+            let prior = runtime.read_actor_position(partner).map_err(debug)?;
+            let at = prior.position();
+            runtime.borrow_movement_position().commit_cardinal(
+                prior, crate::foundation::MovementLocalPosition { y: at.y + 1, ..at },
+            ).map_err(debug)?;
+        }
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert_eq!(look.await?, ResultCode::Stale);
+        assert!(owner.states.player_trades.open(admitted[0].game_session_id));
+        return Ok(());
+    }
+    if matches!(case, ReadCase::AcceptDuringMovement) {
         let mut locker = h.pool.begin().await?;
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *locker).await?;
         sqlx::query("LOCK TABLE game_durability_admission_account_guards IN ACCESS EXCLUSIVE MODE")
@@ -1885,6 +1986,44 @@ async fn read_priority_case(
         .await?,
         ResultCode::Accepted,
     );
+    if matches!(case, ReadCase::RecoverAfterMovement) {
+        let mut locker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *locker).await?;
+        sqlx::query("LOCK TABLE game_player_trades IN SHARE MODE")
+            .execute(&mut *locker)
+            .await?;
+        {
+            let mut accept = std::pin::pin!(reserved_trade_command(
+                owner, admitted[1], &mut streams[1], 2, Intent::Accept { trade_id }, None,
+            ));
+            tokio::select! {
+                result = &mut accept => return Err(format!("accept ended before its exchange was interrupted: {:?}", result?).into()),
+                result = wait_for_trade_sql_lock(&h.pool, pid) => result?,
+            }
+            // This lock blocks the INSERT, after both accepts have frozen the request.
+            // Dropping the in-flight command here rolls back its writer.
+        }
+        {
+            let mut runtime = owner.runtime.try_lock().map_err(|_| "exchange held the runtime during SQL")?;
+            move_trade_partner_away(&mut runtime, admitted[1])?;
+        }
+        locker.rollback().await?;
+        // A cancelled writer returns its PostgreSQL connection asynchronously.
+        // Start recovery when the holder is idle to exercise the absent-receipt path.
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            h.root.await_ready().await
+        })
+        .await??;
+        let _permit = owner.spell_lane_permit().await?;
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
+                .fetch_one(&h.pool)
+                .await?,
+            1,
+            "a frozen exchange must settle even after the participants move"
+        );
+        return Ok(());
+    }
     assert_eq!(
         trade_command_handoff(
             h,

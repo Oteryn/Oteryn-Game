@@ -7,7 +7,7 @@ use super::super::{
 use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::quest_log::{
-    COMMAND_TYPE_QUEST_MISSION_TRACK, MAX_FREE_TRACKED_MISSIONS, MAX_TRACKED_MISSIONS,
+    COMMAND_TYPE_QUEST_MISSION_TRACK, MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
     QuestLogQuery, decode_quest_mission_track,
 };
 
@@ -36,7 +36,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             .quest_tracker_is_premium(admitted.game_session_id)
             .await
         {
-            MAX_TRACKED_MISSIONS
+            MAX_PREMIUM_TRACKED_MISSIONS
         } else {
             MAX_FREE_TRACKED_MISSIONS
         };
@@ -46,6 +46,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         let QuestLogObservation::Changed(source) = &observation else {
             return Some(Dispatch::Unregistered);
         };
+        if pairs.len() > limit {
+            return Some(Dispatch::Reply(
+                crate::foundation::CommandStatus::Rejected,
+                Vec::new(),
+            ));
+        }
         let Some(selection) = pairs
             .iter()
             .copied()

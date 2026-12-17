@@ -1241,12 +1241,13 @@ services::deliver(owner,&platform,admitted,&binding,journal,effect,(prey_retry::
         if hireling_purchase.is_some() && answer.operation_ids.len()!=1 {return None;
         }
         for operation in &answer.operation_ids {
-            if let Some(product) = prey_product {
-                prey_retry::deliver(owner, &platform, admitted, &binding, operation, product).await?;
+            let delivered = if let Some(product) = prey_product {
+                prey_retry::deliver(owner, &platform, admitted, &binding, operation, product).await
             } else {
                 deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world,
-                ).await?;
-            }
+                ).await
+            };
+            delivered?;
         }
     }
     Some(wire::StorePurchaseResult {
@@ -1803,5 +1804,9 @@ pub(super) async fn execute_with_catalogue<'a>(
     else {
         return REJECTED;
     };
-    wire::encode_purchase_result(&result).map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes))
+    wire::encode_purchase_result_selected(
+        admitted.continuity.selected_capabilities
+            .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
+        &result,
+    ).map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes))
 }

@@ -401,6 +401,13 @@ mod death_experience_tests {
     use super::*;
 
     #[test]
+    fn unfair_fight_loss_keeps_the_minimum_fraction() {
+        for (opponent_levels, expected) in [(0, 1_000), (50, 1_000), (100, 500), (300, 200)] {
+            assert_eq!(unfair_fight_loss(50, opponent_levels, 1_000), expected);
+        }
+    }
+
+    #[test]
     fn progression_death_uses_next_level_span_at_every_level()
     -> Result<(), ProgressionCalculationError> {
         let context = ProgressionRevisionContext {

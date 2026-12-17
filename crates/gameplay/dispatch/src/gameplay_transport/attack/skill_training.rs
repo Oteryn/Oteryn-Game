@@ -296,10 +296,10 @@ mod tests {
             .find(|&tries| tries_reach_a_level(tries))
             .ok_or("a reachable sword level")?;
         // Both notices use the opening and closing server saves. Oteryn saves at
-        // 06:00 Europe/Berlin (migration 0562), 04:00 UTC in CEST and 05:00 UTC in CET.
+        // 10:00 Europe/Berlin (migration 4106), 08:00 UTC in CEST and 09:00 UTC in CET.
         for (start, end_exclusive) in [
-            (1_788_494_400, 1_788_753_600), // CipSoft news 8924: September 4–7.
-            (1_795_150_800, 1_795_410_000), // CipSoft news 9050: November 20–23.
+            (1_788_508_800, 1_788_768_000), // CipSoft news 8924: September 4–7.
+            (1_795_165_200, 1_795_424_400), // CipSoft news 9050: November 20–23.
         ] {
             for (now, rates) in [
                 (start - 1, EventRates::default()),

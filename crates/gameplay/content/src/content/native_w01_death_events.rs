@@ -255,6 +255,12 @@ mod tests {
                     cerebellum.events().is_empty(),
                     "empty is qualified data, not missing metadata"
                 );
+                for key in [
+                    "oteryn:creature.rootthing_amber_shaper",
+                    "oteryn:creature.rootthing_nutshell",
+                ] {
+                    assert!(find(key).ok_or(key)?.events().is_empty(), "{key}");
+                }
                 Ok(())
             })?
             .join()
