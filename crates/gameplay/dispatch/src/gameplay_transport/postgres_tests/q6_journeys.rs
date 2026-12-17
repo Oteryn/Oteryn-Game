@@ -18,7 +18,8 @@ fn stealth_ring_pyramid_stairs_to_both_coffin_claims_and_reload() -> TestResult 
 
 #[test]
 fn studded_legs_flower_access_to_claim_and_reload() -> TestResult {
-    classic_quest_native_fixtures::run("q6-studded-legs")
+    classic_quest_native_fixtures::run("q6-studded-legs")?;
+    super::studded_legs_quest_journey_fixtures::run_journey()
 }
 
 #[test]

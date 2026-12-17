@@ -11,7 +11,7 @@ pub mod enforcement_transport;
 pub mod enforcement_wire;
 pub mod profile_b_store;
 pub mod profile_b_wire;
-mod security_revocation;
+pub(super) mod security_revocation;
 
 pub use security_revocation::{SecurityRevocationAck, security_revocation_cursor_position};
 

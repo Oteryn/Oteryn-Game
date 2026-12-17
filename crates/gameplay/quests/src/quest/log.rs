@@ -435,20 +435,14 @@ impl QuestLogContent {
             Some(state) => (self.revision(state.pinned_content_revision)?, false),
         };
         let quest = &catalogue.quests[catalogue.index_of(&active.key)?];
-        let outfits = playable_journals::is_outfit(&quest.key);
-        let reached = |mission: &QuestLogMission, value| {
+        let outfit = playable_journals::is_outfit(&quest.key);
+        let reached = |mission: &QuestLogMission| {
             catalogue
                 .value(facts, &mission.track)
-                .is_some_and(|saved| saved >= value)
+                .is_some_and(|saved| saved >= mission.end_value)
         };
         let completed = completed
-            || (outfits
-                && !quest.missions.is_empty()
-                && quest
-                    .missions
-                    .iter()
-                    .all(|mission| reached(mission, mission.end_value)));
-        let completed = completed
+            || (outfit && !quest.missions.is_empty() && quest.missions.iter().all(reached))
             || (quest.key == super::arena_completion::JOURNAL_QUEST
                 && super::arena_completion::JOURNAL_TRACKS
                     .iter()
@@ -458,11 +452,7 @@ impl QuestLogContent {
         }
         let (track, at_least) = quest.start.as_ref()?;
         let started = catalogue.value(facts, track)? >= *at_least
-            || (outfits
-                && quest
-                    .missions
-                    .iter()
-                    .any(|mission| reached(mission, mission.end_value)));
+            || (outfit && quest.missions.iter().any(reached));
         started.then_some((catalogue, quest, completed))
     }
 

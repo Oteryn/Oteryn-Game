@@ -38,6 +38,8 @@ impl AdmG10Route<'_, '_, '_> {
             maximum_gm_lifetime_seconds: 7200,
         };
         let scope = super::Scope {
+            spawn: None,
+            raid: None,
             world: self.world.clone(),
             channel: self.channel.clone(),
             registration: self.registration,

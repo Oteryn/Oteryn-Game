@@ -27,6 +27,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "adm_creature_spawn",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "An ADM creature placement reconcile will retry."
+    },
+    {
       "event": "assignment_received",
       "level": "info",
       "span": false,
@@ -640,6 +651,17 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "raid_operator_schedule",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Firing a due ADM raid reservation will retry."
     },
     {
       "event": "raid_schedule",

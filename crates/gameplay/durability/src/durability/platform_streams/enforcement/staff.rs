@@ -1,6 +1,6 @@
 //! Game-owned effects of signed ADM staff decisions. The ADM transaction owner
 //! authorizes the attempt and records its signed result before committing.
-use super::{CommandIdentity, Tx, digest, lock_decision, stream, uuid7};
+use super::{CommandIdentity, StreamState, Tx, digest, lock_decision, stream, uuid7};
 use crate::durability::DurabilityError;
 use oteryn_gameplay_social_rules::staff::MAX_STAFF_NOTICE_BYTES;
 use serde::Serialize;
@@ -51,6 +51,17 @@ pub struct StaffEffect {
     pub previous_revision: Option<i64>,
     pub revision: i64,
     pub sessions: Vec<StaffSession>,
+}
+
+impl StaffEffect {
+    pub fn platform_account_pending(&self) -> bool {
+        matches!(
+            self.kind,
+            StaffEffectKind::PlatformTemporaryBanPending
+                | StaffEffectKind::PlatformPermanentBanPending
+                | StaffEffectKind::PlatformUnbanPending
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -229,7 +240,17 @@ pub async fn decide(
     .fetch_optional(&mut **tx)
     .await?;
     if account.as_deref() != Some(input.account) {
-        return Err(StaffDecisionError::Target);
+        let account_handoff = input.character.is_none()
+            && matches!(input.action, StaffAction::Ban { .. } | StaffAction::Unban)
+            && !input.worlds.is_empty();
+        if !account_handoff
+            || !sqlx::query_scalar::<_, bool>("SELECT game_admin_staff_unseen_account($1::uuid)")
+                .bind(input.account)
+                .fetch_one(&mut **tx)
+                .await?
+        {
+            return Err(StaffDecisionError::Target);
+        }
     }
     let latest: Option<i64> = sqlx::query_scalar(
         "SELECT decision_revision FROM game_platform_enforcement_streams
@@ -262,6 +283,11 @@ pub async fn decide(
         }
         if prior.revision >= input.sanction_revision {
             return Err(StaffDecisionError::Stale);
+        }
+        if pending.restricts_character()
+            && matches!(prior.state, StreamState::Revoked | StreamState::Expired)
+        {
+            return Err(StaffDecisionError::Conflict);
         }
     }
     let now: i64 = sqlx::query_scalar("SELECT game_platform_enforcement_now_ms()")

@@ -41,6 +41,8 @@ pub async fn execute_character_rescue(
     envelope: NodeAdminRequest,
 ) -> Reply {
     let scope = Scope {
+        spawn: None,
+        raid: None,
         world: uuid_text(map.world.as_bytes()),
         channel: uuid_text(map.channel.as_bytes()),
         registration: map.registration,

@@ -69,7 +69,7 @@ pub(super) fn refresh_delivery(r: &mut Request) {
     r.nonce = URL_SAFE_NO_PAD.encode(id.as_bytes());
 }
 
-async fn session(pool: &sqlx::PgPool, character: &str, world: &str) -> Result<String, sqlx::Error> {
+pub(super) async fn session(pool: &sqlx::PgPool, character: &str, world: &str) -> Result<String, sqlx::Error> {
     let id = uuid::Uuid::now_v7().to_string();
     sqlx::query("INSERT INTO game_durability_reconnect_sessions (
         game_session_id,account_id,character_id,world_id,runtime_scope_kind,runtime_scope_world_id,
@@ -80,7 +80,7 @@ async fn session(pool: &sqlx::PgPool, character: &str, world: &str) -> Result<St
     Ok(id)
 }
 
-async fn fenced(pool: &sqlx::PgPool, session: &str) -> Result<bool, sqlx::Error> {
+pub(super) async fn fenced(pool: &sqlx::PgPool, session: &str) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT game_security_session_revoked($1::uuid)")
         .bind(session).fetch_one(pool).await
 }
