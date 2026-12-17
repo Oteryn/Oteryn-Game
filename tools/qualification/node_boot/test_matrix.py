@@ -48,6 +48,26 @@ class CoverageTests(unittest.TestCase):
         for mode in ("basic", "spells", "game-platform"):
             self.assertEqual(names.count(mode), 1)
 
+    def test_creature_sweep_is_in_full_and_custom_plans(self):
+        full = matrix.plan("full")
+        owners = [s for s in full if "creature_sweep" in s["env"].get("NODE_BOOT_E2E_ONLY", "").split(",")]
+        self.assertEqual(len(owners), 1)
+        self.assertEqual(owners[0]["name"], "g-core-creature-sweep-mp")
+        custom, = matrix.plan("custom", groups="creature_sweep")
+        self.assertEqual(custom["name"], "g-creature-sweep")
+        self.assertIn("NODE_BOOT_E2E_ONLY=creature_sweep\n", matrix.export_env(custom))
+
+    def test_unknown_registry_line_is_not_silently_discarded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / matrix.VERDICT
+            path.parent.mkdir(parents=True)
+            path.write_text('const GROUPS: &[(&str, &[&str])] = &[\n'
+                            '    ("rows", &[]),\n'
+                            '    ("bad-name", &[]),\n];\n')
+            with self.assertRaisesRegex(matrix.PlanError, "unrecognized GROUPS entry"):
+                matrix.journey_groups(root)
+
     def test_basic_pass_runs_on_exactly_one_shard(self):
         for set_name in ("pr", "full"):
             shards = matrix.plan(set_name)

@@ -67,6 +67,35 @@ class RuntimeEvidenceTests(unittest.TestCase):
             self.assertEqual(content, interpretation[2])
             self.assertNotRegex(rust, r'content_revision"?: "')
 
+    def test_bootstrap_close_keeps_only_safe_refusal_fields(self):
+        monitor = function("start_runtime_diagnostics").split(
+            "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
+        )[1]
+        prefix = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0]
+        lines = [
+            "oteryn-game-server event=transport_close outcome=protocol_violation "
+            "served=false reason_code=1051 trace=hidden session=hidden ticket=hidden",
+            "oteryn-game-server event=transport_close outcome=refused_classified "
+            "served=false reason_code=65536 payload=hidden",
+            "oteryn-game-server event=transport_close outcome=refused_classified "
+            "served=false reason_code=12x",
+            "oteryn-game-server event=transport_close outcome=admitted_then_closed "
+            "served=true reason_code=999",
+            "oteryn-game-server event=transport_close outcome=hidden "
+            "served=false reason_code=999",
+        ]
+        script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines)
+        result = subprocess.run(
+            [sys.executable, "-c", script, "unused", "test", "1", "0"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout.count("event=transport_close"), 3)
+        self.assertIn("outcome=protocol_violation served=false reason_code=1051", result.stdout)
+        self.assertEqual(result.stdout.count("reason_code="), 1)
+        self.assertNotIn("hidden", result.stdout)
+
     def test_logout_failures_keep_only_closed_schema_stage_and_kind(self):
         monitor = function("start_runtime_diagnostics").split(
             "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
@@ -693,6 +722,40 @@ stage seam_stages -- blocked
         self.exercise(signal.SIGINT)
 
 
+class TargetMoveEvidenceTests(unittest.TestCase):
+    def test_target_move_keeps_closed_causes_without_private_tails(self):
+        monitor = function("start_runtime_diagnostics").split("<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1)[1]
+        prefix = monitor.split("\nprint(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0]
+        trace = "01a28151-9eef-73b5-bece-bd4b1f3aebfc"
+        game = "oteryn-game-server "
+        inputs = (
+            f"{game}event=target_move_tick_end cause=step_effect trace={trace} detail=PRIVATE_TAIL",
+            f"{game}event=target_move_route_end cause=repath_refused trace={trace}",
+            f"{game}event=target_move_tick_end cause=repath_refused trace=PRIVATE_TRACE",
+            f"{game}event=target_move_route_end cause=PRIVATE_CAUSE trace=invalid",
+            f"{game}event=serve_end phase=target_move trace={trace}",
+            f"{game}event=serve_end phase=frame trace={trace}",
+        )
+        run = subprocess.run(
+            [sys.executable, "-c", prefix + f"\nfor case in {inputs!r}: report(case)",
+             "unused", "seam_stages", "1", "0"], capture_output=True, text=True, check=True,
+        )
+        self.assertNotIn("PRIVATE", run.stdout)
+        self.assertEqual(
+            [line.split(" world_bundle=1 ", 1)[1].split(" observed_ms=", 1)[0]
+             for line in run.stdout.splitlines()],
+            [
+                f"event=target_move_tick_end cause=step_effect trace={trace}",
+                f"event=target_move_route_end cause=repath_refused trace={trace}",
+                "event=target_move_tick_end",
+                "event=target_move_route_end",
+                f"event=serve_end phase=target_move trace={trace}",
+                "event=serve_end phase=frame",
+            ],
+        )
+
+
+
 class JoinDiagnosticsTests(unittest.TestCase):
     def test_only_closed_canonical_fields_are_emitted(self):
         trace = "01a27f9b-67bb-78e6-b0b9-2fc47a3ca566"
@@ -702,10 +765,14 @@ class JoinDiagnosticsTests(unittest.TestCase):
             f"{warn} event=join_sessions_refused trace={trace} stage=prepare_chat holder_deadline_elapsed=true",
             f"{warn} event=join_chat_refused trace={trace} stage=speaker_unavailable cause=root_not_ready holder_deadline_elapsed=true",
             f"{info} event=join_phase_timing trace={trace} phase=initial_vitals elapsed_ms=98",
+            *(f"{info} event=join_phase_timing trace={trace} phase={phase} elapsed_ms=120"
+              for phase in ("join_native_scope", "join_staff_refresh", "join_admitted_premium",
+                            "join_premium_snapshot", "join_premium_market_gate", "join_premium_spell_apply")),
             *(f"{info} event=join_phase_timing trace={trace} phase=post_entry_{leaf} elapsed_ms=410"
               for leaf in ("hazard", "arrival", "training", "prey", "quest", "charm",
                            "spell_facts", "automatic_spells")),
             f"{info} event=join_phase_timing trace={trace} phase=familiar_owner_locks elapsed_ms=824",
+            f"{info} event=join_phase_timing trace={trace} phase=familiar_login_restore elapsed_ms=975",
             f"{warn} event=familiar_finish_deadline trace={trace} stage=before_finish retained_receipt=false",
         )
         with tempfile.TemporaryDirectory() as work:
@@ -716,6 +783,8 @@ class JoinDiagnosticsTests(unittest.TestCase):
                     f"{warn} event=join_sessions_refused trace={trace} stage=unexpected holder_deadline_elapsed=true",
                     f"{warn} event=join_sessions_refused trace=not-a-trace stage=quest_log holder_deadline_elapsed=true",
                     f"{info} event=join_phase_timing trace={trace} phase=initial_tracker elapsed_ms=12extra",
+                    f"{info} event=join_phase_timing trace={trace} phase=join_premium_unapproved elapsed_ms=120",
+                    f"{info} event=join_phase_timing trace={trace} phase=familiar_login_restore_unapproved elapsed_ms=975",
                     f"{info} event=join_phase_timing trace={trace} phase=post_entry_unknown elapsed_ms=410",
                     f"{info} event=join_phase_timing trace={trace} phase=post_entry_prey elapsed_ms=12extra",
                     f"{warn} event=join_sessions_refused trace={trace} stage=quest_log holder_deadline_elapsed=true-extra",

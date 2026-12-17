@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OPS-NODE-BOOT-01 §4: physical qualification with the shipped binaries.
+# OPS-NODE-BOOT-01 Â§4: physical qualification with the shipped binaries.
 #
 # The real Platform producer (S3-A/S3-B topology, one client identity for
 # evidence and intents), a TLS-verified PostgreSQL 18.6, a system service
@@ -1187,7 +1187,7 @@ def stop(_signal, _frame):
     stopping = True
 signal.signal(signal.SIGINT, stop)
 signal.signal(signal.SIGTERM, stop)
-events = {'serve_end', 'serve_command_end', 'command_guard_failed',
+events = {'transport_close', 'serve_end', 'serve_command_end', 'command_guard_failed',
           'join_prepare_failed', 'listener_poll_slow', 'listener_connection_poll_slow',
           'pass_dropped', 'step_rejected_dawnport', 'step_rejected_source_map',
           'step_rejected_source_boss_publication',
@@ -1198,6 +1198,14 @@ events = {'serve_end', 'serve_command_end', 'command_guard_failed',
           'control_loss_reconcile_pending', 'control_loss_result',
           'control_loss_publication', 'control_loss_grace', 'character_authority_check_failed',
           'appearance_initial_failed', 'appearance_observation_failed'}
+target_move_causes = {
+    'target_move_tick_end': {'operation_deadline', 'activity_switch_read', 'step_effect'},
+    'target_move_route_end': {'initial_no_route', 'input_unavailable', 'invalid_snapshot',
+                             'refresh_refused', 'refresh_no_authority', 'steps_exhausted',
+                             'second_step_refused', 'repath_refused', 'repath_no_authority',
+                             'moved_without_successor'},
+}
+events.update(target_move_causes)
 legacy = {'DURABILITY_PASS_SLOW', 'DURABILITY_PASS_RETIRED',
           'DURABILITY_HOLDER_STUCK', 'DURABILITY_ROOT_REESTABLISHED'}
 labels = {
@@ -1281,6 +1289,21 @@ def report(line):
             return
         event = 'runtime_failure'
     safe = [('event', event)]
+    if fields.get('cause') in target_move_causes.get(event, ()):
+        safe.append(('cause', fields['cause']))
+    if event == 'transport_close':
+        # Bootstrap failures only. Never export trace, session or payload fields.
+        outcome = fields.get('outcome')
+        if fields.get('served') != 'false' or outcome not in {
+            'protocol_violation', 'refused_classified', 'refused_rejected',
+            'refused_unavailable', 'admitted_then_closed', 'resume_unavailable',
+            'refused_recovery_capability', 'refused_premium', 'refused_channel_switch',
+        }:
+            return
+        safe.extend((('outcome', outcome), ('served', 'false')))
+        code = fields.get('reason_code', '')
+        if re.fullmatch(r'[1-9][0-9]{0,4}', code) and int(code) <= 65535:
+            safe.append(('reason_code', code))
     for key, allowed in labels.items():
         if fields.get(key) in allowed:
             safe.append((key, fields[key]))
@@ -1309,6 +1332,11 @@ def report(line):
         return
     counts[identity] += 1
     event_counts[event] += 1
+    # Correlate only these terminal movement diagnostics; never key dedup on trace.
+    if event in target_move_causes or (event == 'serve_end' and fields.get('phase') == 'target_move'):
+        trace = fields.get('trace', '')
+        if re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', trace):
+            safe.append(('trace', trace))
     for key in sorted(numbers):
         if re.fullmatch(r'[0-9]{1,20}', fields.get(key, '')):
             safe.append((key, fields[key]))
@@ -1380,9 +1408,9 @@ report_join_diagnostics() {
   echo "--- classified join failures and phase timing"
   grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=warn module=gameplay_transport event=join_sessions_refused( trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})? stage=(container_views|quest_log|prepare_chat|chat_revision|guild_chat|npc_conversation|npc_trade_window|expert_modes|expert_revision|combat_observe|combat_encode) holder_deadline_elapsed=(true|false)( |$)' "$log" 2>/dev/null | tail -n 8 || true
   grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=warn module=gameplay_transport event=join_chat_refused( trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})? stage=(foreground_demand|speaker_rejected|speaker_unavailable|speaker_other|transport|speaker_missing)( cause=(root_not_ready|operation_deadline|holder_busy|actor_not_found|other))?( holder_deadline_elapsed=(true|false))?( |$)' "$log" 2>/dev/null | tail -n 8 || true
-  grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=(store_recovery|first_entry|post_entry|promotion|login_decorations|initial_analyser|initial_overlay|initial_vitals|initial_achievement_facts|initial_tracker|initial_spell_catalog) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
+  grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=(store_recovery|first_entry|post_entry|promotion|login_decorations|initial_analyser|initial_overlay|initial_vitals|initial_achievement_facts|initial_tracker|initial_spell_catalog|join_native_scope|join_staff_refresh|join_admitted_premium|join_premium_snapshot|join_premium_market_gate|join_premium_spell_apply) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
   grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=post_entry_(hazard|arrival|training|prey|quest|charm|spell_facts|automatic_spells) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
-  grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=familiar_(spell_access|lifecycle_snapshot|owner_locks|retained_owner_locks|owner_write|final_fence_read) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
+  grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=familiar_(spell_access|lifecycle_snapshot|owner_locks|retained_owner_locks|owner_write|final_fence_read|login_restore) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
   grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=warn module=gameplay_transport event=familiar_finish_deadline trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} stage=(before_finish|before_write|before_final_fence|final_fence_read|retained_owner_locks|after_retained_owner_locks) retained_receipt=(true|false)( |$)' "$log" 2>/dev/null | tail -n 8 || true
 }
 
@@ -1550,7 +1578,7 @@ node_field() { # log field
   sed -n "s/.*awaiting_assignment.*$2=\([^ \"]*\).*/\1/p" "$1" | tail -n 1
 }
 
-operator_setup() { # §4.1 operator setup before the node starts
+operator_setup() { # Â§4.1 operator setup before the node starts
   local starter="${INTERPRETATION[3]}"
   if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
     starter=nb-starter-1
@@ -1616,7 +1644,7 @@ SQL
   evidence "flow=deployment_administration issuer=database_owner scope=seeded_world_channel operations=$operations game_roles_can_issue=0"
 }
 
-node_assigned_ready() { # §4.2–§4.4
+node_assigned_ready() { # Â§4.2â€“Â§4.4
   local boot_started=$SECONDS
   start_node
   remember NODE_PID "$NODE_PID"
@@ -1739,7 +1767,7 @@ PY
   evidence "control_socket service_user_peer=closed"
 }
 
-character_bootstrap() { # §4.5 Characters from real Platform intents
+character_bootstrap() { # Â§4.5 Characters from real Platform intents
   local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
   [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
   for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do
@@ -1805,7 +1833,7 @@ SQL
   evidence "d150_starter_history=registered historical=nb-starter-1 current=${INTERPRETATION[3]}"
 }
 
-seam_stages() { # §4.6 every #823 stage against the node's own port
+seam_stages() { # Â§4.6 every #823 stage against the node's own port
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
     [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     local spawn_proof spawn_test=node::serve::qualification_fixture::tests::qualification_spawn_transaction_returns_pool_and_bounds_backend
