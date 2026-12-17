@@ -701,26 +701,20 @@ pub(crate) async fn apply(
             .await?,
         );
     }
-    // Historical quest receipts return before apply. Roll after the carried
-    // payment succeeds, within the transaction that commits both MINT and Quest.
+    // A historical quest receipt returns before this transaction reaches the
+    // draw. A failed mint rolls back consumption, progress and the whole draw.
     let weighted = if let Some(exchange) = &callback.weighted_exchange {
         let draw: i64 = sqlx::query_scalar("SELECT random(1::bigint, $1::bigint)")
-            .bind(exchange.total_weight())
-            .fetch_one(&mut **tx)
-            .await?;
+            .bind(exchange.total_weight()).fetch_one(&mut **tx).await?;
         let outcome = exchange.outcome(draw).ok_or(DurabilityError::InvalidStoredState)?;
         let mut selected = callback.clone();
         selected.give = Some(outcome.give.clone());
-        selected.weighted_exchange = None;
-        // The event ledger owns eligibility. The existing paid exchange MINT
-        // still needs a fresh per-command claim when a new event can pay again.
         selected.repeatable = exchange.world_change.is_some();
         Some((selected, serde_json::json!({"draw": draw, "reply": outcome.reply})))
     } else {
         None
     };
-    // A historical quest receipt returns before this transaction reaches the
-    // draw. A failed mint rolls back consumption, progress and the whole draw.
+    let callback = weighted.as_ref().map_or(callback, |(selected, _)| selected);
     let (reward, percentile) = if let Some(rule) = callback.corpse_transform() {
         let (Some(proof), Some(carried)) = (admission.creature_use, admission.carried_use) else {
             return Ok(Err(QuestRefusal::StageMismatch));
@@ -737,8 +731,6 @@ pub(crate) async fn apply(
             _ => None,
         };
         (reward, None)
-    } else if let Some((selected, _)) = &weighted {
-        (selected.give.as_ref(), None)
     } else if callback.weighted_rewards.is_empty() {
         (callback.give.as_ref().filter(|_| refund_eligible), None)
     } else {
@@ -752,8 +744,7 @@ pub(crate) async fn apply(
         (Some(reward), Some(percentile))
     };
     let minted = if let Some(reward) = reward {
-        let mint_callback = weighted.as_ref().map_or(callback, |(selected, _)| selected);
-        match mint_npc(tx, tuple, node, fence, command, mint_callback, reward, admission).await? {
+        match mint_npc(tx, tuple, node, fence, command, callback, reward, admission).await? {
             Ok(transaction) => Some(transaction),
             Err(reason) if equipment_exchange => return Ok(Err(reason)),
             Err(reason @ (QuestRefusal::RewardInventoryFull | QuestRefusal::RewardTooHeavy))
@@ -870,6 +861,9 @@ pub(crate) async fn apply(
     }
     let mut plan = oteryn_gameplay_quests::quest::reward_callbacks::durable_plan(callback)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if let Some((_, outcome)) = weighted.as_ref() {
+        plan["weighted_outcome"] = outcome.clone();
+    }
     if !refund_eligible {
         plan["give"] = serde_json::Value::Null;
     }
@@ -886,10 +880,6 @@ pub(crate) async fn apply(
         plan["give"] =
             serde_json::to_value(selected).map_err(|_| DurabilityError::InvalidStoredState)?;
         plan["reward_percentile"] = percentile.into();
-    }
-    if let Some((selected, outcome)) = &weighted {
-        plan["give"] = serde_json::to_value(&selected.give).map_err(|_| DurabilityError::InvalidStoredState)?;
-        plan["weighted_outcome"] = outcome.clone();
     }
     let retained = admission
         .carried_use

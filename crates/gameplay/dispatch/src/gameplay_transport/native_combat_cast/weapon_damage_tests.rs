@@ -258,6 +258,7 @@ fn check_weapon_skill_damage(name: &str, aimed: bool, immune: Option<&str>) {
                         &equipment,
                         &[BTreeSet::from([target_position])],
                         &facts,
+                        100,
                         &mut draw,
                     )
                     .expect("lowered equipment attack"),

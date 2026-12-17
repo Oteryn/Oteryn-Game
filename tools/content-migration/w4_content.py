@@ -111,6 +111,8 @@ def bind_native(root, creatures, *, rootthings_only=False):
 
 
 def admit_rootthings(root, items, order):
+    from srx1_profile_updates import same_projected_record
+
     # Crystal's previous bodies are the second stages of the Canary decay chains.
     # Michael's unconfirmed 44832 has ground flags only. Never admit it as a container.
     data = read(root)
@@ -135,7 +137,7 @@ def admit_rootthings(root, items, order):
         if key not in existing:
             items["records"].append(record)
             existing[key] = record
-        elif existing[key] != record:
+        elif existing[key] != record and not same_projected_record(existing[key], record):
             raise ValueError(f"Conflicting W4 corpse Item {key}")
     if expected:
         raise ValueError(f"Missing W4 bodies {expected}")

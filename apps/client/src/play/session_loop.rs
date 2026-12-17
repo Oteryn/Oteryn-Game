@@ -366,7 +366,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         63 if request.command_type==oteryn_client_runtime::coin_market::COMMAND => outbox.coin_market_result(&response),
                         64 => outbox.target_move_result(&request, &response),
                         82 => outbox.creature_push_result(&response),
-                        98 | 132 | 200 | 232 | 285 => outbox.discovery_result(request.capability, &response),
+                        98 | 132 | 200 | 232 | 285 | 799 => outbox.discovery_result(request.capability, &response),
                         17 if request.command_type == oteryn_session::battle_metadata::COMMAND_TYPE_BATTLE_METADATA_QUERY => outbox.battle_metadata_result(&response),
                         14 => outbox.browse_field_result(&response),
                         152 => outbox.item_forge_result(&response),

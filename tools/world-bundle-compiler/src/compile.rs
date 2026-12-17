@@ -513,12 +513,13 @@ fn spawns_with(
                     .get(&point.creature)
                     .is_some_and(|creature| creature.encounter_bound),
             };
+            // A weighted open-world boss is invalid. Weighted points of an unbound or
+            // encounter-owned creature are dropped below like any other such point.
             if point.weight.is_some()
-                && point.owner != Some(SpawnOwner::Encounter)
                 && families
                     .creatures
                     .get(&point.creature)
-                    .is_none_or(|creature| creature.boss || encounter_owned)
+                    .is_some_and(|creature| creature.boss && !encounter_owned)
             {
                 return Err(Error::Format(format!(
                     "weighted spawn {} requires an ordinary creature: {}",
@@ -614,6 +615,11 @@ fn spawns_with(
     for (key, (source, points)) in kept {
         let (cx, cy, cz) = source.centre;
         let floor = native_floor(cz)?;
+        let weighted_cells: BTreeSet<_> = points
+            .iter()
+            .filter(|point| point.weight.is_some())
+            .map(|point| point.cell)
+            .collect();
         let mut list = Vec::with_capacity(points.len());
         for point in points {
             if creatures[point.creature.as_str()].period != "All" {
@@ -626,7 +632,12 @@ fn spawns_with(
                 direction: point.direction,
                 respawn_ms: point.respawn_ms,
                 boss_policy: point.boss_policy,
-                weight: point.weight,
+                weight: point.weight.or_else(|| {
+                    (point.boss_policy.is_none()
+                        && !creatures[point.creature.as_str()].boss
+                        && weighted_cells.contains(&point.cell))
+                    .then_some(std::num::NonZeroU32::MIN)
+                }),
             });
         }
         report.realized_points += list.len();

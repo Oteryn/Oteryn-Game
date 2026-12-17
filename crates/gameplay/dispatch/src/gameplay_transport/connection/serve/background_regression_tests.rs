@@ -2281,6 +2281,7 @@ fn packed_npc_guard_failure(
                     assert_eq!(original, reference);
                     assert_eq!(original_occurrence, occurrence(lost.game_session_id, 1, intent.npc_actor));
                     Ok(Some(NpcTradeReceipt {
+                        item_currency: false,
                         packed: true,
                         include_equipped: false,
                         npc_key: "fixture merchant".into(),

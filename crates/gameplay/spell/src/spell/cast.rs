@@ -81,6 +81,7 @@ pub struct CharacterCastFacts {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DivineEmpowerment {
+    caster: crate::foundation::ExactActorRef,
     positions: Vec<crate::spell::chain::TilePosition>,
     expires_micros: u64,
     interval_micros: u64,
@@ -110,7 +111,6 @@ pub struct PlayerSpellState {
     pub(super) stored_promotion: bool,
     pub(super) premium_valid_until_micros: Option<u64>,
     pub health: u32,
-    divine_empowerment: Option<DivineEmpowerment>,
     pub(super) field_attack_history: super::field_history::FieldAttackHistory,
     pub(super) mana: u32,
     /// FOOD-REGEN-1: milliseconds of fed time accumulated toward the next health and mana credit.
@@ -135,6 +135,7 @@ pub struct PlayerSpellState {
     pub(super) revision: u64,
     /// SPELL-D8 §8.2: a monk's live Harmony and Serene; `None` for every other vocation.
     pub monk: Option<MonkState>,
+    divine_empowerment: Option<DivineEmpowerment>,
     pub(super) virtue_party: (super::harmony::VirtuePartyBonuses, u64),
     pub(super) equipped_mantra: u32,
     pub conditions: oteryn_gameplay_foundation::foundation::condition::ConditionStore<String>,
@@ -252,6 +253,7 @@ impl PlayerSpellState {
                 wheel_gift: Default::default(),
                 revision: 1,
                 monk,
+                divine_empowerment: None,
                 conditions: oteryn_gameplay_foundation::foundation::condition::ConditionStore::new(
                 ),
                 base_speed,
@@ -284,7 +286,6 @@ impl PlayerSpellState {
                 timed_equipment: None,
                 training: None,
                 training_payment: None,
-                divine_empowerment: None,
                 field_attack_history: super::field_history::FieldAttackHistory::default(),
                 training_checkpoint: None,
             })

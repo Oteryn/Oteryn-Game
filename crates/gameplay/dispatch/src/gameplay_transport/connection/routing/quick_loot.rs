@@ -37,6 +37,20 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         command_id: command.command_id,
         item_fence: admitted.item_fence,
     };
+    if command.command_type == wire::COMMAND_TYPE_QUICK_LOOT_V2 {
+        let Ok((version, request)) = wire::decode_quick_loot_target_request(command.payload) else {
+            return Some(invalid());
+        };
+        if version == wire::QuickLootTargetVersion::V2
+            && !admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_QUICK_LOOT_V2)
+        {
+            return Some(refusal());
+        }
+        let (status, payload) = authority
+            .quick_loot_targets(*admitted, use_command, command.payload, request, items)
+            .await?;
+        return Some(Dispatch::Reply(status, payload));
+    }
     let resolve = |handle| match items?.resolve(handle)? {
         transport::item_view::ItemKey::Instance(id) => Some(id),
         _ => None,
@@ -64,18 +78,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         });
     }
     let Ok(request) = wire::decode_quick_loot_request(command.payload) else {
-        let resolve_ground_corpse = |handle| match items?.table().resolve_ground_use(handle)? {
-            transport::item_view::ItemKey::Entity(identity) => Some(identity),
-            _ => None,
-        };
-        if let Ok(request) = wire::decode_quick_loot_view_request(command.payload, resolve_ground_corpse) {
-            if request.action != wire::QuickLootAction::Click {
-                return Some(invalid());
-            }
-            // The Channel translates the visible identity while retaining the original wire receipt.
-            let (status, payload) = authority.quick_loot_wire(*admitted, use_command, request).await?;
-            return Some(Dispatch::Reply(status, payload));
-        }
         let Ok(request) = wire::decode_quick_loot_view_request(command.payload, resolve) else {
             return Some(invalid());
         };

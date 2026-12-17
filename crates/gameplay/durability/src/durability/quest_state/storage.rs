@@ -408,8 +408,8 @@ impl DurabilityRoot {
                     let reply = if weighted {
                         let (cause, ordinal) = request.cause.key();
                         let reply: Option<sqlx::types::Json<Vec<String>>> = sqlx::query_scalar(
-                            "SELECT plan #> '{weighted_outcome,reply}' FROM game_quest_reward_sources \
-                             WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid \
+                            "SELECT plan #> '{weighted_outcome,reply}' FROM game_quest_reward_sources
+                             WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid
                                AND cause_ordinal=$3::text::numeric AND transition_key=$4",
                         )
                         .bind(character.as_bytes().as_slice()).bind(cause.as_slice())

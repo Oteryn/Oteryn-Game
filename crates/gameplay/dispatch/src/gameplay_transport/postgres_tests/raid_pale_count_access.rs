@@ -2,7 +2,10 @@ use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult};
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::{ComposedFreshAdmission, raid_live::RaidEffectProgress};
-use oteryn_gameplay_encounter_rules::raid::RaidCatalogue;
+use oteryn_gameplay_encounter_rules::raid::{
+    PALE_COUNT_EXIT_DELAY_MS, PALE_COUNT_OPEN_DELAY_MS, PALE_COUNT_RAID, RaidCatalogue,
+};
+use oteryn_gameplay_entities::carrier::RaidSpawnOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
@@ -72,7 +75,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let raw: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../content/encounters/raids/catalogue.json"
     ))?;
-    let key = crate::content::ProductionKey::new("raid:darashia.thepalecount").map_err(debug)?;
+    let key = crate::content::ProductionKey::new(PALE_COUNT_RAID).map_err(debug)?;
     let mut source = raw["records"]
         .as_array()
         .ok_or("raid records")?
@@ -100,13 +103,19 @@ async fn exercise(h: &Harness) -> TestResult {
     )
     .map_err(debug)?;
     let firing = id(91);
-    let now = i64::try_from(crate::world_clock::now_utc_ms().ok_or("UTC clock")?)?;
-    // The clock is four-and-a-half minutes past the warning. Poll the owner
-    // at its earlier instants explicitly to qualify the delivery predecessor.
-    let fired_at = now - 271_000;
-    let closes_at = fired_at + 901_000;
     let map = owner.bundle_map().ok_or("current map")?;
     let digest = map.overlay.base().digest();
+    let definition = catalogue.get(&key).ok_or("admitted raid")?
+        .select(digest, firing).map_err(debug)?.definition;
+    let warning_delay = definition.announcement_sequence(0).map_err(debug)?
+        .first().ok_or("first warning")?.0;
+    let now = i64::try_from(crate::world_clock::now_utc_ms().ok_or("UTC clock")?)?;
+    // Keep the wall clock inside the open window while driving the durable
+    // warning, opening and expiry with explicit raid poll times.
+    let warning_at = now - PALE_COUNT_OPEN_DELAY_MS - 30_000;
+    let fired_at = warning_at - warning_delay;
+    let opens_at = warning_at + PALE_COUNT_OPEN_DELAY_MS;
+    let closes_at = warning_at + PALE_COUNT_EXIT_DELAY_MS;
     seed(
         h,
         &owner,
@@ -124,7 +133,7 @@ async fn exercise(h: &Harness) -> TestResult {
             &key,
             &catalogue,
             digest,
-            fired_at + 999,
+            warning_at - 1,
             &mut progress,
         )
         .await
@@ -139,7 +148,7 @@ async fn exercise(h: &Harness) -> TestResult {
             &key,
             &catalogue,
             digest,
-            fired_at + 1_000,
+            warning_at,
             &mut progress,
         )
         .await
@@ -151,7 +160,7 @@ async fn exercise(h: &Harness) -> TestResult {
             &key,
             &catalogue,
             digest,
-            fired_at + 241_000,
+            opens_at,
             &mut progress,
         )
         .await
@@ -167,6 +176,18 @@ async fn exercise(h: &Harness) -> TestResult {
             .position(),
         ENTRY
     );
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let boss = runtime
+            .raid_creatures(firing).map_err(debug)?
+            .into_iter()
+            .find_map(|status| match status.outcome {
+                RaidSpawnOutcome::Placed(actor) if status.boss && status.alive => Some(actor),
+                _ => None,
+            })
+            .ok_or("placed Pale Count")?;
+        runtime.set_test_creature_health(boss, 0).map_err(debug)?;
+    }
     owner
         .drive_raid_firing(
             firing,
@@ -188,47 +209,8 @@ async fn exercise(h: &Harness) -> TestResult {
             .position(),
         ENTRY
     );
-    let blocker = owner
-        .runtime
-        .lock()
-        .await
-        .admit_pinned_test_creature(EXIT)
-        .map_err(debug)?;
-    assert!(
-        owner
-            .drive_raid_firing(firing, &key, &catalogue, digest, closes_at, &mut progress)
-            .await
-            .is_err(),
-        "an occupied exit must leave the terminal effect pending"
-    );
-    let generation = owner.runtime.lock().await.binding().scope_generation();
-    let pending = owner
-        .root
-        .pending_raid_effect(owner.holder, firing, owner.channel_id, generation)
-        .await
-        .map_err(debug)?
-        .ok_or("unacknowledged terminal effect")?;
-    assert!(matches!(
-        pending.action,
-        crate::durability::raid_runner::CommittedRaidAction::Complete { .. }
-    ));
-    {
-        let mut runtime = owner.runtime.lock().await;
-        assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), ENTRY);
-        let occupied = runtime.read_actor_position(blocker).map_err(debug)?;
-        runtime
-            .borrow_movement_position()
-            .commit_cardinal(
-                occupied,
-                MovementLocalPosition {
-                    x: EXIT.x - 1,
-                    ..EXIT
-                },
-            )
-            .map_err(debug)?;
-    }
     owner
-        .drive_raid_firing(firing, &key, &catalogue, digest, closes_at + 1, &mut progress)
+        .drive_raid_firing(firing, &key, &catalogue, digest, closes_at, &mut progress)
         .await
         .map_err(|_| "Pale Count timeout")?;
     assert_eq!(

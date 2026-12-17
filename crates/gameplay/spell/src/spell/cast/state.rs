@@ -11,8 +11,13 @@ use crate::spell::harmony::{HarmonyMultiplier, MonkState, MonkStateError};
 use crate::spell::{CasterState, HarmonyRole, SpellBook, SpellDefinition, Vocation};
 
 impl PlayerSpellState {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one paid field and its exact caster"
+    )]
     pub fn install_divine_empowerment(
         &mut self,
+        caster: crate::foundation::ExactActorRef,
         positions: Vec<crate::spell::chain::TilePosition>,
         origin: crate::spell::chain::TilePosition,
         expires_micros: u64,
@@ -21,6 +26,7 @@ impl PlayerSpellState {
         now: u64,
     ) {
         self.divine_empowerment = Some(super::DivineEmpowerment {
+            caster,
             standing_on_field: positions.contains(&origin),
             positions,
             expires_micros,
@@ -33,13 +39,14 @@ impl PlayerSpellState {
     /// Crystal player_wheel.cpp checks the owner tile at cast and on a one-second think cadence.
     pub fn poll_divine_empowerment(
         &mut self,
+        caster: crate::foundation::ExactActorRef,
         position: crate::foundation::MovementLocalPosition,
         now: u64,
     ) {
         let Some(field) = self.divine_empowerment.as_mut() else {
             return;
         };
-        if now >= field.expires_micros || self.health == 0 {
+        if field.caster != caster || now >= field.expires_micros || self.health == 0 {
             self.divine_empowerment = None;
         } else if now >= field.next_poll_micros {
             field.standing_on_field = field.positions.iter().any(|tile| {
@@ -49,17 +56,20 @@ impl PlayerSpellState {
         }
     }
 
-    pub fn divine_empowerment_percent(&self, now: u64) -> u32 {
+    pub fn divine_empowerment_percent(
+        &self,
+        caster: crate::foundation::ExactActorRef,
+        now: u64,
+    ) -> u32 {
         self.divine_empowerment
             .as_ref()
             .filter(|field| {
-                field.standing_on_field && self.health > 0 && now < field.expires_micros
+                field.caster == caster
+                    && field.standing_on_field
+                    && self.health > 0
+                    && now < field.expires_micros
             })
             .map_or(0, |field| field.bonus_percent)
-    }
-
-    pub(in crate::spell) fn clear_divine_empowerment(&mut self) {
-        self.divine_empowerment = None;
     }
 
     /// Replaces the Wheel dedication contribution without changing the Character-owned base.
@@ -300,7 +310,6 @@ impl PlayerSpellState {
     /// The session left the actor: Harmony and the forced time are kept, and commands wait for
     /// the next [`Self::make_playable`].
     pub fn detach(&mut self) {
-        self.clear_divine_empowerment();
         if let Some(monk) = &mut self.monk {
             monk.detach();
         }
@@ -739,6 +748,7 @@ impl PlayerSpellState {
             next.restore_saved_vitals(health, mana);
         }
         next.revision = next.revision.checked_add(1)?;
+        next.divine_empowerment = None;
         next.monk = MonkState::load(next.facts.vocation, 0, 0).ok()?;
         next.make_playable(now).ok()?;
         Some(next)
@@ -854,11 +864,16 @@ mod recovery_tests {
 #[cfg(test)]
 mod divine_empowerment_tests {
     use super::*;
-    use crate::foundation::MovementLocalPosition;
+    use crate::foundation::{ChannelId, ExactActorRef, MovementLocalPosition, WorldId};
     use crate::spell::chain::TilePosition;
 
     #[test]
     fn divine_empowerment_checks_standing_and_stops_at_field_expiry() -> Result<(), &'static str> {
+        let id = |n| [n, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, n];
+        let caster = ExactActorRef::transport_fixture(
+            WorldId::decode(&id(1)).map_err(|_| "world")?,
+            ChannelId::decode(&id(2)).map_err(|_| "channel")?,
+        );
         let mut player = PlayerSpellState::new(
             CharacterCastFacts {
                 vocation: Vocation::RoyalPaladin,
@@ -877,24 +892,24 @@ mod divine_empowerment_tests {
             y: 10,
             floor: 7,
         };
-        player.install_divine_empowerment(vec![field], field, 5_000_000, 1_000_000, 6, 0);
+        player.install_divine_empowerment(caster, vec![field], field, 5_000_000, 1_000_000, 6, 0);
         let away = MovementLocalPosition {
             x: 12,
             y: 10,
             floor: 7,
         };
-        player.poll_divine_empowerment(away, 999_999);
-        assert_eq!(player.divine_empowerment_percent(999_999), 6);
-        player.poll_divine_empowerment(away, 1_000_000);
-        assert_eq!(player.divine_empowerment_percent(1_000_000), 0);
+        player.poll_divine_empowerment(caster, away, 999_999);
+        assert_eq!(player.divine_empowerment_percent(caster, 999_999), 6);
+        player.poll_divine_empowerment(caster, away, 1_000_000);
+        assert_eq!(player.divine_empowerment_percent(caster, 1_000_000), 0);
         let standing = MovementLocalPosition {
             x: 10,
             y: 10,
             floor: 7,
         };
-        player.poll_divine_empowerment(standing, 2_000_000);
-        assert_eq!(player.divine_empowerment_percent(4_999_999), 6);
-        assert_eq!(player.divine_empowerment_percent(5_000_000), 0);
+        player.poll_divine_empowerment(caster, standing, 2_000_000);
+        assert_eq!(player.divine_empowerment_percent(caster, 4_999_999), 6);
+        assert_eq!(player.divine_empowerment_percent(caster, 5_000_000), 0);
         Ok(())
     }
 }

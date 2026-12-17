@@ -63,7 +63,9 @@ def admit(root, generated, profile_path, manifest_path, order, encode):
         key = row["production_definition"]["production_key"]
         if key in present:
             existing = present[key]
-            if existing != row and (
+            from srx1_profile_updates import same_projected_record
+
+            if existing != row and not same_projected_record(existing, row) and (
                 key != "oteryn:item.tibia.i42075"
                 or any(existing[field] != row[field] for field in (
                     "production_binding", "production_definition", "admission"
@@ -73,6 +75,9 @@ def admit(root, generated, profile_path, manifest_path, order, encode):
                 raise ValueError(f"Cradle profile conflicts with existing owner: {key}")
             # The authored goo already has the same exact source identity and
             # ground custody. Keep its qualified top-order projection.
+            continue
+        if key == "oteryn:item.tibia.i42075":
+            # The goo belongs to its Ground scene owner, which admits it later.
             continue
         document["records"].append(row)
     document["records"].sort(key=order)

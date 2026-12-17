@@ -738,7 +738,6 @@ pub fn clear_on_lifecycle(state: &mut PlayerSpellState) {
         .groups
         .remove(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY);
     state.field_attack_history.clear_on_lifecycle();
-    state.clear_divine_empowerment();
     state.conditions.clear_on_death();
     if let Some(monk) = state.monk.as_mut() {
         monk.clear_on_death();

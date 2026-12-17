@@ -211,6 +211,8 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/primal_callbacks/normal.rs", 1),
             ("gameplay_transport/postgres_tests/creature_move.rs", 1),
             ("gameplay_transport/kill_reward.rs", 1),
+            // Cave rope qualifies the published map through the existing combat room.
+            ("gameplay_transport/paced_movement/cave_rope.rs", 1),
             ("gameplay_transport/raid_live_world/feroxa_map.rs", 1),
             ("gameplay_transport/primal_callbacks.rs", 3),
             ("gameplay_transport/soul_war_cloak_blood.rs", 1),
@@ -1075,14 +1077,8 @@ impl<'ast> Visit<'ast> for Constructions<'ast> {
 /// owners in `mod.rs`, its one production construction in `serve.rs`, the shared test
 /// constructor and explicit fixture room overrides.
 const CONSTRUCTIONS: &[(&str, usize)] = &[
-    // These Bundle fixtures supply only the combat view, as production does.
-    ("gameplay_transport/postgres_tests/cradle_encounter.rs", 1),
+    // The endgame entry Bundle fixture supplies only the combat view, as production does.
     ("gameplay_transport/postgres_tests/endgame_entry.rs", 1),
-    ("gameplay_transport/postgres_tests/raid_cave_rope.rs", 1),
-    (
-        "gameplay_transport/postgres_tests/raid_pale_count_access.rs",
-        1,
-    ),
     ("gameplay_transport/postgres_tests/cwarlock.rs", 1),
     (
         "gameplay_transport/postgres_tests/support/m25_ahau_exit_fixtures.rs",
@@ -1457,6 +1453,12 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     ("gameplay_transport/postgres_tests/q115_feaster.rs", 1),
+    // Both raid fixtures bind only their published Bundle combat rooms.
+    ("gameplay_transport/postgres_tests/raid_cave_rope.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/raid_pale_count_access.rs",
+        1,
+    ),
     // The player-trade relog fixture binds its test-only room as both rooms (import + construction).
     ("gameplay_transport/postgres_tests/player_trade_relog.rs", 2),
     // The w10 Primal lever and w11 Soul War reward gate cases bind their test-only room as both

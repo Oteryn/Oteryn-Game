@@ -1040,7 +1040,12 @@ impl DurabilityRoot {
                             .is_ok_and(|expected| expected == *transition)
                     })
             });
+        let awash_pump = context.is_some() && world_callbacks.iter().any(|callback| {
+            callback.key == request.transition_key
+                && oteryn_gameplay_quests::quest::world_contributions::pump_coal(callback).is_some()
+        });
         if reward_callback.is_none()
+            && !awash_pump
             && world_handover.is_none()
             && !shared_entrance
             && !shared_offering
@@ -1541,12 +1546,6 @@ impl DurabilityRoot {
                     let Some(transition) = catalogue.transition(&request.transition_key) else {
                         return Ok(Err(CharacterProgressionError::InvalidInput));
                     };
-                    let weighted_event = reward_callback.as_ref()
-                        .and_then(|callback| callback.weighted_exchange.as_ref())
-                        .and_then(|exchange| exchange.world_change.as_deref());
-                    if weighted_event.is_some() && weighted_event != transition.world_change.as_deref() {
-                        return Ok(Err(CharacterProgressionError::InvalidInput));
-                    }
                     let personal_event_dialogue = reward_callback.as_ref().is_some_and(|row| {
                         matches!(request.cause, QuestCause::Command(_))
                             && (oteryn_gameplay_quests::quest::world_change_journals::lumberjack_dialogue(row)
@@ -1814,7 +1813,13 @@ impl DurabilityRoot {
                     }
                     // The Character root lock serializes competing commands. An exact
                     // replay returned above even if this World occurrence has since ended.
-                    if weighted_event.is_some() {
+                    if let Some(change) = reward_callback.as_ref()
+                        .and_then(|row| row.weighted_exchange.as_ref())
+                        .and_then(|exchange| exchange.world_change.as_deref())
+                    {
+                        if transition.world_change.as_deref() != Some(change) {
+                            return Ok(Err(CharacterProgressionError::InvalidInput));
+                        }
                         let Some(epoch) = &save_event_epoch else {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         };
@@ -2558,6 +2563,13 @@ impl DurabilityRoot {
                         }
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(reason)));
+                    }
+                    if !super::super::world_event::changes::contributions::credit_quest(
+                        &mut tx, &recovery, fence, request.cause, reward_callback.as_ref(),
+                        callback.as_ref().zip(context.as_ref().map(|(_, context, _)| context.reset_epoch)),
+                    ).await? {
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
                     // Draw after the locked stage and authority checks. The same receipt
                     // records a miss, so replay never gets another roll for this cause.

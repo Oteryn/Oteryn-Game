@@ -1,7 +1,6 @@
 //! Crystal 201189f data-global/scripts/raids/bosses/man_in_the_cave.lua.
 use super::*;
 use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
-use crate::map::floor::CellBlocker;
 
 const HOLE: MovementLocalPosition = MovementLocalPosition {
     x: 32131,
@@ -21,13 +20,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
         step: MovementPositionSnapshot,
-        blocking: &dyn CellBlocker,
+        states: &ChannelSpellStates,
+        now: u64,
     ) -> Option<MovementPositionSnapshot> {
-        if step.position() != HOLE {
+        if step.position() != HOLE
+            || states.is_dead(actor)
+            || !states.spell_idle(runtime, actor, session)
+        {
             return None;
         }
         let map = self.bundle_map()?;
-        if !super::special_movement::tile_entries(map, HOLE)?
+        let rooms = self.effective_rooms();
+        let room = rooms.gate_monster_ai()?;
+        self.active_generation?
+            .qualify_published_world_context(room, runtime.content_pin())?;
+        if !special_movement::tile_entries(map, HOLE)?
             .entries
             .iter()
             .any(|(_, entry)| matches!(entry.appearance_id, 799 | 6594))
@@ -54,6 +61,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
 
+        let blocker = crate::map::floor::BundleDoors(&map.facts);
+        let access = PlayerDoorAccess {
+            inner: &blocker,
+            level: states
+                .get(runtime, actor, session)
+                .map(|state| state.character_facts().level),
+            states: &self.states,
+            session,
+        };
+        let blocked = crate::gameplay_transport::pvp_live::pz_blocked(
+            states,
+            actor,
+            session,
+            oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
+        );
         let proof = crate::map::floor::prepare_quest_callback_teleport(
             runtime,
             self.movement_cells(),
@@ -61,8 +83,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             session,
             step,
             LANDING,
-            false,
-            blocking,
+            blocked,
+            &access,
         )
         .ok()?;
         let arrival = runtime.commit_source_step(proof).ok()?;

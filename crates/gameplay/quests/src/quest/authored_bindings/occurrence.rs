@@ -162,17 +162,6 @@ pub fn counter_helper_quest(quest: &str) -> Option<&'static str> {
     }
 }
 
-/// Only Wyda's explicit weighted turn-in is admitted under the Bored event key.
-pub fn bored_witch_exchange(callback: &RewardCallback) -> bool {
-    callback.quest == "oteryn:quest.bored_mini_world_change"
-        && callback.npc == "oteryn:npc.wyda"
-        && callback
-            .weighted_exchange
-            .as_ref()
-            .and_then(|exchange| exchange.world_change.as_deref())
-            == Some("bored")
-}
-
 /// Match Wyda's authored Blood Herb opening while keeping the event mission unavailable.
 pub fn wyda_blood_herb_opening(callback: &RewardCallback) -> bool {
     const KEY: &str = "oteryn:quest-reward/r4-d06-bored-wyda-mission";
@@ -196,6 +185,17 @@ pub fn wyda_blood_herb_opening(callback: &RewardCallback) -> bool {
         })
         .as_ref()
         == Some(callback)
+}
+
+/// An authored Wyda turn-in for the Bored world change.
+pub fn bored_witch_exchange(callback: &RewardCallback) -> bool {
+    callback.quest == "oteryn:quest.bored_mini_world_change"
+        && callback.npc == "oteryn:npc.wyda"
+        && callback
+            .weighted_exchange
+            .as_ref()
+            .and_then(|exchange| exchange.world_change.as_deref())
+            == Some("bored")
 }
 
 /// Do not advertise absent donor missions through the native NPC adapter.

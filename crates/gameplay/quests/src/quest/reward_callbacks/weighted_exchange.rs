@@ -41,7 +41,8 @@ impl WeightedExchange {
     pub(super) fn valid(&self, callback: &RewardCallback) -> bool {
         callback.give.is_none()
             && callback.weighted_rewards.is_empty()
-            && callback.corpse_transform().is_none()
+            && callback.world_contribution.is_none()
+            && callback.corpse_target.is_none()
             && callback.world_claim.is_none()
             && callback.carried_item.is_none()
             && !callback.take.is_empty()

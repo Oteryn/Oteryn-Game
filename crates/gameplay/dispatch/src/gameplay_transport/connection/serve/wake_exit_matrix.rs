@@ -1085,6 +1085,8 @@ async fn matrix_case(
                 id,
                 COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
                     | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER
+                    | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT
+                    | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_V2
             ) =>
             {
                 assert_eq!(
@@ -1746,7 +1748,7 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
                         ids.insert(u32::try_from(data["id"].as_u64().ok_or("command id")?)?);
                     }
                 }
-                assert_eq!(ids.len(), 246);
+                assert_eq!(ids.len(), 247);
                 assert!(selected.command_selected(
                     oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
                 ));

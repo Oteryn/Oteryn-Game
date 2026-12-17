@@ -326,7 +326,7 @@ impl StrikeCastModifiers {
                 .ok_or(Error::InvalidCondition)?,
         )
         .map_err(|_| Error::InvalidMagnitude)?
-        .checked_add(caster.divine_empowerment_percent(now))
+        .checked_add(caster.divine_empowerment_percent(attributes.binding.actor, now))
         .ok_or(Error::InvalidMagnitude)?;
         Ok(Self {
             // Crystal's delayed Combat reads current gem and Focus bonuses.
@@ -667,15 +667,14 @@ impl PreparedMagnitudeOwner {
                 )
                 .ok_or(Error::InvalidCondition)?,
         )
-        .map_err(|_| Error::InvalidMagnitude)
+        .ok()
         .and_then(|percent| {
-            percent
-                .checked_add(
-                    self.caster
-                        .divine_empowerment_percent(self.now_ms.saturating_mul(1000)),
-                )
-                .ok_or(Error::InvalidMagnitude)
+            percent.checked_add(self.caster.divine_empowerment_percent(
+                self.attributes.binding.actor,
+                self.now_ms.saturating_mul(1000),
+            ))
         })
+        .ok_or(Error::InvalidMagnitude)
     }
     /// Retain the damage buffs sampled when the strike was planted.
     /// `attributes` and `caster` remain intact for commit-time owner validation.
@@ -2327,7 +2326,7 @@ mod tests {
             y: 10,
             floor: 7,
         };
-        caster.install_divine_empowerment(vec![tile], tile, 2_000_000, 1_000_000, 15, 0);
+        caster.install_divine_empowerment(actor, vec![tile], tile, 2_000_000, 1_000_000, 15, 0);
         let snapshot = StrikeCastModifiers::capture(
             &attributes,
             &caster,

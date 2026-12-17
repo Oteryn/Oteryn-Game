@@ -152,15 +152,6 @@ pub enum QuickLootInput<'a> {
 }
 
 impl QuickLootInput<'_> {
-    pub fn is_visible_corpse_click(&self) -> bool {
-        matches!(
-            self,
-            Self::LegacyWire(request, payload)
-                if request.action == QuickLootAction::Click
-                    && wire::decode_quick_loot_request(payload).is_err()
-        )
-    }
-
     pub fn needs_premium_decision(&self) -> bool {
         let request = match self {
             Self::Legacy(request) | Self::LegacyWire(request, _) => Some(*request),
@@ -207,7 +198,7 @@ pub(in crate::durability) async fn read_quick_loot_receipt(
 ) -> std::result::Result<Option<std::result::Result<Vec<u8>, LoopMoveRefusal>>, DurabilityError> {
     let row = super::super::db::read_command_receipt(
         tx,
-        "SELECT uuid_send(character_id) AS character, request, result, original_fence, command_type FROM game_quick_loot_receipts
+        "SELECT uuid_send(character_id) AS character, request, result, original_fence, command_type, wire_command_type, wire_request FROM game_quick_loot_receipts
          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
         command,
         fence.character_id,
@@ -215,8 +206,15 @@ pub(in crate::durability) async fn read_quick_loot_receipt(
     let Some((matches_character, row)) = row else { return Ok(None); };
     let read_error = |_| DurabilityError::Unavailable;
     let original: Option<Vec<u8>> = row.try_get("original_fence").map_err(read_error)?;
+    let wire_type: Option<i32> = row.try_get("wire_command_type").map_err(read_error)?;
+    let wire_payload: Option<Vec<u8>> = row.try_get("wire_request").map_err(read_error)?;
+    let wire_matches = match (wire_type, wire_payload.as_deref()) {
+        (Some(kind), Some(payload)) => u32::try_from(kind).ok() == Some(command_type) && payload == binding,
+        (None, None) => command_type != wire::COMMAND_TYPE_QUICK_LOOT_V2,
+        _ => false,
+    };
     Ok(Some(
-        if matches_character
+        if matches_character && wire_matches
             && row.try_get::<Option<i64>, _>("command_type").map_err(read_error)? == Some(i64::from(command_type))
             && row.try_get::<Vec<u8>, _>("request").map_err(read_error)? == binding
             && original.is_some_and(|stored| stored == super::super::command_replay::encode_receipt_fence(fence))
@@ -308,8 +306,16 @@ impl DurabilityRoot {
                 ..
             }
         );
-        let visible_corpse_click = input.is_visible_corpse_click();
         let (command_type, encoded) = quick_loot_binding(&input)?;
+        let wire_type = match command_type {
+            wire::COMMAND_TYPE_QUICK_LOOT | wire::COMMAND_TYPE_QUICK_LOOT_V2 => {
+                if encoded.is_empty() || encoded.len() > wire::MAX_QUICK_LOOT_REQUEST_BYTES {
+                    return Ok(Err(wire::QuickLootRefusal::InvalidRequest));
+                }
+                Some(command_type as i32)
+            }
+            _ => None,
+        };
         let request = match input {
             QuickLootInput::Legacy(request) | QuickLootInput::LegacyWire(request, _) => Some(request),
             QuickLootInput::Managed { request, .. } => request,
@@ -413,10 +419,19 @@ impl DurabilityRoot {
                             let target = if request.action == QuickLootAction::UnassignLoot {
                                 None
                             } else {
-                                let mut target = assignment(request)?;
-                                if let Recipient::GoldPouch(id) = target {
-                                    target = Recipient::GoldPouch(resolve_inbox_pouch(&mut tx, &fence, id).await?);
-                                }
+                                let target = match (request.recipient, request.recipient_id) {
+                                    (Some(QuickLootRecipient::GoldPouch), None)
+                                        if command_type == wire::COMMAND_TYPE_QUICK_LOOT_V2 =>
+                                    {
+                                        Recipient::GoldPouch(owned_inbox_pouch(&mut tx, fence.character_id, world).await?)
+                                    }
+                                    (Some(QuickLootRecipient::GoldPouch), Some(id))
+                                        if command_type != wire::COMMAND_TYPE_QUICK_LOOT_V2 =>
+                                    {
+                                        Recipient::GoldPouch(resolve_inbox_pouch(&mut tx, &fence, id).await?)
+                                    }
+                                    _ => assignment(request)?,
+                                };
                                 recipient(&mut tx, fence.character_id, world, content, target).await?;
                                 settings.fallback_to_main = request.fallback_to_main;
                                 Some(target)
@@ -571,7 +586,7 @@ impl DurabilityRoot {
                     }
                     if result.items.len()==MAX_TRANSFERS_PER_COMMAND { break; }
                 }
-                if (item_click || visible_corpse_click) && result.items.is_empty() {
+                if item_click && result.items.is_empty() {
                     return refuse(LoopMoveRefusal::Stale);
                 }
                 wire::encode_quick_loot_result(&result)
@@ -579,8 +594,9 @@ impl DurabilityRoot {
             }.await;
             match attempt {
                 Ok(result) => {
-                    sqlx::query("INSERT INTO game_quick_loot_receipts(game_session_id,command_id,character_id,request,result,original_fence,command_type) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6,$7)")
-                        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(encoded).bind(&result).bind(super::super::command_replay::encode_receipt_fence(fence)).bind(i64::from(command_type)).execute(&mut *tx).await?;
+                    sqlx::query("INSERT INTO game_quick_loot_receipts(game_session_id,command_id,character_id,request,result,original_fence,command_type,wire_command_type,wire_request) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6,$7,$8,$9)")
+                        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(&encoded).bind(&result).bind(super::super::command_replay::encode_receipt_fence(fence)).bind(i64::from(command_type))
+                        .bind(wire_type).bind(wire_type.map(|_| encoded.as_slice())).execute(&mut *tx).await?;
                     super::super::db::commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(result))
                 }
@@ -649,6 +665,28 @@ fn assignment(request: QuickLootRequest) -> LoopResult<Recipient<[u8; 16]>> {
         (Some(QuickLootRecipient::GoldPouch), Some(id)) => Ok(Recipient::GoldPouch(id)),
         _ => refuse(LoopMoveRefusal::Rejected),
     }
+}
+
+async fn owned_inbox_pouch(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    world: [u8; 16],
+) -> LoopResult<[u8; 16]> {
+    let pouches: Vec<sqlx::types::Uuid> = sqlx::query_scalar(
+        "SELECT l.item_instance_id
+         FROM game_item_character_inbox_locations l JOIN game_item_instances i USING(item_instance_id,world_id)
+         WHERE l.character_id=$1 AND l.world_id=$2 AND i.lifecycle=1
+           AND i.definition_family='Item' AND i.definition_production_key='oteryn:item.tibia.i23721'
+         LIMIT 2",
+    )
+    .bind(sqlx::types::Uuid::from_bytes(*character.as_bytes()))
+    .bind(sqlx::types::Uuid::from_bytes(world))
+    .fetch_all(&mut **tx)
+    .await?;
+    let [pouch] = pouches.as_slice() else {
+        return refuse(LoopMoveRefusal::Stale);
+    };
+    Ok(*pouch.as_bytes())
 }
 
 /// A Gold Pouch the Store delivered to the Inbox may be named by its fulfilment ID, which the

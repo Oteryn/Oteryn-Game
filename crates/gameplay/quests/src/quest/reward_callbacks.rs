@@ -42,6 +42,7 @@ mod inventory_tests;
 mod temporal_payment;
 #[cfg(test)]
 mod temporal_payment_tests;
+pub mod weighted_exchange;
 pub use state_ops::{StateCondition, StateMutation, StateOperation};
 
 fn is_false(value: &bool) -> bool {
@@ -180,7 +181,6 @@ impl ItemReward {
 
 mod reward_text;
 mod sinatuki;
-mod weighted_exchange;
 
 impl RewardCallback {
     pub fn consumes_fish_stack(&self) -> bool {
@@ -192,7 +192,6 @@ pub fn is_sinatuki_fish(key: &str) -> bool {
     matches!(key, "oteryn:item.tibia.i7158" | "oteryn:item.tibia.i7159")
 }
 pub use reward_text::{RewardContentText, RewardText};
-pub use weighted_exchange::{WeightedExchange, WeightedOutcome};
 
 #[cfg(test)]
 mod literal_text_tests;
@@ -589,12 +588,12 @@ pub struct RewardCallback {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inventory: Vec<InventoryRequirement>,
     pub give: Option<ItemReward>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub weighted_exchange: Option<WeightedExchange>,
     /// Alternative bundles selected by a uniform percentile. The ordinary
     /// bundle receives the probability not assigned to alternatives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weighted_rewards: Vec<WeightedReward>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weighted_exchange: Option<weighted_exchange::WeightedExchange>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub per_occurrence_mint: bool,
     pub outfit: Option<OutfitReward>,
@@ -943,10 +942,10 @@ impl RewardCallback {
     fn value_only_guarded(&self) -> bool {
         // Repeatable source trades spend exact admitted inputs and produce a
         // native backpack MINT in the same fenced transaction.
-        self.weighted_exchange.is_some()
-            || self.recovery_item().is_some()
+        self.recovery_item().is_some()
             || self.corpse_transform().is_some()
             || temporal_payment::guarded(self)
+            || super::world_contributions::ship_coal(self).is_some()
             || (self.per_occurrence_mint
                 && (self.state_ops.iter().any(|operation| {
                     matches!(&operation.from, StateCondition::ElapsedAtLeast { seconds } if *seconds > 0)
@@ -2432,7 +2431,8 @@ fn validate_document_with_capacity(
                     || (!c.take.is_empty()
                         && (c.give.is_some()
                             || c.experience.is_some()
-                            || c.world_contribution.is_some())))
+                            || c.world_contribution.is_some()
+                            || super::world_contributions::ship_coal(c).is_some())))
                     || c.outfit.is_some()
                     || !c.outfits.is_empty()
                     || c.achievement.is_some()
@@ -2705,7 +2705,8 @@ fn validate_document_with_capacity(
                 && ((c.take.is_empty() && c.fee.is_none())
                     || (c.give.is_none()
                         && c.experience.is_none()
-                        && c.world_contribution.is_none())
+                        && c.world_contribution.is_none()
+                        && super::world_contributions::ship_coal(c).is_none())
                     || c.cosmetic_targets().next().is_some()
                     || c.achievement.is_some()
                     || !c.achievement_progress.is_empty()))
@@ -2758,8 +2759,7 @@ fn validate_document_with_capacity(
 // changes the owning unfinished quest pin; speech/citations are not reward terms.
 /// Optional binding of newly gated admission/value terms; absent legacy gates keep old hashes.
 pub fn gated_binding(callback: &RewardCallback) -> Result<Option<[u8; 32]>, String> {
-    if callback.weighted_exchange.is_none()
-        && callback.blessing_purchase.is_none()
+    if callback.blessing_purchase.is_none()
         && callback.blessing_turn_in.is_none()
         && callback.minimum_level.is_none()
         && callback.progress_requirements.is_none()
@@ -2773,9 +2773,11 @@ pub fn gated_binding(callback: &RewardCallback) -> Result<Option<[u8; 32]>, Stri
         && callback.map_mark.is_none()
         && callback.mount.is_none()
         && callback.weighted_rewards.is_empty()
+        && callback.weighted_exchange.is_none()
         && !(callback.repeatable && callback.is_paid_exchange() && !callback.storage.is_empty())
         && callback.carried_target.is_none()
         && !temporal_payment::guarded(callback)
+        && super::world_contributions::ship_coal(callback).is_none()
         && callback.self_target.is_none()
         && callback.npc_area.is_none()
         && callback.survey.is_none()
@@ -2792,18 +2794,6 @@ pub fn gated_binding(callback: &RewardCallback) -> Result<Option<[u8; 32]>, Stri
     terms.remove("failure_reply");
     terms.remove("failure_topic");
     terms.remove("sources");
-    if let Some(outcomes) = terms
-        .get_mut("weighted_exchange")
-        .and_then(|exchange| exchange.get_mut("outcomes"))
-        .and_then(serde_json::Value::as_array_mut)
-    {
-        for outcome in outcomes
-            .iter_mut()
-            .filter_map(serde_json::Value::as_object_mut)
-        {
-            outcome.remove("reply");
-        }
-    }
     let bytes = serde_json::to_vec(terms).map_err(|e| e.to_string())?;
     Ok(Some(Sha256::digest(bytes).into()))
 }

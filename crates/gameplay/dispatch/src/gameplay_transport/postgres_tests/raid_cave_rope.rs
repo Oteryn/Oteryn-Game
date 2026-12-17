@@ -5,18 +5,21 @@ use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
 #[test]
 fn man_in_the_cave_ropes_a_player_stepping_below_him() -> TestResult {
-    run(true)
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, true)
 }
 
 #[test]
 fn man_in_the_cave_ignores_the_hole_without_a_live_boss() -> TestResult {
-    run(false)
-}
-
-fn run(boss_present: bool) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
+    run(admin, false)
+}
+
+fn run(admin: String, boss_present: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("man-in-the-cave", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async {
             let h = Harness::create_with_admission_seed(admin, "cave_rope", false, false).await?;
@@ -31,7 +34,7 @@ fn run(boss_present: bool) -> TestResult {
 }
 
 async fn exercise(h: &Harness, boss_present: bool) -> TestResult {
-    let scene = super::srx3_soul_war_world_fixture_fixtures::source_world(MovementLocalPosition {
+    let (scene, world, entry_pin) = super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(MovementLocalPosition {
         x: 32130,
         y: 31147,
         floor: 3,
@@ -54,8 +57,9 @@ async fn exercise(h: &Harness, boss_present: bool) -> TestResult {
     owner.evidence = &evidence.evidence;
     owner.active_generation = scene.controller.active();
     owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&scene.room));
+    super::srx3_soul_war_world_fixture_fixtures::issue_world_pins(h, &entry_pin, &scene.pin, &world).await?;
     let mut admitted = deps.admitted;
-    super::srx3_activity_source_fixture::prepare_player(h, &owner, &mut admitted, 1999).await?;
+    super::srx3_activity_source_fixture::prepare_player(h, &owner, &mut admitted, 8).await?;
     let actor = admitted.runtime_actor.ok_or("current player")?;
     let before = {
         let mut runtime = owner.runtime.lock().await;

@@ -25,6 +25,7 @@ fn intent() -> NpcTradeIntent {
 
 fn receipt() -> NpcTradeReceipt {
     NpcTradeReceipt {
+        item_currency: false,
         packed: false,
         include_equipped: false,
         npc_key: "npc.alesar".to_owned(),
@@ -257,4 +258,13 @@ fn the_amulet_of_loss_offer_mints_no_charge_counter_while_charged_offers_keep_th
     assert!(amulets > 0, "the catalogue offers the Amulet of Loss");
     assert!(charged > 0, "the catalogue offers charged Items");
     Ok(())
+}
+
+#[test]
+fn an_item_currency_receipt_cannot_answer_a_gold_intent() {
+    let item_currency = NpcTradeReceipt {
+        item_currency: true,
+        ..receipt()
+    };
+    assert!(!answers(&item_currency, &intent(), Mode::Direct));
 }

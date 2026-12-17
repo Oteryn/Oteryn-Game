@@ -100,7 +100,7 @@ fn scenario() -> TestResult {
 
         // Seed the committed epoch predecessor. Every debit and sailing below uses
         // the runtime role and the normal database guards.
-        for epoch in 1_i64..=3 {
+        for epoch in 1_i64..=9 {
             sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2,$3,'steamship-fixture-map',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2030-02-20 06:00 Europe/Berlin'+$2*interval '1 day','2030-02')")
                 .bind(world.as_bytes().as_slice()).bind(epoch).bind(pin.identity().server_artifact_digest().as_slice())
                 .execute(&h.pool).await?;
@@ -140,7 +140,11 @@ fn scenario() -> TestResult {
         assert!(sailed.inventory_changed, "{}", line(&sailed));
         let at = deps.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position();
         assert_eq!((at.x, at.y, at.floor), (arrival.x, arrival.y, arrival.floor));
-        advance(&h, world, 3).await?;
+        for epoch in 3..=8 {
+            advance(&h, world, epoch).await?;
+            assert!(h.root.world_change_active(world, "steamship").await?);
+        }
+        advance(&h, world, 9).await?;
         assert!(!h.root.world_change_active(world, "steamship").await?);
         drop(owner);
         drop(authority);

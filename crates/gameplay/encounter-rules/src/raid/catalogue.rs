@@ -81,9 +81,9 @@ pub struct CatalogueRaid {
     #[serde(default)]
     pub requires_world_change: Option<CatalogueWorldChange>,
     #[serde(default)]
-    pub pale_count_lair: Option<PaleCountLair>,
-    #[serde(default)]
     pub defeat_gate: Option<RaidDefeatGate>,
+    #[serde(default)]
+    pub pale_count_lair: Option<PaleCountLair>,
 }
 
 /// A two-phase raid can use different waves and coordinates in each phase.

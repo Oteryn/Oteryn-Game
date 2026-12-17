@@ -624,6 +624,15 @@ fn rope_in_channel(
     let Ok(snapshot) = runtime.commit_source_step(proof) else {
         return RopeTurn::Refused(UseDisposition::Rejected);
     };
+    use crate::gameplay_transport::paced_movement::underwater_drown::underwater;
+    states.stage_underwater_step(
+        runtime,
+        actor,
+        session,
+        now.get(),
+        underwater(at.map, expected.position()),
+        underwater(at.map, snapshot.position()),
+    );
     if let Some(cooldowns) = cooldowns
         && let Some(state) = states.get_mut(runtime, actor, session)
     {

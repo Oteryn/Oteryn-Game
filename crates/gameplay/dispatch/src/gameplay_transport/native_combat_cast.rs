@@ -2086,11 +2086,17 @@ fn presentation_requests(
             })
     };
     let effect = monk_impact.or_else(|| {
+        if matches!(
+            spell["identity"]["key"].as_str(),
+            Some(monk_equipment::SHIELD_BASH | monk_equipment::SHIELD_SLAM)
+        ) {
+            return Some(crate::gameplay_transport::spell_presentations::SHIELD_ATTACK_IMPACT);
+        }
         spell["execution"]["native_behavior"]["parameters"]["effect_asset_binding"].as_str()
     });
     let Some(effect) = effect else {
-        // Shield Slam has an authored cast cue and no qualified impact cue.
-        return if spell["identity"]["key"] == monk_equipment::SHIELD_SLAM {
+        // Divine Empowerment shows its field items and uses the authored cast cue.
+        return if spell["execution"]["native_behavior"]["key"] == "owned_field_buff" {
             Ok(cast_cue().into_iter().collect())
         } else {
             reject()

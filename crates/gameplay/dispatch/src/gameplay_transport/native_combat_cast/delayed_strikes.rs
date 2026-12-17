@@ -234,7 +234,15 @@ pub(super) fn paid(
     let Plan::Delayed(plan) = paid.plan else {
         return Err(SpellCastDisposition::Rejected.into());
     };
-    if let NativeDelayedPlan::CreateField { cooldown_ms, .. } = plan.as_ref() {
+    if let NativeDelayedPlan::CreateField {
+        positions,
+        cooldown_ms,
+        ..
+    } = plan.as_ref()
+    {
+        if positions.is_empty() {
+            return Err(SpellCastDisposition::TargetIllegal.into());
+        }
         paid.plan = Plan::Combat(Box::new(combat(None, Some(*cooldown_ms), None)));
         return Ok((paid, Some(*plan)));
     }
@@ -340,17 +348,6 @@ pub(super) fn cues(
     monk_impact: Option<&str>,
 ) -> Result<Vec<super::super::super::spell_presentations::LocatedCueRequest>, SpellCastDisposition>
 {
-    if matches!(plan, Some(NativeDelayedPlan::CreateField { .. })) {
-        use crate::gameplay_transport::spell_presentations::{CueTarget, LocatedCueRequest};
-        return Ok(profile.spell()["presentation"]["cast_cue"]
-            .as_str()
-            .into_iter()
-            .map(|binding| LocatedCueRequest {
-                binding: binding.to_owned(),
-                target: CueTarget::Actor(caster),
-            })
-            .collect());
-    }
     let Some(NativeDelayedPlan::Cast {
         immediate, marker, ..
     }) = plan

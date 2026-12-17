@@ -313,8 +313,8 @@ struct Pending {
     failure_topic: Option<u16>,
     clear_topic_on_refusal: bool,
     reply: Vec<String>,
-    weighted: bool,
     greeting: Option<Arc<RewardCallback>>,
+    weighted: bool,
 }
 
 /// Bind a pure, source-backed selector to the actual current conversation.
@@ -483,7 +483,7 @@ impl SessionNpc {
 }
 
 enum Completion {
-    Committed,
+    Committed(Option<Vec<String>>),
     Refused,
     KeepTopic,
     RefusedAt(Topic),
@@ -566,9 +566,9 @@ fn known_refusal(
     }
 }
 
-fn recovered_completion(committed: bool, failure_topic: Option<u16>) -> Completion {
-    if committed {
-        Completion::Committed
+fn recovered_completion(reply: Option<Vec<String>>, failure_topic: Option<u16>) -> Completion {
+    if reply.is_some() {
+        Completion::Committed(reply)
     } else {
         failure_topic.map_or(Completion::Refused, |topic| {
             Completion::RefusedAt(Topic::from(topic))
@@ -586,21 +586,22 @@ fn finish(
         && let Some(pending) = state.quest_dialogue.pending.take()
     {
         let next_topic = match completion {
-            Completion::Committed => {
+            Completion::Committed(reply) => {
+                let reply = reply.unwrap_or(pending.reply);
                 if let QuestCause::Command(original) = pending.request.cause
-                    && !pending.reply.is_empty()
+                    && !reply.is_empty()
                 {
                     if pending.local_chat {
                         admission.states.chat.retain_local_greeting(
                             session,
                             original.command_id().get(),
-                            pending.reply,
+                            reply,
                         );
                     } else {
                         state.quest_dialogue.undelivered_replies.insert(
                             original.command_id().get(),
                             RetainedReply {
-                                lines: pending.reply,
+                                lines: reply,
                                 sent_at: None,
                                 render_player_name: true,
                             },
@@ -846,24 +847,13 @@ pub(super) async fn apply(
         transition_key: transition,
         cause: QuestCause::Command(CommandRef::new(command.game_session_id, id)),
     };
-    let weighted = reward_callback
-        .as_ref()
-        .and_then(|callback| callback.weighted_exchange.as_ref());
-    if weighted.is_some_and(|exchange| {
-        exchange.outcomes.iter().any(|outcome| {
-            reply(
-                &admission.states.chat,
-                command.game_session_id,
-                &step.context,
-                &intent,
-                outcome.reply.clone(),
-            )
-            .disposition
-                != NpcIntentDisposition::Ok
-        })
-    }) {
-        return rejected();
-    }
+    let reward_callback = oteryn_gameplay_quests::quest::reward_callbacks::load_for(catalogue)
+        .ok()
+        .and_then(|callbacks| {
+            callbacks
+                .into_iter()
+                .find(|c| c.key == request.transition_key)
+        });
     {
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
             return rejected();
@@ -894,7 +884,9 @@ pub(super) async fn apply(
             failure_topic: step.failure_topic,
             clear_topic_on_refusal: step.clear_topic_on_refusal,
             reply: step.reply.clone(),
-            weighted: weighted.is_some(),
+            weighted: reward_callback
+                .as_ref()
+                .is_some_and(|row| row.weighted_exchange.is_some()),
             greeting: reward_callback
                 .as_ref()
                 .filter(|callback| !callback.greeting_encounter.is_empty())
@@ -902,6 +894,9 @@ pub(super) async fn apply(
         });
     }
     let value_callback = reward_callback.is_some();
+    let weighted = reward_callback
+        .as_ref()
+        .is_some_and(|row| row.weighted_exchange.is_some());
     let fee_payment = if reward_callback.as_ref().is_some_and(|c| c.fee.is_some()) {
         match super::endgame::prepare_reward_fee(admission, command, fence).await {
             Ok(payment) => Some(payment),
@@ -976,7 +971,7 @@ pub(super) async fn apply(
                 state.quest_dialogue.interrupt_after_commit = None;
                 return unknown();
             }
-            if weighted.is_some() {
+            let selected_reply = if weighted {
                 let Ok(Some(lines)) = admission
                     .root
                     .reconcile_weighted_npc_exchange(
@@ -993,10 +988,13 @@ pub(super) async fn apply(
                     command.game_session_id,
                     &step.context,
                     &intent,
-                    lines,
+                    lines.clone(),
                 );
                 rendered.inventory_changed = true;
-            }
+                Some(lines)
+            } else {
+                None
+            };
             admission
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
@@ -1018,7 +1016,11 @@ pub(super) async fn apply(
             {
                 return unknown();
             }
-            finish(admission, command.game_session_id, Completion::Committed);
+            finish(
+                admission,
+                command.game_session_id,
+                Completion::Committed(selected_reply),
+            );
             if newly_committed
                 && let Some(callback) = reward_callback
                     .as_ref()
@@ -1144,15 +1146,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(_input) = self.states.input_gate.enter().await else {
             return false;
         };
-        let Ok(receipt) = self
-            .root
-            .reconcile_character_quest_transition(
-                self.character,
-                pending.character,
-                pending.request,
-            )
-            .await
-        else {
+        let Ok(receipt) = recovered_reply(self, &pending).await else {
             return false;
         };
         let disposition = if receipt.is_some() {
@@ -1172,9 +1166,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Clearing the NPC request and retaining its command result have no
         // suspension point between them.
-        let completion = recovered_completion(receipt.is_some(), pending.failure_topic);
+        let completion = recovered_completion(receipt, pending.failure_topic);
         finish(self, session, completion);
         true
+    }
+}
+
+async fn recovered_reply(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    pending: &Pending,
+) -> Result<Option<Vec<String>>, crate::durability::character_progression::CharacterProgressionError>
+{
+    if pending.weighted {
+        admission
+            .root
+            .reconcile_weighted_npc_exchange(
+                admission.character,
+                pending.character,
+                pending.request.clone(),
+            )
+            .await
+    } else {
+        admission
+            .root
+            .reconcile_character_quest_transition(
+                admission.character,
+                pending.character,
+                pending.request.clone(),
+            )
+            .await
+            .map(|receipt| receipt.map(|_| pending.reply.clone()))
     }
 }
 
@@ -1202,29 +1223,9 @@ pub(in crate::gameplay_transport) async fn resume(
         .request
         .transition_key
         .starts_with("oteryn:quest-reward/");
-    let result = if pending.weighted {
-        admission
-            .root
-            .reconcile_weighted_npc_exchange(
-                admission.character,
-                pending.character,
-                pending.request,
-            )
-            .await
-    } else {
-        admission
-            .root
-            .reconcile_character_quest_transition(
-                admission.character,
-                pending.character,
-                pending.request,
-            )
-            .await
-            .map(|receipt| receipt.map(|_| pending.reply))
-    };
+    let result = recovered_reply(admission, &pending).await;
     match result {
         Ok(lines) => {
-            let completion = recovered_completion(lines.is_some(), pending.failure_topic);
             if let Some(lines) = lines {
                 admission
                     .refresh_quest_session(command.game_session_id, false)
@@ -1237,7 +1238,7 @@ pub(in crate::gameplay_transport) async fn resume(
                     command.game_session_id,
                     &pending.context,
                     &pending.intent,
-                    lines,
+                    lines.clone(),
                 );
                 rendered.inventory_changed = value_callback;
                 let mut runtime = admission.runtime.lock().await;
@@ -1256,7 +1257,11 @@ pub(in crate::gameplay_transport) async fn resume(
                         ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
                     });
                 }
-                finish(admission, command.game_session_id, completion);
+                finish(
+                    admission,
+                    command.game_session_id,
+                    Completion::Committed(Some(lines)),
+                );
                 if let Some(callback) = pending.greeting.as_deref()
                     && admission
                         .states
@@ -1301,7 +1306,11 @@ pub(in crate::gameplay_transport) async fn resume(
                 );
                 Some(reply)
             } else {
-                finish(admission, command.game_session_id, completion);
+                finish(
+                    admission,
+                    command.game_session_id,
+                    recovered_completion(None, pending.failure_topic),
+                );
                 Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
             }
         }
@@ -1497,15 +1506,15 @@ mod tests {
     fn both_receipt_recovery_paths_keep_the_pending_failure_topic_contract() {
         use super::{Completion, recovered_completion};
         assert!(matches!(
-            recovered_completion(true, Some(3)),
-            Completion::Committed
+            recovered_completion(Some(Vec::new()), Some(3)),
+            Completion::Committed(_)
         ));
         assert!(matches!(
-            recovered_completion(false, None),
+            recovered_completion(None, None),
             Completion::Refused
         ));
         assert!(matches!(
-            recovered_completion(false, Some(3)),
+            recovered_completion(None, Some(3)),
             Completion::RefusedAt(topic) if topic == Topic::from(3)
         ));
     }

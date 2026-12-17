@@ -260,6 +260,58 @@ fn points_are_admitted_dropped_or_routed_by_their_cell_and_creature() -> TestRes
 }
 
 #[test]
+fn excluded_weighted_points_leave_admitted_world_spawns_fixed() -> TestResult {
+    let mut families = families();
+    let weighted = |name| SpawnPoint {
+        weight: std::num::NonZeroU32::new(3),
+        ..point(name, 1)
+    };
+    families.spawns.truncate(1);
+    families.spawns[0].points = vec![
+        point("rat", 1),
+        weighted("guard"),
+        point("bat", 1),
+        weighted("ghost"),
+    ];
+    let (regions, palette) = (regions()?, palette());
+    let compiled = compile(&input(&regions, &palette, &families), &Resolver)?;
+    let bundle = bundle::read(&compiled.bytes)?;
+    let admitted = &bundle.spawns.sources[0].points;
+    assert_eq!(admitted.len(), 2);
+    assert!(admitted.iter().all(|point| point.weight.is_none()));
+    assert_eq!(compiled.spawns.dropped.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn admitted_spawn_alternatives_default_an_omitted_weight_to_one() -> TestResult {
+    let mut families = families();
+    families.spawns.truncate(1);
+    families.spawns[0].points = vec![
+        point("rat", 1),
+        SpawnPoint {
+            weight: std::num::NonZeroU32::new(3),
+            ..point("bat", 1)
+        },
+    ];
+    let (regions, palette) = (regions()?, palette());
+    let compiled = compile(&input(&regions, &palette, &families), &Resolver)?;
+    let bundle = bundle::read(&compiled.bytes)?;
+    let [source] = bundle.spawns.sources.as_slice() else {
+        return Err("one weighted source".into());
+    };
+    assert_eq!(
+        source
+            .points
+            .iter()
+            .map(|point| point.weight.map(std::num::NonZeroU32::get))
+            .collect::<Vec<_>>(),
+        vec![Some(1), Some(3)]
+    );
+    Ok(())
+}
+
+#[test]
 fn the_bundle_holds_the_family_byte_reproducibly_and_proves_equivalent() -> TestResult {
     let (regions, palette, families) = (regions()?, palette(), families());
     let input = input(&regions, &palette, &families);

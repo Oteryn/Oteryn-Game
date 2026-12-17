@@ -26,11 +26,29 @@ impl PaleCountAccess {
 pub(in crate::gameplay_transport) struct PaleCountBlocker<'a> {
     pub inner: &'a dyn CellBlocker,
     pub closed_lair: Option<PaleCountLair>,
-    pub origin: Option<MovementLocalPosition>,
+}
+
+fn inside(lair: PaleCountLair, position: MovementLocalPosition) -> bool {
+    lair.area().contains(RaidPosition {
+        x: position.x,
+        y: position.y,
+        floor: position.floor,
+    })
 }
 
 impl PaleCountBlocker<'_> {
-    pub(in crate::gameplay_transport) fn closed_lair(
+    /// The closed lair blocks entry only. A player still inside (offline at evacuation,
+    /// or an ejection that failed) walks out on their own.
+    pub(in crate::gameplay_transport) fn closed_lair_from(
+        access: Option<PaleCountAccess>,
+        generation: crate::foundation::ScopeOwnershipGeneration,
+        from: Option<MovementLocalPosition>,
+    ) -> Option<PaleCountLair> {
+        Self::closed_lair(access, generation)
+            .filter(|lair| !from.is_some_and(|from| inside(*lair, from)))
+    }
+
+    fn closed_lair(
         access: Option<PaleCountAccess>,
         generation: crate::foundation::ScopeOwnershipGeneration,
     ) -> Option<PaleCountLair> {
@@ -57,18 +75,8 @@ impl CellBlocker for PaleCountBlocker<'_> {
     fn blocks(&self, cell: LogicalCell) -> bool {
         self.inner.blocks(cell)
             || self.closed_lair.is_some_and(|lair| {
-                let area = lair.area();
-                if self.origin.is_some_and(|from| {
-                    area.contains(RaidPosition {
-                        x: from.x,
-                        y: from.y,
-                        floor: from.floor,
-                    })
-                }) {
-                    return false;
-                }
                 i16::try_from(cell.z).is_ok_and(|floor| {
-                    area.contains(RaidPosition {
+                    lair.area().contains(RaidPosition {
                         x: cell.x,
                         y: cell.y,
                         floor,
@@ -102,7 +110,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         now_ms: i64,
     ) -> Result<(), ()> {
         let map = self.bundle_map().ok_or(())?;
-        let Ok(deadline) = self
+        let deadline = self
             .root
             .pale_count_deadline(
                 self.holder,
@@ -112,9 +120,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 map.overlay.base().digest(),
             )
             .await
-        else {
-            return Ok(());
-        };
+            .map_err(|_| ())?;
         let runtime = self.runtime.lock().await;
         if runtime.binding().scope_generation() != identity.generation
             || runtime.owner_fence().is_err()
@@ -173,19 +179,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let doors = BundleDoors(&map.facts);
         let now = self.owner_now().get();
         let players = runtime.positioned_melee_census().map_err(|_| ())?;
-        let mut evacuation_pending = false;
         for (actor, before, session) in players {
             let Some(session) = session else {
                 continue;
             };
             let from = before.position();
-            if !lair.area().contains(RaidPosition {
-                x: from.x,
-                y: from.y,
-                floor: from.floor,
-            }) {
+            if !inside(lair, from) {
                 continue;
             }
+            // One blocked ejection must not strand the rest or stall the raid step;
+            // the closed lair still lets that player walk out.
             let Ok(proof) = prepare_quest_encounter_ejection(
                 &runtime,
                 self.movement_cells(),
@@ -195,11 +198,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 destination,
                 &doors,
             ) else {
-                evacuation_pending = true;
+                super::super::operator_event(
+                    "event=pale_count_ejection_skipped reason=ejection_refused",
+                );
                 continue;
             };
             let Ok(after) = runtime.commit_source_step(proof) else {
-                evacuation_pending = true;
+                super::super::operator_event(
+                    "event=pale_count_ejection_skipped reason=commit_refused",
+                );
                 continue;
             };
             let after = after.position();
@@ -223,57 +230,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, after),
             );
         }
-        // The committed terminal step remains pending. The next raid tick
-        // retries only occupants who are still inside.
-        if evacuation_pending { Err(()) } else { Ok(()) }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oteryn_gameplay_encounter_rules::raid::CataloguePosition;
 
     #[test]
-    fn closed_lair_allows_an_inside_player_to_walk_to_the_exit() -> Result<(), serde_json::Error> {
-        let lair = serde_json::from_value(serde_json::json!({
-            "from": {"x": 32965, "y": 32414, "floor": 15},
-            "to": {"x": 32970, "y": 32420, "floor": 15},
-            "exit": {"x": 32964, "y": 32414, "floor": 15}
-        }))?;
-        let exit = LogicalCell {
-            x: 32964,
-            y: 32414,
-            z: 15,
+    fn a_closed_pale_count_lair_blocks_entry_but_lets_a_player_inside_walk_out()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let at = |x, y| CataloguePosition { x, y, floor: 7 };
+        let lair = PaleCountLair {
+            from: at(100, 100),
+            to: at(110, 110),
+            exit: at(99, 99),
         };
-        let edge = LogicalCell {
-            x: 32965,
-            y: 32414,
-            z: 15,
-        };
-        let immovable = LogicalCell {
-            x: 32966,
-            y: 32414,
-            z: 15,
-        };
-        let walls = std::collections::BTreeSet::from([immovable]);
-        let mut blocker = PaleCountBlocker {
-            inner: &walls,
-            closed_lair: Some(lair),
-            origin: Some(MovementLocalPosition {
-                x: exit.x,
-                y: exit.y,
-                floor: 15,
-            }),
-        };
-        assert!(blocker.blocks(edge));
-        blocker.origin = Some(MovementLocalPosition {
-            x: 32966,
-            y: 32415,
-            floor: 15,
+        let generation = crate::foundation::ScopeOwnershipGeneration::new(1)?;
+        let access = Some(PaleCountAccess {
+            lair,
+            identity: RaidStepIdentity {
+                firing_id: [9; 16],
+                channel: crate::foundation::ChannelId::decode(&[
+                    1, 0, 0, 0, 0, 2, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2,
+                ])?,
+                generation,
+                ordinal: 1,
+            },
+            deadline: None,
         });
-        assert!(!blocker.blocks(edge));
-        assert!(!blocker.blocks(exit));
-        assert!(blocker.blocks(immovable));
+        let position = |x, y| MovementLocalPosition { x, y, floor: 7 };
+        assert!(
+            PaleCountBlocker::closed_lair_from(access, generation, Some(position(99, 99)))
+                .is_some()
+        );
+        assert!(
+            PaleCountBlocker::closed_lair_from(access, generation, Some(position(105, 105)))
+                .is_none()
+        );
         Ok(())
     }
 }

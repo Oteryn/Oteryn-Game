@@ -38,6 +38,8 @@ const RAT_HEALTH: i64 = 100_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
+    Empowerment,
+    ShieldBash,
     Echo,
     EchoCorners,
     EchoHeldTarget,
@@ -55,6 +57,36 @@ enum Case {
     DepartedTarget,
     Lethal { retire_slot_before_mint: bool },
     QueuedOrder,
+}
+
+#[test]
+fn divine_empowerment_dispatch_mints_and_expires_the_owned_field() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(Plan {
+        tag: "divine_empowerment",
+        vocation: "paladin",
+        experience: 30_000_000_000,
+        weapon: "oteryn:item.tibia.i3277",
+        spells: &[("candidate:spell/divine_empowerment", 0, 500)],
+        case: Case::Empowerment,
+    })
+}
+
+#[test]
+fn shield_bash_dispatch_hits_and_weakens_only_the_adjacent_target() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(Plan {
+        tag: "shield_bash",
+        vocation: "knight",
+        experience: 6_000_000,
+        weapon: "oteryn:item.tibia.i3420",
+        spells: &[("candidate:spell/shield_bash", 18, 30)],
+        case: Case::ShieldBash,
+    })
 }
 
 #[test]
@@ -301,7 +333,7 @@ fn scenario(plan: Plan) -> TestResult {
     result
 }
 
-async fn assert_monk_bond_cue(
+async fn assert_cast_impact(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     deps: &Dependencies,
     position: crate::foundation::MovementLocalPosition,
@@ -318,7 +350,7 @@ async fn assert_monk_bond_cue(
     assert!(
         cues.iter().any(|cue| cue.event.position == position
             && cue.event.source_binding == format!("canary.appearance:effect/{expected}")),
-        "Earth impact at the target: {cues:?}"
+        "Expected impact at the target: {cues:?}"
     );
     Ok(())
 }
@@ -397,8 +429,6 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             floor: -7,
         },
         _ => crate::content::NativeEntryStart {
-            // The outer Takedown row is four tiles east. Start one tile west
-            // so its target stands on open ground at (5, 11), before the wall.
             x: if plan.tag == "monk_takedown" { 1 } else { 2 },
             y: 11,
             floor: -7,
@@ -447,7 +477,8 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
     // Live spawns reserve half of these small fixtures' slots for players.
     let capacity = match plan.case {
         Case::EchoCorners => 12,
-        Case::EchoHeldTarget | Case::EchoSelfOrigin => 6,
+        Case::EchoHeldTarget | Case::EchoSelfOrigin | Case::ShieldBash => 6,
+        Case::MonkBond { .. } if plan.tag == "monk_takedown" => 6,
         _ => 3,
     };
     let mut deps = Dependencies::with_content_and_capacity(
@@ -536,6 +567,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             | Case::GrenadeSelfOrigin
             | Case::Pz
             | Case::Outburst(_)
+            | Case::Empowerment
     ) {
         let mut purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
         if plan.vocation == "monk" {
@@ -557,13 +589,14 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             crate::durability::npc_purchase::PurchaseOutcome::Committed(_)
         ), "promotion outcome: {promoted:?}");
         let mut points = [0; 36];
+        let domain = if plan.case == Case::Empowerment { "blue" } else { "red" };
         for (i, slot) in data.wheel()["topology"]
             .as_array()
             .ok_or("topology")?
             .iter()
             .enumerate()
         {
-            if slot["domain"] == "red" {
+            if slot["domain"] == domain {
                 points[i] = u16::try_from(slot["capacity"].as_u64().ok_or("capacity")?)?;
             }
         }
@@ -650,8 +683,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             Case::GrenadeHeld { distance, .. } => distance,
             Case::GrenadeSelfOrigin => 6,
             _ => match plan.tag {
-                "monk_flurry" => 3,
-                "monk_takedown" => 4,
+                "monk_flurry" | "monk_takedown" => 2,
                 _ => 1,
             },
         };
@@ -689,6 +721,12 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin) {
             spawns.push((p.x + 3, p.y, p.floor));
         }
+        if plan.case == Case::ShieldBash {
+            spawns.push((p.x + 2, p.y, p.floor));
+        }
+        if plan.tag == "monk_takedown" {
+            spawns.push((p.x + 1, p.y, p.floor));
+        }
         runtime
             .realize_activation_spawns(vec![(
                 spawns,
@@ -712,9 +750,9 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                         generation: row.generation,
                     },
                 ));
-            } else if plan.case == Case::EchoCorners {
+            } else if plan.case == Case::EchoCorners || plan.tag == "monk_takedown" {
                 corners.push((row.actor, at));
-            } else if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin) {
+            } else if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin | Case::ShieldBash) {
                 held_target = Some((
                     row.actor,
                     oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
@@ -749,7 +787,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .bind(id(112).as_slice()).bind(id(42).as_slice()).bind(plan.weapon).execute(&mut *tx).await?;
         // Slot 5 is the weapon hand the attack formulas read.
         sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
-            .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice()).bind(5_i16).execute(&mut *tx).await?;
+            .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice()).bind(if plan.case == Case::ShieldBash { 6_i16 } else { 5_i16 }).execute(&mut *tx).await?;
         // Combat mode 1 is Attack; the attack formulas refuse an unknown mode.
         sqlx::query("UPDATE game_character_equipment_state SET combat_mode=1 WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice())
@@ -977,7 +1015,12 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             );
             continue;
         }
-        if let Case::Outburst(charges) = plan.case {
+        let harmony_charges = match plan.case {
+            Case::Outburst(charges) => Some(charges),
+            Case::MonkBond { .. } if plan.tag == "monk_takedown" => Some(3),
+            _ => None,
+        };
+        if let Some(charges) = harmony_charges {
             let runtime = deps.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
             let monk = states
@@ -1032,6 +1075,19 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 );
             }
         }
+        if plan.case == Case::ShieldBash {
+            let refused = owner.complete_actor_spell(actor, session, 2, actor_spell::SpellCastIntent {
+                spell,
+                target: actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
+                    x: position.x + 1,
+                    y: position.y,
+                    floor: position.floor,
+                }),
+                aim_at_target: false,
+            }).await.ok_or("out-of-reach Bash")?;
+            assert_eq!(refused.disposition, actor_spell::SpellCastDisposition::TargetIllegal);
+            assert_eq!(owner.observe_actor_vitals(actor, session).await.ok_or("unchanged mana")?.1.mana, before);
+        }
         let disposition = if plan.case == Case::EchoSelfOrigin {
             let command = (
                 actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
@@ -1061,7 +1117,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                         spell,
                         target: if matches!(plan.case, Case::MonkBond { targeted: true, .. }) {
                             actor_spell::SpellTarget::AttackTarget
-                        } else if matches!(plan.case, Case::Outburst(_) | Case::MonkBond { .. } | Case::EchoHeldTarget) {
+                        } else if matches!(plan.case, Case::Outburst(_) | Case::MonkBond { .. } | Case::EchoHeldTarget | Case::Empowerment) {
                             actor_spell::SpellTarget::None
                         } else {
                             actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
@@ -1114,6 +1170,36 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             actor_spell::SpellCastDisposition::Cast,
             "{key}"
         );
+        if plan.case == Case::Empowerment {
+            let after = owner.observe_actor_vitals(actor, session).await.ok_or("after cast")?.1;
+            assert_eq!(i64::from(before - after.mana), *mana);
+            {
+                let runtime = deps.runtime.lock().await;
+                let states = owner.states.spell_states.lock().await;
+                let state = states.get(&runtime, actor, session).ok_or("caster")?;
+                let now = owner.owner_now().get();
+                assert_eq!(state.divine_empowerment_percent(actor, now), 12);
+                assert_eq!(state.divine_empowerment_percent(actor, now + 5_000_000), 0);
+            }
+            assert_known_field_lifetime(&h, &owner, session).await?;
+            continue;
+        }
+        if plan.case == Case::ShieldBash {
+            let after = owner.observe_actor_vitals(actor, session).await.ok_or("after Bash")?.1;
+            assert_eq!(i64::from(before - after.mana), *mana);
+            let runtime = deps.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let (other, _) = held_target.ok_or("second creature")?;
+            assert!(runtime.live_creature_health(target).ok_or("target HP")? < u64::try_from(RAT_HEALTH)?);
+            assert_eq!(runtime.live_creature_health(other), Some(u64::try_from(RAT_HEALTH)?));
+            let now = owner.owner_now().get();
+            assert_eq!(states.shield_slam_debuff(target, now).ok_or("bash debuff")?.reduce(40), 20);
+            assert!(states.shield_slam_debuff(other, now).is_none());
+            drop((runtime, states));
+            assert_cast_impact(&owner, &deps, position, "bash").await?;
+
+            continue;
+        }
         if let Some((held, _)) = held_target {
             assert_eq!(
                 deps.runtime.lock().await.live_creature_health(held),
@@ -1144,7 +1230,18 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .ok_or("rat survives")?;
         if let Case::MonkBond { cue, .. } = plan.case {
             assert!(hit < u64::try_from(RAT_HEALTH)?, "bonded attack hits a Physical-immune target");
-            assert_monk_bond_cue(&owner, &deps, position, cue).await?;
+            if matches!(plan.tag, "monk_flurry" | "monk_takedown") {
+                let after = owner.observe_actor_vitals(actor, session).await.ok_or("after monk cast")?.1;
+                assert_eq!(after.harmony, u32::from(plan.tag == "monk_flurry"));
+            }
+            if plan.tag == "monk_takedown" {
+                let [(inner, _)] = corners.as_slice() else {
+                    return Err("inner Takedown target".into());
+                };
+                assert!(deps.runtime.lock().await.live_creature_health(*inner)
+                    .ok_or("inner target HP")? < u64::try_from(RAT_HEALTH)?);
+            }
+            assert_cast_impact(&owner, &deps, position, cue).await?;
             let costs: i64 = sqlx::query_scalar("SELECT count(*) FROM game_spell_item_receipts")
                 .fetch_one(&h.pool)
                 .await?;
@@ -1152,7 +1249,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             continue;
         }
         if plan.weapon == "oteryn:item.tibia.i50167" {
-            assert_monk_bond_cue(&owner, &deps, position, "green_energyshock").await?;
+            assert_cast_impact(&owner, &deps, position, "green_energyshock").await?;
         }
         if plan.case == Case::Grenade {
             assert_eq!(hit, u64::try_from(RAT_HEALTH)?, "marker does no damage");
@@ -1565,7 +1662,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             assert!(echo < hit, "delayed strike damages live area");
         }
         if plan.weapon == "oteryn:item.tibia.i50167" {
-            assert_monk_bond_cue(&owner, &deps, position, "green_energyshock").await?;
+            assert_cast_impact(&owner, &deps, position, "green_energyshock").await?;
         }
         if plan.case == Case::Grenade {
             assert!(
@@ -1628,6 +1725,57 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn assert_known_field_lifetime(
+    h: &Harness,
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    let lifetimes: Vec<i64> = sqlx::query_scalar(
+        "SELECT l.expires_at_unix_ms-r.occurred_at_unix_ms
+           FROM game_spell_item_lines l JOIN game_spell_item_receipts r USING(transaction_id)
+           JOIN game_item_ground_locations g USING(item_instance_id)
+          WHERE r.game_session_id=encode($1,'hex')::uuid AND l.operation_kind=1
+            AND l.definition_production_key='oteryn:item.tibia.i40450'",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    assert!(!lifetimes.is_empty() && lifetimes.len() <= 9);
+    assert!(lifetimes.iter().all(|lifetime| *lifetime == 5000));
+
+    // Advance only the fixture's recorded expiry. The real item owner performs the removal.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE game_spell_item_lines l SET expires_at_unix_ms=1
+           FROM game_spell_item_receipts r WHERE l.transaction_id=r.transaction_id
+            AND r.game_session_id=encode($1,'hex')::uuid AND l.operation_kind=1
+            AND l.definition_production_key='oteryn:item.tibia.i40450'",
+    )
+    .bind(session.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .next_item_deadline_pass_us = 0;
+    owner.root.await_ready().await?;
+    owner.drain_source_item_deadlines().await;
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_spell_item_lines l JOIN game_spell_item_receipts r USING(transaction_id)
+           JOIN game_item_ground_locations g USING(item_instance_id)
+          WHERE r.game_session_id=encode($1,'hex')::uuid AND l.operation_kind=1
+            AND l.definition_production_key='oteryn:item.tibia.i40450'",
+    ).bind(session.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(remaining, 0);
+    Ok(())
 }
 
 async fn lethal_wire(

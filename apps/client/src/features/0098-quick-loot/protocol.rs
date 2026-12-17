@@ -19,7 +19,7 @@ impl PlayLink {
         }
         let state = &mut mailbox.discovery;
         match capability {
-            98 => {
+            98 | 799 => {
                 state.loot.pending = None;
                 state.loot.feedback = tr!("Session ended").into();
             }
@@ -55,6 +55,8 @@ impl Outbox {
         state.inspection.catalogue_open = catalogue_open;
         state.history.open = history_open;
         state.loot.selected = session.server_mechanic_selected(98);
+        state.loot.handles_selected = session.server_mechanic_selected(799);
+        state.loot.v2_selected = session.server_mechanic_selected(800);
         state.loot.destinations_selected = session
             .feature_selected(oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1);
         state.inspection.invalidate_catalogue();
@@ -85,7 +87,7 @@ impl Outbox {
     ) {
         let mut mailbox = lock(&self.0);
         match capability {
-            98 => {
+            98 | 799 => {
                 if oteryn_client_ui::quick_loot::apply_result(&mut mailbox.discovery.loot, response)
                     && mailbox.local_preferences.game_window.loot_messages
                     && let Some(result) = &mailbox.discovery.loot.result
