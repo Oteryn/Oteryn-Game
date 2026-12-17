@@ -312,8 +312,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         receipt: crate::durability::consume_transform::ConsumeTransformResult,
     ) -> Result<UseOutcome, ()> {
         if receipt.disposition == UseDisposition::Committed {
-            self.record_makeshift_item_progress(request.command, &receipt.effects)
-                .await?;
+            // The consume is already committed: a failed quest step must not report it as rejected.
+            let _ = self
+                .record_makeshift_item_progress(request.command, &receipt.effects)
+                .await;
         }
         let (runtime, mut states) =
             super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;

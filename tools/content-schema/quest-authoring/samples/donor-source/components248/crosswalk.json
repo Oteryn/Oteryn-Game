@@ -6040,9 +6040,9 @@
   "input_sha256": {
     "content/quests/definitions/quests-00000-00099.json": "974e1f421dc98073813c0bce6ca685cfd757a993de275a272bb4bcd48783920b",
     "content/quests/definitions/quests-00100-00199.json": "34ad5d4dc5c9acd16557858b8e40dca1728ffd8d9b56bc911efcc7f7eab84184",
-    "content/quests/definitions/quests-00200-00299.json": "1da6631b48babcc3af23e03c99c7fec97353a07b2ab959f670901014fb1f8266",
+    "content/quests/definitions/quests-00200-00299.json": "d0ab6628381b5de2caca00a06175a0f47dd25a4fab9ed7f84cda59037b90cb3a",
     "content/quests/definitions/quests-00300-00351.json": "d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
-    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "ee2ec165ea1aaec4281e48eb13c85bf69b2644374ba93c409535dfeafd4071ce",
+    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "0352cef180ee3e25afcd6768dbef39797ff10388d3595c90ec48b5711c11386a",
     "tools/content-schema/quest-authoring/samples/source_migration/bundle.json": "5f9c5a6aa180e67f638adc7d234b84dcc2514ffb912495ee12fb0bf7cd81ed1e"
   },
   "quests": [
@@ -11053,10 +11053,6 @@
           "code": "reported_source_gap",
           "count": 58,
           "field": "unresolved_items"
-        },
-        {
-          "code": "claim_native_lowering_missing",
-          "source_key": "canary:reward-claim/quest/u8_4/the_hidden_city_of_beregar/bpthe_undeath_stare"
         },
         {
           "code": "requirement_unknown",

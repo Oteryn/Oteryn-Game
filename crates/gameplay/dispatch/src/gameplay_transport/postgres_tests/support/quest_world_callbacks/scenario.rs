@@ -97,7 +97,7 @@ fn scenario_case(
     let yakchal = name == super::super::ice_islands_ritual_fixtures::NAME;
     use super::super::calassa_comb_door_fixtures as calassa_comb_door;
     let calassa = name.starts_with(calassa_comb_door::PREFIX);
-    use super::super::beregar_railway;
+    use super::super::beregar_railway_fixtures as beregar_railway;
     let beregar_journey = name == beregar_railway::NAME;
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");

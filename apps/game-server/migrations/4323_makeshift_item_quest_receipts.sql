@@ -24,7 +24,7 @@ BEGIN
        OR NEW.quest_key <> 'oteryn:quest.makeshift_warrior_outfits_quest'
        OR NEW.completes <> (NEW.transition_key = 'oteryn:quest-transition/makeshift-final-use')
        OR NEW.track_keys IS DISTINCT FROM ARRAY['oteryn:quest-progress/quest/makeshift_warrior/qualification']
-       OR NEW.values_after[1] IS DISTINCT FROM CASE WHEN NEW.completes THEN 3 ELSE 2 END
+       OR NEW.values_after[1] IS DISTINCT FROM (CASE WHEN NEW.completes THEN 3 ELSE 2 END)
        OR NOT game_makeshift_item_quest_proven(NEW.character_id, NEW.cause_id, NEW.cause_ordinal, NEW.transition_key)
     THEN
         RAISE EXCEPTION 'Makeshift apprenticeship requires a matching committed cosmetic use'
