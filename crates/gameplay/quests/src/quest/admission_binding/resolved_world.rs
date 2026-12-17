@@ -239,8 +239,9 @@ mod tests {
         // Kroazur entry moved to train 4, so the train 2 entry is the only one.
         // q115 train 4 merged with origin/staging 80f20ad88d measures 2_451: the First
         // Dragon source callbacks (chests, treasure and annual-window entries) add 20.
-        // The Dreamer colour board adds its four native controls.
-        assert_eq!(base.len(), 2_455);
+        // The Dreamer colour board adds its four native controls; the duplicate
+        // Beregar railway elevators yield to the authored donor-tile lifts.
+        assert_eq!(base.len(), 2_453);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -270,7 +271,7 @@ mod tests {
         // eight authored callbacks. Secret Service TBI adds its six. Dreamer's
         // Challenge adds four native colour controls and seven authored callbacks;
         // its journey reset replaces the source death-ring reset.
-        assert_eq!(callbacks.len(), 2_888);
+        assert_eq!(callbacks.len(), 2_886);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         let reset = crate::quest::dreamer_death_ring::RESET;

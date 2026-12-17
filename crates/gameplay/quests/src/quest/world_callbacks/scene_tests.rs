@@ -317,13 +317,7 @@ fn beregar_fenced_scenes_load_with_material_debits_and_exact_native_selectors() 
     );
     assert_eq!(maze.select_destination(|_, _| true), Some(maze.destination));
 
-    for label in [
-        "/gap",
-        "/tunnel",
-        "/elevator-50092",
-        "/elevator-50093",
-        "/discover-ore-wagon",
-    ] {
+    for label in ["/gap", "/tunnel", "/discover-ore-wagon"] {
         let route = find(label)?;
         assert_eq!(route.trigger, Trigger::StepIn);
         assert!(route.selector.position.is_some() && route.selector.appearance.is_some());

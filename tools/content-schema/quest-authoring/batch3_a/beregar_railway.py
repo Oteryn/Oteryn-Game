@@ -104,9 +104,12 @@ def rubble_routes():
 
 
 def movement(rows):
+    # The AID 50092/50093 lifts sit on the donor tiles at 32611,31497 (Crystal
+    # item.lua:3160-3171); the authored Beregar binding owns them.
+    elevators, rows = rows[:2], rows[2:]
+    assert [row["selector"]["action"] for row in elevators] == [50092, 50093]
     # The native map retains the ground at the source areas without the donor AIDs.
     anchors = [
-        (32612, 31499, 14, 7062), (32612, 31499, 15, 7066),
         (32570, 31507, 9, 4407), (32617, 31514, 9, 4408),
         (32580, 31487, 9, 502),
     ]
@@ -115,10 +118,8 @@ def movement(rows):
         row["selector"] = {**row["selector"], **selector(position(x, y, z), appearance),
                            "action": None}
         row["sources"].append(f"Native ground for AID {aid}: {x},{y},{z} appearance {appearance}.")
-    for row in rows[:2]:
-        row["return_on_failure"] = True
-    rows[2]["success_message"] = "Use the wagon to pass the gap."
-    rows[3]["success_message"] = "Use the ore wagon to pass this spot."
+    rows[0]["success_message"] = "Use the wagon to pass the gap."
+    rows[1]["success_message"] = "Use the ore wagon to pass this spot."
     return rows
 
 
