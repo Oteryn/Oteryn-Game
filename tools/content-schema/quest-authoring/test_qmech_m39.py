@@ -62,6 +62,25 @@ class M39SampleAuthoring(unittest.TestCase):
         self.assertIn(b"131", source)
         self.assertIn(b"remove", source)
 
+    def test_children_trial_prompts_require_premium_and_the_ztiss_deal(self):
+        offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])["offers"]
+        trial = [
+            offer
+            for offer in offers
+            if offer["npc"] == "oteryn:npc.zalamon" and offer["next_topic"] in (1, 2)
+        ]
+        self.assertEqual(sorted(offer["next_topic"] for offer in trial), [1, 2])
+        for offer in trial:
+            self.assertTrue(offer["requires_premium"])
+            self.assertEqual(
+                offer["requires"],
+                [{
+                    "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
+                    "minimum": 2,
+                    "maximum": 2,
+                }],
+            )
+
     def test_tomes_come_from_two_source_npcs_and_ten_once_only_chests(self):
         books = [
             c

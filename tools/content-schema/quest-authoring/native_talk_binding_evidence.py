@@ -18,6 +18,7 @@ NATIVE_JOURNEY_OWNERS = {
     "make_believe_journey.json": "oteryn:quest.authored.make_believe_quest",
     "pick_quest_journey.json": "oteryn:quest.pick_quest",
     "podzilla.json": "oteryn:quest.authored.podzilla_quest",
+    "secret-service-tbi.json": "oteryn:quest.secret_service_quest",
     "shards_of_a_broken_moon_journey.json": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
     "the-ape-city.json": "oteryn:quest.the_ape_city_quest",
     "the-explorer-society.json": "oteryn:quest.the_explorer_society_quest",

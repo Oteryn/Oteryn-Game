@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 use super::super::loader::LoweredQuestState;
 use super::journal_source::{Journal, track};
 use super::source_texts::SourceTexts;
+
+#[path = "expeditions.rs"]
+mod expeditions;
 use super::{
     JournalPiece, JournalText, QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind,
     QuestLogMission, QuestLogQuest,
@@ -197,6 +200,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     let mut entries = Vec::new();
     let mut exclusions = Vec::new();
     let mut sea_serpent_missions = Vec::new();
+    let playable = super::playable_journals::entries();
     for quest in document.quests {
         let source = quest
             .identity
@@ -205,6 +209,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             .map(|(_, key)| key)
             .ok_or("foreign journal quest")?;
         let key = format!("oteryn:quest.{source}");
+        if let Some(journal) = playable.iter().find(|journal| journal.key == key) {
+            entries.push(journal.clone());
+            continue;
+        }
         if key == super::super::crystal_warlord::QUEST
             && lowered.catalogue().definition_hash(&key).is_some()
         {
@@ -398,7 +406,8 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     if let Some(journal) = asura_palace_journal(lowered) {
         entries.push(journal);
     }
-    if let Some(journal) = bewitched_journal(lowered) {
+    if let Some(mut journal) = bewitched_journal(lowered) {
+        expeditions::append_bewitched_ingredients(lowered.catalogue(), &mut journal);
         entries.push(journal);
     }
     if let Some(journal) = blind_the_enemy_journal(lowered) {
@@ -543,7 +552,25 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     super::venore_daily::append_journal(lowered.catalogue(), &mut entries);
     super::super::world_change_journals::append_journals(&mut entries)?;
+    expeditions::append_iceberg(lowered.catalogue(), &mut entries);
     super::civic::append(&mut entries)?;
+    append_chest_journals(lowered.catalogue(), &mut entries)?;
+
+    // The native chest claim is the sole Battle Axe journal milestone.
+    let battle_axe_claim = "oteryn:quest-progress/kv/battleaxe/claimed";
+    if lowered.catalogue().track(battle_axe_claim).is_some()
+        && let Some(entry) = entries
+            .iter_mut()
+            .find(|entry| entry.key == "oteryn:quest.battle_axe_quest")
+    {
+        entry.kind = QuestLogKind::Storyline;
+        entry.shown_in_quest_log = true;
+        entry.start = Some((battle_axe_claim.into(), 1));
+    }
+    if let Some(journal) = podzilla_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     if let Some(journal) = royal_bounacean_journal(lowered) {
         entries.push(journal);
     }
@@ -1559,6 +1586,39 @@ fn native_mission(
     })
 }
 
+fn podzilla_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::super::podzilla::{QUEST, TRACK};
+
+    // The expedition advances this one journey track to its last stage after the passage.
+    let end_value = lowered.catalogue().track(TRACK)?.max;
+    Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "Podzilla Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((TRACK.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The Rise of Podzilla".into(),
+            track: TRACK.into(),
+            start_value: 1,
+            end_value,
+            journal: QuestJournal::PerStage(
+                (1..=end_value)
+                    .map(|stage| {
+                        let text = if stage == 1 {
+                            "Speak to Captain Seahorse about Gunther at the Edron ship."
+                        } else {
+                            "Captain Seahorse arranged passage to Podzilla."
+                        };
+                        (stage, JournalText::Text(text.into()))
+                    })
+                    .collect(),
+            ),
+        }],
+    })
+}
+
 fn royal_bounacean_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     use super::JournalText;
     let track = "oteryn:quest-progress/royal-bounacean-advisor/stage";
@@ -2276,4 +2336,74 @@ fn cook_quest_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             },
         ],
     })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChestJourney {
+    quest: String,
+    title: String,
+    missions: Vec<ChestMission>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChestMission {
+    name: String,
+    track: String,
+    goal: i64,
+    text: String,
+}
+
+fn append_chest_journals(
+    state: &super::super::QuestStateCatalogue,
+    entries: &mut Vec<QuestLogQuest>,
+) -> Result<(), String> {
+    let journeys: Vec<ChestJourney> = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/chest-journey-journals.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let mut registered = std::collections::BTreeSet::new();
+    for journey in journeys {
+        if !registered.insert(journey.quest.clone())
+            || journey.missions.iter().any(|mission| mission.goal < 1)
+        {
+            return Err("duplicate chest journey or invalid mission goal".into());
+        }
+        let start = journey
+            .missions
+            .first()
+            .ok_or("chest journey has no entry mission")?
+            .track
+            .clone();
+        if journey.missions.iter().any(|mission| {
+            state.track(&mission.track).is_none()
+                && state
+                    .completion_tracks(&journey.quest)
+                    .any(|track| track == mission.track)
+        }) {
+            continue;
+        }
+        entries.retain(|entry| entry.key != journey.quest);
+        entries.push(QuestLogQuest {
+            key: journey.quest,
+            title: journey.title,
+            kind: QuestLogKind::Storyline,
+            start: Some((start, 1)),
+            shown_in_quest_log: true,
+            hide_when_completed: false,
+            missions: journey
+                .missions
+                .into_iter()
+                .map(|mission| QuestLogMission {
+                    name: mission.name,
+                    track: mission.track,
+                    start_value: 1,
+                    end_value: mission.goal,
+                    journal: QuestJournal::Fixed(super::JournalText::Text(mission.text)),
+                })
+                .collect(),
+        });
+    }
+    Ok(())
 }

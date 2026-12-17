@@ -1128,6 +1128,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quarry-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/windward-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/podzilla-rathleton.json"),
     include_str!("../../../../../content/quests/npc-callbacks/q115-rookie-guard.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qc-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/radiant-expedition.json"),

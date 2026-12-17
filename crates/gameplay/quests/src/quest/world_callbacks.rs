@@ -142,9 +142,9 @@ pub use effects::{
     EncounterSequence, EncounterSex, EncounterTiming, EncounterWave, EncounterWaveSequence, Facing,
     ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform,
     PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion, RebirthPhase, RewardDoor,
-    SharedLatch, Skirmish, StartupTransform, StepInTransition, TargetDecay, TargetTransform,
-    TimedEncounterWave, TimedInteraction, TimedItemPlacement, TimedMechanic, TimedObstruction,
-    TransientSpawn, WardWaves,
+    SharedLatch, Skirmish, StartupTransform, StepInTransition, TBI_TECHNOMANCER_LEVER, TargetDecay,
+    TargetTransform, TimedEncounterWave, TimedInteraction, TimedItemPlacement, TimedMechanic,
+    TimedObstruction, TransientSpawn, WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -990,6 +990,9 @@ struct Document {
     light_period_items: Vec<light_period::Binding>,
 }
 
+const NEW_FRONTIER_PRISON_CALLBACKS: &str =
+    include_str!("../../../../../content/quests/world-callbacks/new-frontier-mission-eight.json");
+
 const SECRET_LIBRARY_CALLBACKS: &str =
     include_str!("../../../../../content/quests/world-callbacks/q115-secret-library.json");
 
@@ -1307,6 +1310,7 @@ fn load_callback_documents(
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/the-new-frontier-arena.json"
     ))?);
+    callbacks.extend(parse(NEW_FRONTIER_PRISON_CALLBACKS)?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/q115-feaster.json"
     ))?);

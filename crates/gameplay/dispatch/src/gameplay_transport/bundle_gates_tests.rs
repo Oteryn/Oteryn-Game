@@ -1451,6 +1451,15 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/raid_pale_count_access.rs",
         1,
     ),
+    // q115 train 5 journey cases bind their test room; they never build a bundle World.
+    (
+        "gameplay_transport/postgres_tests/children_of_the_revolution_journey.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/support/explorer_brooch_journey_fixtures.rs",
+        1,
+    ),
     // The player-trade relog fixture binds its test-only room as both rooms (import + construction).
     ("gameplay_transport/postgres_tests/player_trade_relog.rs", 2),
     // The w10 Primal lever and w11 Soul War reward gate cases bind their test-only room as both

@@ -544,6 +544,7 @@ pub(super) async fn reconnect(
     old: AdmittedSession,
     h: &Harness,
 ) -> TestResult<AdmittedSession> {
+    let predecessor = old.item_fence.ok_or("predecessor item fence")?;
     assert_eq!(
         owner.logout_session(old).await,
         LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
@@ -559,6 +560,11 @@ pub(super) async fn reconnect(
         .await
         .map_err(|()| "successor fence")?
         .ok_or("successor session")?;
+    assert_eq!(fence.character_id, predecessor.character_id);
+    assert_eq!(
+        fence.character_lease_generation,
+        predecessor.character_lease_generation + 1
+    );
     let decided = owner
         .read_admission_position(fence)
         .await

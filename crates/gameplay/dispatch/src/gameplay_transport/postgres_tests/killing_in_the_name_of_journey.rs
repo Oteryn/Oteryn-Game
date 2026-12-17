@@ -1,5 +1,6 @@
 //! Earn the chosen hunting campaign on one character through live first-round
-//! and Hydra hunts and live final kills from repeat-hunt checkpoints.
+//! and Hydra hunts and live final kills from repeat-hunt checkpoints. Reopen
+//! the character after payout and verify that the reward stays settled.
 use super::{
     TestResult,
     grizzly_npc_fixtures::questpc8_campaign::{self, Part},

@@ -20,6 +20,12 @@ class NativeWorldChangeJournals(unittest.TestCase):
         entry, seal, egress = (callbacks[k] for k in ("entry", "seal", "egress"))
         self.assertEqual(program["egress_callbacks"], [egress["key"]])
         self.assertEqual(seal["teleport"], entry["selector"]["position"])
+        bindings = json.loads(
+            (ROOT / "content/encounters/world-changes/portal-bindings-candidate.json").read_text()
+        )
+        marker = next(row["return_marker"] for row in bindings["records"] if row["key"] == "fury_gates")
+        self.assertIsNotNone(marker["action_id"])
+        self.assertEqual(seal["selector"]["action"], marker["action_id"])
         self.assertEqual(egress["teleport"], entry["selector"]["position"])
         self.assertEqual(egress["selector"]["position"], entry["teleport"])
         self.assertIsNone(egress["minimum_level"])

@@ -171,10 +171,11 @@ const DIRECTIONS: [(CardinalStep, StepDirection); 8] = [
     (CardinalStep::NorthWest, StepDirection::NorthWest),
 ];
 
-fn route(
+pub(super) fn route(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     start: Cell,
     goal: Cell,
+    allow_diagonal: bool,
 ) -> TestResult<Vec<(StepDirection, Cell)>> {
     let cells = owner.movement_cells();
     let map = owner.bundle_map().ok_or("compiled map")?;
@@ -210,7 +211,11 @@ fn route(
             path.reverse();
             return Ok(path);
         }
-        for (direction, wire_direction) in DIRECTIONS {
+        for (direction, wire_direction) in
+            DIRECTIONS
+                .into_iter()
+                .take(if allow_diagonal { 8 } else { 4 })
+        {
             let Ok(next) = resolve_landing(&map.floors, ground, |_| true, current, direction)
             else {
                 continue;
@@ -277,7 +282,12 @@ async fn walk(
 ) -> TestResult {
     // The preceding USE can leave a departed-door close pending after relocation.
     settle_movement(owner, admitted).await?;
-    let path = route(owner, cell(at(owner, admitted).await?), cell(local(goal)))?;
+    let path = route(
+        owner,
+        cell(at(owner, admitted).await?),
+        cell(local(goal)),
+        true,
+    )?;
     for (direction, expected) in path {
         step(owner, admitted, direction).await?;
         assert_eq!(
@@ -471,23 +481,13 @@ async fn use_pick(
     Ok(())
 }
 
-async fn reconnect(
+pub(super) async fn reconnect(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
     let last = at(owner, admitted).await?;
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "logout fence")?
-        .ok_or("logout fence")?;
-    assert!(owner.track_restored(
-        admitted.game_session_id,
-        admitted.runtime_actor.ok_or("logout actor")?,
-        &AdmissionPosition::FirstLogin,
-        fence
-    ));
+    let predecessor = admitted.item_fence.ok_or("previous item fence")?;
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(Duration::from_secs(120))
@@ -497,6 +497,7 @@ async fn reconnect(
         LogoutReply::Result(LogoutResult::Accepted)
     );
     let session = super::full_world_support::relogin(h).await?;
+    assert_ne!(session, admitted.game_session_id);
     let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
     let current = store.current_session(session).await?;
     let fence = owner
@@ -504,6 +505,10 @@ async fn reconnect(
         .await
         .map_err(|()| "reconnect fence")?
         .ok_or("reconnect fence")?;
+    assert_eq!(
+        fence.character_lease_generation,
+        predecessor.character_lease_generation + 1
+    );
     let saved = owner
         .read_admission_position(fence)
         .await
@@ -513,7 +518,9 @@ async fn reconnect(
         let mut runtime = owner.runtime.lock().await;
         let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
         let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-        runtime.bind_attacker_lease(actor, session, current.current_character_lease()).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
         owner
             .initialize_admitted_position(&mut runtime, actor, session, &saved)
             .await
@@ -538,6 +545,7 @@ async fn reconnect(
         ..*admitted
     };
     owner.admit_progression_session(admitted).await;
+    owner.admit_premium(id(40), session);
     owner.admit_quest_session(admitted).await;
     assert_eq!(at(owner, admitted).await?, last);
     Ok(())
@@ -561,6 +569,12 @@ pub(super) async fn exercise(
         .await
         .map_err(|()| "starter fence")?
         .ok_or("starter fence")?;
+    assert!(owner.track_restored(
+        admitted.game_session_id,
+        admitted.runtime_actor.ok_or("admission actor")?,
+        &AdmissionPosition::FirstLogin,
+        fence,
+    ));
     // A pick is equipment brought to Folda. All quest items are acquired below.
     super::quest_world_callbacks_fixtures::input_item(
         owner,
@@ -599,6 +613,7 @@ pub(super) async fn exercise(
     );
     expected.tracks[0] = 1;
     expected.assert(owner, h, "Folda approach").await?;
+    hidden_journal(owner, admitted).await?;
 
     assert_eq!(
         use_object(owner, admitted, FOLDA_CACHE, 2).await?,
@@ -607,11 +622,13 @@ pub(super) async fn exercise(
     expected.tracks[0] = 2;
     expected.add(2970, 4503, 1);
     expected.assert(owner, h, "Folda key cache").await?;
+    hidden_journal(owner, admitted).await?;
 
     walk(owner, admitted, position(32036, 31642, -8)).await?;
     use_key(owner, admitted, FOLDA_LOCK, 4503).await?;
     expected.tracks[0] = 3;
     expected.assert(owner, h, "Folda lock").await?;
+    hidden_journal(owner, admitted).await?;
     walk(owner, admitted, FOLDA_LOCK).await?;
 
     walk(owner, admitted, position(32039, 31636, -8)).await?;
@@ -620,6 +637,7 @@ pub(super) async fn exercise(
     expected
         .assert(owner, h, "Folda shaft and reusable pick")
         .await?;
+    hidden_journal(owner, admitted).await?;
 
     walk(owner, admitted, position(32202, 31571, -10)).await?;
     assert_eq!(
@@ -640,6 +658,7 @@ pub(super) async fn exercise(
     expected
         .assert(owner, h, "key 4502 bag and side rewards")
         .await?;
+    hidden_journal(owner, admitted).await?;
     take_vault_key(owner, admitted, h).await?;
 
     // The donor map puts a blocking minotaur statue west of this approach.
@@ -647,6 +666,7 @@ pub(super) async fn exercise(
     use_key(owner, admitted, VAULT_LOCK, 4502).await?;
     expected.tracks[0] = 6;
     expected.assert(owner, h, "vault lock").await?;
+    hidden_journal(owner, admitted).await?;
     walk(owner, admitted, VAULT_LOCK).await?;
     walk(owner, admitted, VAULT_ARRIVAL).await?;
     step(owner, admitted, StepDirection::North).await?;
@@ -659,6 +679,7 @@ pub(super) async fn exercise(
             "early return permits exit and leaves quest incomplete",
         )
         .await?;
+    hidden_journal(owner, admitted).await?;
 
     walk(owner, admitted, position(32187, 31627, -6)).await?;
     assert_eq!(
@@ -672,6 +693,7 @@ pub(super) async fn exercise(
     );
     expected.tracks[1] = 1;
     expected.assert(owner, h, "Senja magic-wall lever").await?;
+    hidden_journal(owner, admitted).await?;
 
     walk(owner, admitted, position(32187, 31629, -8)).await?;
     assert_eq!(
@@ -689,9 +711,11 @@ pub(super) async fn exercise(
     expected
         .assert(owner, h, "witnessed vault approach")
         .await?;
+    hidden_journal(owner, admitted).await?;
     step(owner, admitted, StepDirection::North).await?;
     assert_eq!(at(owner, admitted).await?, local(VAULT_ARRIVAL));
     expected.assert(owner, h, "vault entrance teleport").await?;
+    hidden_journal(owner, admitted).await?;
 
     walk(owner, admitted, position(32106, 31567, -9)).await?;
     assert_eq!(
@@ -701,6 +725,7 @@ pub(super) async fn exercise(
     expected.tracks[3] = 1;
     expected.add(3026, 0, 3);
     expected.assert(owner, h, "white pearl chest").await?;
+    hidden_journal(owner, admitted).await?;
 
     walk(owner, admitted, position(32108, 31567, -9)).await?;
     next_tick(owner)?;
@@ -730,14 +755,14 @@ pub(super) async fn exercise(
     expected
         .assert(owner, h, "broadsword and exact command replay")
         .await?;
+    hidden_journal(owner, admitted).await?;
 
-    reconnect(owner, admitted, h).await?;
     assert_eq!(
         use_object(owner, admitted, SWORD, 1).await?,
         UseDisposition::NothingToUse
     );
     expected
-        .assert(owner, h, "fresh USE refused after reconnect")
+        .assert(owner, h, "new sword command refused after the claim")
         .await?;
     walk(owner, admitted, VAULT_ARRIVAL).await?;
     step(owner, admitted, StepDirection::North).await?;
@@ -746,7 +771,58 @@ pub(super) async fn exercise(
     expected
         .assert(owner, h, "return teleport completes the full journey")
         .await?;
+    hidden_journal(owner, admitted).await?;
 
+    reconnect(owner, admitted, h).await?;
+    assert_eq!(at(owner, admitted).await?, local(CASTLE));
+    expected
+        .assert(owner, h, "terminal vault state after fresh admission")
+        .await?;
+    let claims: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT c.claim_production_key, count(m.claim_production_key)
+         FROM game_reward_claims c
+         LEFT JOIN game_reward_claim_mint_receipts m
+           ON m.character_id=c.character_id AND m.claim_family=c.claim_family
+          AND m.claim_production_key=c.claim_production_key
+         GROUP BY c.claim_production_key ORDER BY c.claim_production_key",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        claims,
+        [
+            ("oteryn:quest-callback/alawars-vault-folda-cache".into(), 1),
+            ("oteryn:reward-claim.kv.alawars_vault1".into(), 1),
+            ("oteryn:reward-claim.kv.alawars_vault2".into(), 1),
+            ("oteryn:reward-claim.quest.key.id4502".into(), 1),
+        ]
+    );
+    hidden_journal(owner, admitted).await?;
+
+    // Re-enter through Senja to repeat both chest commands in range.
+    walk(owner, admitted, SENJA_APPROACH).await?;
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?, local(VAULT_ARRIVAL));
+    for (approach, chest) in [
+        (position(32106, 31567, -9), PEARLS),
+        (position(32108, 31567, -9), SWORD),
+    ] {
+        walk(owner, admitted, approach).await?;
+        assert_eq!(
+            use_object(owner, admitted, chest, 1).await?,
+            UseDisposition::NothingToUse
+        );
+    }
+    expected
+        .assert(owner, h, "repeat claims after the finale and relog")
+        .await
+}
+
+pub(super) async fn hidden_journal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    wait_for_quest_log_query(admitted).await?;
     let command = admitted.continuity.next_command_id;
     let query = encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(debug)?;
     let body = wire(
@@ -762,7 +838,24 @@ pub(super) async fn exercise(
     };
     assert!(
         log.is_empty(),
-        "the vault quest remains hidden from a fresh character's log"
+        "reward-only quest remains hidden from the character log"
     );
+    Ok(())
+}
+
+pub(super) async fn wait_for_quest_log_query(admitted: &AdmittedSession) -> TestResult {
+    use crate::gameplay_transport::quest_log::QUEST_LOG_QUERY_WINDOW;
+
+    tokio::time::timeout(QUEST_LOG_QUERY_WINDOW * 2, async {
+        let mut poll = tokio::time::interval(QUEST_LOG_QUERY_WINDOW / 20);
+        loop {
+            let mut budget = admitted.continuity.quest_log.queries;
+            if budget.admit(tokio::time::Instant::now()) {
+                break;
+            }
+            poll.tick().await;
+        }
+    })
+    .await?;
     Ok(())
 }
