@@ -156,6 +156,7 @@ def plan(
     repeat: str = "1",
     m01_autowalk_probe: bool = False,
     m01_solo_target_move_probe: bool = False,
+    store_platform_probe: bool = False,
     root: Path = ROOT,
 ) -> list[dict]:
     if set_name not in SETS:
@@ -167,13 +168,14 @@ def plan(
     size = int(batch)
     if not re.fullmatch(r"[1-5]", repeat or ""):
         raise PlanError("repeat must be 1 to 5")
-    if m01_autowalk_probe and m01_solo_target_move_probe:
-        raise PlanError("M01 probe modes are mutually exclusive")
-    if (m01_autowalk_probe or m01_solo_target_move_probe) and (
+    probes = (m01_autowalk_probe, m01_solo_target_move_probe, store_platform_probe)
+    if sum(probes) > 1:
+        raise PlanError("diagnostic probe modes are mutually exclusive")
+    if any(probes) and (
         set_name != "custom" or groups != "core" or rows != ""
         or basic or spells or game_platform or repeat != "1"
     ):
-        raise PlanError("M01 probe requires custom, exact core, empty rows, no extras and repeat 1")
+        raise PlanError("diagnostic probe requires custom, exact core, empty rows, no extras and repeat 1")
     registry = journey_groups(root)
     indices = row_indices(root)
     platform = pinned_sha(root, NODE_BOOT_RUN, "PLATFORM_SHA")
@@ -417,6 +419,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repeat", default="1")
     p.add_argument("--m01-autowalk-probe", default="")
     p.add_argument("--m01-solo-target-move-probe", default="")
+    p.add_argument("--store-platform-probe", default="")
     e = sub.add_parser("export-env")
     e.add_argument("shard_json")
     x = sub.add_parser("extract")
@@ -442,7 +445,8 @@ def main(argv: list[str] | None = None) -> int:
                           basic=truthy(args.basic), spells=truthy(args.spells),
                           game_platform=truthy(args.game_platform), repeat=args.repeat,
                           m01_autowalk_probe=truthy(args.m01_autowalk_probe),
-                          m01_solo_target_move_probe=truthy(args.m01_solo_target_move_probe))
+                          m01_solo_target_move_probe=truthy(args.m01_solo_target_move_probe),
+                          store_platform_probe=truthy(args.store_platform_probe))
             print(json.dumps(shards, separators=(",", ":")))
         elif args.command == "export-env":
             sys.stdout.write(export_env(json.loads(args.shard_json)))

@@ -244,6 +244,24 @@ readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows
 if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && -n "${NODE_BOOT_E2E_ONLY:-}" ]]; then
   NODE_BOOT_SKIP_BASIC=1
 fi
+# A fresh, deliberately partial native probe. Never allows qualification success.
+readonly NODE_BOOT_M01_AUTOWALK_PROBE="${NODE_BOOT_M01_AUTOWALK_PROBE:-0}"
+readonly NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE="${NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE:-0}"
+readonly NODE_BOOT_STORE_PLATFORM_PROBE="${NODE_BOOT_STORE_PLATFORM_PROBE:-0}"
+case "$NODE_BOOT_M01_AUTOWALK_PROBE/$NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE/$NODE_BOOT_STORE_PLATFORM_PROBE" in
+  0/0/0) ;;
+  1/0/0|0/1/0|0/0/1)
+    [[ "$NODE_BOOT_LIFECYCLE/$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$NODE_BOOT_D150_LEGACY/$NODE_BOOT_KEEP_STACK/$NODE_BOOT_REUSE_STACK/${NODE_BOOT_ISOLATE_ENTRY:-0}" == native_reference/1/0/0/0/0/0 &&
+       "${NODE_BOOT_E2E_ONLY:-}" == core && "${NODE_BOOT_SKIP_BASIC:-0}" == 1 ]] ||
+      blocked probe_requires_fresh_native_core_only
+    if [[ "$NODE_BOOT_STORE_PLATFORM_PROBE" == 1 && "${FULL_STACK_STORE:-1}" != 1 ]]; then
+      blocked store_probe_requires_enabled_platform_store
+    fi
+    ;;
+  1/1/0|1/0/1|0/1/1|1/1/1) blocked probe_modes_are_mutually_exclusive ;;
+  *) blocked invalid_probe ;;
+esac
+
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
   && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
   && "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
@@ -267,20 +285,6 @@ if [[ "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$NODE_BOOT_D150_LEGACY" == 1/0/0 ]]; t
   c20d_fixture="$(node_boot_row_selection f6)"
 fi
 readonly c20d_fixture
-
-# A fresh, deliberately partial native probe. Never allows qualification success.
-readonly NODE_BOOT_M01_AUTOWALK_PROBE="${NODE_BOOT_M01_AUTOWALK_PROBE:-0}"
-readonly NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE="${NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE:-0}"
-case "$NODE_BOOT_M01_AUTOWALK_PROBE/$NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE" in
-  0/0) ;;
-  1/0|0/1)
-    [[ "$NODE_BOOT_LIFECYCLE/$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$NODE_BOOT_D150_LEGACY/$NODE_BOOT_KEEP_STACK/$NODE_BOOT_REUSE_STACK/$NODE_BOOT_ISOLATE_ENTRY" == native_reference/1/0/0/0/0/0 &&
-       "${NODE_BOOT_E2E_ONLY:-}" == core && "${NODE_BOOT_SKIP_BASIC:-0}" == 1 ]] ||
-      blocked m01_probe_requires_fresh_native_core_only
-    ;;
-  1/1) blocked m01_probe_modes_are_mutually_exclusive ;;
-  *) blocked invalid_m01_probe ;;
-esac
 
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
@@ -1975,7 +1979,7 @@ seam_stages() { # Â§4.6 every #823 stage against the node's own port
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
-  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S NODE_BOOT_M01_AUTOWALK_PROBE NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE; do
+  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S NODE_BOOT_M01_AUTOWALK_PROBE NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE NODE_BOOT_STORE_PLATFORM_PROBE; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
@@ -2311,20 +2315,20 @@ for name in "${ORDER[@]}"; do
 done
 unset FRESH_SEED_HEX RECOVERY_SEED_HEX
 if [[ $failures == 0 ]]; then
-  case "${NODE_BOOT_M01_AUTOWALK_PROBE:-0}/${NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE:-0}" in
-    1/0|0/1)
+  case "${NODE_BOOT_M01_AUTOWALK_PROBE:-0}/${NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE:-0}/${NODE_BOOT_STORE_PLATFORM_PROBE:-0}" in
+    1/0/0|0/1/0|0/0/1)
       # A partial probe cannot become NODE_BOOT_PASS even if all its stages succeeded.
       coupled_receipt='SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed'
       solo_receipt='SEAM_EVIDENCE M01_SOLO_TARGET_MOVE_PROBE status=PASS journey=native_postgres live_peer=absent durable_logout=confirmed'
-      expected_receipts=1/0
-      [[ "${NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE:-0}" == 0 ]] || expected_receipts=0/1
-      [[ "$(grep -Fxc "$coupled_receipt" "$WORK/stage-seam_stages.log")/$(grep -Fxc "$solo_receipt" "$WORK/stage-seam_stages.log")" == "$expected_receipts" ]] ||
-        fail "m01_probe_missing_duplicate_or_wrong_native_receipt"
+      store_receipt='SEAM_EVIDENCE STORE_PLATFORM_PROBE status=PASS journey=native_platform_postgres order_debit_delivery=confirmed durable_logout=confirmed'
+      expected_receipts="${NODE_BOOT_M01_AUTOWALK_PROBE:-0}/${NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE:-0}/${NODE_BOOT_STORE_PLATFORM_PROBE:-0}"
+      [[ "$(grep -Fxc "$coupled_receipt" "$WORK/stage-seam_stages.log")/$(grep -Fxc "$solo_receipt" "$WORK/stage-seam_stages.log")/$(grep -Fxc "$store_receipt" "$WORK/stage-seam_stages.log")" == "$expected_receipts" ]] ||
+        fail "probe_missing_duplicate_or_wrong_native_receipt"
       result=NODE_BOOT_PARTIAL
       exit 3
       ;;
-    0/0) ;;
-    *) fail "invalid_or_mixed_m01_probe" ;;
+    0/0/0) ;;
+    *) fail "invalid_or_mixed_probe" ;;
   esac
   if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
     result=NODE_BOOT_D150_PASS

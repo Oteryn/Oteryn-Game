@@ -32,6 +32,10 @@ class M01ProbePlanningTests(unittest.TestCase):
         self.assertEqual(matrix.plan("custom", groups="core", m01_solo_target_move_probe=True), ordinary)
         with self.assertRaisesRegex(matrix.PlanError, "mutually exclusive"):
             matrix.plan("custom", groups="core", m01_autowalk_probe=True, m01_solo_target_move_probe=True)
+        self.assertEqual(matrix.plan("custom", groups="core", store_platform_probe=True), ordinary)
+        for mode in ("m01_autowalk_probe", "m01_solo_target_move_probe"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(matrix.PlanError, "mutually exclusive"):
+                matrix.plan("custom", groups="core", store_platform_probe=True, **{mode: True})
         self.assertEqual(len(ordinary), 1)
         self.assertEqual(ordinary[0]["env"], {"NODE_BOOT_SKIP_BASIC": "1", "NODE_BOOT_E2E_ONLY": "core"})
         self.assertFalse(matrix.shard_passed(
@@ -45,7 +49,7 @@ class M01ProbePlanningTests(unittest.TestCase):
             {"groups": "core;"}, {"groups": " core"}, {"rows": "all"}, {"rows": " "},
             {"basic": True}, {"spells": True}, {"game_platform": True}, {"repeat": "2"},
         ):
-            for mode in ("m01_autowalk_probe", "m01_solo_target_move_probe"):
+            for mode in ("m01_autowalk_probe", "m01_solo_target_move_probe", "store_platform_probe"):
                 with self.subTest(change=change, mode=mode), self.assertRaises(matrix.PlanError):
                     matrix.plan(**({"set_name": "custom", "groups": "core", mode: True} | change))
 
