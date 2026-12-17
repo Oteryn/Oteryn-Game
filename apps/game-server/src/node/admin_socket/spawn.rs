@@ -392,16 +392,27 @@ async fn reconcile_on_connection(
     .await
     .map_err(read_error)?;
     if exists {
-        current_bundle(&mut tx, context, &scope.world).await?;
+        // The durable placement and receipt are authoritative: publish them
+        // through the current generation. Rollback is not in question, so end
+        // the read before waiting for the Channel turn.
+        tx.commit().await.map_err(read_error)?;
+        context
+            .runtime
+            .lock()
+            .await
+            .finish_operator_spawn(id, true)
+            .map_err(|_| refused(E::AdmTargetUnavailable))?;
+        return Ok(true);
     }
+    // Proving rollback needs the World lock held until the release.
     let mut runtime = context
         .runtime
         .try_lock()
         .map_err(|_| refused(E::AdmBusy))?;
     runtime
-        .finish_operator_spawn(id, exists)
+        .finish_operator_spawn(id, false)
         .map_err(|_| refused(E::AdmTargetUnavailable))?;
-    Ok(exists)
+    Ok(false)
 }
 
 pub(in crate::node) async fn run(context: Option<Context<'_>>, stop: &CancellationToken) {
