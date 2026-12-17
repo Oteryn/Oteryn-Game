@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 
 import register_spell_families as register
+import srx1_profile_updates
 import timed_item_profiles
 
 
@@ -55,6 +56,22 @@ class MonkProfiles(unittest.TestCase):
         targets = semantics['use_transform']['value']['targets']
         de_equip, = (target['target'] for target in targets if target['kind'] == 'DEEQUIP')
         self.assertEqual(de_equip['value']['key'], 'oteryn:item.tibia.i3052')
+
+    def test_condition_ring_modifiers_emit_in_wire_order(self):
+        base = json.loads((ROOT / PROFILE).read_bytes())
+        updates = srx1_profile_updates.condition_ring_updates(ROOT, base)
+        regen_order = ["HEALTH_GAIN", "HEALTH_TICKS", "MANA_GAIN", "MANA_TICKS"]
+        orders = {"3086": ["INVISIBILITY"], "3089": regen_order, "3100": regen_order}
+        self.assertEqual(
+            {
+                row["production_binding"]["external_id"]: [
+                    modifier["kind"]
+                    for modifier in row["semantics"]["skill_modifiers"]["value"]["modifiers"]["value"]
+                ]
+                for row in updates
+            },
+            orders,
+        )
 
     def test_timed_power_ring_keeps_current_active_bonus_and_inactive_base(self):
         generated = {PROFILE: b'{"records":[]}', MANIFEST: b'{"item_profiles":{}}'}

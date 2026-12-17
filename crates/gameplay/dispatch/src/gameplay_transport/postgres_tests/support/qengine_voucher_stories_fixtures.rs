@@ -153,6 +153,9 @@ pub(super) async fn exercise(
     h: &Harness,
     name: &str,
 ) -> TestResult {
+    if name == "qengine-rewards-l9-steamship-donation" {
+        return super::world_contribution_fixtures::steamship_donation(owner, admitted, h).await;
+    }
     let (family, looks, vouchers) = match name {
         "qengine-rewards-l9-afflicted-story" => ("afflicted", (430, 431), [12551, 12787, 12786]),
         "qengine-rewards-l9-soil-guardian-story"

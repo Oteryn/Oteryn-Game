@@ -628,6 +628,9 @@ pub(super) async fn change_active(
 ) -> Result<bool, DurabilityError> {
     lock_admission_relations(tx).await?;
 if oteryn_gameplay_world_change::seasonal::KEYS.contains(&key) {return seasonal::active(tx,world,key,None).await;}
+    if let Some(active) = changes::contributions::gate(tx, world, key).await? {
+        return Ok(active);
+    }
     if key == creature_cycle::HORSE_STATION.key || key == creature_cycle::HORSE_STATION_STABLED {
         return creature_cycle::station_active(tx, world, key).await;
     }

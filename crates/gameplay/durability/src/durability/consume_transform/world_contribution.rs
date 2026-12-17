@@ -1,7 +1,7 @@
 //! Carried item payments share the consume receipt and the World reset transaction fence.
 use super::*;
 use crate::durability::world_event::changes::{self, ContributionWrite};
-use oteryn_gameplay_world_change::owner::contribution_for_npc;
+use oteryn_gameplay_world_change::owner::{ContributionKind, contribution_for_npc};
 
 pub(super) const RECIPE: &str = "oteryn:world-change.contribution";
 
@@ -59,7 +59,11 @@ pub(super) async fn prepare(
     }
     let carried = u32::try_from(source.try_get::<i64, _>("quantity")?)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    let previous = changes::tally(tx, world, epoch, binding.resource).await?;
+    let previous = if binding.resource == ContributionKind::Coal {
+        changes::contributions::ship_stock(tx, world, epoch).await?
+    } else {
+        changes::tally(tx, world, epoch, binding.resource).await?
+    };
     let accepted = binding.accepted(previous, carried.min(100));
     if accepted == 0 {
         return Ok(None);
@@ -88,6 +92,7 @@ pub(super) async fn prepare(
             "item": binding.item,
             "accepted": accepted,
             "after": after,
+            "funding": previous + u64::from(accepted),
         }),
     }))
 }

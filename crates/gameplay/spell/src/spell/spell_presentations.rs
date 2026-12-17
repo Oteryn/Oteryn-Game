@@ -335,6 +335,12 @@ impl SpellPresentationOwner {
         collect_bindings(profile.spell(), &mut allowed);
         collect_bindings(profile.dependencies(), &mut allowed);
         allowed.extend(monk_bond_impacts(&definition.key).into_iter().flatten());
+        if matches!(
+            definition.key.as_str(),
+            "candidate:spell/shield_bash" | "candidate:spell/shield_slam"
+        ) {
+            allowed.insert(SHIELD_ATTACK_IMPACT);
+        }
         if profile.spell()["execution"]["native_behavior"]["key"] == "companion_haste"
             && profile.spell()["execution"]["native_behavior"]["parameters"]["caster_effect"]
                 == "magic_green"
@@ -850,7 +856,9 @@ pub fn monk_bond_impact(
     }
 }
 
-fn resolve_monk_bond_cue(alias: &str) -> Option<Cue> {
+pub const SHIELD_ATTACK_IMPACT: &str = "canary.appearance:effect/bash";
+
+fn resolve_source_combat_cue(alias: &str) -> Option<Cue> {
     #[derive(Deserialize)]
     struct Bindings {
         records: Vec<Binding>,
@@ -871,6 +879,7 @@ fn resolve_monk_bond_cue(alias: &str) -> Option<Cue> {
         [TIGER_CLASH, FLURRY, PULSE, SHOCK, TAKEDOWN, THOUSAND_FISTS]
             .into_iter()
             .flatten()
+            .chain([SHIELD_ATTACK_IMPACT])
             .filter_map(|key| {
                 let binding = bindings
                     .records
@@ -911,7 +920,7 @@ pub fn resolve_source_cue(alias: &str) -> Option<Cue> {
         .records
     });
     let Some(record) = records.iter().find(|record| record.alias == alias) else {
-        return resolve_monk_bond_cue(alias);
+        return resolve_source_combat_cue(alias);
     };
     match record.kind.as_str() {
         "effect" => Some(Cue::Effect(record.value)),

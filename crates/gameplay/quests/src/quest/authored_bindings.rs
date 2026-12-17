@@ -12,8 +12,8 @@ mod occurrence;
 pub(super) use occurrence::retain_horse_station_predecessor;
 pub use occurrence::{
     HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_MOUNTS, HORSE_RENTAL_TRACK, HORSE_STATION_QUEST,
-    Occurrence, PersonalEventProfile, counter_canonical_quest, counter_helper_quest,
-    personal_event_offered, personal_event_profile, wyda_blood_herb_opening,
+    Occurrence, PersonalEventProfile, bored_witch_exchange, counter_canonical_quest,
+    counter_helper_quest, personal_event_offered, personal_event_profile, wyda_blood_herb_opening,
 };
 mod npc_keys;
 pub use npc_keys::native_dialogue_npcs;
@@ -167,7 +167,11 @@ impl Bindings {
             if !super::valid_quest_key(&quest.quest)
                 || !quest.quest.starts_with("oteryn:quest.")
                 || !quests.insert(&quest.quest)
-                || quest.tracks.is_empty()
+                || (quest.tracks.is_empty()
+                    && !quest
+                        .stages
+                        .iter()
+                        .all(super::world_contributions::is_stateless_contribution))
                 || quest.tracks.len() > 128
                 || quest.stages.is_empty()
                 || quest.stages.len() > 128
@@ -233,7 +237,16 @@ impl Bindings {
                                 .state_ops
                                 .iter()
                                 .any(|op| !state_operations::valid(quest, op))
-                            || callback.storage.is_empty()
+                            || callback.weighted_exchange.as_ref().is_some_and(|exchange| {
+                                exchange.world_change.is_some()
+                                    && (stage.completes
+                                        || quest.occurrence.as_ref().is_some_and(|occurrence| {
+                                            Some(occurrence.gate())
+                                                != exchange.world_change.as_deref()
+                                        }))
+                            })
+                            || (callback.storage.is_empty()
+                                && super::world_contributions::ship_coal(callback).is_none())
                             || callback.storage.iter().any(|s| {
                                 s.increment
                                     || s.at_least
@@ -345,6 +358,7 @@ impl Bindings {
                     || !transitions.insert(key)
                     || (storage.is_empty()
                         && !stage.is_native_encounter()
+                        && !super::world_contributions::is_stateless_contribution(stage)
                         && !matches!(&stage.trigger,
                             Trigger::MapUse { callback } | Trigger::StepIn { callback }
                             if callback.operation_count() > 0))

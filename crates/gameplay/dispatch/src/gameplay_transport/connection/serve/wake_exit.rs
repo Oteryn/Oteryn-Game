@@ -11,6 +11,7 @@ use oteryn_protocol_oteryn::{
     item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
     logout::COMMAND_TYPE_LOGOUT_INTENT,
     pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+    quick_loot::{COMMAND_TYPE_QUICK_LOOT, COMMAND_TYPE_QUICK_LOOT_V2},
     weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
     world_object::COMMAND_TYPE_USE_INTENT,
 };
@@ -160,6 +161,10 @@ fn unissued_refusal(
         | COMMAND_PROJECTION
         | COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
         | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER => {
+            ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
+        }
+        // Quick Loot uses an empty Foundation rejection before issuing a write.
+        COMMAND_TYPE_QUICK_LOOT | COMMAND_TYPE_QUICK_LOOT_V2 => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
         command_type if integrity::has_typed_guard_refusal(command_type) => {

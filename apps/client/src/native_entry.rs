@@ -347,6 +347,8 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             615,
             616,
             617,
+            799,
+            800,
             oteryn_client_runtime::party_skull::CAPABILITY_PVP_SITUATION_ATTACKER_V1,
         ]);
         capabilities.sort_unstable();

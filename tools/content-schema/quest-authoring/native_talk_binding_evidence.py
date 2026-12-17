@@ -1,11 +1,11 @@
 """Offline evidence join for the server's closed native TALK binding registry."""
 import hashlib
 import json
-from pathlib import Path, PurePosixPath
 from functools import lru_cache
+from pathlib import Path, PurePosixPath
 
+import world_contribution_bindings
 from jsonschema import Draft202012Validator, ValidationError
-
 
 # These runtime journeys have their own stages in addition to the chosen
 # recipe steps. Only overlapping non-terminal TALK steps belong to this plan.
@@ -179,6 +179,11 @@ def planned_talk_bindings(root, stages, definitions):
         require(path.is_file() and not path.is_symlink(), "Native binding registry file type")
         document = json.loads(path.read_text(encoding="utf-8"))
         require(document.get("schema") == 1, "Native binding registry schema")
+        relative = path.relative_to(root).as_posix()
+        contribution = relative == world_contribution_bindings.BINDINGS_PATH
+        if contribution:
+            require(document == world_contribution_bindings.build(root)[relative],
+                    "Shared World contribution registry differs from the generator")
         for quest in document["quests"]:
             require(quest["quest"] not in owners, "Duplicate native binding quest owner")
             owners.add(quest["quest"])
@@ -189,7 +194,7 @@ def planned_talk_bindings(root, stages, definitions):
                 continue
             for stage in quest["stages"]:
                 trigger = stage["trigger"]
-                if trigger["kind"] != "npc_dialogue":
+                if trigger["kind"] != "npc_dialogue" or contribution:
                     continue
                 key = (quest["quest"], stage["key"])
                 require(key not in seen, "Duplicate registered TALK stage")
@@ -197,7 +202,7 @@ def planned_talk_bindings(root, stages, definitions):
                 planned = stages.get(key)
                 require(key[0] in definitions, "Registered TALK stage has no canonical quest owner")
                 callbacks = [trigger["callback"]["key"]] + [c["key"] for c in trigger.get("alternatives", [])]
-                reference = {"kind": "npc_dialogue", "document": path.relative_to(root).as_posix(),
+                reference = {"kind": "npc_dialogue", "document": relative,
                              "stage": stage["key"]}
                 reference["callback" if len(callbacks) == 1 else "callbacks"] = callbacks[0] if len(callbacks) == 1 else callbacks
                 if key == (recovery_quest, "restart-pursuit"):

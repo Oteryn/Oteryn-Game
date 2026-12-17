@@ -124,6 +124,10 @@ fn scenario() -> TestResult {
                 request.gathering.as_mut().ok_or("cast")?.scope.reset_epoch = i64::try_from(dry)?;
                 assert_eq!(craft(request.clone()).await?, Some(UseDisposition::StaleState));
                 request.gathering.as_mut().ok_or("cast")?.scope.reset_epoch = i64::try_from(wet)?;
+                let bait: i64 = sqlx::query_scalar(
+                    "SELECT quantity FROM game_item_instances WHERE definition_production_key=$1",
+                ).bind(WORM).fetch_one(&h.pool).await?;
+                assert_eq!(bait, 3, "a retired reset cannot debit bait");
                 seed_epoch(&h, world, wet, &map_revision).await?;
             }
             let mut wrong_member = request.clone();

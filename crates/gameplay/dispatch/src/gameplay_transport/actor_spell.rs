@@ -106,6 +106,7 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
+use super::spell_cooldowns::CooldownCommit;
 use crate::ability::creature_bite::{CreatureBiteVitals, CreatureHit};
 use crate::ability::{AbilityOccurrence, RevisionSet};
 use crate::durability::character_death::PlayerDeathOccurrence;
@@ -126,6 +127,7 @@ use crate::spell::cast::{CastContext, CharacterCastFacts, PlayerSpellState, cast
 /// command, no damage and no credit, and its death record goes with its entry.
 #[derive(Debug)]
 pub struct ChannelSpellStates {
+    pub(super) pale_count_access: Option<super::raid_live_world::PaleCountAccess>,
     #[cfg(test)]
     pub(super) drunk_seed_fixture: Option<[u8; 32]>,
     pub(super) encounter_phases: super::encounter_phases::Registry,
@@ -356,6 +358,7 @@ impl<I, T> PendingSpellMarker<I, T> {
 impl Default for ChannelSpellStates {
     fn default() -> Self {
         Self {
+            pale_count_access: None,
             #[cfg(test)]
             drunk_seed_fixture: None,
             encounter_phases: Default::default(),
@@ -1295,6 +1298,17 @@ impl ChannelSpellStates {
         game_session_id: GameSessionId,
         next: PlayerSpellState,
     ) -> bool {
+        self.commit_with_cooldown_origin(runtime, actor, game_session_id, next, None)
+    }
+
+    fn commit_with_cooldown_origin(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        next: PlayerSpellState,
+        commit: Option<CooldownCommit>,
+    ) -> bool {
         if runtime
             .player_control_facts(actor, game_session_id)
             .is_err()
@@ -1314,6 +1328,7 @@ impl ChannelSpellStates {
             game_session_id,
             &before,
             &self.actors[index].2,
+            commit,
         );
         true
     }
@@ -2213,7 +2228,16 @@ pub fn cast_in_channel(
     match next {
         Ok(next) => {
             let vitals = (next.revision(), next.vitals());
-            if states.commit(runtime, actor, game_session_id, next) {
+            if states.commit_with_cooldown_origin(
+                runtime,
+                actor,
+                game_session_id,
+                next,
+                Some(CooldownCommit {
+                    command_id,
+                    clock_us: now.get(),
+                }),
+            ) {
                 SpellCastOutcome {
                     refusal_detail: None,
                     disposition: SpellCastDisposition::Cast,
@@ -3872,7 +3896,14 @@ impl ChannelSpellStates {
                 }
             }
             let before = std::mem::replace(&mut self.actors[index].2, next);
-            self.committed_cooldowns(runtime, actor, session, &before, &self.actors[index].2);
+            self.committed_cooldowns(
+                runtime,
+                actor,
+                session,
+                &before,
+                &self.actors[index].2,
+                None,
+            );
         }
         if let Some(occurrence) = death {
             self.deaths.push((

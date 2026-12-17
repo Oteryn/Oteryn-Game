@@ -2,6 +2,7 @@
 use oteryn_gameplay_quests::quest::{
     rottin_walls, shards_laboratory, targuna_ram, threatened_dreams,
     world_callbacks::{Callback, ItemOnTarget, timira_water},
+    world_contributions,
 };
 
 /// Authored Top of the City pick-on-dirt step; the pick is the fenced selected tool.
@@ -20,6 +21,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 .is_some()
             || callback.key == TOP_OF_THE_CITY_DIG
             || callback.shared_encounter_offering().is_some()
+            || world_contributions::pump_coal(callback).is_some()
             || oteryn_gameplay_quests::quest::bewitched::contribution(&callback.key)
             || (callback
                 .item_on_target

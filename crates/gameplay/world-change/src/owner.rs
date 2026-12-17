@@ -19,6 +19,7 @@ pub const CATALOGUE_JSON: &str =
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContributionKind {
+    AwashCoal,
     Coal,
     Corpses,
     Medicine,
@@ -28,6 +29,7 @@ pub enum ContributionKind {
 impl ContributionKind {
     pub fn key(self) -> &'static str {
         match self {
+            Self::AwashCoal => "awash_coal",
             Self::Coal => "coal",
             Self::Corpses => "corpses",
             Self::Medicine => "medicine",

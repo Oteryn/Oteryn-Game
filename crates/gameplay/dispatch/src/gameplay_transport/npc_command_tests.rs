@@ -1354,6 +1354,32 @@ fn subtype_is_preserved_for_the_item_owner_and_foreign_currency_is_rejected() {
 }
 
 #[test]
+fn a_retained_item_currency_quote_cannot_resolve_as_gold() {
+    use ProjectV2ServiceOfferDirection::BuyFromPlayer;
+    let gold = offer(ROPE, "definition-r1", BuyFromPlayer, 15, Some(2));
+    let mut tokens = gold.clone();
+    tokens.currency = Some(offer(SWORD, "definition-r1", BuyFromPlayer, 1, None).item);
+    let (runtime, actor, session, npc, chat, conversations) =
+        trading(vec![tokens.clone(), gold.clone()]);
+    {
+        let mut sessions = conversations.sessions.lock().expect("session states");
+        let state = sessions.get_mut(&session).expect("trade session");
+        assert_eq!(state.window_offers, vec![gold.clone()]);
+        state.window_offers = vec![tokens, gold];
+    }
+
+    let revision = chat.npc_talk().expect("book").catalogue_revision();
+    let intent = NpcTradeIntent {
+        offer_index: 0,
+        side: NpcTradeSide::Sell,
+        expected_unit_price: 15,
+        ..trade(npc, revision)
+    };
+    let result = conversations.trade_in(&chat, &runtime, actor, session, &intent, Some(&items()));
+    assert!(matches!(result, Err(step) if step.disposition == NpcIntentDisposition::Rejected));
+}
+
+#[test]
 fn a_trade_intent_needs_the_conversation_its_window_and_the_npc_in_range() {
     let (runtime, actor, session, npc, chat, conversations) = trading(stock());
     let revision = chat.npc_talk().expect("book").catalogue_revision();

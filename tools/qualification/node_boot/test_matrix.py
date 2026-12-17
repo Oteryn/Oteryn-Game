@@ -109,8 +109,40 @@ class CoverageTests(unittest.TestCase):
                                      f"{set_name} repeat={repeat} copy={copy}")
 
     def test_reference_is_one_unchanged_machine(self):
-        self.assertEqual(matrix.plan("reference"), [matrix.shard(
-            "reference", "node_boot", matrix.pinned_sha(ROOT, matrix.NODE_BOOT_RUN, "PLATFORM_SHA"), True, {})])
+        expected = matrix.shard("reference", "node_boot",
+                                matrix.pinned_sha(ROOT, matrix.NODE_BOOT_RUN, "PLATFORM_SHA"), True, {})
+        expected["expected_rows"] = matrix.expected_rows(expected, matrix.row_scenarios())
+        self.assertEqual(matrix.plan("reference"), [expected])
+
+    def test_position_restore_rows_map_to_their_literal_scenario(self):
+        row = ("            if e2e_row_selected({n}) {{\n"
+               "                character_prep::indexed_with_position_restore(\n"
+               "                    \"{sid}\",\n                    clients,\n                    {idx},\n"
+               "                    async |fixture| {call},\n                )\n"
+               "                .await?;\n            }}\n")
+        good = "full_row_w10::run_packet(clients, fixture).await"
+        with tempfile.TemporaryDirectory() as tmp:
+            world = Path(tmp) / matrix.CLIENT_PHASES / "world.rs"
+            world.parent.mkdir(parents=True)
+            passed = ("            if e2e_row_selected(3) {{\n"
+                      "                full_row_w11::run_packet(\"{sid}\", clients).await?;\n            }}\n")
+            (world.parent / "full_row_w11.rs").write_text(
+                'format!("e2e_all scenario=W11.full status={status}")')
+            world.write_text(row.format(n=1, sid="W23.full", idx=1, call=good)
+                             + row.format(n=2, sid="C16b.client", idx="W10_CHARACTER",
+                                          call="client_row_c16b::run_packet(clients, world, fixture).await")
+                             + passed.format(sid="W11.full"))
+            self.assertEqual(matrix.row_scenarios(Path(tmp)),
+                             {1: "W23.full", 2: "C16b.client", 3: "W11.full"})
+            for bad in (row.format(n=1, sid="bad id", idx=1, call=good),
+                        row.format(n=1, sid="W23.full", idx=1, call="full_row_w10::other(clients).await"),
+                        passed.format(sid="W12.full")):
+                world.write_text(bad)
+                with self.subTest(bad=bad), self.assertRaises(matrix.PlanError):
+                    matrix.row_scenarios(Path(tmp))
+        live = matrix.row_scenarios()
+        self.assertEqual(sorted(live), matrix.row_indices())
+        self.assertIn("W23.full", live.values())
 
     def test_custom_set_splits_groups_and_row_ranges(self):
         shards = matrix.plan("custom", groups="core;f7clock", rows="20:45", batch="10", spells=True)
@@ -251,13 +283,16 @@ class EvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "shards"
             root.mkdir()
-            log = self.write(tmp, "log", "SEAM_EVIDENCE e2e_all scenario=I01.full status=PASS seconds=1\n"
+            required = ''.join(f"SEAM_EVIDENCE e2e_all scenario={row['scenario']} status=PASS seconds=1\n"
+                               for row in shards[0]["expected_rows"])
+            log = self.write(tmp, "log", required + "SEAM_EVIDENCE e2e_all scenario=I01.full status=PASS seconds=1\n"
                                          "NODE_BOOT_RESULT=NODE_BOOT_PASS\n")
             result = matrix.extract(log, name="reference", entry="node_boot", exit_code=0, seconds=60)
             (root / "result.json").write_text(json.dumps(result))
             markdown, problems = matrix.summarize(shards, root, "node-boot-1-1-")
             self.assertEqual(problems, [])
-            self.assertIn("| reference | NODE_BOOT_PASS | 0 | 1.0 | 1 | 1 | 0 | 0 | 0 |", markdown)
+            count = len(shards[0]["expected_rows"]) + 1
+            self.assertIn(f"| reference | NODE_BOOT_PASS | 0 | 1.0 | {count} | {count} | 0 | 0 | 0 |", markdown)
             result["shard"] = "other"
             (root / "result.json").write_text(json.dumps(result))
             _, problems = matrix.summarize(shards, root, "node-boot-1-1-")

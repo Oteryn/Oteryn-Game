@@ -79,6 +79,17 @@ pub struct CharacterCastFacts {
     pub max_soul: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DivineEmpowerment {
+    caster: crate::foundation::ExactActorRef,
+    positions: Vec<crate::spell::chain::TilePosition>,
+    expires_micros: u64,
+    interval_micros: u64,
+    next_poll_micros: u64,
+    bonus_percent: u32,
+    standing_on_field: bool,
+}
+
 /// The runtime actor's vitals and cooldowns (§4). `revision` is the `ACTOR_VITALS` revision: 1
 /// when the actor's state is created, one more for every committed cast and for every periodic
 /// evaluation that changes Serene.
@@ -124,6 +135,7 @@ pub struct PlayerSpellState {
     pub(super) revision: u64,
     /// SPELL-D8 §8.2: a monk's live Harmony and Serene; `None` for every other vocation.
     pub monk: Option<MonkState>,
+    divine_empowerment: Option<DivineEmpowerment>,
     pub(super) virtue_party: (super::harmony::VirtuePartyBonuses, u64),
     pub(super) equipped_mantra: u32,
     pub conditions: oteryn_gameplay_foundation::foundation::condition::ConditionStore<String>,
@@ -241,6 +253,7 @@ impl PlayerSpellState {
                 wheel_gift: Default::default(),
                 revision: 1,
                 monk,
+                divine_empowerment: None,
                 conditions: oteryn_gameplay_foundation::foundation::condition::ConditionStore::new(
                 ),
                 base_speed,

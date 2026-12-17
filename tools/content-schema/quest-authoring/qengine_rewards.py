@@ -2116,14 +2116,6 @@ def build():
         ],
         ["Ah! Did you bring me the peppermoon bell pollen I asked for?"],
     )
-    dark_offer(
-        "barnabas_dee",
-        ["seance"],
-        0,
-        2,
-        [requirement(dark + "mission15", 2, 2)],
-        ["Ah! Well done! Now we shall proceed with the seance, yes?"],
-    )
     dark_reward(
         "barnabas-pollen",
         "barnabas_dee",

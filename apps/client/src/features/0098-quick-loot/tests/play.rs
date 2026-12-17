@@ -363,3 +363,39 @@ fn quick_loot_result_marks_only_the_unselected_loot_tab_unread()
     assert!(!console.tab_unread(None));
     Ok(())
 }
+
+#[test]
+fn cp02_discovery_sets_target_handle_and_v2_flags_from_negotiation() {
+    let (link, _rx, outbox) = crate::play::play_channel();
+    let panel = link.quick_loot_panel();
+    assert!(!panel.handles_selected && !panel.v2_selected);
+    outbox.discovery_initialize(&Selected);
+    let panel = link.quick_loot_panel();
+    assert!(panel.handles_selected && panel.v2_selected);
+}
+
+#[test]
+fn cp02_target_handle_reply_routes_to_quick_loot_result() -> Result<(), Box<dyn std::error::Error>>
+{
+    use oteryn_client_runtime::inventory::ItemHandle;
+    let (link, mut rx, outbox) = crate::play::play_channel();
+    outbox.discovery_initialize(&Selected);
+    let handle = ItemHandle::new(42).ok_or("item handle")?;
+    assert!(link.quick_loot_action(oteryn_client_ui::quick_loot::Action::Item(handle)));
+    let crate::combat_input::PlayCommand::ServerMechanic(command) = rx.try_recv()? else {
+        return Err("wrong command".into());
+    };
+    assert_eq!((command.capability, command.command_type), (799, 6253));
+    assert!(link.quick_loot_panel().pending.is_some());
+    outbox.discovery_result(
+        command.capability,
+        &oteryn_session::GatedCommandResult {
+            command_id: 1,
+            status: oteryn_session::CommandStatus::Rejected,
+            server_sequence: 1,
+            payload: Vec::new(),
+        },
+    );
+    assert!(link.quick_loot_panel().pending.is_none());
+    Ok(())
+}

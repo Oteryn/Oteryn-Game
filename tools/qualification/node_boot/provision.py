@@ -13,6 +13,8 @@ PROFILES = (
     "levitate", "magic-rope", "monk", "paladin", "premium", "sorcerer", "w10-primal",
     "w11-boss-chains", "w19a-shop",
 )
+MAX_ITEM_ENTRIES = 8
+MAX_ITEM_COUNT = 100
 CREATURE_KEY = re.compile(r"[A-Za-z0-9:._/-]{1,128}")
 SPAWNED = re.compile(rb"spawned [0-9a-f]{32} [0-9]+\n")
 FORGE_SPAWN = re.compile(
@@ -45,6 +47,26 @@ def provision(socket_path, session, profile):
     identifier = uuid.UUID(session)
     if identifier.version != 7 or str(identifier) != session or profile not in PROFILES:
         raise ValueError("invalid qualification request")
+    _qualify(socket_path, session, profile)
+
+
+def grant_items(socket_path, session, items):
+    """Grants `(item id, count)` pairs to the session's fixture character; only a node in the
+    qualification fixture mode serves it. Ids ascend and are distinct, as the node requires."""
+    identifier = uuid.UUID(session)
+    ids = [item for item, _ in items]
+    if (
+        identifier.version != 7
+        or str(identifier) != session
+        or not 0 < len(items) <= MAX_ITEM_ENTRIES
+        or ids != sorted(set(ids))
+        or not all(0 < item < 2**32 and 0 < count <= MAX_ITEM_COUNT for item, count in items)
+    ):
+        raise ValueError("invalid qualification item request")
+    _qualify(socket_path, session, "items:" + ",".join(f"{item}x{count}" for item, count in items))
+
+
+def _qualify(socket_path, session, profile):
     answer = _request(socket_path, f"qualify {session} {profile}\n", 64)
     if answer == b"not_committed\n":
         raise RuntimeError("node verified that the qualification Item mint did not commit")
@@ -141,13 +163,20 @@ if __name__ == "__main__":
     parser.add_argument("--session", required=True)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--profile", choices=PROFILES)
+    group.add_argument("--items", metavar="ID:COUNT[,ID:COUNT...]")
     group.add_argument("--spawn", metavar="CREATURE_KEY")
     group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish}"')
     group.add_argument("--taming-draw", type=int, metavar="COMMAND_ID")
     group.add_argument("--inspect-damage", metavar="TARGET")
     group.add_argument("--inspect-forge", action="store_true")
     args = parser.parse_args()
-    if args.spawn is not None:
+    if args.items is not None:
+        grant_items(
+            args.socket,
+            args.session,
+            [tuple(int(part) for part in entry.split(":")) for entry in args.items.split(",")],
+        )
+    elif args.spawn is not None:
         print(spawn(args.socket, args.session, args.spawn))
     elif args.spawn_forge is not None:
         print(spawn_forge(args.socket, args.session, args.spawn_forge))

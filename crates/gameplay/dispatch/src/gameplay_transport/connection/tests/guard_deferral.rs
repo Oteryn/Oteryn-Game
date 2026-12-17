@@ -1188,6 +1188,7 @@ fn every_registered_command_is_refused_by_both_guards() -> Result<(), Box<dyn Er
                     quick_loot::COMMAND_TYPE_QUICK_LOOT,
                     quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS,
                     quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE,
+                    quick_loot::COMMAND_TYPE_QUICK_LOOT_V2,
                     store::COMMAND_TYPE_STORE_CATALOGUE_PAGE,
                     store::COMMAND_TYPE_STORE_HISTORY_PAGE,
                     store::COMMAND_TYPE_STORE_INBOX_CLAIM,
