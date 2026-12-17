@@ -42,6 +42,7 @@ mod inventory_tests;
 mod temporal_payment;
 #[cfg(test)]
 mod temporal_payment_tests;
+pub mod weighted_exchange;
 pub use state_ops::{StateCondition, StateMutation, StateOperation};
 
 fn is_false(value: &bool) -> bool {
@@ -591,6 +592,8 @@ pub struct RewardCallback {
     /// bundle receives the probability not assigned to alternatives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weighted_rewards: Vec<WeightedReward>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weighted_exchange: Option<weighted_exchange::WeightedExchange>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub per_occurrence_mint: bool,
     pub outfit: Option<OutfitReward>,
@@ -942,6 +945,7 @@ impl RewardCallback {
         self.recovery_item().is_some()
             || self.corpse_transform().is_some()
             || temporal_payment::guarded(self)
+            || super::world_contributions::ship_coal(self).is_some()
             || (self.per_occurrence_mint
                 && (self.state_ops.iter().any(|operation| {
                     matches!(&operation.from, StateCondition::ElapsedAtLeast { seconds } if *seconds > 0)
@@ -2161,9 +2165,12 @@ fn validate_document_with_capacity(
         {
             return Err(format!("invalid lane reward extension {}", c.key));
         }
-        if c.give
+        if c.weighted_exchange
             .as_ref()
-            .is_some_and(|reward| !valid_item_reward(reward))
+            .is_some_and(|exchange| !exchange.valid(c))
+            || c.give
+                .as_ref()
+                .is_some_and(|reward| !valid_item_reward(reward))
             || (c.per_occurrence_mint
                 && (c.give.is_none()
                     || c.cosmetic_targets().next().is_some()
@@ -2424,7 +2431,8 @@ fn validate_document_with_capacity(
                     || (!c.take.is_empty()
                         && (c.give.is_some()
                             || c.experience.is_some()
-                            || c.world_contribution.is_some())))
+                            || c.world_contribution.is_some()
+                            || super::world_contributions::ship_coal(c).is_some())))
                     || c.outfit.is_some()
                     || !c.outfits.is_empty()
                     || c.achievement.is_some()
@@ -2697,7 +2705,8 @@ fn validate_document_with_capacity(
                 && ((c.take.is_empty() && c.fee.is_none())
                     || (c.give.is_none()
                         && c.experience.is_none()
-                        && c.world_contribution.is_none())
+                        && c.world_contribution.is_none()
+                        && super::world_contributions::ship_coal(c).is_none())
                     || c.cosmetic_targets().next().is_some()
                     || c.achievement.is_some()
                     || !c.achievement_progress.is_empty()))
@@ -2717,7 +2726,7 @@ fn validate_document_with_capacity(
             || c.failure_reply.iter().any(|line| {
                 line.is_empty() || line.len() > 512 || line.chars().any(char::is_control)
             })
-            || c.reply.is_empty()
+            || (c.reply.is_empty() && c.weighted_exchange.is_none())
             || c.achievement_progress.len() > 8
             || c.achievement_progress
                 .iter()
@@ -2764,9 +2773,11 @@ pub fn gated_binding(callback: &RewardCallback) -> Result<Option<[u8; 32]>, Stri
         && callback.map_mark.is_none()
         && callback.mount.is_none()
         && callback.weighted_rewards.is_empty()
+        && callback.weighted_exchange.is_none()
         && !(callback.repeatable && callback.is_paid_exchange() && !callback.storage.is_empty())
         && callback.carried_target.is_none()
         && !temporal_payment::guarded(callback)
+        && super::world_contributions::ship_coal(callback).is_none()
         && callback.self_target.is_none()
         && callback.npc_area.is_none()
         && callback.survey.is_none()
@@ -3961,7 +3972,10 @@ pub fn primary_transition(callback: &RewardCallback) -> Result<QuestTransition, 
         .or_else(|| (!callback.storage.is_empty()).then_some(0));
     let stamp_binding = binding.filter(|_| temporal_payment::guarded(callback));
     Ok(QuestTransition {
-        world_change: None,
+        world_change: callback
+            .weighted_exchange
+            .as_ref()
+            .and_then(|exchange| exchange.world_change.clone()),
         key: callback.key.clone(),
         quest: callback.quest.clone(),
         effects: callback

@@ -48,7 +48,7 @@ fn pinned_catalogue_service_model_counts() {
     // and the four source-owned Djinn shops.
     assert_eq!(model.services().len(), 418);
     // Rashid's seven full-charge amulets now qualify at their recorded prices.
-    assert_eq!(model.admitted_offer_count(), 15_240);
+    assert_eq!(model.admitted_offer_count(), 15_276);
     assert_eq!(model.admitted_route_count(), 201);
     assert_eq!(model.generated_reply_npc_count(), 437);
     let expected: BTreeMap<&str, usize> = BTreeMap::from([
@@ -57,7 +57,7 @@ fn pinned_catalogue_service_model_counts() {
         // The Nah'Bob i3284 offer lacks a native subtype; i3083 lacks full-charge proof.
         ("ChargedOrFluidPending", 1),
         ("CountOutOfRange", 0),
-        ("NonGoldCurrency", 36),
+        ("NonGoldCurrency", 0),
         ("ParityPending", 0),
         ("SellPriceAboveCoinCapacity", 17),
         ("TimedCountMismatch", 2),

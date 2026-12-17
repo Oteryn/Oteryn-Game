@@ -2474,7 +2474,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
     }
     assert_eq!(
         ids.len(),
-        246,
+        247,
         "review the parked exit codec for each new command ID before updating this count"
     );
     use crate::gameplay_transport::WriteState;
@@ -2485,6 +2485,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         house_podium::{COMMAND_PROJECTION, COMMAND_QUERY},
         item_rotate::COMMAND_TYPE_ITEM_ROTATE,
         item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+        quick_loot::{COMMAND_TYPE_QUICK_LOOT, COMMAND_TYPE_QUICK_LOOT_V2},
         weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
         world_object::COMMAND_TYPE_USE_INTENT,
     };
@@ -2493,6 +2494,8 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         COMMAND_TYPE_ITEM_MOVE_INTENT,
         COMMAND_TYPE_HOTKEY_EQUIP,
         COMMAND_TYPE_HOUSE_TRANSFER,
+        COMMAND_TYPE_QUICK_LOOT,
+        COMMAND_TYPE_QUICK_LOOT_V2,
         oteryn_protocol_oteryn::house_sale::COMMAND,
         oteryn_protocol_oteryn::house_rotation::COMMAND,
         COMMAND_TYPE_ITEM_ROTATE,
@@ -2527,6 +2530,8 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
             id,
             COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
                 | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER
+                | COMMAND_TYPE_QUICK_LOOT
+                | COMMAND_TYPE_QUICK_LOOT_V2
         ) {
             assert!(
                 selected.command_selected(id),

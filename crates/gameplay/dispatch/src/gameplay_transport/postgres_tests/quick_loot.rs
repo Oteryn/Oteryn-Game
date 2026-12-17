@@ -11,6 +11,9 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_protocol_oteryn::quick_loot::*;
 
+#[path = "quick_loot/session_fence.rs"]
+mod session_fence;
+
 const PLATINUM_COIN: &str = "oteryn:item.tibia.i3035";
 
 #[test]
@@ -60,7 +63,7 @@ fn scenario() -> TestResult {
 }
 
 pub(super) fn lost_ack_scenario() -> TestResult {
-    scenario_with_loot(LootScenario::LostAck)
+    scenario_with_loot(LootScenario::LostAck(None))
 }
 
 #[test]
@@ -164,7 +167,8 @@ enum LootScenario {
     FeatherweightCutoff,
     LegacyReceipt,
     TypeAlias,
-    LostAck,
+    LostAck(Option<QuickLootTargetVersion>),
+    TargetFence,
     Bakragore { nested: bool },
     PlayerCorpse,
 }
@@ -178,7 +182,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
     let player_corpse = matches!(scenario, LootScenario::PlayerCorpse);
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, "quick_loot", true, false).await?;
-        let recovery = if matches!(scenario, LootScenario::LostAck) {
+        let recovery = if matches!(scenario, LootScenario::LostAck(_)) {
             Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
         } else {
             None
@@ -516,6 +520,8 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
         // The pouch run also proves the capability-757 corpse count; the other run keeps legacy bytes.
         let supported: &[u32] = if pouch {
             &[4, 6, 98, CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1]
+        } else if matches!(scenario, LootScenario::TargetFence | LootScenario::LostAck(Some(_))) {
+            &[4, 6, 98, CAPABILITY_QUICK_LOOT_TARGET_HANDLES, CAPABILITY_QUICK_LOOT_V2]
         } else {
             &[4, 6, 98]
         };
@@ -523,6 +529,10 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             SelectedCapabilities::select(owner.offered_capabilities(), supported)
                 .ok_or("capabilities")?;
         assert!(admitted.continuity.selected_capabilities.contains(98));
+        if matches!(scenario, LootScenario::TargetFence | LootScenario::LostAck(Some(_))) {
+            assert!(admitted.continuity.selected_capabilities.command_selected(COMMAND_TYPE_QUICK_LOOT_V2));
+            assert!(admitted.continuity.selected_capabilities.contains(CAPABILITY_QUICK_LOOT_V2));
+        }
         assert!(
             crate::gameplay_transport::equipment_move::native_for_move(
                 &*deps.runtime.lock().await,
@@ -749,8 +759,15 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             drop(seal);
             return harness.cleanup().await;
         }
-        if matches!(scenario, LootScenario::LostAck) {
-            quick_loot_lost_ack(&owner, admitted, &harness.pool, corpse_id, &items, all).await?;
+        if matches!(scenario, LootScenario::TargetFence) {
+            session_fence::check_targets(&owner, admitted, &harness.pool, corpse_id, &items, assign).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if let LootScenario::LostAck(version) = scenario {
+            quick_loot_lost_ack(&owner, admitted, &harness.pool, corpse_id, &items, all, version).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1282,6 +1299,7 @@ async fn quick_loot_lost_ack(
     corpse: [u8; 16],
     items: &[[u8; 16]],
     request: QuickLootRequest,
+    version: Option<QuickLootTargetVersion>,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::{
@@ -1297,12 +1315,16 @@ async fn quick_loot_lost_ack(
         .map_err(|_| "near cell")?;
     fixture_corpse(pool, corpse, near, id(41), 0).await?;
     let command_id = admitted.continuity.next_command_id;
-    let payload = encode_quick_loot_request(&request).map_err(debug)?;
+    let (kind, payload) = match version {
+        Some(version) => (COMMAND_TYPE_QUICK_LOOT_V2, encode_quick_loot_target_request(version, &request)),
+        None => (COMMAND_TYPE_QUICK_LOOT, encode_quick_loot_request(&request)),
+    };
+    let payload = payload.map_err(debug)?;
     let frame = encode_client_command(
         admitted.continuity.connection_generation,
         &ClientCommandValue {
             command_id,
-            command_type: COMMAND_TYPE_QUICK_LOOT,
+            command_type: kind,
             payload: &payload,
         },
     )
@@ -1336,7 +1358,7 @@ async fn quick_loot_lost_ack(
         .ok_or("one outstanding quick-loot receipt")?;
     assert_eq!(pending, reference);
     assert_eq!(original, payload);
-    assert!(matches!(receipt, UseReceipt::QuickLoot { command_type } if command_type == COMMAND_TYPE_QUICK_LOOT));
+    assert!(matches!(receipt, UseReceipt::QuickLoot { command_type } if command_type == kind));
 
     owner.root.await_ready().await?;
     assert_eq!(
@@ -1349,7 +1371,7 @@ async fn quick_loot_lost_ack(
         owner,
         lost,
         reference,
-        COMMAND_TYPE_QUICK_LOOT,
+        kind,
         &payload,
         admitted.continuity.server_sequence,
     )
@@ -2358,20 +2380,34 @@ async fn quick_loot_receipt_guard(
     assign: QuickLootRequest,
     legacy: bool,
 ) -> TestResult {
+    let supported: &[u32] = if legacy {
+        &[4, 6, 98, CAPABILITY_QUICK_LOOT_DESTINATIONS_V1]
+    } else {
+        &[4, 6, 98, CAPABILITY_QUICK_LOOT_TARGET_HANDLES]
+    };
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 98, 607])
-            .ok_or("quick loot destination capability")?;
-    let request = QuickLootRequest { action: QuickLootAction::AssignLoot, ..assign };
-    let kind = request.action.command_type();
+        SelectedCapabilities::select(owner.offered_capabilities(), supported)
+            .ok_or("quick loot capability selection")?;
+    let (request, kind) = if legacy {
+        let request = QuickLootRequest { action: QuickLootAction::AssignLoot, ..assign };
+        (request, request.action.command_type())
+    } else {
+        let request = QuickLootRequest {
+            recipient: Some(QuickLootRecipient::MainContainer),
+            recipient_id: None,
+            ..assign
+        };
+        (request, COMMAND_TYPE_QUICK_LOOT_V2)
+    };
     let payload = encode_quick_loot_request(&request).map_err(debug)?;
     let original = admitted.item_fence.ok_or("original fence")?;
     let command_id = admitted.continuity.next_command_id;
-    let written = owner.quick_loot_destinations(
-        *admitted,
-        UseCommand { game_session_id: admitted.game_session_id, command_id, item_fence: Some(original) },
-        (kind, &payload),
-        Some(request),
-    ).await.ok_or("writer reply")?;
+    let command = UseCommand { game_session_id: admitted.game_session_id, command_id, item_fence: Some(original) };
+    let written = if legacy {
+        owner.quick_loot_destinations(*admitted, command, (kind, &payload), Some(request)).await
+    } else {
+        owner.quick_loot_targets(*admitted, command, &payload, request, None).await
+    }.ok_or("writer reply")?;
     assert_eq!(written.0, CommandStatus::Accepted);
     let wire_command = if legacy {
         let mut tx = pool.begin().await?;
@@ -2399,8 +2435,22 @@ async fn quick_loot_receipt_guard(
         );
         (kind, payload)
     } else {
-        // Under the old encoding command 114 probed these prefixed bytes as its own request.
-        (COMMAND_TYPE_QUICK_LOOT, [kind.to_le_bytes().as_slice(), &payload].concat())
+        // Even if the legacy type aliases command 114, the exact wire binding
+        // records that these otherwise valid request bytes arrived on 6253.
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        let changed = sqlx::query(
+            "UPDATE game_quick_loot_receipts SET command_type=114
+             WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+               AND wire_command_type=6253 AND wire_request=$3",
+        )
+        .bind(admitted.game_session_id.as_bytes().as_slice())
+        .bind(command_id.to_string())
+        .bind(&payload)
+        .execute(&mut *tx).await?;
+        assert_eq!(changed.rows_affected(), 1);
+        tx.commit().await?;
+        (COMMAND_TYPE_QUICK_LOOT, payload)
     };
     let (replies, _) = super::parameter_spell_fixtures::exchange(
         owner, admitted, &[wire_command], false, false,
