@@ -58,7 +58,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Ok(Dispatch::Use(outcome));
     }
-    // Removed gem actions are definite refusals. They need no unrelated receipt or write lane.
+    // Removed gem actions, including retired melee weapon enchanting, are definite
+    // refusals. They need no unrelated receipt or write lane.
     if admitted
         .continuity
         .selected_capabilities
@@ -68,7 +69,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         && let Some(view) = item_view.as_ref()
         && let Some(source) = view.resolve(handle)
         && let Some(definition) = view.backpack_definition(&source)
-        && authority
+        && (authority
             .legacy_gem_use_is_unusable(
                 actor,
                 definition,
@@ -81,6 +82,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 },
             )
             .await
+            || if let Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(handle)) =
+                intent.use_with_map_item
+                && let Some(target) = view
+                    .resolve(handle)
+                    .and_then(|target| view.backpack_definition(&target))
+            {
+                authority.legacy_weapon_enchanting(definition, target).await
+            } else {
+                false
+            })
     {
         let available = authority
             .player_trade_item_available(

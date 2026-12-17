@@ -89,6 +89,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         legacy_shrine(&map, index, map_target, target)
     }
 
+    /// 11.40 retired melee weapon enchanting: an enchanted gem on a sword, axe or
+    /// club. The pinned definitions answer before any lane, holder or receipt.
+    pub(in crate::gameplay_transport) async fn is_legacy_weapon_enchanting(
+        &self,
+        source: std::num::NonZeroU32,
+        target: std::num::NonZeroU32,
+    ) -> bool {
+        use crate::content::{ReferenceItemField::Known, ReferenceWeaponType};
+        let Some(native) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return false;
+        };
+        let runtime = self.runtime.lock().await;
+        let Some(index) = pinned_index(&runtime, self.active_generation) else {
+            return false;
+        };
+        index.definition_at(source).is_some_and(|(key, _)| {
+            rules::source_id(key).is_some_and(|id| rules::ENCHANTED.contains(&id))
+        }) && index
+            .definition_at(target)
+            .and_then(|(key, revision)| native.item_policy(key, revision))
+            .is_some_and(|policy| {
+                matches!(
+                    &policy.record().semantics.weapon,
+                    Known(weapon) if matches!(
+                        weapon.weapon_type,
+                        Known(
+                            ReferenceWeaponType::Sword
+                                | ReferenceWeaponType::Axe
+                                | ReferenceWeaponType::Club
+                        )
+                    )
+                )
+            })
+    }
+
     /// Outer None declines a different source; inner None closes an uncertain acknowledgement.
     #[allow(
         clippy::too_many_lines,

@@ -2405,6 +2405,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn legacy_weapon_enchanting(
+        &self,
+        source_definition: std::num::NonZeroU32,
+        target_definition: std::num::NonZeroU32,
+    ) -> bool {
+        self.is_legacy_weapon_enchanting(source_definition, target_definition)
+            .await
+    }
+
     async fn use_craft(
         &self,
         actor: ExactActorRef,
