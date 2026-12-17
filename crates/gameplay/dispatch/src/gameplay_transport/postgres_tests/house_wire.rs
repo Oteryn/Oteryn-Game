@@ -913,6 +913,7 @@ async fn verify_guild_acl(
     );
     assert_eq!(send(owner, admitted, 57, &query).await?, before);
     assert_eq!(guild_house_role(h, actor).await?.as_deref(), Some("SUBOWNER"));
+    verify_ordered_acl(h, owner, admitted, actor).await?;
     eprintln!("HOUSE_GUILD_ACL_SNAPSHOT_POSTGRES_EXECUTED");
     Ok(())
 }
@@ -1116,6 +1117,144 @@ async fn legacy_acl_after_move_out(h: &Harness) -> TestResult {
         )
     );
     Ok(())
+}
+
+/// Ordered Global access rules: the first matching line decides, `!` denies, `#` lines are
+/// comments, `?`/`*` are the only wildcards and the list keeps its 100-line, 1999-character
+/// and single-line bounds.
+async fn verify_ordered_acl(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    actor: [u8; 16],
+) -> TestResult {
+    let (mut revision, _, _) =
+        read_acl_rules(owner, admitted, wire::HouseAclSelector::Subowner).await?;
+    // Clear the subowner list so the guest list alone decides the role below.
+    assert_eq!(
+        send(
+            owner,
+            admitted,
+            6252,
+            &textual_acl(2, revision, &["# none"])
+        )
+        .await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Ok, revision + 1)
+        )
+    );
+    revision += 1;
+    assert_eq!(guild_house_role(h, actor).await?, None);
+    let comment = format!("#{}", "a".repeat(1998));
+    let overlong = format!("{comment}a");
+    let too_many = vec!["#"; 101];
+    let max_lines = vec!["#"; 100];
+    let cases: &[(&[&str], Option<&str>, bool)] = &[
+        (&["# ignored", "!House Member", "House M*"], None, true),
+        (&["ho?se m*b?r", "!House Member"], Some("GUEST"), true),
+        (&["House Member?"], None, true),
+        (&["House Member*"], Some("GUEST"), true),
+        (&["House", "%", "House Membe_"], None, true),
+        (&["House Member"], Some("GUEST"), true),
+        (&["*", "!House Member"], Some("GUEST"), true),
+        (&["!House Member", "*@House Guild"], None, true),
+        (&["*@House Guild", "!House Member"], Some("GUEST"), true),
+        (&["Veteran@House Guild"], Some("GUEST"), true),
+        (&max_lines, None, true),
+        (&too_many, None, false),
+        (&[&overlong], None, false),
+        (&[&comment, "#"], None, false),
+        (&["# embedded\nLF"], None, false),
+        (&["# embedded\rCR"], None, false),
+        (&["# embedded\0NUL"], None, false),
+        (&[&comment], None, true),
+        (&[""], None, true),
+    ];
+    for &(lines, role, accepted) in cases {
+        let (status, reply) = send(owner, admitted, 6252, &textual_acl(1, revision, lines)).await?;
+        if accepted {
+            assert_eq!(
+                (status, reply),
+                (
+                    CommandStatus::Accepted,
+                    wire::encode_house_result(wire::HouseDisposition::Ok, revision + 1)
+                ),
+                "House list {lines:?}"
+            );
+            revision += 1;
+            assert_eq!(
+                read_acl_rules(owner, admitted, wire::HouseAclSelector::Guest).await?,
+                (
+                    revision,
+                    lines.iter().map(|line| (*line).to_owned()).collect(),
+                    true
+                )
+            );
+        } else {
+            assert_ne!(
+                reply,
+                wire::encode_house_result(wire::HouseDisposition::Ok, revision + 1),
+                "House list {lines:?}"
+            );
+        }
+        assert_eq!(
+            guild_house_role(h, actor).await?.as_deref(),
+            role,
+            "House list {lines:?}"
+        );
+    }
+    assert_eq!(
+        send(
+            owner,
+            admitted,
+            6252,
+            &textual_acl(2, revision, &["House M*"])
+        )
+        .await?
+        .1,
+        wire::encode_house_result(wire::HouseDisposition::Ok, revision + 1)
+    );
+    assert_eq!(
+        guild_house_role(h, actor).await?.as_deref(),
+        Some("SUBOWNER")
+    );
+    assert_eq!(
+        read_acl_rules(owner, admitted, wire::HouseAclSelector::Subowner).await?,
+        (revision + 1, vec!["House M*".to_owned()], true)
+    );
+    Ok(())
+}
+
+fn textual_acl(kind: u64, revision: u64, lines: &[&str]) -> Vec<u8> {
+    let mut replacement = Vec::new();
+    scalar(&mut replacement, 1, kind);
+    scalar(&mut replacement, 2, revision);
+    for line in lines {
+        bytes(&mut replacement, 3, line.as_bytes());
+    }
+    scalar(&mut replacement, 4, 1);
+    intent(4, &replacement)
+}
+
+async fn read_acl_rules(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    selector: wire::HouseAclSelector,
+) -> TestResult<(u64, Vec<String>, bool)> {
+    let query = wire::encode_house_acl_rules_query(
+        id(42),
+        "oteryn:content.area.city.liberty_bay",
+        &wire::HouseAclRead {
+            house: HOUSE.into(),
+            selector,
+        },
+    )
+    .map_err(debug)?;
+    let (status, reply) = send(owner, admitted, 57, &query).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let (snapshot, rules) = wire::decode_house_acl_rules_snapshot(&reply).map_err(debug)?;
+    Ok((snapshot.revision, rules.lines, rules.ordered))
 }
 
 async fn guild_snapshot(
