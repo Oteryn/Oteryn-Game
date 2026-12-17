@@ -145,11 +145,7 @@ impl Journey<'_, '_, '_, '_> {
     async fn place_at(&self, position: Position) -> TestResult {
         // Between cropped locations the fixture stages ordinary travel. Every quest
         // translation (lift, dungeon, arena and reward room) is driven by STEP.
-        let _permit = self
-            .owner
-            .spell_lane_permit()
-            .await
-            .ok_or("Beregar movement lane")?;
+        let _permit = self.owner.spell_lane_permit().await.map_err(debug)?;
         let actor = self.admitted.runtime_actor.ok_or("Beregar player")?;
         let mut runtime = self.owner.runtime.lock().await;
         let current = runtime.read_actor_position(actor).map_err(debug)?;

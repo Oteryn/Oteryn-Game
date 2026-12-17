@@ -19,6 +19,7 @@ use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state,
     world_callbacks::{Offering, Position},
 };
+use oteryn_gameplay_world::map::view::MapFacts;
 use oteryn_protocol_oteryn::{
     logout::LogoutResult,
     npc_service::{
