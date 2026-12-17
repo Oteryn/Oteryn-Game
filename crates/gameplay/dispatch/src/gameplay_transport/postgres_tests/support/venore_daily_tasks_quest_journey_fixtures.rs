@@ -1,6 +1,6 @@
 //! Norman's three jobs and bonus through the production NPC, USE and combat owners.
 use super::fixture::{Harness, debug, id};
-use super::full_world_support::{journey_log, position, relog_quest_journey};
+use super::full_world_support::{position, relog_quest_journey, venore_journey_log};
 use super::questpc8_authored_programmes_fixtures::{object_target, step};
 use super::questpc8_venore_fixtures::{
     MACHINES, arrive_near, arrive_with_range, carry, experience, install_npcs, oil_machine,
@@ -32,7 +32,7 @@ pub(super) async fn exercise(
     let [norman, scott, frank] = install_npcs(owner, admitted).await?;
     let mut command = admitted.continuity.next_command_id;
     let before_coins = (quantity(h, 3035).await?, quantity(h, 3031).await?);
-    journey_log(owner, admitted, &mut command, journal_index, None).await?;
+    venore_journey_log(owner, admitted, &mut command, journal_index, None).await?;
     say_refused(owner, admitted, norman, &mut command, "maintenance").await?;
     assert_eq!(progress(h, "maintenance/stage").await?, -1);
     carry(owner, admitted, 3003, 710).await?;
@@ -173,7 +173,7 @@ async fn journal(
     index: u32,
     stages: [u8; 3],
 ) -> TestResult {
-    let line = journey_log(owner, admitted, command, index, Some(stages == [3; 3]))
+    let line = venore_journey_log(owner, admitted, command, index, Some(stages == [3; 3]))
         .await?
         .ok_or("Venore quest log line")?;
     let expected = [

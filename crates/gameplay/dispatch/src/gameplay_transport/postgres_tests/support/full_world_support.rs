@@ -1146,7 +1146,7 @@ pub(super) async fn relog_quest_journey(
     Ok(())
 }
 
-pub(super) async fn journey_log(
+pub(super) async fn venore_journey_log(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     command: &mut u64,
