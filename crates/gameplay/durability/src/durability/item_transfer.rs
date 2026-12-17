@@ -878,7 +878,7 @@ impl DurabilityRoot {
                 Ok(true)
             )
         {
-            return Err(DurabilityError::Unavailable.into());
+            return Err(DurabilityError::RootPassDeadlineExceeded.into());
         }
         contents
     }

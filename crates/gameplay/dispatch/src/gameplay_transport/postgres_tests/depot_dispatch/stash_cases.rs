@@ -660,9 +660,9 @@ pub(super) async fn exercise(
             latest = added.rows[0].handle;
         }
         send(&mut client, 9, intent(latest, 2000)).await?;
-        let full = result(&mut client, 9, &mut deltas).await?;
-        assert_eq!(full.outcome, StashOutcome::NoRoom);
-        assert_eq!(full.rows[0].quantity, 263);
+        let backpack_full = result(&mut client, 9, &mut deltas).await?;
+        assert_eq!(backpack_full.outcome, StashOutcome::NoRoom);
+        assert_eq!(backpack_full.rows[0].quantity, 263);
         send(&mut client, 10, intent(latest, 201)).await?;
         let multiple = result(&mut client, 10, &mut deltas).await?;
         assert_eq!(multiple.outcome, StashOutcome::Committed);

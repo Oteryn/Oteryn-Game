@@ -10,6 +10,13 @@ use oteryn_gameplay_quests::quest::reward_callbacks::PROVENANCE;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 
+/// Zero denotes the base look. Validation and delivery must enumerate the
+/// same targets, including when an NPC grants just one addon.
+fn outfit_targets(addons: u8, include_base: bool) -> impl Iterator<Item = u8> {
+    (u8::from(!include_base)..=2)
+        .filter(move |&addon| addon == 0 || addons & (1 << (addon - 1)) != 0)
+}
+
 /// Both NPC and world rewards use the admitted generation's explicit mappings.
 pub(crate) fn outfit_compatible(
     native: &NativeGameplayState,
@@ -27,10 +34,8 @@ pub(crate) fn outfit_targets_compatible(
         return false;
     };
     reward.addons <= 3
-        && (u8::from(!include_base)..=2).all(|addon| {
-            if addon != 0 && reward.addons & (1 << (addon - 1)) == 0 {
-                return true;
-            }
+        && (include_base || reward.addons != 0)
+        && outfit_targets(reward.addons, include_base).all(|addon| {
             let key = reward.grant_key(addon);
             let target = if addon == 0 {
                 EarnedCosmetic::Outfit(&reward.outfit)
@@ -102,10 +107,7 @@ pub(crate) async fn grant_qualified_outfit_targets(
     .await?;
     super::lock_account_grants(tx, account).await?;
     let mut granted = Vec::new();
-    for addon in u8::from(!include_base)..=2 {
-        if addon != 0 && reward.addons & (1 << (addon - 1)) == 0 {
-            continue;
-        }
+    for addon in outfit_targets(reward.addons, include_base) {
         let key = reward.grant_key(addon);
         let owned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_account_appearance_unlocks WHERE account_id=$1 AND unlock_key=$2)").bind(account).bind(&key).fetch_one(&mut **tx).await?;
         if owned {
@@ -144,8 +146,9 @@ impl crate::durability::DurabilityRoot {
             account_achievement::{boss_earning_account, qualify_boss_recipient},
             character_authority::assert_recovery_fence,
             character_progression::assert_runtime_scope_fence,
-            db::{begin_semantic_transaction, commit_semantic_transaction,
-                lock_admission_relations},
+            db::{
+                begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+            },
         };
 
         let reward = oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward {
@@ -156,38 +159,46 @@ impl crate::durability::DurabilityRoot {
         if !outfit_compatible(native, &reward) {
             return Err(DurabilityError::InvalidStoredState);
         }
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut recipients = recipients.to_vec();
         recipients.sort_unstable_by_key(|recipient| *recipient.character_id.as_bytes());
         let mut context = (native, reward);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
-            Box::pin(async move {
-                let (native, reward) = context;
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                let scope = death.runtime_scope();
-                let generation = death.scope_ownership_generation();
-                if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                    return Err(DurabilityError::CommitRejected);
-                }
-                // Fence Character roots first, then acquire account locks in account order.
-                let mut accounts = std::collections::BTreeMap::new();
-                for recipient in recipients {
-                    if qualify_boss_recipient(&mut tx, &node, scope, generation, recipient).await? {
-                        let account = boss_earning_account(&mut tx, recipient).await?
-                            .ok_or(DurabilityError::InvalidStoredState)?;
-                        accounts.entry(account).or_insert(recipient.character_id);
+        self.try_issue_semantic_pass()?
+            .run_with_context(&mut context, move |holder, deadline, context| {
+                Box::pin(async move {
+                    let (native, reward) = context;
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let scope = death.runtime_scope();
+                    let generation = death.scope_ownership_generation();
+                    if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
+                        return Err(DurabilityError::CommitRejected);
                     }
-                }
-                let occurrence = death.native_bytes();
-                for character in accounts.into_values() {
-                    grant_content_outfit(&mut tx, character, &occurrence, reward, native).await?;
-                }
-                commit_semantic_transaction(tx, deadline).await
+                    // Fence Character roots first, then acquire account locks in account order.
+                    let mut accounts = std::collections::BTreeMap::new();
+                    for recipient in recipients {
+                        if qualify_boss_recipient(&mut tx, &node, scope, generation, recipient)
+                            .await?
+                        {
+                            let account = boss_earning_account(&mut tx, recipient)
+                                .await?
+                                .ok_or(DurabilityError::InvalidStoredState)?;
+                            accounts.entry(account).or_insert(recipient.character_id);
+                        }
+                    }
+                    let occurrence = death.native_bytes();
+                    for character in accounts.into_values() {
+                        grant_content_outfit(&mut tx, character, &occurrence, reward, native)
+                            .await?;
+                    }
+                    commit_semantic_transaction(tx, deadline).await
+                })
             })
-        }).await
+            .await
     }
 }
 
@@ -335,6 +346,16 @@ pub(crate) async fn grant_quest_outfit_mapping(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base_and_addon_only_grants_select_exactly_the_earned_targets() {
+        for (bits, expected) in [(0, vec![]), (1, vec![1]), (2, vec![2]), (3, vec![1, 2])] {
+            assert_eq!(outfit_targets(bits, false).collect::<Vec<_>>(), expected);
+            let mut with_base = vec![0];
+            with_base.extend(expected);
+            assert_eq!(outfit_targets(bits, true).collect::<Vec<_>>(), with_base);
+        }
+    }
 
     fn character(n: u8) -> Result<CharacterId, DurabilityError> {
         let mut bytes = [n; 16];

@@ -114,6 +114,9 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
                 let Some(&deadline) = deadlines.get(&(kind, id)) else {
                     continue;
                 };
+                if !sparse && deadline <= now_us && !committed.started.contains(&(kind, id)) {
+                    continue;
+                }
                 let field = match kind {
                     wire::ActorCooldownKind::Spell => "spell_deadline_us",
                     wire::ActorCooldownKind::Group => "group_deadline_us",
@@ -122,6 +125,7 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
                     .field("session", FieldValue::Token(&session))
                     .field("generation", FieldValue::U64(generation))
                     .field("command_id", FieldValue::U64(commit.command_id))
+                    .field("server_sequence", FieldValue::U64(sequence))
                     .field("commit_clock_us", FieldValue::U64(commit.clock_us))
                     .field("publication_clock_us", FieldValue::U64(now_us))
                     .field("cooldown_id", FieldValue::U64(u64::from(id)))
@@ -236,7 +240,6 @@ mod tests {
     use crate::durability::item_transfer::CurrentCharacterItemFence;
     use crate::foundation::{CharacterId, CharacterLease, ConnectionGeneration};
     use crate::gameplay_transport::actor_spell::{self, ChannelSpellStates};
-    use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAttempt};
     use oteryn_simulation_determinism::SemanticTimeMicros;
 
     const COMMIT_US: u64 = 2_000_123;
@@ -376,6 +379,7 @@ mod tests {
                 format!("session={session}"),
                 format!("generation={generation}"),
                 "command_id=19".to_owned(),
+                format!("server_sequence={}", next.server_sequence),
                 format!("commit_clock_us={COMMIT_US}"),
                 format!("publication_clock_us={PUBLICATION_US}"),
             ] {

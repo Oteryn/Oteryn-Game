@@ -100,16 +100,30 @@ async fn observe_with_policy(
     periodic: bool,
 ) -> Result<Observation, ObservationError> {
     let unfinished = std::sync::Mutex::new(None);
-    let read = observe_until(admission, observer, session, empty_outfit, entities, periodic, &unfinished);
+    let read = observe_until(
+        admission,
+        observer,
+        session,
+        empty_outfit,
+        entities,
+        periodic,
+        &unfinished,
+    );
     // The initial snapshot already has a bounded appearance read. Its shared
     // holder deadline governs retries, so it must not cancel an issued read.
     if JOIN_APPEARANCE.try_with(|()| ()).is_ok() {
         return read.await;
     }
     let deadline = super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW);
-    super::super::within_operation(deadline, read).await.unwrap_or_else(|_| {
-        Err(unfinished.lock().ok().and_then(|reason| *reason).unwrap_or(ObservationError::Unavailable))
-    })
+    super::super::within_operation(deadline, read)
+        .await
+        .unwrap_or_else(|_| {
+            Err(unfinished
+                .lock()
+                .ok()
+                .and_then(|reason| *reason)
+                .unwrap_or(ObservationError::Unavailable))
+        })
 }
 
 #[allow(
@@ -296,7 +310,7 @@ async fn observation_fence(
     {
         Ok(fence) => Ok(fence),
         Err(CharacterAuthorityError::Unavailable(error)) => Err(
-            crate::gameplay_transport::periodic_read_contention("appearance_fence", error)
+            crate::gameplay_transport::periodic_read_contention("appearance_fence", error),
         ),
         Err(_) => Ok(None),
     }
@@ -685,6 +699,17 @@ async fn observe_once(
                 || owned.invisible_at(now))
         {
             look = wire::Look::EmptyOutfit;
+        } else if let Some(look_type) = states.encounter_phases.nightmare_curse_look(
+            &runtime,
+            *actor,
+            target_session,
+            now / 1000,
+        ) {
+            look = wire::Look::Outfit {
+                look_type,
+                colours: [0; 4],
+                addons: 0,
+            };
         } else if let Some(temporary) = spell_look.or(owned_look) {
             look = temporary;
         }
@@ -740,9 +765,12 @@ fn temporary(
             if look_type != SWIMMING_LOOK_TYPE || *selection != swimming_selection() {
                 let native = generation.native_gameplay()?;
                 let registry = native.spell_appearances()?;
-                if !registry.for_selection(look_type, selection)
+                if !registry
+                    .for_selection(look_type, selection)
                     .is_some_and(|member| member.source_digest() == content.source_digest())
-                    && !super::super::quest_disguise::qualified_carried_disguise(native, look_type, selection)
+                    && !super::super::quest_disguise::qualified_carried_disguise(
+                        native, look_type, selection,
+                    )
                 {
                     return None;
                 }

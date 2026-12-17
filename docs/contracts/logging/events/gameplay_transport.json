@@ -331,6 +331,7 @@
         "session",
         "generation",
         "command_id",
+        "server_sequence",
         "commit_clock_us",
         "publication_clock_us",
         "cooldown_id",
@@ -338,7 +339,7 @@
         "group_deadline_us"
       ],
       "codes": [],
-      "note": "Publication of a sparse spell or group cooldown with its originating command and authoritative deadline in microseconds."
+      "note": "One committed cooldown slot in an outbound delta. The frame sequence identifies the delta, and exactly one deadline field identifies the kind of slot."
     },
     {
       "event": "corpse_use_observation_stale",

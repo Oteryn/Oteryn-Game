@@ -1031,6 +1031,9 @@ pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> 
             Some(SourceBossLever::Cradle)
         }
         source::KEY => Some(SourceBossLever::CourtWarlock),
+        oteryn_gameplay_quests::quest::world_callbacks::cradle::KEY => {
+            Some(SourceBossLever::Cradle)
+        }
         "oteryn:quest-callback/dream-courts/faceless-bane" => Some(SourceBossLever::FacelessBane),
         "oteryn:quest-callback/dream-courts/the-nightmare-beast" => {
             Some(SourceBossLever::NightmareBeast)

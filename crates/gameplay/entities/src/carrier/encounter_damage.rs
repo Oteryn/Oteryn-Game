@@ -20,7 +20,7 @@ impl EncounterDamageRule {
             Self::Immune | Self::Threshold { reached: true, .. } => 0,
             Self::Threshold { percent, reached } => {
                 let threshold = i128::from(maximum) * i128::from(*percent) / 100;
-                *reached = i128::from(health.saturating_sub(damage)) <= threshold;
+                *reached = damage > 0 && i128::from(health.saturating_sub(damage)) <= threshold;
                 if *reached { 0 } else { damage }
             }
             Self::Reduction { percent } => {

@@ -1062,6 +1062,9 @@ pub struct PreparedTimedScene<'a> {
 }
 
 impl PreparedTimedScene<'_> {
+    pub fn item_key(&self) -> Option<u64> {
+        self.creation.map(|(id, _, _)| id.get())
+    }
     fn release(&self, states: &mut CallbackStates) {
         states.reserved.remove(&self.key);
         states.reserved_positions.remove(&self.position);
@@ -1875,6 +1878,52 @@ impl BundleFacts {
         }
         changed
     }
+    /// Change one encounter-owned scene entry. Its matching removal never mutates
+    /// a source tile or an identical item owned by a different lever.
+    pub fn project_encounter_item(
+        &self,
+        owner: u64,
+        position: TilePos,
+        appearance: u16,
+        solid: bool,
+        remove: bool,
+    ) -> bool {
+        let Ok(mut current) = self.callbacks.lock() else {
+            return false;
+        };
+        if self.house_tile(position) || current.position_reserved(position) {
+            return false;
+        }
+        let edit = if remove {
+            QuestSceneMutation::RemoveCreated {
+                position,
+                appearance,
+                allow_missing: true,
+            }
+        } else {
+            let Some(facts) = self.movement_item_facts(appearance) else {
+                return false;
+            };
+            if !current.has_capacity(2) {
+                return false;
+            }
+            QuestSceneMutation::Create {
+                position,
+                facts,
+                passable: !solid,
+                payment: None,
+                reuse_existing: true,
+                destination: None,
+            }
+        };
+        let mut staged = Arc::clone(&current);
+        if !project_scene(Arc::make_mut(&mut staged), owner, &[edit], false) {
+            return false;
+        }
+        *current = staged;
+        true
+    }
+
     /// A timed encounter portal shares the existing World projection and
     /// expiration owner. A conflicting portal or reserved tile refuses both ends.
     pub fn project_encounter_portal(

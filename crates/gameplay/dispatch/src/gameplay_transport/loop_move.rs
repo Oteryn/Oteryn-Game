@@ -1339,7 +1339,8 @@ pub(super) async fn probe_loop_move_receipt(
     }
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
-        && !dreamer_ring::reconcile(admission, &budget, fence.character_id, command).await
+        && (!ground_add::reconcile(admission, fence, command).await
+            || !dreamer_ring::reconcile(admission, &budget, fence.character_id, command).await)
     {
         return Ok(
             crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(

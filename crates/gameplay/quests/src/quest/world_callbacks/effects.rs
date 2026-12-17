@@ -1630,9 +1630,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
         })
     });
     let exact_cradle = super::cradle::exact(callback);
-    if (callback.key == super::arbaziloth::KEY && !exact_arbaziloth)
-        || (callback.key == super::cradle::KEY && !exact_cradle)
-    {
+    if callback.key == super::cradle::KEY && !exact_cradle {
+        return false;
+    }
+    if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {
         return false;
     }
     if let Some(decay) = &effects.target_decay
@@ -2867,8 +2868,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     })
             })
             || (court && !super::court_warlock::exact(callback))
-            || (encounter.phase == Some(EncounterPhase::SecretLibrary) && !exact_library)
             || (encounter.phase == Some(EncounterPhase::Cradle) && !exact_cradle)
+            || (encounter.phase == Some(EncounterPhase::SecretLibrary) && !exact_library)
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0
                 && !source_party

@@ -1069,6 +1069,19 @@ impl ChannelActorCarrier {
         } else {
             effective_damage
         };
+        // Apply the Cradle rule after the existing gates and floors. Publish a
+        // threshold latch with the damage receipt so replay cannot advance it twice.
+        let Slot::CreatureOccupied { spell_combat, .. } = &self.slots[index] else {
+            return Err(CarrierError::NotCreature);
+        };
+        let mut encounter_damage_rule = spell_combat.encounter_damage_rule;
+        let staged_damage = encounter_damage_rule
+            .as_mut()
+            .map_or(effective_damage, |rule| {
+                rule.resolve(*health, spell_combat.maximum_health, effective_damage)
+            });
+        let encounter_damage_canceled = effective_damage > 0 && staged_damage == 0;
+        let effective_damage = staged_damage;
         let original_health = *health;
         let mut damage_phase_health = original_health;
         if !health_change_resolved
@@ -1088,7 +1101,8 @@ impl ChannelActorCarrier {
         let mut prepared_w01_conditions = None;
         // Source prepareDeath can cancel the complete hit while healing or
         // transforming HP. This fact is independent of before/after HP deltas.
-        let mut source_damage_canceled = herald_immune || mimar_protected;
+        let mut source_damage_canceled =
+            herald_immune || mimar_protected || encounter_damage_canceled;
         if !health_change_resolved
             && let Slot::CreatureOccupied {
             spell_combat,

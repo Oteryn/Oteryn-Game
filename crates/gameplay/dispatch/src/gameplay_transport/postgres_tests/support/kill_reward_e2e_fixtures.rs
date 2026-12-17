@@ -1253,7 +1253,7 @@ fn scenario_with_creature_observed(
         // ARCH-PROGRESSION-SOURCE-0 §1.5: the session's progression binding, formed by the
         // production admission step from the Character root's stored revisions.
         owner.admit_progression_session(&mut admitted).await;
-        if letter_creature.is_some() || matches!(decay_check, Some(CorpseDecayCheck::Client(_) | CorpseDecayCheck::RatTransform { successor: true, .. })) {
+        if letter_creature.is_some() || matches!(decay_check, Some(CorpseDecayCheck::Client(_) | CorpseDecayCheck::RatTransform { successor: true, .. } | CorpseDecayCheck::LogoutBlock { loot_corpse: true })) {
             super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
         }
         if analyser {

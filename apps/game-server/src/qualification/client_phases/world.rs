@@ -23,6 +23,8 @@ mod creature_sweep;
 mod interaction_sweep;
 #[path = "mp/mount.rs"]
 mod mp;
+#[path = "quest_sweep.rs"]
+mod quest_sweep;
 pub(in crate::qualification) use mp::legacy_d150;
 #[path = "npc_sweep.rs"]
 mod npc_sweep;
@@ -1346,11 +1348,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(14) {
-                verdict::indexed("W23.full", async {
-                    full_row_w23::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W23.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w23::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(15) {
                 verdict::indexed("W15d.full", async {
@@ -1360,18 +1364,22 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(16) {
-                verdict::indexed("W15a.full", async {
-                    full_row_w15a::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W15a.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w15a::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(17) {
-                verdict::indexed("W10.full", async {
-                    full_row_w10::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W10.full",
+                    clients,
+                    W10_CHARACTER,
+                    async |fixture| full_row_w10::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(18) {
                 verdict::indexed("W08.full", async {
@@ -1402,11 +1410,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(22) {
-                verdict::indexed("W11.full", async {
-                    full_row_w11::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w11::run_packet("W11.full", clients).await?;
             }
             if e2e_row_selected(23) {
                 verdict::indexed("W05a.full", async {
@@ -1488,11 +1492,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(34) {
-                verdict::indexed("W16.full", async {
-                    full_row_w16::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W16.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w16::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(35) {
                 verdict::indexed("W13.full", async {
@@ -1510,11 +1516,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(37) {
-                verdict::indexed("W05c.full", async {
-                    full_row_w05c::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W05c.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w05c::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(38) {
                 verdict::indexed("W04.full", async {
@@ -1524,11 +1532,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(39) {
-                verdict::indexed("W02.full", async {
-                    full_row_w02::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W02.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w02::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(40) {
                 verdict::indexed("W01c.full", async {
@@ -1818,11 +1828,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(80) {
-                verdict::indexed("M10.full", async {
-                    full_row_m10::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "M10.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_m10::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(81) {
                 verdict::indexed("M09.full", async {
@@ -1967,11 +1979,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(102) {
-                verdict::indexed("C16b.client", async {
-                    client_row_c16b::run_packet(clients, world).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "C16b.client",
+                    clients,
+                    1,
+                    async |fixture| client_row_c16b::run_packet(clients, world, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(103) {
                 verdict::indexed("C16c.client", async {
@@ -2474,11 +2488,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(172) {
-                verdict::indexed("P16.client", async {
-                    client_row_p16::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "P16.client",
+                    clients,
+                    0,
+                    async |fixture| client_row_p16::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(173) {
                 verdict::indexed("P17.client", async {
@@ -3158,11 +3174,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(273) {
-                verdict::indexed("I17d.full", async {
-                    full_row_i17d::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "I17d.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_i17d::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(274) {
                 verdict::indexed("I18a.full", async {
@@ -3334,11 +3352,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(298) {
                 // Requires current Premium.
-                verdict::indexed("W15c.full", async {
-                    full_row_w15c::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w15c::run_packet("W15c.full", clients).await?;
             }
             if e2e_row_selected(299) {
                 verdict::indexed("W19b.full", async {
@@ -3348,11 +3362,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(300) {
-                verdict::indexed("W19c.full", async {
-                    full_row_w19c::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W19c.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w19c::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(301) {
                 verdict::indexed("W19d.full", async {
@@ -3410,7 +3426,9 @@ pub(super) async fn journeys(
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
     let interaction_selected = groups.opted_in("interaction_sweep");
     let npc_selected = groups.opted_in("npc_sweep");
-    if mp_selected || sweep_selected || interaction_selected || npc_selected {
+    let quest_selected = groups.runs("quest_sweep")
+        && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
+    if mp_selected || sweep_selected || interaction_selected || npc_selected || quest_selected {
         let [mp_first, mp_second, sweep] = extra_world_fixtures(clients, packet_clients).await?;
         if sweep_selected {
             creature_sweep::run(&sweep.clients(clients), world, &generation.rewards).await?;
@@ -3420,6 +3438,9 @@ pub(super) async fn journeys(
         }
         if npc_selected {
             npc_sweep::run(&sweep.clients(clients), world).await?;
+        }
+        if quest_selected {
+            quest_sweep::run(&sweep.clients(clients), world, &metadata.npcs).await?;
         }
         if mp_selected {
             mp::run(

@@ -84,7 +84,7 @@ async fn exercise(h: &Harness, departure: Departure) -> TestResult {
         .as_ref()
         .ok_or("battle encounter")?;
     let [stage, _, _, _, _] = encounter.players.as_slice() else {
-        return Err("Cradle staging pads".into());
+        return Err("Cradle party staging pads".into());
     };
     let [boss, _, _, _, _, _] = encounter.monsters.as_slice() else {
         return Err("Cradle boss".into());
@@ -105,7 +105,7 @@ async fn exercise(h: &Harness, departure: Departure) -> TestResult {
         ordinal,
         &[(portal.position, portal.appearance)],
         &[],
-        None,
+        Some((native, &[])),
         &[portal.position, landing],
     )?;
     let cells = bundle
@@ -125,7 +125,7 @@ async fn exercise(h: &Harness, departure: Departure) -> TestResult {
         pin,
         activated.qualified_room().clone(),
         native.spell_book().clone(),
-        16,
+        32,
     )?;
     native
         .install_companion_policies(&mut *deps.runtime.lock().await)
@@ -149,6 +149,11 @@ async fn exercise(h: &Harness, departure: Departure) -> TestResult {
     )
     .await?;
     owner.admit_quest_session(&first).await;
+    assert!(
+        owner
+            .refresh_source_party_presence(deps.actor, first.game_session_id)
+            .await
+    );
 
     let lever = TilePos {
         x: trigger.x,
@@ -270,6 +275,11 @@ async fn exercise(h: &Harness, departure: Departure) -> TestResult {
     )
     .await?;
     owner.admit_quest_session(&second).await;
+    assert!(
+        owner
+            .refresh_source_party_presence(actor, second.game_session_id)
+            .await
+    );
     assert_eq!(
         pull(&owner, second, lever, ordinal).await?,
         UseDisposition::Committed

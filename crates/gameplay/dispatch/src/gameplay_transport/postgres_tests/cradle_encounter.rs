@@ -1,8 +1,12 @@
 //! The Cradle source lever, native phase progression and durable cooldown.
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
-use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, MovementLocalPosition, OwnerDamageCommand};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
+use crate::foundation::{
+    ChannelRuntimeV1, CommandId, CommandRef, MovementLocalPosition, OwnerDamageCommand,
+};
+use crate::gameplay_transport::connection::{
+    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
+};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, cradle as source};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -120,7 +124,7 @@ fn scenario(qualified: bool) -> TestResult {
                 let mut owner = deps.owner(&h, &authority);
                 owner.active_generation = Some(generation);
                 owner.movement_cells = (&cells).into();
-                owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+                owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
                 owner.quest_catalogue = Some(Arc::new(
                     oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
                         .map_err(debug)?

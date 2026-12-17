@@ -63,7 +63,6 @@ const CAGE: TilePos = TilePos {
 #[derive(Debug)]
 pub(super) struct MonsterFight {
     phase: StagedDamage,
-    participants: Vec<crate::foundation::CharacterId>,
     containers: [Option<ExactActorRef>; POSTS.len()],
     pending: Vec<(usize, MovementLocalPosition, u64)>,
     shells: [Option<TilePos>; POSTS.len()],
@@ -100,14 +99,6 @@ impl MonsterFight {
             return Err(CarrierError::CreatureTargetMismatch);
         }
         runtime.companion_policy(CONTAINER)?;
-        let participants = players
-            .iter()
-            .map(|&(actor, session)| {
-                runtime
-                    .bound_attacker_lease(actor, session)
-                    .map(|lease| lease.character_id())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
         let phase = StagedDamage::bind(
             runtime,
             Plan {
@@ -128,7 +119,6 @@ impl MonsterFight {
         )?;
         Ok(Self {
             phase,
-            participants,
             containers: [None; POSTS.len()],
             pending: Vec::new(),
             shells: [None; POSTS.len()],
@@ -152,15 +142,6 @@ impl MonsterFight {
 
     pub(super) fn contains_terminal(&self, actor: ExactActorRef) -> bool {
         self.phase.terminal() == actor
-    }
-
-    pub(super) fn rewards_character(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        character: crate::foundation::CharacterId,
-    ) -> bool {
-        self.victors(runtime).is_ok_and(|roster| roster.is_some())
-            && self.participants.contains(&character)
     }
 
     pub(super) fn victors<'a>(
@@ -194,6 +175,7 @@ impl MonsterFight {
     pub(super) fn tick(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
+        states: &ChannelSpellStates,
         cells: &crate::content::NativeEntryMovementCells,
         room: &Encounter,
         owner: u64,
@@ -204,8 +186,9 @@ impl MonsterFight {
         let players: Vec<_> = census
             .iter()
             .copied()
-            .filter(|(_, at, session)| {
+            .filter(|(actor, at, session)| {
                 session.is_some()
+                    && !states.is_dead(*actor)
                     && super::super::quest_callbacks::room_contains(room, at.position())
             })
             .collect();
@@ -216,12 +199,7 @@ impl MonsterFight {
         }
         let due = self.victory_exit.unwrap_or(self.deadline);
         if players.is_empty() || now >= due {
-            super::eject_room(
-                runtime,
-                cells,
-                players,
-                super::opposed_forces::local(source::EXIT),
-            )?;
+            super::eject(runtime, cells, players, source::EXIT)?;
             self.clear(runtime, map, owner)?;
             return Ok(false);
         }
@@ -378,7 +356,7 @@ impl MonsterFight {
         }
     }
 
-    fn clear(
+    pub(super) fn clear(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         map: &crate::map::facts::BundleFacts,

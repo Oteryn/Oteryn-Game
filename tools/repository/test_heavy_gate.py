@@ -1076,6 +1076,8 @@ print(json.dumps([{"jobs": run["jobs"]}]))
                 folder = temp / "shards" / f"{prefix}{item['name']}"
                 folder.mkdir(parents=True)
                 rows = [{"id": f"{item['name']}-s", "status": status, "seconds": 1.0}] if item["world"] and scenarios else []
+                rows += [{"id": row["scenario"], "status": status, "seconds": 1.0}
+                         for row in item["expected_rows"]] if scenarios else []
                 folder.joinpath("result.json").write_text(json.dumps({
                     "shard": item["name"], "entry": item["entry"], "exit_code": 0, "seconds": 60,
                     "result": "NODE_BOOT_PASS", "incomplete": False, "scenarios": rows}))

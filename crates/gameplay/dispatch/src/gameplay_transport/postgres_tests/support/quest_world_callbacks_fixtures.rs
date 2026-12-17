@@ -248,8 +248,16 @@ pub(super) async fn input_item_with_transfer_ordinal(
     carried: bool,
     transfer_ordinal: u64,
 ) -> TestResult {
-    input_item_with_revision(owner, fence, offering, n, carried, transfer_ordinal, "definition-r1")
-        .await
+    input_item_with_revision(
+        owner,
+        fence,
+        offering,
+        n,
+        carried,
+        transfer_ordinal,
+        "definition-r1",
+    )
+    .await
 }
 
 pub(super) async fn input_item_with_revision(
@@ -262,7 +270,14 @@ pub(super) async fn input_item_with_revision(
     revision_ref: &str,
 ) -> TestResult {
     input_item_seed(
-        owner, fence, offering, n, carried, transfer_ordinal, revision_ref, None,
+        owner,
+        fence,
+        offering,
+        n,
+        carried,
+        transfer_ordinal,
+        revision_ref,
+        None,
     )
     .await
 }
@@ -385,7 +400,9 @@ async fn input_item_seed(
             (Err(ItemMintError::Unavailable(error)), Some(budget))
                 if error.is_holder_unavailable()
                     && budget
-                        .retries_unavailable(crate::gameplay_transport::AdmissionRefusal::Unavailable)
+                        .retries_unavailable(
+                            crate::gameplay_transport::AdmissionRefusal::Unavailable,
+                        )
                         .await => {}
             _ => break attempt,
         }
@@ -1385,7 +1402,12 @@ pub(super) fn world_cells(
                     .definition_ref("Item", key, "definition-r1")?,
                 solid: Some(key == "oteryn:item.tibia.i2184"),
                 blocks_projectile: false,
-                pickupable: !matches!(key, "oteryn:item.tibia.i2184" | "oteryn:item.tibia.i42075" | "oteryn:item.tibia.i39949"),
+                pickupable: !matches!(
+                    key,
+                    "oteryn:item.tibia.i2184"
+                        | "oteryn:item.tibia.i42075"
+                        | "oteryn:item.tibia.i39949"
+                ),
                 door: false,
             })
         },
@@ -1427,7 +1449,10 @@ pub(super) async fn wire_with_achievement_status(
     payload: Vec<u8>,
     expected: Option<&'static str>,
 ) -> TestResult<Vec<u8>> {
-    wire_with_server(owner, admitted, id, kind, payload, expected, |server| server).await
+    wire_with_server(owner, admitted, id, kind, payload, expected, |server| {
+        server
+    })
+    .await
 }
 
 /// Drive the original wire after this fixture's post-snapshot holder is ready.
@@ -1527,7 +1552,10 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
                 }
             }
         }
-        assert!(expected.is_none() || status_seen, "achievement status was not delivered");
+        assert!(
+            expected.is_none() || status_seen,
+            "achievement status was not delivered"
+        );
         Ok(result)
     };
     let reader = tokio::spawn(async move {
@@ -1549,7 +1577,9 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     match result {
         Ok(Some(payload)) => Ok(payload),
         Ok(None) => Err(NoCommandResult { id, kind, end }.into()),
-        Err(error) => Err(format!("quest wire command={id} type={kind} end={end:?}: {error}").into()),
+        Err(error) => {
+            Err(format!("quest wire command={id} type={kind} end={end:?}: {error}").into())
+        }
     }
 }
 
@@ -1574,11 +1604,15 @@ pub(super) async fn wire_commands(
                 },
             )
             .map_err(debug)?;
-            client.write_all(&u32::try_from(frame.len())?.to_be_bytes()).await?;
+            client
+                .write_all(&u32::try_from(frame.len())?.to_be_bytes())
+                .await?;
             client.write_all(&frame).await?;
             loop {
                 let mut prefix = [0; 4];
-                client.read_exact(&mut prefix).await
+                client
+                    .read_exact(&mut prefix)
+                    .await
                     .map_err(|error| format!("quest wire command {id} type {kind}: {error}"))?;
                 let mut frame = vec![0; u32::from_be_bytes(prefix) as usize];
                 client.read_exact(&mut frame).await?;
@@ -1700,7 +1734,6 @@ pub(super) fn world_with_cells(
     )
 }
 
-
 pub(super) async fn native_journal_description(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: super::AdmittedSession,
@@ -1708,8 +1741,14 @@ pub(super) async fn native_journal_description(
     mission_name: &str,
     completed: bool,
 ) -> TestResult<String> {
-    native_journal_description_and_resume(owner, &mut admitted, quest_title, mission_name, completed)
-        .await
+    native_journal_description_and_resume(
+        owner,
+        &mut admitted,
+        quest_title,
+        mission_name,
+        completed,
+    )
+    .await
 }
 
 pub(super) async fn native_journal_description_and_resume(

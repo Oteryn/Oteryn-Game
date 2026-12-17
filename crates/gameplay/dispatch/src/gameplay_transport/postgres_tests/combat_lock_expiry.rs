@@ -15,7 +15,5 @@ fn run_case(loot_corpse: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario_thread::run("combat-lock-expiry", move || {
-        scenario_with_logout_block(loot_corpse)
-    })
+    scenario_thread::run("combat-lock-expiry", move || scenario_with_logout_block(loot_corpse))
 }

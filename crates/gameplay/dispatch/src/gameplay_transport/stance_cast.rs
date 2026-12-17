@@ -9,6 +9,7 @@ use crate::durability::character_progression::{
 use crate::durability::character_stance::{CommittedCharacterStance, StanceChangeOutcome};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState};
+use crate::gameplay_transport::spell_cooldowns::CooldownCommit;
 use crate::spell::stance_execution::PreparedStance;
 use crate::spell::{Execution, OperationalCastFacts, SpellDefinition};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
@@ -372,7 +373,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &before,
             &after,
             None,
-            Some(crate::gameplay_transport::spell_cooldowns::CooldownCommit {
+            Some(CooldownCommit {
                 command_id: prepared.command_id,
                 clock_us: now.get(),
             }),

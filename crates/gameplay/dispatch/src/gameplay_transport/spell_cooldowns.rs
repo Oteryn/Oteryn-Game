@@ -17,6 +17,13 @@ type Key = (wire::ActorCooldownKind, u32);
 tokio::task_local! {
     pub(super) static TEST_PUBLICATION_DELAY_US: Arc<std::sync::atomic::AtomicU64>;
 }
+/// The command and semantic owner clock of a committed cooldown change.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CooldownCommit {
+    pub(super) command_id: u64,
+    pub(super) clock_us: u64,
+}
+
 pub type Vitals = (u64, ActorVitals);
 pub type JoinVitals = (Option<Vitals>, Option<CooldownFeed>);
 
@@ -122,17 +129,12 @@ impl JoinSnapshotFence {
 #[derive(Debug)]
 pub(super) struct PausedTransportViews(u64);
 
-#[derive(Debug, Clone, Copy)]
-pub(super) struct CooldownCommit {
-    pub(super) command_id: u64,
-    pub(super) clock_us: u64,
-}
-
 #[derive(Debug, Default)]
 pub(super) struct CommittedCooldowns {
+    // Keep provenance per slot so coalesced changes retain their own command.
+    pub(super) commits: BTreeMap<Key, CooldownCommit>,
     pub(super) deadlines: Option<BTreeMap<Key, u64>>,
     pub(super) started: BTreeSet<Key>,
-    pub(super) commits: BTreeMap<Key, CooldownCommit>,
     pub(super) rescued: Option<Vitals>,
 }
 
@@ -510,7 +512,7 @@ impl ChannelSpellStates {
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "Publish the authoritative deadlines and their command provenance in one mailbox update"
+        reason = "Keep the cooldown change and its provenance in one mailbox update"
     )]
     pub(super) fn record_cooldown_changes(
         &self,
@@ -548,21 +550,25 @@ impl ChannelSpellStates {
             return;
         };
         if before != after {
+            pending.commits.retain(|key, _| after.contains_key(key));
+            for (key, deadline) in &after {
+                if before.get(key) != Some(deadline) {
+                    if let Some(commit) = commit {
+                        pending.commits.insert(*key, commit);
+                    } else {
+                        pending.commits.remove(key);
+                    }
+                }
+            }
             if subscriber.sparse {
                 let changes = pending.deadlines.get_or_insert_with(BTreeMap::new);
                 for (key, deadline) in &after {
                     if before.get(key) != Some(deadline) {
                         changes.insert(*key, *deadline);
-                        if let Some(commit) = commit {
-                            pending.commits.insert(*key, commit);
-                        } else {
-                            pending.commits.remove(key);
-                        }
                     }
                 }
                 for key in before.keys().filter(|key| !after.contains_key(key)) {
                     changes.insert(*key, 0);
-                    pending.commits.remove(key);
                 }
             } else {
                 pending

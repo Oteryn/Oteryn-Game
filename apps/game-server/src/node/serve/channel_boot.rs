@@ -97,6 +97,8 @@ pub(super) async fn prepare_channel(
         daily.fury_gates = occurrence.fury_gates;
         daily.grimvale_full_moon = occurrence.grimvale_full_moon;
         daily.their_masters_voice = occurrence.their_masters_voice;
+        daily.lightbearer_active = occurrence.lightbearer_active;
+        daily.lightbearer_reward_until_ms = occurrence.lightbearer_reward_until_ms;
     }
     // W05d: only the reset owner's immutable annual decision activates actors.
     // A later process restart cannot move the holiday or substitute a new clock.

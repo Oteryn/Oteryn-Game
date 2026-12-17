@@ -51,6 +51,7 @@ impl SourceBossLever {
         match self {
             Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
             Self::CourtWarlock => source::BOSS,
+            Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
             Self::Drume => "oteryn:boss.drume",
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
             Self::FacelessBane => "oteryn:boss.faceless_bane",
@@ -70,6 +71,7 @@ impl SourceBossLever {
         match self {
             Self::Cradle => "oteryn:creature.the_monster",
             Self::CourtWarlock => "oteryn:creature.court_warlock",
+            Self::Cradle => "oteryn:creature.the_monster",
             Self::Drume => "oteryn:creature.drume",
             Self::Arbaziloth => "oteryn:creature.arbaziloth",
             Self::FacelessBane => "oteryn:creature.faceless_bane",
@@ -266,6 +268,7 @@ impl DurabilityRoot {
                     | SourceBossLever::DreadMaiden
                     | SourceBossLever::FearFeaster
                     | SourceBossLever::PaleWorm
+                    | SourceBossLever::Cradle
                     | SourceBossLever::Unwelcome => None,
                 };
                 if let Some((quest, track, minimum)) = quest_gate {

@@ -1,4 +1,4 @@
 # id lane file:line subject | expected behaviour
 c1-refusal-01 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/condition_potions.rs:132 NoRoom | Item use reports that the required output has no room.
-c1-refusal-02 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/item_use.rs:1452 Full | Item use reports that the destination has reached capacity.
+c1-refusal-02 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/item_use.rs:1660 Full | Item use reports that the destination has reached capacity.
 c1-refusal-03 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/mining/mod.rs:238 Full | Item use reports that the destination has reached capacity.

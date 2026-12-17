@@ -106,6 +106,7 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
+use super::spell_cooldowns::CooldownCommit;
 use crate::ability::creature_bite::{CreatureBiteVitals, CreatureHit};
 use crate::ability::{AbilityOccurrence, RevisionSet};
 use crate::durability::character_death::PlayerDeathOccurrence;
@@ -1305,7 +1306,7 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         game_session_id: GameSessionId,
         next: PlayerSpellState,
-        commit: Option<super::spell_cooldowns::CooldownCommit>,
+        commit: Option<CooldownCommit>,
     ) -> bool {
         if runtime
             .player_control_facts(actor, game_session_id)
@@ -2231,7 +2232,7 @@ pub fn cast_in_channel(
                 actor,
                 game_session_id,
                 next,
-                Some(super::spell_cooldowns::CooldownCommit {
+                Some(CooldownCommit {
                     command_id,
                     clock_us: now.get(),
                 }),

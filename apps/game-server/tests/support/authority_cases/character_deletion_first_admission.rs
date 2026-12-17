@@ -43,7 +43,7 @@ fn portal_deletion_before_and_after_first_admission_postgres() -> TestResult {
                 .map_err(|error| error.to_string())
         })?
         .join()
-        .map_err(|_| "deletion admission test thread panicked")?
+        .unwrap_or_else(|failure| std::panic::resume_unwind(failure))
         .map_err(Into::into)
 }
 
