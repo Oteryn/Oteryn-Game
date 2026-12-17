@@ -355,6 +355,21 @@ fn run_hatred_entry(advance_source_activation: bool, source_holder_expiry: bool)
                 command_id,
                 item_fence,
             };
+            // A fresh source USE that prepared nothing is refused, not left
+            // unresolved, while the lane stays busy past its retry budget.
+            let lane = view.spell_lane.try_acquire().ok_or("held source lane")?;
+            let fenced = crate::durability::with_holder_deadline(
+                tokio::time::Instant::now(),
+                view.dispatch_soul_war_source_use(actor, command(1), &wrong, None, None),
+            )
+            .await
+            .map_err(|_| "fresh Sorrow USE stayed unresolved on a busy lane")?
+            .ok_or("fresh Sorrow USE refusal")?;
+            assert_eq!(
+                fenced.disposition,
+                oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+            );
+            drop(lane);
             let rejected = view
                 .dispatch_soul_war_source_use(actor, command(1), &wrong, None, None)
                 .await
