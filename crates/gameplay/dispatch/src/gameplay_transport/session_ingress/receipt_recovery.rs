@@ -94,21 +94,39 @@ impl SessionCommands {
         command: u64,
         notice: Option<TeamFinderNotice>,
     ) {
-        if let Ok(commands) = self.0.lock()
-            && let Some(entry) = commands.get(&admitted.game_session_id)
-            && let Ok(mut state) = entry.lock()
-            && state.active
+        let _ = self.replace_team_finder_notice(admitted, command, notice);
+    }
+
+    pub(in crate::gameplay_transport) fn take_team_finder_notice(
+        &self,
+        admitted: AdmittedSession,
+        command: u64,
+    ) -> Option<TeamFinderNotice> {
+        self.replace_team_finder_notice(admitted, command, None)
+    }
+
+    fn replace_team_finder_notice(
+        &self,
+        admitted: AdmittedSession,
+        command: u64,
+        notice: Option<TeamFinderNotice>,
+    ) -> Option<TeamFinderNotice> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&admitted.game_session_id)?.lock().ok()?;
+        if state.active
             && state.pending_delivery.is_some_and(|pending| {
                 pending.command == command
                     && pending.generation == admitted.continuity.connection_generation
+                    && pending.selected == admitted.continuity.selected_capabilities
                     && matches!(
                         pending.reply_receipt,
                         Some(ReplyReceipt::TeamFinderLeader | ReplyReceipt::TeamFinderMember)
                     )
             })
         {
-            state.team_finder_notice = notice;
+            return std::mem::replace(&mut state.team_finder_notice, notice);
         }
+        None
     }
 
     fn lost_reply_receipt(&self, lost: &AdmittedSession) -> Option<(CommandId, ReplyReceipt)> {

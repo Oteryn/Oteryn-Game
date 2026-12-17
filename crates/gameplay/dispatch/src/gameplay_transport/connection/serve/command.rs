@@ -35,6 +35,10 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
             started.elapsed().as_millis(),
             kind.unwrap_or("error"),
         ));
+        return ServeEnd::CommandFailure(CommandFailure {
+            stage: source,
+            kind: kind.unwrap_or("error").to_owned(),
+        });
     }
     ServeEnd::Disconnected
 }
@@ -542,10 +546,18 @@ where
             None => issued.await.0,
         }
     };
-    if scopes_entire_command && !write.has_issued_write() {
-        return crate::durability::with_pass_issuance_deadline(sql_retry_until, execute).await;
+    let result = if scopes_entire_command && !write.has_issued_write() {
+        crate::durability::with_pass_issuance_deadline(sql_retry_until, execute).await
+    } else {
+        execute.await
+    };
+    match result {
+        Err(ServeEnd::CommandFailure(failure)) => {
+            session.command_failure = Some(failure);
+            Err(ServeEnd::Disconnected)
+        }
+        result => result,
     }
-    execute.await
 }
 
 async fn with_issuance_deadline<F: Future>(

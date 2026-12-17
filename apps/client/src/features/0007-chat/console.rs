@@ -188,31 +188,32 @@ impl PlayLink {
         };
         let mailbox = self.mailbox.clone();
         let language = oteryn_client_ui::localization::current();
-        Some(bevy_tasks::IoTaskPool::get_or_init(|| {
-            bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
-        })
-        .spawn(async move {
-            oteryn_client_ui::localization::with_language(language, || {
-                let result = (|| {
-                    let (path, append) = match destination {
-                        Some(destination) => destination,
-                        None => {
-                            let directory = crate::crash_report::user_data_directory().ok_or_else(
-                                || {
-                                    std::io::Error::other(tr!(
-                                        "Cannot locate the user configuration directory."
-                                    ))
-                                },
-                            )?;
-                            std::fs::create_dir_all(&directory)?;
-                            (directory.join("chat.log"), true)
-                        }
-                    };
-                    write_log(&snapshot, &path, append)
-                })();
-                report_log_result(&mailbox, &result);
-            });
-        }))
+        Some(
+            bevy_tasks::IoTaskPool::get_or_init(|| {
+                bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+            })
+            .spawn(async move {
+                oteryn_client_ui::localization::with_language(language, || {
+                    let result = (|| {
+                        let (path, append) = match destination {
+                            Some(destination) => destination,
+                            None => {
+                                let directory = crate::crash_report::user_data_directory()
+                                    .ok_or_else(|| {
+                                        std::io::Error::other(tr!(
+                                            "Cannot locate the user configuration directory."
+                                        ))
+                                    })?;
+                                std::fs::create_dir_all(&directory)?;
+                                (directory.join("chat.log"), true)
+                            }
+                        };
+                        write_log(&snapshot, &path, append)
+                    })();
+                    report_log_result(&mailbox, &result);
+                });
+            }),
+        )
     }
     #[cfg(bevy_shell)]
     pub(crate) fn local_persistence_notice(&self, message: String) {
@@ -481,8 +482,14 @@ impl Mailbox {
         for event in events {
             match event {
                 oteryn_session::SessionEvent::ChatLine(delta) => {
-                    if let Some(text) = oteryn_client_ui::analyser_charm_source::damage_line(&delta.value) {
-                        self.chat.console.notices.push(oteryn_client_ui::chat::NoticeClass::Status, text, received);
+                    if let Some(text) =
+                        oteryn_client_ui::analyser_charm_source::damage_line(&delta.value)
+                    {
+                        self.chat.console.notices.push(
+                            oteryn_client_ui::chat::NoticeClass::Status,
+                            text,
+                            received,
+                        );
                         continue;
                     }
                     #[cfg(bevy_shell)]
@@ -492,7 +499,8 @@ impl Mailbox {
                             text.clone(),
                         ),
                         oteryn_session::ChatLine::Private { speaker_name, text }
-                            if !speaker_name.eq_ignore_ascii_case(&self.party.own_character_name)
+                            if !speaker_name
+                                .eq_ignore_ascii_case(&self.party.own_character_name)
                                 && self.chat.console.communication.visible(&delta.value) =>
                         {
                             self.window_notice(

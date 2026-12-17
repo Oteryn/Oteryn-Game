@@ -1121,7 +1121,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         cause: QuestCause::Command(reference),
                         action,
                         payload_binding: wire,
-                        fee_change: None,
                     },
                 )
                 .await

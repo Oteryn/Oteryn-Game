@@ -1912,6 +1912,17 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    # The Monster uses the existing private reward corpse and Ground scene owners.
+    import cradle_item_profiles
+
+    cradle_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     # Carry the exact explicit-empty Lua witness into the frozen native provider too.
     import primal_reference_overlay
 
@@ -2278,6 +2289,9 @@ def _outputs(
         int(record["production_binding"]["external_id"])
         for record in ordinary_corpse_slice2.capture(root)["records"]
     )
+    import w4_content
+
+    w4_content.admit_rootthings(root, items, provider_order)
     fourth_quarter_corpses.apply_items(
         root, items, provider_order, ordinary_ids, corpse_capacity_projections
     )
@@ -2473,6 +2487,11 @@ def _outputs(
             "runtime_activation": False,
         }
     )
+    return register_outputs(root, generated, descriptors)
+
+
+def register_outputs(root, generated, descriptors):
+    """Seal generated provider files and the family indexes that register them."""
     for family, path in FAMILY_INDEXES.items():
         index = json.loads((root / path).read_bytes())
         index["spell_imports"] = descriptors.get(family, [])
@@ -2509,6 +2528,10 @@ def _outputs(
     }
     manifest = json.loads((root / "content/manifest.json").read_bytes())
     managed = {row["path"] for row in manifest["managed_files"]} | set(generated)
+    # Item shards can be renamed when their record range grows.
+    item_index = json.loads(generated[FAMILY_INDEXES["Item"]])
+    managed = {path for path in managed if not path.startswith("content/items/definitions/items-")}
+    managed.update(item_index["shards"])
     manifest["managed_files"] = [{"path": path} for path in sorted(managed)]
     manifest["spell_import"] = registration
     generated["content/manifest.json"] = encoded(manifest, registry=True)
@@ -2518,17 +2541,97 @@ def _outputs(
     return generated
 
 
+def w4_rootthing_outputs(root):
+    """Refresh the W4 and Cradle bodies and their dependent native pins."""
+    sys.path.insert(0, str(root / "tools/content-schema/native-gameplay"))
+    import cradle_item_profiles
+    import srx1_profile_updates
+    import w4_content
+    from build_full_spell_artifact import LIMITS, item_keys
+    from native_profile_composition import read_starting_loadout_profiles, require_item_record_bound
+    from starting_loadout_profiles import FRAGMENT
+
+    manifest = json.loads((root / NATIVE_MANIFEST).read_bytes())
+    registry = json.loads((root / "content/manifest.json").read_bytes())
+    descriptors = registry["spell_import"]["collections"]
+    generated = {}
+    item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
+    creature_path = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
+    items = json.loads((root / item_path).read_bytes())
+    creatures = json.loads((root / creature_path).read_bytes())
+    w4_content.admit_rootthings(root, items, provider_order)
+    w4_content.bind_native(root, creatures, rootthings_only=True)
+    generated[item_path] = spell_import.canonical_bytes(items)
+    generated[creature_path] = spell_import.canonical_bytes(creatures)
+    generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
+    cradle_item_profiles.admit(
+        root, generated, item_path, NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes
+    )
+    manifest = json.loads(generated[NATIVE_MANIFEST])
+
+    updates_path = srx1_profile_updates.PATH
+    update_bytes = (root / updates_path).read_bytes()
+    if hashlib.sha256(update_bytes).hexdigest() != manifest["item_profile_updates"]["sha256"]:
+        raise ValueError("W4 Item updates pin does not match the retained supplement")
+    updates = json.loads(update_bytes)
+    item_base = json.loads(generated[item_path])
+    base_definitions = {
+        row["production_definition"]["production_key"]: row["production_definition"]
+        for row in item_base["records"]
+    }
+    for row in updates["records"]:
+        definition = row["production_definition"]
+        if base_definitions.get(definition["production_key"], definition) != definition:
+            raise ValueError("W4 Item update changes definition identity")
+    require_item_record_bound(item_base, updates, read_starting_loadout_profiles(root, manifest))
+    updates["base_sha256"] = manifest["item_profiles"]["sha256"]
+    generated[updates_path] = srx1_profile_updates.encode_updates(updates)
+    manifest["item_profile_updates"]["sha256"] = hashlib.sha256(generated[updates_path]).hexdigest()
+    for key, family, path in (
+        ("item_profiles", "Item", item_path),
+        ("creature_profiles", "Creature", creature_path),
+    ):
+        digest = hashlib.sha256(generated[path]).hexdigest()
+        manifest[key]["sha256"] = digest
+        (entry,) = [record for record in descriptors[family] if record["path"] == path]
+        entry.update(sha256=digest, record_count=len(json.loads(generated[path])["records"]))
+    generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
+    generated[FRAGMENT] = (root / FRAGMENT).read_bytes()
+    refresh_registered_loot(root, generated)
+    keys_path = REPOSITORY_PINS["item_keys"]
+    keys = item_keys(root / "content/items/definitions")
+    if len(keys) > LIMITS["item_keys"]:
+        raise ValueError("Native input exceeds bounded provider size: item_keys")
+    canonical_revisions = dict(json.loads(keys)["records"])
+    for row in item_base["records"]:
+        definition = row["production_definition"]
+        if canonical_revisions.get(definition["production_key"]) != definition["revision_ref"]:
+            raise ValueError(f"Missing canonical Item identity: {definition}")
+    generated[keys_path] = keys
+    manifest = json.loads(generated[NATIVE_MANIFEST])
+    manifest["item_keys"]["sha256"] = hashlib.sha256(keys).hexdigest()
+    generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
+    return register_outputs(root, generated, descriptors)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--finalise-items", action="store_true")
+    parser.add_argument(
+        "--w4-rootthings",
+        action="store_true",
+        help="refresh the W4 Rootthing native corpses and their registry pins",
+    )
     args = parser.parse_args()
     if args.finalise_items:
+        if args.w4_rootthings:
+            parser.error("--w4-rootthings cannot be used with --finalise-items")
         from world_project_v2_to_tree import main as finalise
 
         return finalise(register_only=True)
-    generated = outputs()
+    generated = w4_rootthing_outputs(ROOT) if args.w4_rootthings else outputs()
     if args.check:
         drift = [
             path
@@ -2537,6 +2640,8 @@ def main() -> int:
         ]
         if drift:
             raise SystemExit("Spell import drift: " + ", ".join(drift))
+        if args.w4_rootthings:
+            return 0
         # Native Forge Content and its immutable SQL admission must agree.
         import forge_sql_admission
 

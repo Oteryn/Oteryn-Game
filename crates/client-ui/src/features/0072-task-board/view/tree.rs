@@ -75,18 +75,17 @@ pub fn tree_nodes(panel: &TaskBoardPanel) -> Vec<TreeNode> {
         );
     }
     let talisman = node(&mut rows, None, None, "Bounty Talisman".into());
-    // Accepted task_board_full::TALISMAN_PURCHASE_GOLD profile; the request never sends a price.
     node(
         &mut rows,
         Some(talisman),
         None,
-        "Purchase: 5000 gold; server validates funds".into(),
+        "Jewellers sell Bounty Talismans for 5,000 gold.".into(),
     );
     node(
         &mut rows,
         Some(talisman),
         None,
-        "Upgrade buys the next level of the selected path".into(),
+        "Spend Bounty Points to upgrade a path.".into(),
     );
     for (index, name) in [
         tr!("Damage"),
@@ -154,7 +153,7 @@ pub(super) fn refusal_message(code: u8) -> Option<&'static str> {
         9 => "The server refused: invalid random draw; refresh the board",
         10 => "The server refused: insufficient admitted creatures or deliveries",
         11 => "The server refused: reward arithmetic limit reached",
-        12 => "The server refused: legacy weekly claims are retired; weekly payout is automatic",
+        12 => "The server refused: this Task Board action is retired",
         13 => "The server refused: insufficient deliverable items",
         14 => "The server refused: insufficient gold",
         15 => "The server refused: item or decoration-kit delivery unavailable",

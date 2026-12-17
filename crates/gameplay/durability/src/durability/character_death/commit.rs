@@ -525,6 +525,9 @@ async fn unfair_fight_opponent_levels(
         .filter(|c| c.kind == PvpContributorKind::Damage)
         .map(|c| c.character_id.as_bytes().to_vec())
         .collect();
+    if opponents.is_empty() || !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
+        return Ok(0);
+    }
     let levels: i64 = sqlx::query_scalar(concat!(
         "SELECT COALESCE(sum(p.level), 0)::bigint FROM unnest($1::bytea[]) AS opponent(id) \
          JOIN game_character_roots r ON r.character_id = encode(opponent.id,'hex')::uuid \

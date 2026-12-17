@@ -197,29 +197,29 @@ pub async fn lock_swing_guilds(
     attacker: [u8; 16],
     target: [u8; 16],
 ) -> std::result::Result<(), super::DurabilityError> {
-        sqlx::query(
-            "SELECT 1 FROM game_character_roots
+    sqlx::query(
+        "SELECT 1 FROM game_character_roots
              WHERE character_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)
              ORDER BY character_id FOR KEY SHARE NOWAIT",
-        )
-        .bind(attacker.as_slice())
-        .bind(target.as_slice())
-        .execute(&mut **tx)
-        .await?;
-        // Guild writers lock the parent before changing membership. The attacker's guild
-        // also protects the allies used for group retaliation. Read facts after both locks.
-        sqlx::query(
-            "SELECT 1 FROM game_guilds WHERE guild_id IN (
+    )
+    .bind(attacker.as_slice())
+    .bind(target.as_slice())
+    .execute(&mut **tx)
+    .await?;
+    // Guild writers lock the parent before changing membership. The attacker's guild
+    // also protects the allies used for group retaliation. Read facts after both locks.
+    sqlx::query(
+        "SELECT 1 FROM game_guilds WHERE guild_id IN (
                  SELECT guild_id FROM game_guild_members
                  WHERE character_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)
              ) ORDER BY guild_id FOR SHARE NOWAIT",
-        )
-        .bind(attacker.as_slice())
-        .bind(target.as_slice())
-        .execute(&mut **tx)
-        .await?;
-        Ok(())
-    }
+    )
+    .bind(attacker.as_slice())
+    .bind(target.as_slice())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
 
 pub async fn read_live_pvp_in_transaction(
     tx: &mut Transaction<'_, Postgres>,

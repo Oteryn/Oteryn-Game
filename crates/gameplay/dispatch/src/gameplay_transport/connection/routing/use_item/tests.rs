@@ -822,12 +822,14 @@ impl FreshAdmissionAuthority for CarriedUseRoutes {
     ) -> Option<ContainerObservation> {
         Some(if target == ItemKey::Instance(id(60)) {
             ContainerObservation::Container {
+                carried: true,
                 parent: None,
                 capacity: 20,
                 entries: vec![carried_route_item(61)],
             }
         } else if target == ItemKey::Instance(id(61)) {
             ContainerObservation::Container {
+                carried: true,
                 parent: Some(ItemKey::Instance(id(60))),
                 capacity: 20,
                 entries: vec![carried_route_item(62), carried_route_item(63)],

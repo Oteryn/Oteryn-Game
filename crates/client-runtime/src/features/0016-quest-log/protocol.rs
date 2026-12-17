@@ -40,6 +40,11 @@ pub async fn send<S: SessionStream>(
     let list_only = matches!(decode_quest_log_query(payload), Ok(QuestLogQuery::ListOnly));
     let valid = if list_only && result.status == CommandStatus::Accepted {
         valid_list_only(&result.payload)
+    } else if command == COMMAND_TYPE_QUEST_MISSION_TRACK
+        && result.status == CommandStatus::Rejected
+        && !result.payload.is_empty()
+    {
+        QuestMissionTrackRefusal::decode(&result.payload).is_ok()
     } else {
         result.payload.is_empty()
     };

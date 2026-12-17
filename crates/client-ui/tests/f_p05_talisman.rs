@@ -1,5 +1,7 @@
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
-use oteryn_client_ui::task_board::{TaskBoardPanel, TaskBoardStatus, apply_full_result, talisman};
+use oteryn_client_ui::task_board::{
+    FullIntent, TaskBoardPanel, TaskBoardStatus, apply_full_result, full_request,
+};
 
 // Command-result payloads recorded from consecutive BuyTalisman and damage
 // UpgradeTalisman successes in the PostgreSQL dispatch scenario. Keeping the
@@ -58,31 +60,24 @@ const UPGRADE: &[u8] = &[
 ];
 
 #[test]
-fn purchase_and_upgrade_replies_refresh_points_and_all_talisman_paths() -> Result<(), &'static str>
-{
+fn historical_snapshot_and_upgrade_replies_refresh_points_and_all_talisman_paths()
+-> Result<(), &'static str> {
     let mut panel = TaskBoardPanel {
         selected: true,
         ..TaskBoardPanel::default()
     };
     for (command_id, intent, action, payload, bounty_points, damage) in [
-        (
-            1,
-            talisman::Intent::Buy,
-            17,
-            PURCHASE,
-            10_000,
-            (14, 950, 173),
-        ),
+        (1, FullIntent::Refresh, 4, PURCHASE, 10_000, (14, 950, 173)),
         (
             2,
-            talisman::Intent::Upgrade(0),
+            FullIntent::UpgradeTalisman(0),
             18,
             UPGRADE,
             9827,
             (15, 1000, 185),
         ),
     ] {
-        let command = talisman::request(&mut panel, intent).ok_or("talisman command")?;
+        let command = full_request(&mut panel, intent).ok_or("talisman command")?;
         assert_eq!((command.capability, command.kind), (72, 89));
         assert_eq!(command.payload, [8, action, 16, 0, 26, 0]);
         assert!(panel.pending);

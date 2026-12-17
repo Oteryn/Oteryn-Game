@@ -773,7 +773,9 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("f7cont", &[]),
     ("f7forge", &[]),
     ("f7run", &[]),
+    ("interaction_sweep", &[]),
     ("mp", &[]),
+    ("npc_sweep", &[]),
     ("quest_sweep", &[]),
     ("rows", &[]),
 ];
@@ -814,6 +816,18 @@ impl Groups {
             }
         }
         Ok(Self(Some(selected)))
+    }
+
+    pub(super) fn opted_in(&self, group: &str) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|selected| selected.contains(group))
+    }
+
+    pub(super) fn only(&self, group: &str) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|selected| selected.len() == 1 && selected.contains(group))
     }
 
     pub(super) fn runs(&self, group: &str) -> bool {

@@ -5,11 +5,15 @@ pub(super) async fn run(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     model: &MapModel<'_>,
+    (samples, returnable): (Vec<Sample>, BTreeSet<TilePos>),
 ) -> TestResult {
     let start = tile(client.world_spatial().actor_position)?;
+    if start != TOWN {
+        return Err(format!("map journey expected to begin at {TOWN:?}, got {start:?}").into());
+    }
     let mut totals: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
-    for sample in model.samples(start, 1) {
-        let result = check(client, model, &sample, start).await;
+    for sample in samples {
+        let result = check(client, model, &sample, start, &returnable).await;
         let (index, reason) = match result {
             Ok(None) => (0, "position_and_protocol_result_match_bundle".to_owned()),
             Ok(Some(reason)) => (2, reason.to_owned()),
@@ -88,61 +92,54 @@ async fn check(
     model: &MapModel<'_>,
     sample: &Sample,
     bounds: TilePos,
+    returnable: &BTreeSet<TilePos>,
 ) -> TestResult<Option<&'static str>> {
     let from = tile(client.world_spatial().actor_position)?;
     let target = sample.position;
+    let rope = sample.kind == "rope_spot";
+    let tool_probe = rope || sample.kind == "shovel_hole";
+    if tool_probe
+        && !client
+            .selected_capabilities()
+            .contains(&oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
+    {
+        return Err("map tool probe has no negotiated world map view".into());
+    }
     let blocked = matches!(sample.kind, "blocking_item" | "closed_door")
         || (sample.kind == "field"
             && model
                 .tiles
                 .get(&target)
                 .is_some_and(|facts| !facts.walkable));
-    let transition = matches!(
-        sample.kind,
-        "stairs_up" | "stairs_down" | "hole_down" | "teleport"
-    ) || (sample.kind == "ladder" && model.world.floors().contains(target));
     let mut approaches = Vec::new();
-    for at in DIRECTIONS
-        .into_iter()
-        .filter_map(|direction| adjacent(target, direction))
-    {
-        for direction in DIRECTIONS {
-            if adjacent(at, direction) != Some(target) {
-                continue;
-            }
-            let landing = model.destination(at, direction);
-            if transition
-                && !landing.is_some_and(|landed| match sample.kind {
-                    "stairs_up" => landed.floor > at.floor,
-                    "stairs_down" | "hole_down" => landed.floor < at.floor,
-                    "ladder" => landed.floor != at.floor,
-                    _ => Some(landed) == model.tiles.get(&target).and_then(|facts| facts.teleport),
-                })
-            {
-                continue;
-            }
-            if model.tiles.get(&at).is_none_or(|facts| !facts.walkable) {
-                continue;
-            }
-            if sample.kind == "pz_border"
-                && model
-                    .tiles
-                    .get(&target)
-                    .zip(model.tiles.get(&at))
-                    .is_none_or(|(target, origin)| target.protection_zone == origin.protection_zone)
-            {
-                continue;
-            }
-            // An automatic transition can make an apparently adjacent tile unstandable.
-            if let Some(path) = model.path(from, at, Some(bounds)) {
+    let mut one_way = false;
+    for (at, direction) in approach_steps(target) {
+        let landing = model.destination(at, direction);
+        if !model.approach_allowed(sample, at, direction, landing, None) {
+            continue;
+        }
+        // An automatic transition can make an apparently adjacent tile unstandable.
+        if let Some(path) = model.path(from, at, Some(bounds)) {
+            if model.approach_allowed(sample, at, direction, landing, Some((returnable, bounds))) {
                 approaches.push((path, at, direction, landing));
+            } else {
+                one_way = true;
             }
         }
     }
     approaches.sort_by_key(|(path, at, _, _)| (path.len(), *at));
     let Some((path, at, direction, landing)) = approaches.first() else {
-        return Ok(Some("no_reachable_approach_within_160_tile_2_floor_budget"));
+        return Ok(Some(if one_way {
+            "approach_has_no_safe_return_route"
+        } else {
+            "no_reachable_approach_within_160_tile_2_floor_budget"
+        }));
     };
+    if rope && !model.rope_lands_on_return_route(target, returnable) {
+        return Err(
+            format!("rope spot {target:?} lacks a walking return from every landing").into(),
+        );
+    }
     walk_map_route(client, model.world, path, bounds).await?;
     if tile(client.world_spatial().actor_position)? != *at {
         return Err("map approach did not end at predicted position".into());
@@ -165,84 +162,44 @@ async fn check(
         client.take_events();
         return Ok(None);
     }
-    if matches!(sample.kind, "rope_spot" | "shovel_hole") {
-        use oteryn_protocol_oteryn::world_object::*;
-        let rope = sample.kind == "rope_spot";
-        let index = provisioning::item_index()?;
-        let reference = provisioning::item_reference(&index, if rope { 3003 } else { 3457 })?;
-        let source = client
-            .inventory()
-            .and_then(|inventory| {
-                inventory
-                    .entries
-                    .iter()
-                    .find(|item| item.item_definition_ref == reference)
-            })
-            .ok_or("provisioned map tool missing from inventory")?
-            .handle;
-        let facts = &model.tiles[&target];
-        let ordinal = if rope {
-            facts.rope_ordinal
-        } else {
-            facts.shovel_ordinal
+    if rope {
+        rope_home(client, model, target, bounds, None).await?;
+        return Ok(None);
+    }
+    if sample.kind == "shovel_hole" {
+        let expected = model
+            .shovel_landing(*at, *direction, target)
+            .ok_or("shovel probe has no compiled lower-floor landing")?;
+        let exit = model
+            .shovel_exit(expected, target, bounds, returnable)
+            .ok_or("shovel landing has no ordinary route to town")?;
+        use_map_tool(
+            client,
+            model,
+            target,
+            model.tiles[&target].shovel_ordinal,
+            3457,
+        )
+        .await?;
+        if tile(client.world_spatial().actor_position)? != *at {
+            return Err("shovel use moved the character before stepping".into());
         }
-        .ok_or("map tool target ordinal missing")?;
-        let key = crate::map::view::placement_key(target, ordinal)
-            .ok_or("map tool target placement missing")?;
-        let mut placement = model.world.base().digest().to_vec();
-        placement.extend_from_slice(&key.to_be_bytes());
-        let intent = UseIntent {
-            target: UseTarget::Item(source),
-            use_with: None,
-            use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
-                placement,
-                expected_revision: 0,
-            })),
-            use_with_position: None,
-        };
-        let payload = encode_item_use_intent(&intent)
-            .map_err(|error| format!("map tool encode: {error:?}"))?;
-        let before = tile(client.world_spatial().actor_position)?;
-        let response = client
-            .session_mut()
-            .gated_command(CAPABILITY_ITEM_USE_V1, COMMAND_TYPE_USE_INTENT, &payload)
-            .await?;
-        if response.status != CommandStatus::Accepted
-            || decode_use_result(&response.payload)
-                .map_err(|error| format!("map tool result: {error:?}"))?
-                != UseDisposition::Committed
+        let result = client.step_retrying(*direction).await?;
+        let landed = tile(client.world_spatial().actor_position)?;
+        if result.disposition != StepDisposition::Moved
+            || result.world_spatial_delta.is_none()
+            || landed != expected
         {
-            return Err(format!("map tool use did not commit: {response:?}").into());
-        }
-        if rope {
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            loop {
-                let landed = tile(client.world_spatial().actor_position)?;
-                if landed.floor == target.floor + 1
-                    && landed.x.abs_diff(target.x).max(landed.y.abs_diff(target.y)) == 1
-                {
-                    break;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return Err("rope did not publish an adjacent upstairs landing".into());
-                }
-                client.service_liveness(Duration::from_millis(50)).await?;
-                client.take_events();
-            }
-        } else {
-            if tile(client.world_spatial().actor_position)? != before {
-                return Err("shovel use moved the character before stepping".into());
-            }
-            let result = client.step_retrying(*direction).await?;
-            let landed = tile(client.world_spatial().actor_position)?;
-            if result.disposition != StepDisposition::Moved
-                || result.world_spatial_delta.is_none()
-                || landed.floor >= target.floor
-            {
-                return Err("opened shovel hole did not produce a lower-floor step".into());
-            }
+            return Err(format!("opened shovel hole expected lower landing {expected:?}, arrived at {landed:?}: {result:?}").into());
         }
         client.take_events();
+        match exit {
+            ShovelExit::Walk(path) => walk_map_route(client, model.world, &path, bounds).await?,
+            ShovelExit::Rope(path) => {
+                walk_map_route(client, model.world, &path, bounds).await?;
+                rope_home(client, model, landed, bounds, Some(target)).await?;
+            }
+        }
         return Ok(None);
     }
     if matches!(sample.kind, "npc" | "monster_spawn") {
@@ -287,6 +244,90 @@ async fn check(
             .await?;
     }
     Ok(None)
+}
+
+async fn use_map_tool(
+    client: &mut oteryn_dev_client::DevClientSession,
+    model: &MapModel<'_>,
+    target: TilePos,
+    ordinal: Option<u8>,
+    tool: u32,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::*;
+    let index = provisioning::item_index()?;
+    let reference = provisioning::item_reference(&index, tool)?;
+    let source = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|item| item.item_definition_ref == reference)
+        })
+        .ok_or("provisioned map tool missing from inventory")?
+        .handle;
+    let key =
+        crate::map::view::placement_key(target, ordinal.ok_or("map tool target ordinal missing")?)
+            .ok_or("map tool target placement missing")?;
+    let mut placement = model.world.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let intent = UseIntent {
+        target: UseTarget::Item(source),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
+            placement,
+            expected_revision: 0,
+        })),
+        use_with_position: None,
+    };
+    let payload =
+        encode_item_use_intent(&intent).map_err(|error| format!("map tool encode: {error:?}"))?;
+    let response = client.session_mut().world_context_use(&payload).await?;
+    if response.status != CommandStatus::Accepted
+        || decode_use_result(&response.payload)
+            .map_err(|error| format!("map tool result: {error:?}"))?
+            != UseDisposition::Committed
+    {
+        return Err(format!("map tool use did not commit: {response:?}").into());
+    }
+    Ok(())
+}
+
+async fn rope_home(
+    client: &mut oteryn_dev_client::DevClientSession,
+    model: &MapModel<'_>,
+    target: TilePos,
+    bounds: TilePos,
+    opened_hole: Option<TilePos>,
+) -> TestResult {
+    use_map_tool(
+        client,
+        model,
+        target,
+        model.tiles[&target].rope_ordinal,
+        3003,
+    )
+    .await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let landed = loop {
+        let landed = tile(client.world_spatial().actor_position)?;
+        if landed.floor == target.floor + 1
+            && landed.x.abs_diff(target.x).max(landed.y.abs_diff(target.y)) == 1
+        {
+            break landed;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("rope did not publish an adjacent upstairs landing".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+        client.take_events();
+    };
+    let back = model
+        .path_avoiding(landed, bounds, Some(bounds), opened_hole)
+        .ok_or_else(|| format!("rope landing {landed:?} has no walking return to {bounds:?}"))?;
+    walk_map_route(client, model.world, &back, bounds).await?;
+    client.take_events();
+    Ok(())
 }
 
 #[cfg(test)]

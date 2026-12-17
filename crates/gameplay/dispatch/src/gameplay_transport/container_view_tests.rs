@@ -40,6 +40,7 @@ fn inventory(entries: u16) -> InventoryItems {
 
 fn container(parent: Option<ItemKey>, entries: &[u16]) -> ContainerObservation {
     ContainerObservation::Container {
+        carried: false,
         parent,
         capacity: MAX_CONTAINER_VIEW_ENTRIES as u8,
         entries: entries.iter().map(|n| item(instance(*n))).collect(),
@@ -99,6 +100,7 @@ fn contiguous_rack_seeks_keep_scanned_handles_through_moves() {
     let mut session = session(1).with_house_container_capacity();
     let rack = instance(1);
     let observe = |first| ContainerObservation::Container {
+        carried: false,
         parent: None,
         capacity: 25,
         entries: (first..=125).map(|n| item(instance(n))).collect(),
@@ -155,6 +157,7 @@ fn dr710_inbox_page_at_40_rewinds_after_shrink_and_closes_out_of_reach() -> Resu
     let debug = |error: ItemViewError| format!("{error:?}");
     let width = MAX_CONTAINER_VIEW_ENTRIES as u8;
     let observe = |total| ContainerObservation::Container {
+        carried: false,
         parent: None,
         capacity: width,
         entries: (1..=total)
@@ -419,6 +422,7 @@ fn every_refusal_leaves_the_views_unchanged() {
         (
             open(bag),
             Some(ContainerObservation::Container {
+                carried: false,
                 parent: None,
                 capacity: 1,
                 entries: vec![item(instance(10)), item(instance(11))],
@@ -1234,6 +1238,7 @@ mod connection {
                         }
                     }
                     let overflow = ContainerObservation::Container {
+                        carried: false,
                         parent: None,
                         capacity: 1,
                         entries: vec![item(instance(10)), item(instance(11))],

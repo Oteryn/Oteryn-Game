@@ -311,7 +311,7 @@ async fn classify_attempt(
             state.original.as_ref().map(|original| original.0),
         )
     };
-    if delivery_refused || restore_conflict {
+    if restore_conflict || delivery_refused {
         let Some(admitted) = admitted else {
             return unresolved();
         };

@@ -29,7 +29,6 @@ fn expert_bounty_rolls_both_endpoints_and_selection_keeps_the_offer() -> Result<
         period: view.period,
         reset_day: None,
         creatures: &creatures,
-        available_gold: 0,
         reroll_tokens: view.reroll_tokens,
         has_vocation: true,
     };

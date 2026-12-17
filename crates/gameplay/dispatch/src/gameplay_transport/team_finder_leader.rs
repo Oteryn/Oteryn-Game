@@ -146,8 +146,9 @@ pub(super) async fn execute(
     .await
     .ok()?;
     let (accepted, notice) = outcome;
-    if let Some(notice) = notice {
-        owner.states.command_ingress.remember_team_finder_notice(admitted, command_id, None);
+    if let Some(notice) = owner.states.command_ingress.take_team_finder_notice(admitted, command_id).or(notice)
+        && accepted
+    {
         notice.publish(owner, admitted);
     }
     Some(accepted)

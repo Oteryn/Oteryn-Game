@@ -247,7 +247,7 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
                 .count(),
             2
         );
-        assert!(view.tracker.contains("10 free, 25 Premium"));
+        assert!(view.tracker.contains("5 free, 20 Premium"));
 
         for kind in [Kind::Mission(73, 3), Kind::Track] {
             assert!(perform(

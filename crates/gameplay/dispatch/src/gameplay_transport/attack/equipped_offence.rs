@@ -10,7 +10,7 @@ use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
 use sha2::Digest;
 
 /// The attacker's installed offence and the current swing's event bonus.
-pub(super) fn attacker_offence(
+pub(in crate::gameplay_transport) fn attacker_offence(
     states: &ChannelSpellStates,
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
@@ -66,7 +66,7 @@ pub(super) fn apply_avatar_critical(
 /// before the target's defence, armor or the PvP halving. The caller supplies the attack's
 /// shared tagged critical draw; target-specific damage draws remain independent. EQMOD2 then
 /// draws the tier/amplified fatal hit and adds its rounded 60% bonus. `None` when a required draw cannot be made (fail closed).
-pub(super) fn critical_swing(
+pub(in crate::gameplay_transport) fn critical_swing(
     offence: &EquippedOffence,
     root: &GameplayDecisionRoot,
     attacker: ExactActorRef,

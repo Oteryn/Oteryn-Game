@@ -12,7 +12,6 @@ sql-read-06 C1-STATIC crates/gameplay/durability/src/durability/character_servic
 sql-read-26 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1034 game_wheel_ruleset_slot_capacities | Wheel actions use the ruleset slot capacity.
 sql-read-25 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1065 game_wheel_ruleset_revisions | Wheel actions use the active ruleset revision.
 sql-read-02 C1-STATIC crates/gameplay/durability/src/durability/house_ownership/eligibility.rs:19 game_account_house_bans | House eligibility reflects the account policy.
-sql-read-14 C1-STATIC crates/gameplay/durability/src/durability/house_ownership/settlement.rs:99 game_house_tiles | Housing operations respect the recorded tile footprint.
 sql-read-28 C1-STATIC crates/gameplay/durability/src/durability/house_scope_handoff.rs:707 game_control_house_scope_grants | House scope checks use the recorded grants.
 sql-read-08 C1-STATIC crates/gameplay/durability/src/durability/hunting_xp.rs:120 game_character_store_xp_boosts | Hunting experience reflects the active boost.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/item_craft/crusher.rs:287 game_atelier_decision_root | Atelier decisions use the configured decision root.
@@ -39,7 +38,6 @@ sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_call
 sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_switch.rs:115 game_shared_switch_recipes | Shared switches use admitted recipes.
 sql-read-30 C1-STATIC crates/gameplay/durability/src/durability/receipt_random.rs:21 game_receipt_random_root | Receipt randomness uses the configured random root.
 sql-read-09 C1-STATIC crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1486 game_control_activity_scope_grants | Activity scope checks use the recorded grants.
-sql-read-14 C1-STATIC crates/gameplay/durability/src/durability/server_save_sweep.rs:210 game_house_tiles | House save sweep uses the materialized house tiles.
 sql-read-07 C1-STATIC crates/gameplay/durability/src/durability/spell_privacy.rs:227 game_character_spell_access | Spell visibility follows the recorded access policy.
 sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/staff/tools/inspect.rs:24 game_staff_rosters | Staff tools use the recorded roster.
 sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/staff/tools/live.rs:101 game_staff_rosters | Staff tools use the recorded roster.
@@ -48,4 +46,3 @@ sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/staff/tools/live
 sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/staff/tools/live.rs:55 game_staff_rosters | Staff tools use the recorded roster.
 sql-read-08 C1-STATIC crates/gameplay/durability/src/durability/store_hunting_xp.rs:26 game_character_store_xp_boosts | Hunting experience reflects the active boost.
 sql-read-27 C1-STATIC crates/gameplay/durability/src/durability/world_house_instance.rs:99 game_world_house_instances | House lookups use the recorded world instance.
-sql-read-14 C1-STATIC crates/gameplay/durability/src/durability/world_reset/ground_step.rs:14 game_house_tiles | Housing operations respect the recorded tile footprint.

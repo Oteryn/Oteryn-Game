@@ -5423,7 +5423,6 @@ dependencies = [
 name = "oteryn-gameplay-native-admission-source"
 version = "0.1.0"
 dependencies = [
- "cap-fs-ext",
  "cap-std",
  "oteryn-error-codes",
  "oteryn-gameplay-admission-evidence",
@@ -5625,9 +5624,7 @@ dependencies = [
 name = "oteryn-identity"
 version = "0.1.0"
 dependencies = [
- "oteryn-diagnostics",
  "oteryn-foundation",
- "oteryn-platform-contracts",
  "sha2",
  "tokio",
 ]
@@ -5661,7 +5658,6 @@ dependencies = [
  "ed25519-dalek",
  "futures",
  "httpdate",
- "oteryn-diagnostics",
  "oteryn-error-codes",
  "oteryn-foundation",
  "oteryn-platform-contracts",

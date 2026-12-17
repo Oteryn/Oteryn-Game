@@ -195,11 +195,14 @@ pub enum PremiumFenceOutcome {
 impl DurabilityRoot {
     /// Keep the validated response while waiting for an unissued holder checkout.
     async fn checkout_premium_snapshot(&self) -> Result<IssuedSemanticPass, DurabilityError> {
-        match self.try_issue_semantic_pass() {
+        let started = tokio::time::Instant::now();
+        let initial = self.try_issue_semantic_pass();
+        self.premium_checkout_attempt(1, started.elapsed(), initial.is_ok());
+        match initial {
             Err(error) if error.is_holder_unavailable() => {
                 #[cfg(any(test, feature = "test-support"))]
                 self.notify_premium_checkout_wait();
-                self.issue_ready_semantic_pass().await
+                self.issue_ready_premium_pass(started).await
             }
             outcome => outcome,
         }

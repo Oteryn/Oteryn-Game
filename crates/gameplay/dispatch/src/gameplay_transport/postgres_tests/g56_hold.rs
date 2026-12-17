@@ -2,7 +2,7 @@ use super::TestResult;
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::RecoverySource;
 use super::preadmission_fixtures::FrozenAdmissionClock;
-use crate::native_admission_source::character_commands::{Decision, Input, PendingDeletionCancel};
+use crate::native_admission_source::character_commands::{Decision, Input};
 use crate::native_admission_source::character_services_v2::CharacterCommandIntentV2;
 use serde_json::{Value, json};
 
@@ -88,8 +88,8 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
     };
 
     stage.set("restore generation 2 with a due deletion");
-    let (deadline, deletion_operation, pending_revision): (i64, String, String) = sqlx::query_as(
-        "SELECT d.effective_at,d.operation_id::text,r.character_revision::text
+    let (deadline, pending_revision): (i64, String) = sqlx::query_as(
+        "SELECT d.effective_at,r.character_revision::text
          FROM game_character_service_deletions d
          JOIN game_character_roots r USING (character_id) WHERE d.character_id=$1::uuid",
     )
@@ -140,26 +140,12 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
 
     // The worker's sweep still lists this cancel as undecided at the deadline.
     stage.set("pending cancel holds finalization after restore");
-    let scanned_at = h
-        .root
-        .character_service_scan_time()
-        .await
-        .map_err(debug)?
-        .ok_or("the due deletion must give the sweep a cutoff")?;
-    assert!(scanned_at >= deadline, "{scanned_at} < {deadline}");
-    let pending = PendingDeletionCancel {
-        account_id: account.clone(),
-        character_id: character.clone(),
-        deletion_operation_id: deletion_operation,
-        expected_character_revision: pending_revision,
-        issued_at: (deadline - 1).try_into()?,
-        expires_at: (deadline - 1 + 300).try_into()?,
-    };
-    let finalized = h
-        .root
-        .finalize_character_service_deletion(&authority, &h.node, scanned_at, &[pending])
-        .await
-        .map_err(debug)?;
+    assert!(h.root.replay_character_service(
+        &authority, &h.node, "CancelCharacterDeletion", &operation,
+        source_revision, Input::Intent(&raw),
+    ).await?.is_none());
+    let finalized = h.root.finalize_character_service_deletion_page(&authority, &h.node, None)
+        .await?.finalized;
     let (lifecycle, finalized_at, finalize_exists): (i16, Option<i64>, bool) = sqlx::query_as(
         "SELECT r.lifecycle,d.finalized_at,EXISTS (
              SELECT 1 FROM game_character_service_changes c
@@ -172,7 +158,7 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
     .await?;
     assert_eq!(
         (finalized, lifecycle, finalized_at, finalize_exists),
-        (false, 3, None, false)
+        (0, 3, None, false)
     );
 
     // After restore the cancel stays decidable; its issue time is before the deadline.
@@ -193,15 +179,8 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
     );
 
     stage.set("finalization after the honoured cancel");
-    assert_eq!(
-        h.root.character_service_scan_time().await.map_err(debug)?,
-        None
-    );
-    let finalized = h
-        .root
-        .finalize_character_service_deletion(&authority, &h.node, scanned_at, &[])
-        .await
-        .map_err(debug)?;
+    let finalized = h.root.finalize_character_service_deletion_page(&authority, &h.node, None)
+        .await?.finalized;
     let (lifecycle, schedule_exists, finalize_exists, cancel_exists): (i16, bool, bool, bool) =
         sqlx::query_as(
             "SELECT r.lifecycle,
@@ -224,7 +203,7 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
             finalize_exists,
             cancel_exists
         ),
-        (false, 1, false, false, true)
+        (0, 1, false, false, true)
     );
     eprintln!("PG_ASSERT g56_hold_restore_cancel_lost_does_not_finalize ok");
     Ok(())

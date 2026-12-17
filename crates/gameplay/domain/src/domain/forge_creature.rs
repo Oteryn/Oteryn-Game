@@ -9,6 +9,7 @@ pub enum ForgeCreature {
 
 pub const FIENDISH_RESPAWN_SECONDS: u16 = 270;
 pub const FIENDISH_SIMULTANEOUS_MAX: u8 = 3;
+pub const OVERLOAD_FIENDISH_SIMULTANEOUS_MAX: u8 = FIENDISH_SIMULTANEOUS_MAX * 2;
 pub const INFLUENCED_SIMULTANEOUS_MAX: u16 = 300;
 pub const SHARED_XP_RANGE_XY: u16 = 30;
 pub const FIENDISH_RESPAWN_MICROS: u64 = FIENDISH_RESPAWN_SECONDS as u64 * 1_000_000;
@@ -31,7 +32,7 @@ pub struct FiendishTickPlan {
     pub next_tick_micros: u64,
 }
 
-/// Select enough eligible live spawns to restore the pinned three-fiend population. Existing
+/// Select enough eligible live spawns to restore the configured fiend population. Existing
 /// fiends are retained first and candidates are then ordered by a deterministic per-tick draw, so
 /// replicas produce the same plan without random or wall-clock authority.
 #[must_use]
@@ -40,6 +41,7 @@ pub fn plan_fiendish_tick(
     world_seed: u64,
     existing: &[u64],
     candidates: &[ForgeSpawnCandidate],
+    population_cap: u8,
 ) -> FiendishTickPlan {
     let mut selected: Vec<u64> = existing
         .iter()
@@ -52,7 +54,7 @@ pub fn plan_fiendish_tick(
         .collect();
     selected.sort_unstable();
     selected.dedup();
-    selected.truncate(usize::from(FIENDISH_SIMULTANEOUS_MAX));
+    selected.truncate(usize::from(population_cap));
 
     let mut eligible: Vec<u64> = candidates
         .iter()
@@ -69,7 +71,7 @@ pub fn plan_fiendish_tick(
             .into();
         (draw, *id)
     });
-    let missing = usize::from(FIENDISH_SIMULTANEOUS_MAX).saturating_sub(selected.len());
+    let missing = usize::from(population_cap).saturating_sub(selected.len());
     selected.extend(eligible.into_iter().take(missing));
     FiendishTickPlan {
         selected,
@@ -230,14 +232,33 @@ mod tests {
                 alive: spawn_identity != 7,
             })
             .collect();
-        let plan = super::plan_fiendish_tick(9, 3, &[2, 7, 99], &candidates);
+        let plan = super::plan_fiendish_tick(
+            9,
+            3,
+            &[2, 7, 99],
+            &candidates,
+            super::FIENDISH_SIMULTANEOUS_MAX,
+        );
         assert_eq!(plan.selected, vec![2, 4, 1]);
         assert_eq!(
             plan,
-            super::plan_fiendish_tick(9, 3, &[2, 7, 99], &candidates)
+            super::plan_fiendish_tick(
+                9,
+                3,
+                &[2, 7, 99],
+                &candidates,
+                super::FIENDISH_SIMULTANEOUS_MAX
+            )
         );
         assert_eq!(
-            super::plan_fiendish_tick(10, 3, &[2, 7, 99], &candidates).selected,
+            super::plan_fiendish_tick(
+                10,
+                3,
+                &[2, 7, 99],
+                &candidates,
+                super::FIENDISH_SIMULTANEOUS_MAX
+            )
+            .selected,
             vec![2, 5, 4]
         );
         assert_eq!(plan.next_tick_micros, 9 + FIENDISH_RESPAWN_MICROS);
@@ -252,11 +273,25 @@ mod tests {
             alive: true,
         }];
         assert_eq!(
-            super::plan_fiendish_tick(u64::MAX, 0, &[], &candidates).selected,
+            super::plan_fiendish_tick(
+                u64::MAX,
+                0,
+                &[],
+                &candidates,
+                super::FIENDISH_SIMULTANEOUS_MAX
+            )
+            .selected,
             [8]
         );
         assert_eq!(
-            super::plan_fiendish_tick(u64::MAX, 0, &[], &candidates).next_tick_micros,
+            super::plan_fiendish_tick(
+                u64::MAX,
+                0,
+                &[],
+                &candidates,
+                super::FIENDISH_SIMULTANEOUS_MAX
+            )
+            .next_tick_micros,
             u64::MAX
         );
     }

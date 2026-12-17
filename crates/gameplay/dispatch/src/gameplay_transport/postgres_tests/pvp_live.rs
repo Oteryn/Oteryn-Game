@@ -99,3 +99,8 @@ fn pvp_expert_party_friendly_fire_requires_a_current_common_enemy() -> TestResul
 fn ordinary_spell_protects_party_summon_but_can_hit_unrelated_summon() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(28))
 }
+
+#[test]
+fn pvp_live_selection_allows_unrelated_guild_write() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(60))
+}

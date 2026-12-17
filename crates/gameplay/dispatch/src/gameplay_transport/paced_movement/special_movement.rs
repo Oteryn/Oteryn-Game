@@ -1446,11 +1446,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 {
                     CheckoutOutcome::Acquired(Some(fence)) => Some(fence.item_fence()),
                     CheckoutOutcome::Busy(busy) => return DoorClose::Busy(busy),
-                    CheckoutOutcome::Failed(error) if loop_move::retryable_move_error(&error) => {
-                        return DoorClose::RetrySql;
-                    }
-                    CheckoutOutcome::Acquired(None) | CheckoutOutcome::Failed(_) => {
-                        return DoorClose::Done;
+                    CheckoutOutcome::Acquired(None) => return DoorClose::Done,
+                    CheckoutOutcome::Failed(error) => {
+                        return if loop_move::retryable_move_error(&error) {
+                            DoorClose::RetrySql
+                        } else {
+                            DoorClose::Done
+                        };
                     }
                 }
             };

@@ -175,3 +175,68 @@ fn support_rune_tile_binds_the_visible_player_and_original_request() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn rune_wrong_floor_detail_preserves_legacy_result_bytes() -> Result<(), String> {
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_REFUSAL_DETAIL_V1, append_use_refusal_detail, split_refusal_detail,
+    };
+    use oteryn_protocol_oteryn::world_object::encode_use_result;
+
+    let scene = crate::gameplay_transport::wire_position::test_scene::source_scene()?;
+    let spell = scene.book.rune(3191).ok_or("activated area rune")?;
+    let frame = crate::gameplay_transport::wire_position::WirePositionFrame::from_pin(
+        Some(&scene.room),
+        scene.room.movement_cells(),
+        scene.runtime.content_pin(),
+        scene.runtime.map_revision_digest(),
+    )
+    .ok_or("source wire frame")?;
+    for (offset, expected) in [
+        (-1, RefusalDetail::FirstGoUpstairs),
+        (1, RefusalDetail::FirstGoDownstairs),
+    ] {
+        let intent = UseIntent {
+            target: UseTarget::Item(
+                oteryn_protocol_oteryn::item_view::ItemHandle::new(1).ok_or("handle")?,
+            ),
+            use_with: None,
+            use_with_position: Some(SpellTargetPosition {
+                x: scene.wire.x,
+                y: scene.wire.y,
+                floor: scene.wire.floor + offset,
+            }),
+            use_with_map_item: None,
+        };
+        let Err(refusal) = target(
+            &scene.runtime,
+            scene.actor,
+            spell,
+            intent,
+            scene.fence,
+            frame,
+            |_| true,
+        ) else {
+            return Err("wrong-floor rune use was accepted".into());
+        };
+        assert_eq!(refusal.disposition, UseDisposition::TargetIllegal);
+        assert_eq!(refusal.detail, Some(expected));
+
+        let legacy = encode_use_result(refusal.disposition).map_err(|e| format!("{e:?}"))?;
+        let mut unnegotiated = legacy.clone();
+        append_use_refusal_detail(&mut unnegotiated, &[], refusal.disposition, refusal.detail);
+        assert_eq!(unnegotiated, legacy);
+        let mut negotiated = legacy.clone();
+        append_use_refusal_detail(
+            &mut negotiated,
+            &[CAPABILITY_REFUSAL_DETAIL_V1],
+            refusal.disposition,
+            refusal.detail,
+        );
+        assert_eq!(
+            split_refusal_detail(&negotiated),
+            Ok((legacy.as_slice(), Some(expected)))
+        );
+    }
+    Ok(())
+}

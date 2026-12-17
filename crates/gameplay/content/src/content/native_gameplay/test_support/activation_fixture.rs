@@ -1253,6 +1253,45 @@ fn market_crown_polisher_resolves_to_active_inventory_profile() -> Result<(), St
 
 #[cfg(test)]
 #[test]
+fn rootthing_and_cradle_items_activate_with_ground_custody() -> Result<(), String> {
+    use crate::content::native_gameplay::NativeItemDestination;
+
+    let world = test_source(1)
+        .map_err(|error| format!("source world: {error:?}"))?
+        .world_id;
+    let (controller, _) =
+        try_activate_input(world, &manifest_input()).map_err(|error| format!("{error:?}"))?;
+    let native = controller
+        .active()
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native gameplay")?;
+    for (id, donor) in [
+        (48397, "canary"),
+        (48402, "canary"),
+        (2184, "crystalserver"),
+        (42075, "crystalserver"),
+    ] {
+        let key = format!("oteryn:item.tibia.i{id}");
+        let item = native
+            .item_policy(&key, "definition-r1")
+            .ok_or_else(|| key.clone())?
+            .record();
+        assert_eq!(
+            item.production_binding.source_key,
+            format!("oteryn:source.{donor}"),
+            "{key}"
+        );
+        assert_eq!(
+            item.admission.legal_destinations,
+            [NativeItemDestination::Ground],
+            "{key}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
 fn golden_box_native_profile_activates_with_its_exact_source_binding() -> Result<(), String> {
     let world = test_source(1)
         .map_err(|error| format!("source world: {error:?}"))?

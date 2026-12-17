@@ -27,6 +27,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
+        let _ = super::first(
+            Box::pin(self.run_source_owner_sweeps(shutdown)),
+            crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
+                self.run_condition_damage_cycle(shutdown),
+            )),
+        )
+        .await;
+    }
+
+    async fn run_source_owner_sweeps(&self, shutdown: &oteryn_foundation::CancellationToken) {
         let wake = self.states.spell_states.lock().await.owner_wake.clone();
         let (mut npc_voices, primary_channel) = {
             let runtime = self.runtime.lock().await;
@@ -93,17 +103,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .as_ref()
                             .and_then(super::npc_voice::NpcVoiceCycle::next_due_us),
                     )
-                    // A held durability holder reschedules the Item deadline pass
-                    // on a short owner wake instead of the next ordinary sweep.
+                    .map(|due| due.saturating_sub(now))
+                    // Item deadlines use the same monotonic clock as the owner sleep.
                     .chain(
-                        (states.next_item_deadline_pass_us != 0)
-                            .then_some(states.next_item_deadline_pass_us),
+                        (states.next_item_deadline_pass_us != 0).then(|| {
+                            states.next_item_deadline_pass_us.saturating_sub(deadline_clock_us(self.clock_origin))
+                        }),
                     )
                     .min()
-                    .map_or(1_000_000, |due| {
+                    .map_or(1_000_000, |remaining| {
                         // An unavailable due producer cannot cause a busy loop.
                         // A newly committed schedule wakes this pass immediately.
-                        let remaining = due.saturating_sub(now);
                         if remaining == 0 {
                             50_000
                         } else {
@@ -504,7 +514,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut states = self.states.spell_states.lock().await;
             states.next_item_deadline_pass_us = states.next_item_deadline_pass_us.min(
                 now.saturating_add(next_ms.saturating_mul(1000))
-                    .max(self.owner_now().get().saturating_add(1000)),
+                    .max(deadline_clock_us(self.clock_origin).saturating_add(1_000)),
             );
         }
         let holder_unavailable = matches!(

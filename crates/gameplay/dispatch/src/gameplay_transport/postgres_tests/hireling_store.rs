@@ -20,9 +20,11 @@ fn exercise_sword(seed:u8)->TestResult<(u32,Vec<u8>)> {
 }
 
 #[derive(Debug,Clone,Copy)]
-enum Case{Hire,Skill,Outfit,Rename,Sex,Uncertain,Refusals,FullInbox,DeliveryRetry,Limit,LocalEncode,Modal,ModalInput,ModalExpired,ModalReadRefusal { input: bool },ModalRenameLost,ModalEmpty { extended: bool },ModalFresh,ModalCancelProof,RetryLockOrder}
+enum Case{Hire,Skill,Outfit,Rename,Sex,Uncertain,Refusals,FullInbox,DeliveryRetry,Limit,LocalEncode,Modal,ModalInput,ModalExpired,ModalReadRefusal { input: bool },ModalRenameLost,ModalEmpty { extended: bool },ModalFresh,ModalCancelProof,PendingFeatherweight,RetryLockOrder}
 #[path="hireling_store/modal.rs"]
 mod modal;
+#[path = "hireling_store/pending_featherweight.rs"]
+mod pending_featherweight;
 fn enabled()->bool {std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_some()}
 #[test]
 fn hireling_store_purchase_lamp_once_and_replay()->TestResult {if !enabled(){return Ok(())}super::kill_reward_e2e_fixtures::scenario_thread::run("hireling-store-hire",||scenario(Case::Hire))}
@@ -118,6 +120,19 @@ fn scenario(case:Case)->TestResult {
         assert_eq!(lamps,1);
         let customize=|name:Option<&str>|wire::StoreHirelingCustomization{hireling_id:Some(hireling),name:name.map(str::to_owned),sex:None};
         match case {
+            Case::PendingFeatherweight => {
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .bind_attacker_lease(
+                        deps.actor,
+                        current.current_game_session_id(),
+                        current.current_character_lease(),
+                    )
+                    .map_err(debug)?;
+                pending_featherweight::scenario(&harness, &owner, admitted, &ledger).await?;
+            }
             Case::ModalEmpty { .. } => return Err("empty selector must run before the fixture hires".into()),
             Case::ModalFresh | Case::ModalCancelProof => {
                 modal::fresh_retry(&harness, &owner, &mut admitted, &ledger, hireling, matches!(case, Case::ModalCancelProof)).await?;

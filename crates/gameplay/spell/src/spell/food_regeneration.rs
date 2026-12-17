@@ -3,24 +3,80 @@
 //! Protection zones hold progress without credits for both hungry and fed actors.
 use super::Vocation;
 use super::cast::PlayerSpellState;
+use oteryn_gameplay_domain::domain::condition::ConflictKey;
 
 pub use oteryn_gameplay_progression::regeneration::{
     FOOD_TICK_MS, RegenerationRate, RegenerationState, effective, rate,
 };
 
+impl PlayerSpellState {
+    /// Advance the local regeneration clock without processing durable conditions.
+    pub fn advance_native_regeneration(&mut self, now: u64, in_protection_zone: bool) -> bool {
+        let sampled = now - now % 1_000;
+        if self
+            .regeneration_next_tick_us
+            .is_some_and(|due| due > sampled)
+            || !self.conditions.accepts_time(now)
+        {
+            return false;
+        }
+        let mut next = self.clone();
+        let Ok(premium_expired) = next.expire_owner_premium(now) else {
+            return false;
+        };
+        step_due(&mut next, sampled, in_protection_zone);
+        // A Premium expiry is a state change of its own.
+        let changed = premium_expired || next.vitals() != self.vitals();
+        if changed {
+            let Some(revision) = self.revision.checked_add(1) else {
+                return false;
+            };
+            next.revision = revision;
+        }
+        *self = next;
+        changed
+    }
+}
+
 /// Every condition consumer advances the same clock before consuming due conditions.
 pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zone: bool) {
-    let due = state.regeneration_next_tick_us.unwrap_or(now);
-    if due > now {
+    let tick_us = u64::from(FOOD_TICK_MS) * 1_000;
+    let first_due = state.regeneration_next_tick_us.unwrap_or(now);
+    if first_due > now || first_due == u64::MAX {
         return;
     }
-    let fed = state
-        .conditions
-        .active_at(
-            oteryn_gameplay_domain::domain::condition::ConflictKey::FoodRegeneration,
-            now.saturating_sub(1),
-        )
-        .is_some();
+    let due_ticks = (now - first_due) / tick_us + 1;
+    // Start at the first deadline whose preceding instant was fed. The food window
+    // bounds the work even when the owner wakes long after expiration.
+    let key = ConflictKey::FoodRegeneration;
+    let first_fed_tick = state.conditions.get(key).map_or(due_ticks, |food| {
+        food.started_at()
+            .saturating_sub(first_due.saturating_sub(1))
+            .div_ceil(tick_us)
+    });
+    let mut last_tick_was_fed = false;
+    for tick in first_fed_tick..due_ticks {
+        let due = first_due + tick * tick_us;
+        if state
+            .conditions
+            .active_at(key, due.saturating_sub(1))
+            .is_none()
+        {
+            break;
+        }
+        credit_native_second(state, in_protection_zone, true);
+        last_tick_was_fed = tick == due_ticks - 1;
+    }
+    // Hungry and equipment regeneration still take one step on an owner turn.
+    if !last_tick_was_fed {
+        credit_native_second(state, in_protection_zone, false);
+    }
+    credit_equipment(state, in_protection_zone);
+    let on_phase = now.saturating_add(tick_us - (now - first_due) % tick_us);
+    state.regeneration_next_tick_us = Some(on_phase.max(now.saturating_add(tick_us / 2)));
+}
+
+fn credit_native_second(state: &mut PlayerSpellState, in_protection_zone: bool, fed: bool) {
     if in_protection_zone && state.resting_streak >= 2 {
         for _ in 0..state.seasonal_regeneration_multiplier {
             credit_resting_second(state, state.resting_streak, fed);
@@ -32,13 +88,6 @@ pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zon
             credit_second(state, fed);
         }
     }
-    credit_equipment(state, in_protection_zone);
-    // Keep the tick phase after late polls, while crediting only one second per turn. Two
-    // credits are never less than half a tick apart, so a poll that missed almost a whole
-    // tick re-anchors instead of crediting the next second a moment later (no catch-up burst).
-    let period = u64::from(FOOD_TICK_MS) * 1_000;
-    let on_phase = now.saturating_add(period - (now - due) % period);
-    state.regeneration_next_tick_us = Some(on_phase.max(now.saturating_add(period / 2)));
 }
 
 fn credit_equipment(state: &mut PlayerSpellState, in_protection_zone: bool) {
@@ -207,6 +256,45 @@ mod tests {
         state.health = 100;
         state.mana = 100;
         state
+    }
+
+    #[test]
+    fn reconnect_does_not_credit_regeneration_during_detachment() {
+        use oteryn_simulation_determinism::SemanticTimeMicros;
+
+        let mut state = actor(Vocation::Sorcerer);
+        state
+            .make_playable(SemanticTimeMicros::from_micros(0))
+            .expect("playable");
+        eat_food(&mut state, 600, 0).expect("fed");
+        let before = state.vitals();
+        state.detach();
+        let reconnect = 120_000_000;
+        state
+            .reattach(SemanticTimeMicros::from_micros(reconnect))
+            .expect("reattach");
+        assert!(!state.advance_native_regeneration(reconnect, false));
+        assert_eq!(state.vitals(), before);
+        assert_eq!(state.regeneration_next_tick_us, Some(reconnect + 1_000_000));
+    }
+
+    #[test]
+    fn native_regeneration_keeps_phase_without_processing_conditions()
+    -> Result<(), SpellCastDisposition> {
+        let mut state = actor(Vocation::Sorcerer);
+        eat_food(&mut state, 30, 0)?;
+        let conditions = state.conditions.clone();
+        let initial_mana = state.mana;
+        state.advance_native_regeneration(1_000_000, false);
+        state.advance_native_regeneration(2_400_000, false);
+        assert_eq!(state.regeneration_next_tick_us, Some(3_000_000));
+        assert!(!state.advance_native_regeneration(2_900_000, false));
+        for second in 3..=6 {
+            state.advance_native_regeneration(second * 1_000_000, false);
+        }
+        assert!(state.mana > initial_mana);
+        assert_eq!(state.conditions, conditions);
+        Ok(())
     }
 
     #[test]
@@ -405,6 +493,21 @@ mod tests {
     }
 
     #[test]
+    fn native_regeneration_reports_premium_expiry_without_vital_changes()
+    -> Result<(), SpellCastDisposition> {
+        let mut state = actor(Vocation::Sorcerer);
+        state.apply_owner_premium_transition(true, Some(1_000_000))?;
+        let revision = state.revision;
+        let vitals = state.vitals();
+
+        assert!(state.advance_native_regeneration(1_000_000, true));
+        assert!(!state.premium_current);
+        assert_eq!(state.revision, revision + 1);
+        assert_eq!(state.vitals(), vitals);
+        Ok(())
+    }
+
+    #[test]
     fn expired_premium_regenerates_at_the_base_vocation_rate() {
         for (promoted, base) in [
             (Vocation::ElderDruid, Vocation::Druid),
@@ -448,7 +551,7 @@ mod tests {
         eat_food(&mut druid, 12, 0).expect("eat");
         run(&mut druid, 0, 12, TickFacts::default());
         run(&mut unfed, 0, 12, TickFacts::default());
-        assert_eq!((druid.health, druid.mana), (103, 104));
+        assert_eq!((druid.health, druid.mana), (104, 104));
         assert_eq!((unfed.health, unfed.mana), (102, 104));
     }
 
@@ -647,9 +750,17 @@ mod tests {
                 for now in [1_000_000, 60_000_000] {
                     let _ = state.source_take_due(now, facts);
                     assert_eq!(state.regeneration_next_tick_us, Some(now + 1_000_000));
-                    let expected_progress = if now == 1_000_000 { 1_000 } else { 2_000 };
-                    assert_eq!(state.regen_health_ms, expected_progress);
-                    assert_eq!(state.regen_mana_ms, expected_progress);
+                    let (health_ms, mana_ms, health, mana) = match (now, fed, in_protection_zone) {
+                        (1_000_000, _, _) => (1_000, 1_000, 100, 100),
+                        (_, true, false) => (0, 0, 120, 112),
+                        (_, true, true) => (2_000, 4_000, 100, 100),
+                        _ => (2_000, 2_000, 100, 100),
+                    };
+                    assert_eq!(
+                        (state.regen_health_ms, state.regen_mana_ms),
+                        (health_ms, mana_ms)
+                    );
+                    assert_eq!((state.health, state.mana), (health, mana));
                     let before = state.clone();
                     assert!(state.source_take_due(now, facts).is_empty());
                     assert_eq!(state, before);
@@ -670,6 +781,27 @@ mod tests {
     }
 
     #[test]
+    fn delayed_pass_credits_the_fed_deadlines_through_expiry() -> Result<(), SpellCastDisposition> {
+        let mut state = actor(Vocation::Knight);
+        eat_food(&mut state, 6, 0)?;
+        tick(&mut state, 1_000, TickFacts::default())?;
+        tick(&mut state, 10_000, TickFacts::default())?;
+        assert_eq!((state.health, state.mana), (102, 101));
+        assert!(
+            state
+                .conditions
+                .active_at(
+                    oteryn_gameplay_domain::domain::condition::ConflictKey::FoodRegeneration,
+                    10_000_000,
+                )
+                .is_none()
+        );
+        tick(&mut state, 10_001, TickFacts::default())?;
+        assert_eq!((state.health, state.mana), (102, 101));
+        Ok(())
+    }
+
+    #[test]
     fn delayed_clock_pass_cannot_be_replayed_to_credit_extra_seconds() {
         let mut state = actor(Vocation::Knight);
         run(&mut state, 0, 1, TickFacts::default());
@@ -686,13 +818,20 @@ mod tests {
     }
 
     #[test]
-    fn food_time_adds_up_to_the_cap_then_refuses_without_change() {
+    fn food_fullness_threshold_applies_after_the_first_meal() {
         let mut state = actor(Vocation::Knight);
-        eat_food(&mut state, 1_000, 0).expect("eat");
+        assert!(eat_food(&mut state, 1_000, 0).is_ok());
         let before = state.clone();
         assert!(eat_food(&mut state, 200, 0).is_err());
         assert_eq!(state, before);
-        eat_food(&mut state, 0, 0).expect("zero-second meal below the cap");
+        assert!(eat_food(&mut state, 0, 0).is_ok());
+        assert_eq!(state, before);
+
+        let mut state = actor(Vocation::Knight);
+        assert!(eat_food(&mut state, 1_201, 0).is_ok());
+        let before = state.clone();
+        assert!(eat_food(&mut state, 0, 0).is_err());
+        assert!(eat_food(&mut state, 1, 0).is_err());
         assert_eq!(state, before);
     }
 }

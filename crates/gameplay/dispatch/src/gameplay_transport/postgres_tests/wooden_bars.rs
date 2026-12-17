@@ -11,7 +11,6 @@ use crate::map::view::{MapFacts, placement_key};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
-use std::time::Duration;
 
 #[test]
 fn shipped_wooden_bars_2292_break_and_restore() -> TestResult {
@@ -180,7 +179,7 @@ fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearanc
         for _ in 0..80 {
             owner.clock_origin = owner
                 .clock_origin
-                .checked_sub(Duration::from_millis(200))
+                .checked_sub(crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN)
                 .ok_or("clock")?;
             let command = admitted.continuity.next_command_id;
             last_attempt_started = owner.owner_now().get();

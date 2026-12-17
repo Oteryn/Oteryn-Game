@@ -678,6 +678,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let candidates = think_candidates(&runtime, &states, now.get(), &targets);
         #[cfg(test)]
         trace.set("ai_profile_gate");
+        let mut profile_busy = None;
         let (next_think, thought_actors, ran_profile) = if periodic_pass
             || source_due
             || states.primal_callbacks.has_native_due(now.get())
@@ -743,7 +744,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     return Ok(());
                 }
-                Err(super::monster_profile_cycle::ProfileTurnStop::Retry(busy)) => {
+                Err(super::monster_profile_cycle::ProfileTurnStop::FreshCheckoutBusy(busy))
+                    if periodic_pass
+                        && !source_due
+                        && room.pinned_activity_source_room().is_none()
+                        && matches!(
+                            runtime.binding().runtime_scope(),
+                            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+                        ) =>
+                {
+                    profile_busy = Some(busy);
+                    let actors =
+                        Box::pin(states.monster_melee.creature_ai.run_due_melee_only_thinks(
+                            &mut runtime,
+                            now.get(),
+                            &super::monster_profile_cycle::native_think_root(content),
+                            &revisions,
+                            &candidates,
+                            |key| {
+                                !matches!(
+                                    key,
+                                    "oteryn:creature.outburst"
+                                        | "oteryn:creature.omrafir"
+                                        | "oteryn:creature.gaz_haragoth"
+                                )
+                            },
+                        ))
+                        .await;
+                    (
+                        None,
+                        actors.into_iter().map(|(actor, _)| actor).collect(),
+                        false,
+                    )
+                }
+                Err(
+                    super::monster_profile_cycle::ProfileTurnStop::Retry(busy)
+                    | super::monster_profile_cycle::ProfileTurnStop::FreshCheckoutBusy(busy),
+                ) => {
                     return Err(KillDrainError::Busy(busy));
                 }
             }
@@ -753,7 +790,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // A split source callback retains this pass's reservation, but its
         // periodic admission is already consumed. Advance the cadence before
         // continuing it so completion cannot start endless empty fresh passes.
-        if periodic_pass && !ran_profile {
+        if periodic_pass && !ran_profile && profile_busy.is_none() {
             states.next_monster_ai_pass_us = due;
             states.monster_ai_sequence = sequence;
             if swing_pass {
@@ -794,7 +831,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.finish_rotten_area(&permit).await?;
             return Ok(());
         }
-        if !ran_profile || (retained_work && thought_actors.is_empty()) {
+        if profile_busy.is_none() && (!ran_profile || (retained_work && thought_actors.is_empty()))
+        {
             if ran_profile {
                 states.next_monster_ai_pass_us = next_monster_ai_pass_us(
                     now.get(),
@@ -814,7 +852,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Ok(());
         }
-        if let Some(map) = self.bundle_map() {
+        if profile_busy.is_none()
+            && let Some(map) = self.bundle_map()
+        {
             super::paced_movement::monster_trap::apply_monster_trap_steps(
                 &mut runtime,
                 &mut states,
@@ -823,7 +863,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 now.get(),
             );
         }
-        if periodic_pass {
+        let swing_pass = swing_pass && profile_busy.is_none();
+        if periodic_pass && profile_busy.is_none() {
             states.next_monster_ai_pass_us = due;
             states.monster_ai_sequence = sequence;
         }
@@ -834,15 +875,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if swing_pass {
             states.monster_melee.next_swing_pass_us = due;
         }
-        let next_pass = if periodic_pass || (retained_work && ran_profile) {
-            next_monster_ai_pass_us(
-                now.get(),
-                states.monster_melee.next_swing_pass_us,
-                next_think,
-            )
-        } else {
-            states.next_monster_ai_pass_us
-        };
+        let next_pass =
+            if profile_busy.is_none() && (periodic_pass || (retained_work && ran_profile)) {
+                next_monster_ai_pass_us(
+                    now.get(),
+                    states.monster_melee.next_swing_pass_us,
+                    next_think,
+                )
+            } else {
+                states.next_monster_ai_pass_us
+            };
         let mut melee_owner = std::mem::take(&mut states.monster_melee);
         let mut trained = super::attack::skill_training::TrainingDue::new();
         // The accepted Drome role clock is independent of melee chance/cooldown.
@@ -1259,10 +1301,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // including the native melee selection committed above. Timer-only owner
         // turns cannot expire a marker belonging to an actor that did not think.
         let callbacks = states.native_callbacks.clone();
-        if callbacks
-            .expire_native_conditions(&mut runtime, room, content, &thought_actors, now.get())
-            .await
-            .is_err()
+        if profile_busy.is_none()
+            && callbacks
+                .expire_native_conditions(&mut runtime, room, content, &thought_actors, now.get())
+                .await
+                .is_err()
         {
             return Ok(());
         }
@@ -1299,7 +1342,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.save_trained_levels(trained).await;
         #[cfg(test)]
         trace.set("ai_complete");
-        Ok(())
+        profile_busy.map_or(Ok(()), |busy| Err(KillDrainError::Busy(busy)))
     }
 }
 

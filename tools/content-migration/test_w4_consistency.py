@@ -14,7 +14,7 @@ def records(pattern):
 
 def native_details():
     # The native profile overlay replaces the creature profile it targets, its
-    # corpse included (for example i39344, i48396 and i48401).
+    # corpse included (for example i39344, i48397 and i48402).
     path = CONTENT / "creatures/definitions/spell-native-profiles.json"
     return {
         r["profile"]["target"]["key"]: r["profile"]["data"]["profile"]["details"]
@@ -56,8 +56,13 @@ class W4(unittest.TestCase):
                 if key == "oteryn:creature.neutral_deepling_warrior":
                     self.assertEqual(entries, [])
                     continue
-                self.assertTrue(entries)
                 corpse = details(key).get("corpse_item")
+                if key == "oteryn:creature.poor_soul":
+                    # Crystal's corpse 33891 is plain mortal essence with no loot.
+                    self.assertEqual(entries, [])
+                    self.assertEqual(corpse["key"], "oteryn:item.tibia.i33891")
+                    continue
+                self.assertTrue(entries)
                 # W4 section 1. Both Lua files explicitly set corpse = 0 at line 19.
                 zero_corpse = {
                     "oteryn:creature.lost_gnome": [
@@ -84,13 +89,16 @@ class W4(unittest.TestCase):
                         zero_corpse[key],
                     )
                     self.assertTrue(all(e["min_count"] == 1 for e in entries))
+                elif key == "oteryn:creature.michael_the_stalwart":
+                    # Crystal marks 44832 unconfirmed and has no matching item.
+                    self.assertIsNone(corpse)
                 else:
                     self.assertTrue(corpse)
+        self.assertIsNone(details("oteryn:creature.michael_the_stalwart").get("corpse_item"))
         for name, item in dict(
-            michael_the_stalwart=44832,
             angry_sugar_fairy=48340,
-            rootthing_amber_shaper=48401,
-            rootthing_nutshell=48396,
+            rootthing_amber_shaper=48402,
+            rootthing_nutshell=48397,
         ).items():
             with self.subTest(name=name):
                 self.assertEqual(

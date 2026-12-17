@@ -647,6 +647,7 @@ async fn live<A: FreshAdmissionAuthority>(
         .unwrap_or(0);
     record_join_progress("live_ready", admitted.first_entry);
     Ok(ServeState {
+        command_failure: None,
         team_finder_lapse_retired: false,
         cooldowns,
         input_after_refresh: false,

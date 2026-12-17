@@ -1840,13 +1840,13 @@ mod tests {
     }
 
     #[test]
-    fn monster_speech_outbox_preserves_text_exact_actor_and_yell_reach() {
+    fn monster_speech_outbox_preserves_text_exact_actor_and_yell_reach() -> Result<(), String> {
         use crate::content::creature_policy::CompiledCreaturePolicies;
         use crate::content::{ProjectV2SpeechMode, ProjectV2Voice};
 
         std::thread::Builder::new()
             .stack_size(64 << 20)
-            .spawn(|| {
+            .spawn(|| -> Result<(), String> {
                 let (mut runtime, chat, (near_actor, near), (_, far)) = two_players(10);
                 let pin = runtime.content_pin();
                 let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1861,23 +1861,23 @@ mod tests {
                     .policies()
                     .iter()
                     .find(|policy| policy.definition_key == key)
-                    .expect("Rat policy");
+                    .ok_or("Rat policy is missing")?;
                 let policies = CompiledCreaturePolicies::from_active_artifact(
                     pin.server_artifact_digest(),
                     vec![policy.as_ref().clone()],
                 )
-                .expect("fixture policy");
+                .map_err(|error| format!("{error:?}"))?;
                 runtime
                     .install_companion_policies(policies)
-                    .expect("qualified policy");
+                    .map_err(|error| format!("{error:?}"))?;
                 let mut source = runtime
                     .read_actor_position(near_actor)
-                    .expect("position")
+                    .map_err(|error| format!("{error:?}"))?
                     .position();
                 source.x += 1;
                 let rat = runtime
                     .spawn_arena_opponent(key, source, |_, _| Some(true))
-                    .expect("live Rat");
+                    .map_err(|error| format!("{error:?}"))?;
                 let mut voice = ProjectV2Voice {
                     text: "Meep!".to_owned(),
                     mode: ProjectV2SpeechMode::Say,
@@ -1896,13 +1896,16 @@ mod tests {
                 assert_eq!(chat.drain(near), lines);
                 assert_eq!(chat.drain(far), lines);
 
-                runtime.remove_arena_opponent(rat).expect("retired Rat");
+                runtime
+                    .remove_arena_opponent(rat)
+                    .map_err(|error| format!("{error:?}"))?;
                 chat.publish_monster_speech(&runtime, rat, &voice);
                 assert!(chat.drain(near).is_empty() && chat.drain(far).is_empty());
+                Ok(())
             })
-            .expect("speech fixture thread")
+            .map_err(|error| error.to_string())?
             .join()
-            .expect("speech fixture assertions");
+            .map_err(|_| "speech fixture thread panicked".to_owned())?
     }
 
     fn say(text: &str) -> ChatIntent {

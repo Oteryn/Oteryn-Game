@@ -34,6 +34,7 @@ impl HolderCheckoutProbe {
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static MONK_RELEASE_PROBE: std::cell::Cell<Option<std::sync::Arc<HolderCheckoutProbe>>>;
     pub(in crate::gameplay_transport) static CONDITION_RELEASE_PROBE: std::cell::Cell<Option<std::sync::Arc<HolderCheckoutProbe>>>;
 }
 
@@ -280,8 +281,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // before the release can end the Character lease.
         if !self.persist_chat_mute(session).await
             || !self.save_wheel_gift(actor, session, true).await
-            || self.save_monk_state(admitted, actor).await == monk_save::MonkSave::Unknown
         {
+            return ReleaseAttempt::Retry("release_wheel_or_monk_save");
+        }
+        #[cfg(test)]
+        let monk_probe = MONK_RELEASE_PROBE
+            .try_with(std::cell::Cell::take)
+            .ok()
+            .flatten();
+        #[cfg(test)]
+        if let Some(probe) = &monk_probe {
+            probe.pause().await;
+        }
+        if self.save_monk_state(admitted, actor).await == monk_save::MonkSave::Unknown {
+            #[cfg(test)]
+            if let Some(probe) = monk_probe {
+                probe.blocked();
+            }
             return ReleaseAttempt::Retry("release_wheel_or_monk_save");
         }
         if self.save_spell_training(actor, session, true).await
@@ -496,7 +512,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let retry = AdmissionRetryBudget::for_command(self.root);
         let current = match retry
             .retry_durability("staff_release", || {
-                store.current_session(admitted.game_session_id)
+                store.try_current_session(admitted.game_session_id)
             })
             .await
         {
