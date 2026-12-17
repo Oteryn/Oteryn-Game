@@ -513,3 +513,75 @@ fn battle_axe_lists_only_after_its_claim() -> Result<(), Box<dyn std::error::Err
     assert!(!battle_axe.hide_when_completed);
     Ok(())
 }
+
+// A single-track journal stays visible for every stage its route writes.
+#[test]
+fn single_track_journals_cover_every_written_stage() -> Result<(), Box<dyn std::error::Error>> {
+    fn written(value: &serde_json::Value, track: &str, out: &mut Vec<i64>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.get("track").and_then(|key| key.as_str()) == Some(track)
+                    && let Some(set) = map.get("set").and_then(serde_json::Value::as_i64)
+                {
+                    out.push(set);
+                }
+                map.values().for_each(|child| written(child, track, out));
+            }
+            serde_json::Value::Array(items) => {
+                items.iter().for_each(|child| written(child, track, out));
+            }
+            _ => {}
+        }
+    }
+    let lowered = super::super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let log = load_embedded_quest_log(&lowered)?;
+    for (quest, track, documents) in [
+        (
+            super::super::super::podzilla::QUEST,
+            super::super::super::podzilla::TRACK,
+            &[
+                include_str!("../../../../../../content/quests/authored-bindings/podzilla.json"),
+                include_str!(
+                    "../../../../../../content/quests/npc-callbacks/podzilla-rathleton.json"
+                ),
+            ][..],
+        ),
+        (
+            "oteryn:quest.twenty_miles_beneath_the_sea_quest",
+            "oteryn:quest-progress/qc/twenty_miles/stage",
+            &[
+                include_str!("../../../../../../content/quests/npc-callbacks/qc-twenty-miles.json"),
+                include_str!(
+                    "../../../../../../content/quests/world-callbacks/qc-twenty-miles.json"
+                ),
+            ][..],
+        ),
+    ] {
+        let journal = log
+            .content
+            .active()
+            .quests()
+            .iter()
+            .find(|entry| entry.key == quest)
+            .ok_or("single-track journal")?;
+        let mut stages = Vec::new();
+        for document in documents {
+            written(&serde_json::from_str(document)?, track, &mut stages);
+        }
+        let start = journal.start.as_ref().map_or(1, |(_, value)| *value);
+        assert!(
+            stages.iter().any(|stage| *stage > 2),
+            "{quest}: route stages"
+        );
+        for stage in stages.into_iter().filter(|stage| *stage >= start) {
+            assert!(
+                journal.missions.iter().any(|mission| mission.track == track
+                    && (mission.start_value..=mission.end_value).contains(&stage)
+                    && mission.journal.entry(stage).is_some()),
+                "{quest}: stage {stage} has no journal line"
+            );
+        }
+    }
+    Ok(())
+}

@@ -1422,7 +1422,8 @@ fn native_mission(
 fn podzilla_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     use super::super::podzilla::{QUEST, TRACK};
 
-    lowered.catalogue().track(TRACK)?;
+    // The expedition advances this one journey track to its last stage after the passage.
+    let end_value = lowered.catalogue().track(TRACK)?.max;
     Some(QuestLogQuest {
         key: QUEST.into(),
         title: "Podzilla Quest".into(),
@@ -1434,21 +1435,18 @@ fn podzilla_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             name: "The Rise of Podzilla".into(),
             track: TRACK.into(),
             start_value: 1,
-            end_value: 2,
+            end_value,
             journal: QuestJournal::PerStage(
-                [
-                    (
-                        1,
-                        JournalText::Text(
-                            "Speak to Captain Seahorse about Gunther at the Edron ship.".into(),
-                        ),
-                    ),
-                    (
-                        2,
-                        JournalText::Text("Captain Seahorse arranged passage to Podzilla.".into()),
-                    ),
-                ]
-                .into(),
+                (1..=end_value)
+                    .map(|stage| {
+                        let text = if stage == 1 {
+                            "Speak to Captain Seahorse about Gunther at the Edron ship."
+                        } else {
+                            "Captain Seahorse arranged passage to Podzilla."
+                        };
+                        (stage, JournalText::Text(text.into()))
+                    })
+                    .collect(),
             ),
         }],
     })

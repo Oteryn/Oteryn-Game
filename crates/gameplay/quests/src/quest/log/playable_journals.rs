@@ -88,10 +88,12 @@ pub(super) fn entries() -> [QuestLogQuest; 4] {
             vec![QuestLogMission {
                 name: "Mr Brandon's Request".into(),
                 track: BRANDON_STAGE.into(),
+                // Brandon's later assignments advance this stage through 23
+                // (content/quests/npc-callbacks/qc-twenty-miles.json).
                 start_value: 1,
-                end_value: 6,
+                end_value: 23,
                 journal: QuestJournal::PerStage(
-                    (1..=6)
+                    (1..=23)
                         .map(|stage| {
                             let text = if stage < 6 {
                                 "You accepted Mr Brandon's request to find his wedding ring."

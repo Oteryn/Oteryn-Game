@@ -822,6 +822,14 @@ const BEWITCHED_TRAIN5_PIN: DefinitionHash =
     hash(b"af67741739e080633e0067fdad6e27d542e5f0d2c0e294b75000ffc001a3e1ad");
 const BEWITCHED_BEFORE_INGREDIENTS: DefinitionHash =
     hash(b"74459527d0040318a2e0000f68e11ab4e6ca4a3acc0131eaac63fdb32ab2aebf");
+// origin/staging 5e34835c38 pins of the quests whose definitions q115 train 5 changes,
+// measured from the embedded loader on that commit.
+const FURY_GATES_BEFORE_SEAL_ACTION: DefinitionHash =
+    hash(b"a0d05fbfdee91caf99662ef4218167f6832dba6e0fd400ab489f2c89e0207206");
+const PODZILLA_BEFORE_GUNTHER_ACCEPT: DefinitionHash =
+    hash(b"d9f6edd297c0abf6a792c4db5b9c7883d3c29227693cc8aadfd1eafba2d67bbc");
+const SECRET_SERVICE_BEFORE_TBI: DefinitionHash =
+    hash(b"bf39ff14b98c9ba157c47d74940de4734b73ce2bab4994772820fa4bedf089a7");
 const BATTLE_MAGE_TRAIN_PIN: DefinitionHash =
     hash(b"bf24b693b8465b1fec5abb34015bfba0de01da69addd023156ec598fdf14ebb7");
 const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
@@ -854,6 +862,13 @@ const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    // q115 train 5 corrects the Fury Gates seal action. The previous pin is
+    // origin/staging 5e34835c38's pin, both measured from the embedded loader.
+    (
+        "oteryn:quest.fury_gates_mini_world_change",
+        hash(b"61f1aca8c9fc202521b7f7aa8b64b4411bdffe50f6628030e06bdf33022477b8"),
+        &[FURY_GATES_BEFORE_SEAL_ACTION],
+    ),
     // q115 train 3 merged with origin/staging 1ba2acf1cc (train 2), measured with
     // quest_definition_hashes. The previous pin is origin/staging 1ba2acf1cc's pin.
     (
@@ -2329,6 +2344,12 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
         ],
     ),
     (
+        "oteryn:quest.authored.podzilla_quest",
+        // q115 train 5 adds Gunther's acceptance to the expedition.
+        hash(b"077fdadf3b09ba0d84790f8cf00f1ae152a415f1005c3bb08624a27052ea2331"),
+        &[PODZILLA_BEFORE_GUNTHER_ACCEPT],
+    ),
+    (
         "oteryn:quest.authored.shards_of_a_broken_moon_quest",
         hash(b"aa8ad9380878e4289377109a567f5f4216fbd937feffe77189217724f09772b7"),
         &[
@@ -2358,6 +2379,12 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             hash(b"7c8fb4db0fb8337f76845628b63801630f184e1f98105d1269b39adb9261015f"),
             hash(b"2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f"),
         ],
+    ),
+    (
+        "oteryn:quest.secret_service_quest",
+        // q115 train 5 binds the TBI route over the native AVIN objectives.
+        hash(b"fe3231c35965f60f0fa11154781261e1bc1fe896a8985f1530ea3fc9563386db"),
+        &[SECRET_SERVICE_BEFORE_TBI],
     ),
     (
         "oteryn:quest.the_new_frontier_quest",
@@ -3042,6 +3069,52 @@ mod tests {
         let (quest, current, previous) = CHAKOYA_ICEBERG_PREDECESSORS;
         assert_eq!(state.catalogue().definition_hash(quest), Some(current));
         assert!(npc_rules::legacy_defaults(state.catalogue(), quest, &previous[0]).is_some());
+        Ok(())
+    }
+
+    // Every quest whose definition q115 train 5 changes, with its origin/staging
+    // 5e34835c38 pin. An unfinished save on that pin must stay writable.
+    #[test]
+    fn q115_train5_keeps_every_staging_save_it_changes() -> Result<(), String> {
+        let state =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = state.catalogue();
+        for (quest, staging) in [
+            (
+                "oteryn:quest.authored.bewitched",
+                BEWITCHED_BEFORE_INGREDIENTS,
+            ),
+            (
+                "oteryn:quest.authored.podzilla_quest",
+                PODZILLA_BEFORE_GUNTHER_ACCEPT,
+            ),
+            (
+                "oteryn:quest.berserk_potion_quest",
+                hash(b"bd1eefb96d02b79b52d3e9f22fa278af0e2c4500afb77d7c8e0ce4034d3374c3"),
+            ),
+            (
+                "oteryn:quest.frost_dragon_quest",
+                hash(b"32f4c651d38548cbe54d517d49687d552c6c603426937fb1b116c0cad069f179"),
+            ),
+            (
+                "oteryn:quest.fury_gates_mini_world_change",
+                FURY_GATES_BEFORE_SEAL_ACTION,
+            ),
+            (
+                "oteryn:quest.secret_service_quest",
+                SECRET_SERVICE_BEFORE_TBI,
+            ),
+            (
+                "oteryn:quest.the_new_frontier_quest",
+                NEW_FRONTIER_TRAIN2_PIN,
+            ),
+        ] {
+            assert_ne!(catalogue.definition_hash(quest), Some(staging), "{quest}");
+            assert!(
+                npc_rules::legacy_defaults(catalogue, quest, &staging).is_some(),
+                "{quest} refuses its staging save"
+            );
+        }
         Ok(())
     }
 

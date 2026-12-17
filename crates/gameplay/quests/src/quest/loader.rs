@@ -321,7 +321,6 @@ pub(crate) fn retain_quest_binding_predecessors(
                 "nrwicked-lai-initial-essences",
             ][..],
         ),
-        (super::podzilla::QUEST, None, None, &["podzilla/accept"][..]),
     ] {
         if catalogue.definition_hash(quest).is_none() {
             continue;
@@ -368,7 +367,7 @@ pub(crate) fn retain_quest_binding_predecessors(
                 defaults: Default::default(),
             });
     }
-    super::world_callbacks::retain_new_frontier_prison_predecessor(catalogue)
+    Ok(())
 }
 
 pub(super) fn lower_embedded_quest_state(

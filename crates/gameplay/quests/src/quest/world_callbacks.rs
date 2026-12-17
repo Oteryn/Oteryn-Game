@@ -2851,42 +2851,6 @@ pub(super) fn retain_tinder_box_predecessor(
     Ok(())
 }
 
-pub(super) fn retain_new_frontier_prison_predecessor(
-    catalogue: &mut QuestStateCatalogue,
-) -> Result<(), String> {
-    const QUEST: &str = "oteryn:quest.the_new_frontier_quest";
-    const NOTE: &str = "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission07/hidden_note";
-    if catalogue.definition_hash(QUEST).is_none() {
-        return Ok(());
-    }
-    let tracks = catalogue
-        .tracks
-        .iter()
-        .filter(|(key, track)| track.quest == QUEST && key.as_str() != NOTE)
-        .map(|(key, track)| (key.clone(), track.clone()))
-        .collect();
-    let mut transitions: BTreeMap<_, _> = catalogue
-        .transitions
-        .iter()
-        .filter(|(_, transition)| transition.quest == QUEST)
-        .map(|(key, transition)| (key.clone(), transition.clone()))
-        .collect();
-    for callback in parse(NEW_FRONTIER_PRISON_CALLBACKS)? {
-        transitions.remove(&published_markers::key(&callback)?);
-        transitions.remove(&callback.key);
-    }
-    let hash = super::definition_hash(QUEST, &tracks, &transitions);
-    catalogue
-        .predecessors
-        .entry(QUEST.into())
-        .or_default()
-        .push(super::NpcDefinitionPredecessor {
-            hash: super::published_quest_pins::published_hash(QUEST, hash),
-            defaults: BTreeMap::new(),
-        });
-    Ok(())
-}
-
 pub(super) fn value_marker_key(callback: &Callback) -> Result<String, String> {
     published_markers::key(callback)
 }
