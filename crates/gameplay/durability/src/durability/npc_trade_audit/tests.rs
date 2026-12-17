@@ -85,6 +85,7 @@ fn mint_line(
 
 fn trade(side: u32, quantity: u32, unit_price: u64) -> OneItemNpcTradeV1 {
     OneItemNpcTradeV1 {
+        item_currency: None,
         shopping_bag: None,
         include_equipped: false,
         fluid_subtype: None,

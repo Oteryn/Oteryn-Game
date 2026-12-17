@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 mod r4a3_offer_entries;
 
 // Bound the composed catalogue, including the offers in the Shaman test overlay
-// (the q115 offers, the 31 Gravedigger of Drefia offers and the 13 Dark Trails
+// (the q115 offers, the 31 Gravedigger of Drefia offers and the 12 Dark Trails
 // offers among them). q115 train 2 adds 32: 14 Threatened Dreams, 14 shared reward,
 // 2 Frosty and 2 Within the Tides offers. Recounted on the train merged with
 // origin/staging 06e9e18eed.
@@ -61,6 +61,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/unnatural-selection-journey.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
     include_str!("../../../../../../../content/quests/npc-offers/within-the-tides.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/world-contributions.json"),
     include_str!("../../../../../../../content/quests/npc-offers/wrath-city.json"),
 ];
 

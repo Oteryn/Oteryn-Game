@@ -700,6 +700,7 @@ message OneItemNpcTradeV1 {
   // from transaction_id and their zero-based bag index.
   optional bytes shopping_bag = 21;
   bool include_equipped = 22; // SELL_ALL explicitly included eligible equipment
+  OneItemTypedDefinitionRevisionV1 item_currency = 23; // exact denomination of a non-gold price
 }
 
 // Closed ItemUseCause (decision ITEM-USE-0 §4.2): the variant and the using

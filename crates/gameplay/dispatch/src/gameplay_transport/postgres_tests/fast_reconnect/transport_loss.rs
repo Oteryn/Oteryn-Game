@@ -752,6 +752,6 @@ async fn publish_cooldown(
         .spell_states
         .lock()
         .await
-        .record_cooldown_changes(&runtime, actor, session, &Default::default(), &after, None);
+        .record_cooldown_changes(&runtime, actor, session, &Default::default(), &after, None, None);
     Ok(())
 }

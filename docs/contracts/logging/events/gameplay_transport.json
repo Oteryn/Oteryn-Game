@@ -321,6 +321,24 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "cooldown_publication",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "session",
+        "generation",
+        "command_id",
+        "server_sequence",
+        "commit_clock_us",
+        "publication_clock_us",
+        "cooldown_id",
+        "spell_deadline_us",
+        "group_deadline_us"
+      ],
+      "codes": [],
+      "note": "One committed cooldown slot in an outbound delta. The frame sequence identifies the delta, and exactly one deadline field identifies the kind of slot."
+    },
+    {
       "event": "daily_reward_refused",
       "level": "info",
       "span": false,
@@ -808,6 +826,16 @@
       ],
       "codes": [],
       "note": "PR3056 test-only (cfg(test)): finite native profile boundary observations for actual pinned Primal/Bakragore rooms. Phase and class are static source tokens only; no identifiers, numeric clocks, payloads or raw errors. No production logging or authority is added."
+    },
+    {
+      "event": "pale_count_ejection_skipped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "S2 s9 train: a closed Pale Count lair could not eject one player (reason is ejection_refused or commit_refused); the evacuation skips that player and continues with the rest. No player identifiers, positions or raw errors."
     },
     {
       "event": "party_refused",

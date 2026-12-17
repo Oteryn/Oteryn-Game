@@ -10,6 +10,10 @@ pub struct Discovery {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
     pub selected: bool,
+    /// Capability 799: items are addressed by session target handles on command 6253.
+    pub handles_selected: bool,
+    /// Capability 800: command 6253 carries the V2 target grammar.
+    pub v2_selected: bool,
     pub open: bool,
     pub pending: Option<Action>,
     pub feedback: String,

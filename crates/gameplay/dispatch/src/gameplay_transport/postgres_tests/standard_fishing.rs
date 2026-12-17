@@ -872,6 +872,11 @@ fn fishing_use_route_missing_mechanical_nail_never_trains() -> TestResult {
 }
 
 #[test]
+fn offered_fishing_bait_refuses_before_training_or_debit() -> TestResult {
+    run_gathering_at(3483, 7236, None, None, false, false, SculptureSetup::OfferedBait)
+}
+
+#[test]
 fn m09_gathering_wire_mechanical_water_outside_sewers_returns_nothing_to_use() -> TestResult {
     run_gathering_at(
         9306,
@@ -883,6 +888,11 @@ fn m09_gathering_wire_mechanical_water_outside_sewers_returns_nothing_to_use() -
         SculptureSetup::Base,
     )
 }
+#[test]
+fn mechanical_water_outside_sewers_catches_fish_with_worm() -> TestResult {
+    run_gathering_at(9306, 4597, Some(4609), Some(3578), true, false, SculptureSetup::Base)
+}
+
 #[test]
 fn m09_gathering_wire_failed_catch_keeps_hole_and_bait() -> TestResult {
     run_gathering(3483, 7236, Some(7236), None, false)
@@ -952,8 +962,11 @@ enum SculptureSetup {
     RiverTerrain,
     RiverRetired,
     SewerShock,
+    ShimmerCoolingDown,
+    ShimmerCooldownExpired,
     Base,
     MissingBait,
+    OfferedBait,
     Carried,
     NestedMaterial,
     FullBackpackNestedMaterial,
@@ -1818,6 +1831,40 @@ fn gathering_scenario(
             drop(seal);
             return harness.cleanup().await;
         }
+        if setup == SculptureSetup::OfferedBait {
+            use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
+            use crate::gameplay_transport::item_craft::FISHING_CREDIT_ATTEMPTS;
+
+            let binding = owner.runtime.lock().await.binding();
+            owner.states.player_trades.seed_offered_for_test(
+                binding, admitted.game_session_id,
+                crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?, id(72),
+            ).ok_or("offered bait fixture")?;
+            let command = UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: admitted.continuity.next_command_id,
+                item_fence: Some(fence),
+            };
+            let result = FISHING_CREDIT_ATTEMPTS.scope(std::cell::Cell::new(0), async {
+                let result = owner.use_craft(
+                    deps.actor, command, intent, Some(ItemKey::Instance(id(71))), None,
+                ).await;
+                assert_eq!(FISHING_CREDIT_ATTEMPTS.with(std::cell::Cell::get), 0);
+                result
+            }).await.ok_or("offered bait disposition")?;
+            assert_eq!(result.disposition, UseDisposition::Rejected);
+            let bait: i64 = sqlx::query_scalar(
+                "SELECT quantity FROM game_item_instances WHERE definition_production_key=$1",
+            ).bind(bait_key).fetch_one(&harness.pool).await?;
+            assert_eq!(bait, 3);
+            let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_craft_records")
+                .fetch_one(&harness.pool).await?;
+            assert_eq!(receipts, 0);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         // A pickup may already be prepared when the tool changes/removes the map item.
         let mut stale_pickup = if target_id == 7441 && !item_target {
             let definition = crate::gameplay_transport::item_look::typed_definition(
@@ -1942,9 +1989,17 @@ fn gathering_scenario(
                     )
                     .is_some_and(|p| p.after == after && p.yield_item == yield_item);
                 }
-                let attempt = oteryn_gameplay_items::fishing::gathering_attempt(
-                    tool, target_id, 10, catch_roll, roll,
-                );
+                use oteryn_gameplay_items::fishing::{self, WaterFishing};
+                let attempt = if !sewer
+                    && WaterFishing::classify(tool, target_id, false, false)
+                        == Some(WaterFishing::MechanicalWater)
+                {
+                    fishing::catches(10, catch_roll)
+                        .then(|| WaterFishing::MechanicalWater.catch(target_id, roll))
+                        .flatten()
+                } else {
+                    fishing::gathering_attempt(tool, target_id, 10, catch_roll, roll)
+                };
                 if !committed {
                     attempt.is_none()
                 } else {
@@ -2190,7 +2245,7 @@ fn gathering_scenario(
             .bind(format!("oteryn:item.tibia.i{}", yield_item.unwrap_or(5878))).fetch_one(&harness.pool).await?;
         assert_eq!(live_yield, yield_item.map(|_| 1));
         if yield_item == Some(12557) {
-            assert_catch(&harness).await?;
+            assert_catch(&harness, tool == 3483).await?;
         }
         if carried && let Some(next_stage) = after {
             let minted: i64 = sqlx::query_scalar(
@@ -2444,6 +2499,78 @@ fn gathering_scenario(
                     .ok_or("tile")?;
             assert!(tile.entries.iter().any(|e| e.facts.appearance_id == 7200));
         }
+        if matches!(setup, SculptureSetup::ShimmerCoolingDown | SculptureSetup::ShimmerCooldownExpired) {
+            use crate::durability::item_craft::{GatheringCraft, ItemCraftRequest, gathering_roll};
+            use crate::durability::terrain_tool::{TerrainMutation, TerrainScope};
+            use crate::foundation::{CommandId, CommandRef};
+            use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+            use oteryn_gameplay_items::fishing::WaterFishing;
+
+            // Recover the same tile while retaining the Character's cooldown.
+            sqlx::query("UPDATE game_terrain_tool_transforms SET decay_at_unix_ms=0")
+                .execute(&harness.pool).await?;
+            owner.refresh_terrain_tools().await;
+            let (placement, map_revision, revision, state): (Vec<u8>, String, i64, i64) =
+                sqlx::query_as("SELECT placement,map_revision,object_revision,state_item_id FROM game_terrain_tool_transforms")
+                    .fetch_one(&harness.pool).await?;
+            assert_eq!(state, i64::from(target_id));
+            let expired = setup == SculptureSetup::ShimmerCooldownExpired;
+            if expired {
+                sqlx::query("UPDATE game_fishing_shimmer_cooldowns SET available_at=clock_timestamp()-interval '1 second'")
+                    .execute(&harness.pool).await?;
+            }
+            let prior: String = sqlx::query_scalar("SELECT available_at::text FROM game_fishing_shimmer_cooldowns")
+                .fetch_one(&harness.pool).await?;
+            let (command, catch) = (command_id + 1..command_id + 10_001).find_map(|command| {
+                let roll = gathering_roll(native.source_digest(), session, command, &actual)?;
+                let catch = WaterFishing::Dirty.catch(target_id, roll)?;
+                (catch.yield_item == Some(12557)).then_some((command, catch))
+            }).ok_or("second rare catch roll")?;
+            let request = ItemCraftRequest {
+                command: CommandRef::new(session, CommandId::new(command).map_err(debug)?),
+                source: id(72),
+                tool: Some(id(71)),
+                ingredient: None,
+                station: None,
+                intent: actual,
+                gathering: Some(GatheringCraft {
+                    scope: TerrainScope { map_revision, content_generation: native.source_digest(), reset_epoch: i64::try_from(epoch)? },
+                    mutation: TerrainMutation {
+                        quest_catalogue: None,
+                        tool: id(71),
+                        tool_key: rod.into(),
+                        tool_revision: "definition-r1".into(),
+                        placement,
+                        expected_revision: revision,
+                        before: target_id.into(),
+                        after: (target_id - 3).into(),
+                        decay: WaterFishing::Dirty.decay(target_id),
+                    },
+                    attempt: catch,
+                    fishing_credit: None,
+                }),
+                enchanting: None,
+            };
+            let permit = crate::durability::spell_owner_commit::SpellLanePermit::of_fresh_scope(
+                fence.runtime_scope,
+            ).await.map_err(debug)?;
+            let weights = NativeItemWeights(native);
+            let writer = || harness.root.craft_item(&permit, &authority, &harness.node, fence, request.clone(), native, &weights, false);
+            assert_eq!(writer().await?, Some(UseDisposition::Committed));
+            assert_eq!(writer().await?, Some(UseDisposition::Committed));
+            let (output, receipts): (String, i64) = sqlx::query_as(
+                "SELECT max(outputs->0->>'key'),count(*) FROM game_item_craft_records WHERE command_id=$1::text::numeric",
+            ).bind(command.to_string()).fetch_one(&harness.pool).await?;
+            assert_eq!(receipts, 1);
+            assert_eq!(output, if expired { "oteryn:item.tibia.i12557" } else { "oteryn:item.tibia.i3111" });
+            let unchanged: bool = sqlx::query_scalar(
+                "SELECT available_at=$1::text::timestamptz FROM game_fishing_shimmer_cooldowns",
+            ).bind(prior).fetch_one(&harness.pool).await?;
+            assert_eq!(unchanged, !expired);
+            let bait: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE definition_production_key=$1")
+                .bind(bait_key).fetch_one(&harness.pool).await?;
+            assert_eq!(bait, 1);
+        }
         eprintln!(
             "FIXM09_PG_END tool={tool} target={target_id} duration={:?}",
             started.elapsed()
@@ -2467,6 +2594,24 @@ fn twisted_waters_wire_debits_corpse_and_replays_one_contribution() -> TestResul
 fn twisted_waters_wire_spends_water_and_worm_and_records_shimmer_catch() -> TestResult {
     let water = LakeState::Dirty.water();
     run_gathering(3483, water, Some(water - 3), Some(12557), true)
+}
+
+#[test]
+fn mechanical_dirty_water_can_spend_worm_without_a_catch() -> TestResult {
+    let water = LakeState::Dirty.water();
+    run_gathering_at(9306, water, Some(water - 3), None, true, false, SculptureSetup::Base)
+}
+
+#[test]
+fn shimmer_cooldown_blocks_second_catch_inside_window() -> TestResult {
+    let water = LakeState::Dirty.water();
+    run_gathering_at(9306, water, Some(water - 3), Some(12557), true, false, SculptureSetup::ShimmerCoolingDown)
+}
+
+#[test]
+fn shimmer_cooldown_allows_catch_after_window() -> TestResult {
+    let water = LakeState::Dirty.water();
+    run_gathering_at(9306, water, Some(water - 3), Some(12557), true, false, SculptureSetup::ShimmerCooldownExpired)
 }
 
 #[test]
@@ -2525,11 +2670,17 @@ async fn assert_deposit(h: &Harness) -> TestResult {
     Ok(())
 }
 
-async fn assert_catch(h: &Harness) -> TestResult {
+async fn assert_catch(h: &Harness, legacy_receipt: bool) -> TestResult {
     let recorded: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_twisted_water_catches c JOIN game_item_craft_records r USING(transaction_id) WHERE c.character_id=r.character_id AND r.outputs->0->>'key'='oteryn:item.tibia.i12557')",
     ).fetch_one(&h.pool).await?;
-    assert!(recorded);
+    assert_eq!(recorded, legacy_receipt);
+    let cooldown: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_fishing_shimmer_cooldowns c
+         JOIN game_item_craft_records r USING(character_id)
+         WHERE c.available_at > clock_timestamp() AND r.outputs->0->>'key'='oteryn:item.tibia.i12557')",
+    ).fetch_one(&h.pool).await?;
+    assert!(cooldown);
     let progress: i64 = sqlx::query_scalar(
         "SELECT progress FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/biodegradable'",
     ).fetch_one(&h.pool).await?;

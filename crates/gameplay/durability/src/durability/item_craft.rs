@@ -465,9 +465,7 @@ async fn write<C: ItemLoopContent>(
             return Ok(UseDisposition::StaleState);
         }
         let bait = if gathering.mutation.tool_key == "oteryn:item.tibia.i9306"
-            && u16::try_from(gathering.mutation.before).is_ok_and(|target| {
-                oteryn_gameplay_items::fishing::MECHANICAL_FISHING_WATER.contains(&target)
-            }) {
+            && gathering.attempt.yield_item == Some(9307) {
             oteryn_gameplay_items::fishing::NAIL
         } else {
             oteryn_gameplay_items::fishing::WORM
@@ -1213,6 +1211,13 @@ async fn write<C: ItemLoopContent>(
                 Some("oteryn:achievement/marblelous"),
                 Some(achievement_granters::MARBLE_MADNESS),
             ),
+            ("oteryn:item.tibia.i9306", 13989, Some(13988), Some(fishing::SANDFISH)) => (
+                None,
+                Some(oteryn_gameplay_progression::item_use_achievement::Counted {
+                    key: "oteryn:achievement/desert_fisher",
+                    total: 1,
+                }),
+            ),
             // Crystal data-crystal/scripts/lib/register_actions.lua:418-444
             // counts successful scythe and sickle harvests. The Global sickle
             // operates on 5463, per data/scripts/actions/tools/sickle.lua:4-7.
@@ -1257,7 +1262,9 @@ async fn write<C: ItemLoopContent>(
         achievement_granters::baking(&conversion.recipe)
     };
     if let Some(caught_at) = shimmer_caught_at {
-        twisted_waters::record(tx, fence, &transaction, caught_at).await?;
+        if request.gathering.as_ref().is_some_and(|g| g.mutation.tool_key == fishing::FISHING_ROD) {
+            twisted_waters::record(tx, fence, &transaction, caught_at).await?;
+        }
         super::account_achievement::add_progress(
             tx, fence.character_id, "oteryn:achievement/biodegradable", 50,
             achievement_granters::CRAFT_SOURCE_KIND, event.as_bytes(),

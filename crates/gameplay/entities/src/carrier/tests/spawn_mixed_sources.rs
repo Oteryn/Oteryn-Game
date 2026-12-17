@@ -329,6 +329,8 @@ fn weighted_spawn_fixture(runtime: &mut ChannelRuntimeV1) -> Result<usize, Carri
 
 #[test]
 fn weighted_spawn_cell_selects_one_occupant() {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let _clock = test_clock::set(Schedule::default(), 0);
     let mut runtime = runtime(8);
     assert_eq!(weighted_spawn_fixture(&mut runtime), Ok(1));
     let progress = runtime.realize_activation_spawn_window(0).expect("startup");
@@ -360,6 +362,8 @@ fn weighted_spawn_cell_selects_one_occupant() {
 
 #[test]
 fn weighted_spawn_distribution_matches_weights() {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let _clock = test_clock::set(Schedule::default(), 0);
     // The fixture's channel and generation supply a fixed seed. Vary the
     // semantic respawn deadline by driving actual death and admission cycles.
     let mut runtime = runtime(8);
@@ -397,4 +401,50 @@ fn weighted_spawn_distribution_matches_weights() {
         now = admit_at + spawn::OWNER_WINDOW_MICROS;
     }
     assert!((728..=808).contains(&bats), "selected {bats}/1024 bats");
+}
+
+#[test]
+fn occupied_weighted_spawn_retries_the_original_draw() {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let _clock = test_clock::set(Schedule::default(), 0);
+
+    let birth = |now, occupied| {
+        let mut runtime = runtime(8);
+        assert_eq!(weighted_spawn_fixture(&mut runtime), Ok(1));
+        runtime.realize_activation_spawn_window(0).expect("startup");
+        let (point, home, initial) = runtime.spawn_point_creatures()[0];
+        kill_creature(&mut runtime, initial.expect("initial occupant"));
+        runtime.drive_spawn_respawns(now, reference_view).expect("observe death");
+        let due = runtime.pending_respawn(point).expect("respawn due").due_micros;
+        assert_eq!(due, now + 5_000_000);
+        let first_admit = due + spawn::SPAWN_WARNING_MICROS;
+        let admit_at = if occupied {
+            place_creature(&mut runtime, home);
+            runtime.drive_spawn_respawns(due, reference_view).expect("warning");
+            let result = runtime.drive_spawn_respawns(first_admit, reference_view).expect("occupied");
+            assert_eq!((result.retried, result.admitted.len()), (1, 0));
+            let retry = runtime.pending_respawn(point).expect("retry");
+            assert_eq!((retry.step, retry.attempt), (spawn::RespawnStep::Retry, 1));
+            let live = runtime.current_live_creature_census().expect("live census");
+            assert_eq!(live.len(), 1, "only the blocker should be alive");
+            runtime.remove_test_actor(live[0]).expect("remove blocker");
+            runtime.drive_spawn_respawns(retry.due_micros, reference_view).expect("retry warning");
+            retry.due_micros + spawn::SPAWN_WARNING_MICROS
+        } else {
+            runtime.drive_spawn_respawns(due, reference_view).expect("warning");
+            first_admit
+        };
+        let result = runtime.drive_spawn_respawns(admit_at, reference_view).expect("admit");
+        assert_eq!(result.admitted.len(), 1);
+        spawned_creature(&runtime, result.admitted[0]).expect("selected species and health")
+    };
+
+    // Vary the semantic deadlines so the fixture exercises both choices.
+    let mut choices = std::collections::BTreeSet::new();
+    for now in 0..32 {
+        let unblocked = birth(now, false);
+        assert_eq!(birth(now, true), unblocked, "respawn started at {now}");
+        choices.insert(unblocked);
+    }
+    assert_eq!(choices.len(), 2);
 }

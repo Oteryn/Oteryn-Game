@@ -327,7 +327,7 @@ impl ChannelSpellStates {
         let state = self.get_mut(runtime, actor, session)?;
         let before = std::mem::replace(state, next);
         let state = self.get(runtime, actor, session)?;
-        self.committed_cooldowns(runtime, actor, session, &before, state);
+        self.committed_cooldowns(runtime, actor, session, &before, state, None);
         publish.then(|| (state.revision(), state.vitals()))
     }
 }
@@ -428,6 +428,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(percent),
                 );
             }
+        }
+        if let Ok(position) = runtime.read_actor_position(actor) {
+            states
+                .get_mut(&runtime, actor, session)?
+                .poll_divine_empowerment(actor, position.position(), now.get());
         }
         let state = states.get(&runtime, actor, session)?;
         if !crate::spell::actor_conditions::has_periodic_damage(state) {

@@ -1,0 +1,1 @@
+{"id":6253,"name":"QUICK_LOOT_V2","owner_decision":"QUICKLOOT-1","capability":799,"payload_schema":"docs/contracts/protocol-oteryn/v1/quick_loot_v1.proto#QuickLootTargetRequest","result_schema":"docs/contracts/protocol-oteryn/v1/quick_loot_v1.proto#QuickLootResultV1","max_payload_bytes":64,"max_result_payload_bytes":32768}

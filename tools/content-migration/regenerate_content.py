@@ -1177,6 +1177,7 @@ def main() -> int:
         return 0
     if args.native_only:
         run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
+        run(["python3", "tools/content-schema/quest-authoring/world_contribution_bindings.py"])
         if args.resolve or args.no_stage or args.check:
             parser.error("--native-only cannot be combined with --resolve, --no-stage or --check")
         refresh_starter_attack_profiles()
@@ -1267,6 +1268,7 @@ def main() -> int:
     bootstrap_item_index()
     refresh_starter_attack_profiles(defer_item_tree=True)
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
+    run(["python3", "tools/content-schema/quest-authoring/world_contribution_bindings.py"])
     run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-authoring/classic_quest_placements.py"])

@@ -382,8 +382,11 @@ pub(super) fn encode(
                     == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
                 // Post-result backpack publication reads which Quick Loot items moved.
                 || (*status == CommandStatus::Accepted
-                    && command.command_type
-                        == oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT)
+                    && matches!(
+                        command.command_type,
+                        oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT
+                            | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_V2
+                    ))
                 // Post-result inventory publication also reads the successful text-write byte.
                 || (command.command_type
                     == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
