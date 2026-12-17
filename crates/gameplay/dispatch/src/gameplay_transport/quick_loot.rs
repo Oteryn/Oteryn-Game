@@ -557,14 +557,15 @@ mod target_tests {
     use crate::gameplay_transport::item_view::View;
 
     #[test]
-    fn quick_loot_v2_resolves_an_item_shown_in_the_open_corpse() {
+    fn quick_loot_v2_resolves_an_item_shown_in_the_open_corpse()
+    -> Result<(), Box<dyn std::error::Error>> {
         let corpse = [7; 16];
         let loot = [8; 16];
         let mut table = ItemHandleTable::default();
         table
             .replace(View::Container, &[ItemKey::Instance(corpse), ItemKey::Instance(loot)])
-            .expect("open corpse view");
-        let handle = table.handle(&ItemKey::Instance(loot)).expect("loot handle");
+            .map_err(|error| format!("{error:?}"))?;
+        let handle = table.handle(&ItemKey::Instance(loot)).ok_or("loot handle")?;
         let request = wire::QuickLootRequest {
             action: wire::QuickLootAction::Click,
             corpse: Some(wire::encode_target_handle(handle)),
@@ -575,7 +576,8 @@ mod target_tests {
             filter_mode: None,
             filter_definition_ref: None,
         };
-        let resolved = resolve_targets(Some(&table), request, |_| None).expect("not stale");
+        let resolved = resolve_targets(Some(&table), request, |_| None).ok_or("stale")?;
         assert_eq!(resolved.corpse, Some(loot));
+        Ok(())
     }
 }

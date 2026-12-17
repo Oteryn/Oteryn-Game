@@ -186,11 +186,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 destination,
                 &doors,
             ) else {
-                super::super::operator_event("event=pale_count_ejection_skipped reason=ejection_refused");
+                super::super::operator_event(
+                    "event=pale_count_ejection_skipped reason=ejection_refused",
+                );
                 continue;
             };
             let Ok(after) = runtime.commit_source_step(proof) else {
-                super::super::operator_event("event=pale_count_ejection_skipped reason=commit_refused");
+                super::super::operator_event(
+                    "event=pale_count_ejection_skipped reason=commit_refused",
+                );
                 continue;
             };
             let after = after.position();
@@ -237,15 +241,23 @@ mod tests {
             lair,
             identity: RaidStepIdentity {
                 firing_id: [9; 16],
-                channel: crate::foundation::ChannelId::decode(&[2; 16])?,
+                channel: crate::foundation::ChannelId::decode(&[
+                    1, 0, 0, 0, 0, 2, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2,
+                ])?,
                 generation,
                 ordinal: 1,
             },
             deadline: None,
         });
         let position = |x, y| MovementLocalPosition { x, y, floor: 7 };
-        assert!(PaleCountBlocker::closed_lair_from(access, generation, Some(position(99, 99))).is_some());
-        assert!(PaleCountBlocker::closed_lair_from(access, generation, Some(position(105, 105))).is_none());
+        assert!(
+            PaleCountBlocker::closed_lair_from(access, generation, Some(position(99, 99)))
+                .is_some()
+        );
+        assert!(
+            PaleCountBlocker::closed_lair_from(access, generation, Some(position(105, 105)))
+                .is_none()
+        );
         Ok(())
     }
 }
