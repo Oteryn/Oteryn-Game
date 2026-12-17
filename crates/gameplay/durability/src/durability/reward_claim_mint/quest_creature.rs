@@ -1,7 +1,7 @@
 //! Sealed exact actor and corpse admission for a carried quest tool.
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
-use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::quest_state::{QuestCause, QuestTransitionRequest};
+use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -80,7 +80,8 @@ pub struct QuestCreatureUseProof<'runtime> {
 }
 impl std::fmt::Debug for QuestCreatureUseProof<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("QuestCreatureUseProof")
+        formatter
+            .debug_struct("QuestCreatureUseProof")
             .field("command", &self.command)
             .field("callback", &self.callback)
             .finish_non_exhaustive()
@@ -134,27 +135,50 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
             }
             return Some(Self {
                 _runtime: std::marker::PhantomData,
-                fence, command, callback: callback.key.clone(), key: None,
-                self_target: Some(area.clone()), target: Target::Live { entity: target, actor, npc_epoch: None },
-                intent: intent.clone(), corpse: None, corpse_outcome: Default::default(),
+                fence,
+                command,
+                callback: callback.key.clone(),
+                key: None,
+                self_target: Some(area.clone()),
+                target: Target::Live {
+                    entity: target,
+                    actor,
+                    npc_epoch: None,
+                },
+                intent: intent.clone(),
+                corpse: None,
+                corpse_outcome: Default::default(),
             });
         }
         let key = key?;
         let visible = runtime.visible_entities();
         let (subject, npc_epoch) = if let Some(npc) = callback.npc_tool_target() {
-            let actor = visible.npcs.iter().find(|c| {
-                c.actor.placement_identity() == target.identity && c.generation == target.generation
-                    && runtime.npc_key(c.actor) == Some(npc)
-            })?.actor;
+            let actor = visible
+                .npcs
+                .iter()
+                .find(|c| {
+                    c.actor.placement_identity() == target.identity
+                        && c.generation == target.generation
+                        && runtime.npc_key(c.actor) == Some(npc)
+                })?
+                .actor;
             (actor, Some(runtime.world_change_cycles()?.0))
         } else {
-            let actor = visible.creatures.iter().find(|c| {
-                c.actor.placement_identity() == target.identity && c.generation == target.generation
-            })?.actor;
+            let actor = visible
+                .creatures
+                .iter()
+                .find(|c| {
+                    c.actor.placement_identity() == target.identity
+                        && c.generation == target.generation
+                })?
+                .actor;
             runtime.check_mount_taming_subject(actor, key).ok()?;
             (actor, None)
         };
-        let at = runtime.read_movement_actor_position(subject).ok()?.position();
+        let at = runtime
+            .read_movement_actor_position(subject)
+            .ok()?
+            .position();
         if at.floor != own.floor || at.x.abs_diff(own.x) > 1 || at.y.abs_diff(own.y) > 1 {
             return None;
         }
@@ -165,7 +189,9 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
             callback: callback.key.clone(),
             key: Some(key.clone()),
             self_target: None,
-            intent: intent.clone(), corpse: None, corpse_outcome: Default::default(),
+            intent: intent.clone(),
+            corpse: None,
+            corpse_outcome: Default::default(),
             target: Target::Live {
                 entity: target,
                 actor: subject,
@@ -192,7 +218,15 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
             key: self.key,
             self_target: self.self_target,
             target: match self.target {
-                Target::Live { entity, actor, npc_epoch } => Target::Live { entity, actor, npc_epoch },
+                Target::Live {
+                    entity,
+                    actor,
+                    npc_epoch,
+                } => Target::Live {
+                    entity,
+                    actor,
+                    npc_epoch,
+                },
                 _ => return None,
             },
             intent: self.intent,
@@ -210,7 +244,11 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
 
     pub(super) fn corpse(&self) -> Option<([u8; 16], [i32; 3], &SpellLanePermit)> {
         match self.target {
-            Target::Corpse { item, position, permit } => Some((item, position, permit)),
+            Target::Corpse {
+                item,
+                position,
+                permit,
+            } => Some((item, position, permit)),
             Target::Live { .. } | Target::FreshCorpse => None,
         }
     }
@@ -227,7 +265,9 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
 
     /// Use only after a fresh committed transition. Refusal and replay never
     /// authorize Channel effects.
-    pub fn staged_corpse_outcome(&self) -> Option<(u8, crate::durability::spell_items_abi::SpellItemCell)> {
+    pub fn staged_corpse_outcome(
+        &self,
+    ) -> Option<(u8, crate::durability::spell_items_abi::SpellItemCell)> {
         self.corpse_outcome.get().copied()
     }
 
@@ -235,7 +275,7 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
     /// Position is read from the leased actor under this same runtime turn.
     #[allow(clippy::too_many_arguments)]
     pub fn read_current_corpse(
-        runtime: &'runtime ChannelRuntimeV1,
+        runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
         command: CommandRef,
@@ -246,7 +286,13 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
     ) -> Option<Self> {
         Self::snapshot_read_current_corpse(
             runtime,
-            QuestCreatureRequest { actor, fence, command, callback, intent },
+            QuestCreatureRequest {
+                actor,
+                fence,
+                command,
+                callback,
+                intent,
+            },
             corpse,
             permit,
         )
@@ -257,7 +303,13 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
         corpse: [u8; 16],
         permit: &'runtime SpellLanePermit,
     ) -> Option<Self> {
-        let QuestCreatureRequest { actor, fence, command, callback, intent } = request;
+        let QuestCreatureRequest {
+            actor,
+            fence,
+            command,
+            callback,
+            intent,
+        } = request;
         let at = runtime.read_actor_position(actor).ok()?.position();
         // The durable corpse sample records actor positions in map coordinates.
         let position = [at.x, at.y, -i32::from(at.floor)];
@@ -284,8 +336,11 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
             fence,
             command,
             callback: callback.key.clone(),
-            key: Some(key.clone()), self_target: None,
-            intent: intent.clone(), corpse: None, corpse_outcome: Default::default(),
+            key: Some(key.clone()),
+            self_target: None,
+            intent: intent.clone(),
+            corpse: None,
+            corpse_outcome: Default::default(),
             target: Target::Corpse {
                 item: corpse,
                 position,
@@ -322,8 +377,8 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
                 &carried.intent,
             )
             .is_ok_and(|intent| {
-                intent == self.intent &&
-                intent.use_with_position.is_none()
+                intent == self.intent
+                    && intent.use_with_position.is_none()
                     && match self.target {
                         Target::FreshCorpse => false,
                         Target::Live { entity, .. } => {

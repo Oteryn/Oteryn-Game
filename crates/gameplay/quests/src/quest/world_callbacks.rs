@@ -74,6 +74,7 @@ mod counter_initials_tests;
 pub use corpse_transform::{CorpseOutcome, CorpseOutcomeEffect, CorpseTransform};
 mod counterparts;
 pub mod court_warlock;
+pub mod cradle;
 mod craft_epoch;
 mod creature_removal;
 pub use creature_removal::CreatureRemoval;
@@ -1786,7 +1787,10 @@ pub(super) fn parse(text: &str) -> Result<Vec<Callback>, String> {
 }
 
 fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, String> {
-    let document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let mut document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if text == cradle::SOURCE {
+        cradle::expand(document.callbacks.first_mut().ok_or("Cradle lever")?)?;
+    }
     if document.schema != 1 || document.callbacks.len() > MAX_CALLBACKS {
         return Err("callback bounds".into());
     }

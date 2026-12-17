@@ -718,9 +718,9 @@ mod main_native_contract {
         // Machinery of War, No Rest for the Wicked, Primal Ordeal, the Ice Islands and
         // Threatened Dreams.
         // q115 train 3 merged with origin/staging 1ba2acf1cc (2_715) measures 2_766; every
-        // origin/staging track remains.
-        // The Tyrsung and Hero Cave entry callbacks add six tracks in base lowering.
-        assert_eq!(before.tracks.len(), 2_766 + 6);
+        // origin/staging track remains. q115 train 4 adds one Rookie Guard track; the Tyrsung
+        // and Hero Cave entry callbacks add six tracks in base lowering.
+        assert_eq!(before.tracks.len(), 2_767 + 6);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -884,6 +884,81 @@ fn authored_binding_stage_budget_fails_closed() -> Result<(), String> {
         bindings.validate(),
         Err("authored binding bounds/schema".into())
     );
+    Ok(())
+}
+
+#[test]
+fn cook_journey_requires_three_timed_essences_and_either_controller() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let transition = |name: &str| {
+        let family = match name {
+            "accept" | "ratha-briefing" | "ratha-report" | "essence-report" | "s7" => "reward",
+            _ => "callback",
+        };
+        catalogue
+            .transition(&format!("oteryn:quest-{family}/authored-cook/{name}"))
+            .ok_or_else(|| format!("missing Cook transition {name}"))
+    };
+    let advance = |state: &mut std::collections::BTreeMap<String, i64>,
+                   name: &str,
+                   now|
+     -> Result<(), String> {
+        let step = transition(name)?;
+        assert_eq!(step.completes, name == "s7");
+        for change in catalogue
+            .evaluate(step, state, now)
+            .map_err(|e| format!("{name}: {e:?}"))?
+        {
+            state.insert(change.track, change.after);
+        }
+        Ok(())
+    };
+    let mut state = std::collections::BTreeMap::new();
+    for name in [
+        "accept",
+        "ratha-briefing",
+        "find-ratha",
+        "ratha-report",
+        "return-to-ratha",
+        "vial-from-box",
+    ] {
+        advance(&mut state, name, 90)?;
+    }
+    for now in [100, 106, 112] {
+        assert!(
+            catalogue
+                .evaluate(transition("essence-report")?, &state, now)
+                .is_err()
+        );
+        advance(&mut state, "lure-ratha", now)?;
+        let fill = transition("fill-ratha-container")?;
+        assert!(catalogue.evaluate(fill, &state, now + 6).is_err());
+        advance(&mut state, "fill-ratha-container", now + 5)?;
+        assert!(catalogue.evaluate(fill, &state, now + 5).is_err());
+        advance(&mut state, "transfer-essence", now + 5)?;
+    }
+    for name in [
+        "essence-report",
+        "fryclops-island",
+        "take-fryclops-axe",
+        "fire-catapult",
+    ] {
+        advance(&mut state, name, 120)?;
+    }
+    let finish = transition("s7")?;
+    assert!(catalogue.evaluate(finish, &state, 121).is_err());
+    for controller in ["bulltaur-controller-left", "bulltaur-controller-right"] {
+        let mut route = state.clone();
+        advance(&mut route, controller, 122)?;
+        advance(&mut route, "s7", 123)?;
+        assert_eq!(
+            route["oteryn:quest-progress/authored/20_years_a_cook_quest/story"],
+            7
+        );
+        assert!(catalogue.evaluate(finish, &route, 124).is_err());
+    }
     Ok(())
 }
 

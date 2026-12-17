@@ -850,6 +850,8 @@ mod composition_tests;
 #[cfg(test)]
 mod encounter_source_tests;
 #[cfg(test)]
+mod kissing_a_pig_tests;
+#[cfg(test)]
 mod occurrence_tests;
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 """Generate the source finale callbacks from retained First Dragon placements."""
 
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 
@@ -56,8 +57,8 @@ def descendant_portals():
     portals = [
         ("tazhadur", "dragon_counter", 200, 8649,
          (33234, 32276, -12, 1), (33234, 32278, -12),
-         (32013, 32467, 1), (32015, 32465), (32018, 32465)),
-        ("kalyassa", "chest_counter", 5, 8646,
+         (32013, 32467, 1), (32015, 32466), (32018, 32465)),
+        ("kalyassa", "chest_counter", 4, 8646,
          (33160, 31320, -5, 2), (33162, 31320, -5),
          (32076, 32457, 1), (32078, 32456), (32079, 32459)),
         ("zorvorax", "secrets_counter", 3, 8648,
@@ -65,7 +66,7 @@ def descendant_portals():
          (32006, 32395, 1), (32008, 32396), (32015, 32396)),
         ("gelidrazah_the_frozen", "gelidrazah_access", 1, 8647,
          (32276, 31367, -4, 1), (32278, 31367, -4),
-         (32077, 32404, 1), (32076, 32402), (32079, 32400)),
+         (32077, 32404, 1), (32076, 32402), (32078, 32400)),
     ]
     for name, progress, minimum, appearance, outside, return_to, inside, landing, boss in portals:
         x, y, floor, ordinal = outside
@@ -190,8 +191,8 @@ def trials():
         (32242, 31390, -5, 1, 24877, 3028, 2),
         (33055, 32393, -10, 3, 24880, 22193, 3),
         (33613, 31811, -9, 2, 24875, 16121, 1),
-        (33677, 31753, -6, 2, 24880, 3030, 3),
-        (32701, 31458, -5, 2, 24875, 3044, 3),
+        (33677, 31753, -6, 2, 24880, 22194, 3),
+        (32701, 31458, -5, 2, 24875, 3034, 3),
         (32873, 32900, -9, 1, 24875, 3027, 3),
         (32765, 31019, -9, 1, 24877, 3040, 2),
         (32208, 31849, -10, 2, 24875, 3035, 3),
@@ -205,9 +206,19 @@ def trials():
         chest["storage"] = [
             {"track": PREFIX + key, "minimum": -1, "maximum": 0, "set": 1},
         ]
-        chest["state_ops"] = [count_track("chest_counter", 20)]
+        chest["storage"].append({
+            "track": PREFIX + "chest_counter", "minimum": 0, "maximum": 18,
+            "set": 1, "increment": True,
+        })
         chest["effects"] = {"item_reward": {**item(reward, count), "contents": []}}
         yield chest
+        final = deepcopy(chest)
+        final["key"] += "-twentieth"
+        final["storage"][-1] = {
+            "track": PREFIX + "chest_counter", "minimum": 19, "maximum": 19, "set": 20,
+        }
+        final["achievements"] = ["oteryn:achievement/treasure_hunter"]
+        yield final
 
 
 def count_track(name, maximum):
@@ -302,7 +313,7 @@ def build():
     ]
     for name, x, appearance, reward, when in [
         ("mask", 33616, 2478, item(25088), {"kind": "elapsed_at_least", "seconds": 432000}),
-        ("backpack", 33617, 24863, backpack, {"kind": "new_annual_window", "start": [1, 14], "end": [2, 12]}),
+        ("backpack", 33617, 24863, backpack, {"kind": "elapsed_at_least", "seconds": 365 * 24 * 60 * 60}),
         ("feathers", 33618, 2478, item(25089, 3), {"kind": "elapsed_at_least", "seconds": 86400}),
     ]:
         claim = callback(name, at(x, 31015, -13), 2, appearance, [source("actions_rewards", "1-80"), WIKI])
@@ -313,6 +324,8 @@ def build():
             "minimum": 2, "maximum": 2, "set": 2, "preserve": True,
         }]
         claim["state_ops"] = [{"track": track, "from": when, "effect": {"kind": "set_now"}}]
+        if name == "backpack":
+            claim["state_ops"].append(entry["state_ops"][1])
         claim["effects"] = {"item_reward": {"contents": [], **reward}, "item_reward_cycle": track}
         callbacks.append(claim)
 

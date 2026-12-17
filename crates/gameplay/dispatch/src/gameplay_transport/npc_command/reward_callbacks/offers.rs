@@ -14,7 +14,8 @@ mod r4a3_offer_entries;
 // 2 Frosty and 2 Within the Tides offers. Recounted on the train merged with
 // origin/staging 06e9e18eed.
 // Gunther adds two Podzilla offers.
-const MAX_OFFERS: usize = 915;
+// q115 train 4 adds 3 Rookie Guard offers (m09-rookie).
+const MAX_OFFERS: usize = 918;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
