@@ -76,6 +76,15 @@ pub(super) async fn probe_m01_autowalk(
     e2ef1::probe_m01_autowalk(client, clients, world).await
 }
 
+pub(super) async fn probe_m01_solo_target_move(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult {
+    wait_character_released(clients, 0).await?;
+    let client = connect_world(clients, 0x90).await?;
+    e2ef1::probe_m01_solo_target_move(client, clients, world).await
+}
+
 mod e2ef1 {
     use super::*;
     use crate::map::door::AuthoredClosedDoor;
@@ -408,14 +417,16 @@ mod e2ef1 {
         })
     }
 
-    async fn m01(
+    async fn m01_route(
         client: &mut DevClientSession,
-        peer: &mut DevClientSession,
+        mut peer: Option<&mut DevClientSession>,
         world: &BundleWorld,
         checks: &mut Checks,
     ) -> TestResult {
         let basis = spatial_basis::current(client)?;
-        if spatial_basis::current(peer)? != basis {
+        if let Some(peer) = peer.as_deref()
+            && spatial_basis::current(peer)? != basis
+        {
             return Err("peer spatial basis differs from actor".into());
         }
         let start = TOWN;
@@ -426,12 +437,19 @@ mod e2ef1 {
         {
             return Err("town entry is not a protection-zone tile".into());
         }
-        let peer_from = tile(peer.world_spatial().actor_position)?;
-        let peer_path = route(world, peer_from, |at| at == start).ok_or("peer town entry route")?;
-        with_peer_liveness(client, walk(peer, world, &peer_path)).await?;
+        if let Some(peer) = peer.as_deref_mut() {
+            let peer_from = tile(peer.world_spatial().actor_position)?;
+            let peer_path =
+                route(world, peer_from, |at| at == start).ok_or("peer town entry route")?;
+            with_peer_liveness(client, walk(peer, world, &peer_path)).await?;
+        }
         let from = tile(client.world_spatial().actor_position)?;
         let entry_path = route(world, from, |at| at == start).ok_or("actor town entry route")?;
-        with_peer_liveness(peer, walk(client, world, &entry_path)).await?;
+        if let Some(peer) = peer.as_deref_mut() {
+            with_peer_liveness(peer, walk(client, world, &entry_path)).await?;
+        } else {
+            walk(client, world, &entry_path).await?;
+        }
         let (first, next) = DIRS
             .into_iter()
             .find_map(|first| {
@@ -453,7 +471,12 @@ mod e2ef1 {
         let before_motion = own(client)?.motion.ok_or("actor motion forecast missing")?;
         let forecast = before_motion.prewalk_ms[usize::from(next as u8 - 1)];
         if forecast == 0 {
-            return Err("occupied temple tile has zero prewalk forecast".into());
+            return Err(if peer.is_some() {
+                "occupied temple tile has zero prewalk forecast"
+            } else {
+                "solo temple tile has zero prewalk forecast"
+            }
+            .into());
         }
         let paced_at = std::time::Instant::now();
         let moved = client.step(next).await?;
@@ -462,14 +485,21 @@ mod e2ef1 {
         if moved.disposition != StepDisposition::Moved
             || moved.world_spatial_delta.is_none()
             || destination(world, second_from, next) != Some(start)
-            || client.world_spatial().actor_position != peer.world_spatial().actor_position
+            || peer.as_deref().is_some_and(|peer| {
+                client.world_spatial().actor_position != peer.world_spatial().actor_position
+            })
             || client.world_spatial().actor_position != position(start, basis)
             || after_motion.translation_revision <= before_motion.translation_revision
             || moved.step_wait_ms != forecast
             || observed != forecast
         {
+            let context = if peer.is_some() {
+                "onto peer"
+            } else {
+                "without peer"
+            };
             return Err(format!(
-                "paced step onto peer: forecast={forecast} observed={observed} step={moved:?}"
+                "paced step {context}: forecast={forecast} observed={observed} step={moved:?}"
             )
             .into());
         }
@@ -494,24 +524,34 @@ mod e2ef1 {
         }
         autowalk(client, goal).await?;
         let wanted = position(goal, basis);
-        if let Err(error) = until_with_peer(client, peer, |c| {
-            c.world_spatial().actor_position == wanted
-        })
-        .await
-        {
+        let reached = |c: &DevClientSession| c.world_spatial().actor_position == wanted;
+        if let Some(peer) = peer.as_deref_mut() {
+            if let Err(error) = until_with_peer(client, peer, reached).await {
+                evidence(&format!(
+                    "E2EF1_AUTOWALK_GAP expected={wanted:?} actual={:?} peer={:?} actor_sequence={} peer_sequence={}",
+                    client.world_spatial().actor_position,
+                    peer.world_spatial().actor_position,
+                    client.last_server_sequence(),
+                    peer.last_server_sequence(),
+                ));
+                return Err(error);
+            }
+        } else if let Err(error) = until(client, reached).await {
             evidence(&format!(
-                "E2EF1_AUTOWALK_GAP expected={wanted:?} actual={:?} peer={:?} actor_sequence={} peer_sequence={}",
+                "E2EF1_AUTOWALK_GAP expected={wanted:?} actual={:?} peer=absent actor_sequence={}",
                 client.world_spatial().actor_position,
-                peer.world_spatial().actor_position,
                 client.last_server_sequence(),
-                peer.last_server_sequence(),
             ));
             return Err(error);
         }
         checks.pass("autowalk", goal);
         autowalk(client, start).await?;
         target_command(client, &[16, 1]).await?;
-        with_peer_liveness(peer, stable(client, 1500)).await?;
+        if let Some(peer) = peer.as_deref_mut() {
+            with_peer_liveness(peer, stable(client, 1500)).await?;
+        } else {
+            stable(client, 1500).await?;
+        }
         if client.world_spatial().actor_position == position(start, basis) {
             return Err("STOP did not interrupt an unfinished route".into());
         }
@@ -519,12 +559,30 @@ mod e2ef1 {
         let at = client.world_spatial().actor_position;
         for direction in DIRS {
             target_command(client, &[26, 2, 8, direction as u8]).await?;
-            until_with_peer(client, peer, |c| own(c).is_ok_and(|e| matches!(e.detail, EntityDetail::Actor { direction: seen, .. } if seen == direction))).await?;
+            let turned = |c: &DevClientSession| {
+                own(c).is_ok_and(|e| matches!(e.detail, EntityDetail::Actor { direction: seen, .. } if seen == direction))
+            };
+            if let Some(peer) = peer.as_deref_mut() {
+                until_with_peer(client, peer, turned).await?;
+            } else {
+                until(client, turned).await?;
+            }
             if client.world_spatial().actor_position != at {
                 return Err("turn changed position".into());
             }
         }
         checks.pass("turn", own(client)?);
+        Ok(())
+    }
+
+    async fn m01(
+        client: &mut DevClientSession,
+        peer: &mut DevClientSession,
+        world: &BundleWorld,
+        checks: &mut Checks,
+    ) -> TestResult {
+        m01_route(client, Some(&mut *peer), world, checks).await?;
+        let start = TOWN;
         let peer_at = tile(peer.world_spatial().actor_position)?;
         let path = route(world, peer_at, |at| {
             distance(
@@ -601,6 +659,48 @@ mod e2ef1 {
         wait_character_released(clients, 0).await?;
         wait_character_released(clients, 1).await?;
         evidence("M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed");
+        Ok(())
+    }
+
+    pub(super) async fn probe_m01_solo_target_move(
+        mut client: DevClientSession,
+        clients: &SeamClients<'_>,
+        world: &BundleWorld,
+    ) -> TestResult {
+        let started = std::time::Instant::now();
+        let mut checks = Checks {
+            row: "M01.solo-target-move-probe",
+            ..Checks::default()
+        };
+        m01_route(&mut client, None, world, &mut checks).await?;
+        if !checks.complete(&["paced-step", "autowalk", "stop", "turn"]) {
+            return Err("M01 solo target-move probe action evidence is incomplete".into());
+        }
+        let previous = client.join_snapshot().game_session_id;
+        let saved_position = client.world_spatial().actor_position;
+        let saved_inventory = inventory_signature(&client)?;
+        logout(&mut client).await?;
+        drop(client);
+        wait_character_released(clients, 1).await?;
+        let mut fresh = connect_world(clients, 0xc1).await?;
+        if fresh.join_snapshot().game_session_id == previous
+            || fresh.world_spatial().actor_position != saved_position
+            || inventory_signature(&fresh)? != saved_inventory
+        {
+            return Err(
+                "M01 solo probe fresh admission changed saved position or inventory".into(),
+            );
+        }
+        logout(&mut fresh).await?;
+        drop(fresh);
+        wait_character_released(clients, 1).await?;
+        evidence(&format!(
+            "e2e_all scenario=M01.solo-target-move-probe status=PASS seconds={:.3}",
+            started.elapsed().as_secs_f64(),
+        ));
+        evidence(
+            "M01_SOLO_TARGET_MOVE_PROBE status=PASS journey=native_postgres live_peer=absent durable_logout=confirmed",
+        );
         Ok(())
     }
 

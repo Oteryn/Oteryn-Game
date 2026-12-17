@@ -46,6 +46,10 @@ on:
         description: "Diagnostic only: Physical native M01 AutoWalk (custom, core only, no extras, repeat 1)"
         type: boolean
         default: false
+      m01_solo_target_move_probe:
+        description: "Diagnostic only: Physical native M01 target move, no live peer (custom, core only, no extras, repeat 1)"
+        type: boolean
+        default: false
       repeat:
         description: Copies of every shard, each on its own machine (1-5), to catch timing failures
         type: string
@@ -102,11 +106,12 @@ jobs:
           GAME_PLATFORM: ${{ inputs.game_platform }}
           REPEAT: ${{ inputs.repeat || '1' }}
           M01_AUTOWALK_PROBE: ${{ inputs.m01_autowalk_probe }}
+          M01_SOLO_TARGET_MOVE_PROBE: ${{ inputs.m01_solo_target_move_probe }}
         run: |
           set -euo pipefail
           python3 tools/qualification/node_boot/matrix.py plan --set "$SET" --groups "$SHARD_GROUPS" --rows "$ROWS" \
             --batch "$BATCH" --basic "$BASIC" --spells "$SPELLS" --game-platform "$GAME_PLATFORM" --repeat "$REPEAT" \
-            --m01-autowalk-probe "$M01_AUTOWALK_PROBE" > "$RUNNER_TEMP/shards.json"
+            --m01-autowalk-probe "$M01_AUTOWALK_PROBE" --m01-solo-target-move-probe "$M01_SOLO_TARGET_MOVE_PROBE" > "$RUNNER_TEMP/shards.json"
           printf 'shards=%s\n' "$(cat "$RUNNER_TEMP/shards.json")" >> "$GITHUB_OUTPUT"
           variants="$(python3 tools/qualification/node_boot/prebuilt.py plan "$RUNNER_TEMP/shards.json")"
           printf 'build_variants=%s\n' "$variants" >> "$GITHUB_OUTPUT"
@@ -286,6 +291,7 @@ jobs:
       - name: Run node boot shard
         env:
           NODE_BOOT_M01_AUTOWALK_PROBE: ${{ inputs.m01_autowalk_probe && '1' || '0' }}
+          NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE: ${{ inputs.m01_solo_target_move_probe && '1' || '0' }}
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           NODE_BOOT_PREBUILT_DIR: ${{ runner.temp }}/node-boot-prebuilt
           GAME_PLATFORM_PREBUILT_DIR: ${{ runner.temp }}/node-boot-prebuilt

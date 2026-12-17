@@ -766,7 +766,7 @@ class TargetMoveEvidenceTests(unittest.TestCase):
 
 
 class M01AutowalkProbeScopeTests(unittest.TestCase):
-    def probe_guard(self, group="core", knob="1", spells="0", reuse="0"):
+    def probe_guard(self, group="core", knob="1", spells="0", reuse="0", solo="0"):
         start = TEXT.index("# A fresh, deliberately partial native probe.")
         end = TEXT.index("BOOTSTRAP_ACCOUNTS=(", start)
         setup = r"""
@@ -776,8 +776,9 @@ NODE_BOOT_LIFECYCLE=native_reference
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=$3; NODE_BOOT_D150_LEGACY=0
 NODE_BOOT_KEEP_STACK=0; NODE_BOOT_REUSE_STACK=$4; NODE_BOOT_ISOLATE_ENTRY=0
 NODE_BOOT_E2E_ONLY=$1; NODE_BOOT_M01_AUTOWALK_PROBE=$2; NODE_BOOT_SKIP_BASIC=1
+NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE=$5
 """
-        return subprocess.run(["bash", "-c", setup + TEXT[start:end], "probe", group, knob, spells, reuse],
+        return subprocess.run(["bash", "-c", setup + TEXT[start:end], "probe", group, knob, spells, reuse, solo],
                               capture_output=True, text=True)
 
     def test_only_fresh_native_sole_core_probe_is_allowed(self):
@@ -790,6 +791,10 @@ NODE_BOOT_E2E_ONLY=$1; NODE_BOOT_M01_AUTOWALK_PROBE=$2; NODE_BOOT_SKIP_BASIC=1
             with self.subTest(group=group, knob=knob, spells=spells, reuse=reuse):
                 self.assertEqual(self.probe_guard(group, knob, spells, reuse).returncode, 2)
         self.assertEqual(self.probe_guard("f6", "0").returncode, 0)
+        self.assertEqual(self.probe_guard(knob="0", solo="1").returncode, 0)
+        self.assertEqual(self.probe_guard(knob="1", solo="1").returncode, 2)
+        self.assertEqual(self.probe_guard("core,f6", "0", solo="1").returncode, 2)
+        self.assertEqual(self.probe_guard(knob="0", reuse="1", solo="1").returncode, 2)
 
     def test_probe_never_sets_full_pass_and_requires_native_receipt(self):
         start = TEXT.rindex('if [[ $failures == 0 ]]; then')
@@ -797,25 +802,30 @@ NODE_BOOT_E2E_ONLY=$1; NODE_BOOT_M01_AUTOWALK_PROBE=$2; NODE_BOOT_SKIP_BASIC=1
 set -Eeuo pipefail
 fail() { printf '%s\n' "$1"; exit 1; }
 WORK=$1; failures=0; NODE_BOOT_D150_LEGACY=0; NODE_BOOT_M01_AUTOWALK_PROBE=$2
+NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE=$3
 trap 'echo result=$result' EXIT
 result=NODE_BOOT_FAIL
 """
         with tempfile.TemporaryDirectory() as work:
             log = Path(work, "stage-seam_stages.log")
-            for line, knob, rc, result in [
-                ("NODE_BOOT_PASS", "1", 1, "NODE_BOOT_FAIL"),
-                ("SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres", "1", 1, "NODE_BOOT_FAIL"),
-                ("SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed",
-                 "1", 3, "NODE_BOOT_PARTIAL"),
-                ("SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed\n"
-                 "SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed",
-                 "1", 1, "NODE_BOOT_FAIL"),
-                ("", "0", 0, "NODE_BOOT_PASS"),
+            coupled = "SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed"
+            solo = "SEAM_EVIDENCE M01_SOLO_TARGET_MOVE_PROBE status=PASS journey=native_postgres live_peer=absent durable_logout=confirmed"
+            for line, coupled_knob, solo_knob, rc, result in [
+                ("NODE_BOOT_PASS", "1", "0", 1, "NODE_BOOT_FAIL"),
+                (coupled, "1", "0", 3, "NODE_BOOT_PARTIAL"),
+                (coupled + "\n" + coupled, "1", "0", 1, "NODE_BOOT_FAIL"),
+                (solo, "0", "1", 3, "NODE_BOOT_PARTIAL"),
+                (solo + "\n" + solo, "0", "1", 1, "NODE_BOOT_FAIL"),
+                (solo + "\n" + coupled, "0", "1", 1, "NODE_BOOT_FAIL"),
+                (coupled, "0", "1", 1, "NODE_BOOT_FAIL"),
+                (solo, "1", "0", 1, "NODE_BOOT_FAIL"),
+                (solo, "1", "1", 1, "NODE_BOOT_FAIL"),
+                ("", "0", "0", 0, "NODE_BOOT_PASS"),
             ]:
-                with self.subTest(line=line, knob=knob):
+                with self.subTest(line=line, coupled_knob=coupled_knob, solo_knob=solo_knob):
                     log.write_text(line + "\n")
-                    run = subprocess.run(["bash", "-c", setup + TEXT[start:], "probe", work, knob],
-                                         capture_output=True, text=True)
+                    run = subprocess.run(["bash", "-c", setup + TEXT[start:], "probe", work,
+                                          coupled_knob, solo_knob], capture_output=True, text=True)
                     self.assertEqual(run.returncode, rc, run.stdout + run.stderr)
                     self.assertIn(f"result={result}", run.stdout)
 

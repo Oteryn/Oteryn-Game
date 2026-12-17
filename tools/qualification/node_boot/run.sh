@@ -270,13 +270,15 @@ readonly c20d_fixture
 
 # A fresh, deliberately partial native probe. Never allows qualification success.
 readonly NODE_BOOT_M01_AUTOWALK_PROBE="${NODE_BOOT_M01_AUTOWALK_PROBE:-0}"
-case "$NODE_BOOT_M01_AUTOWALK_PROBE" in
-  0) ;;
-  1)
+readonly NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE="${NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE:-0}"
+case "$NODE_BOOT_M01_AUTOWALK_PROBE/$NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE" in
+  0/0) ;;
+  1/0|0/1)
     [[ "$NODE_BOOT_LIFECYCLE/$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$NODE_BOOT_D150_LEGACY/$NODE_BOOT_KEEP_STACK/$NODE_BOOT_REUSE_STACK/$NODE_BOOT_ISOLATE_ENTRY" == native_reference/1/0/0/0/0/0 &&
        "${NODE_BOOT_E2E_ONLY:-}" == core && "${NODE_BOOT_SKIP_BASIC:-0}" == 1 ]] ||
       blocked m01_probe_requires_fresh_native_core_only
     ;;
+  1/1) blocked m01_probe_modes_are_mutually_exclusive ;;
   *) blocked invalid_m01_probe ;;
 esac
 
@@ -1973,7 +1975,7 @@ seam_stages() { # Â§4.6 every #823 stage against the node's own port
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
-  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S NODE_BOOT_M01_AUTOWALK_PROBE; do
+  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S NODE_BOOT_M01_AUTOWALK_PROBE NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
@@ -2309,13 +2311,21 @@ for name in "${ORDER[@]}"; do
 done
 unset FRESH_SEED_HEX RECOVERY_SEED_HEX
 if [[ $failures == 0 ]]; then
-  if [[ "${NODE_BOOT_M01_AUTOWALK_PROBE:-0}" == 1 ]]; then
-    # A partial probe cannot become NODE_BOOT_PASS even if all its stages succeeded.
-    [[ "$(grep -Fxc 'SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed' "$WORK/stage-seam_stages.log")" == 1 ]] ||
-      fail "m01_probe_missing_or_duplicate_native_receipt"
-    result=NODE_BOOT_PARTIAL
-    exit 3
-  fi
+  case "${NODE_BOOT_M01_AUTOWALK_PROBE:-0}/${NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE:-0}" in
+    1/0|0/1)
+      # A partial probe cannot become NODE_BOOT_PASS even if all its stages succeeded.
+      coupled_receipt='SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed'
+      solo_receipt='SEAM_EVIDENCE M01_SOLO_TARGET_MOVE_PROBE status=PASS journey=native_postgres live_peer=absent durable_logout=confirmed'
+      expected_receipts=1/0
+      [[ "${NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE:-0}" == 0 ]] || expected_receipts=0/1
+      [[ "$(grep -Fxc "$coupled_receipt" "$WORK/stage-seam_stages.log")/$(grep -Fxc "$solo_receipt" "$WORK/stage-seam_stages.log")" == "$expected_receipts" ]] ||
+        fail "m01_probe_missing_duplicate_or_wrong_native_receipt"
+      result=NODE_BOOT_PARTIAL
+      exit 3
+      ;;
+    0/0) ;;
+    *) fail "invalid_or_mixed_m01_probe" ;;
+  esac
   if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
     result=NODE_BOOT_D150_PASS
   else
