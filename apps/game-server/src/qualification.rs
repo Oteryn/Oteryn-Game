@@ -1591,13 +1591,17 @@ fn node_boot_seam_against_running_node() -> TestResult {
             }
             let core_count = if legacy_d150 { 1 } else { accounts.len() };
             let packet_accounts = if world_path.is_some() && !legacy_d150 {
-                Some([
+                let mut accounts = vec![
                     required("NODE_BOOT_PACKET_ACCOUNT_ID")?,
                     required("NODE_BOOT_PACKET_SECOND_ACCOUNT_ID")?,
                     required("NODE_BOOT_LIGHT_ACCOUNT_ID")?,
                     required("NODE_BOOT_W10_ACCOUNT_ID")?,
                     required("NODE_BOOT_C16C_ACCOUNT_ID")?,
-                ])
+                ];
+                if let Ok(c20d) = std::env::var("NODE_BOOT_C20D_ACCOUNT_ID") {
+                    accounts.push(c20d);
+                }
+                Some(accounts)
             } else {
                 None
             };
@@ -1637,6 +1641,25 @@ fn node_boot_seam_against_running_node() -> TestResult {
                     return Err("node-boot fixture Characters must be distinct".into());
                 }
                 characters.push(character);
+            }
+            if packet_accounts
+                .as_ref()
+                .is_some_and(|packet| packet.len() > C20D_PACKET_CHARACTER)
+            {
+                let creation = "SELECT creation_vocation::text, starter_template_revision::text \
+                    FROM game_character_roots WHERE character_id = encode($1, 'hex')::uuid";
+                let ordinary: (Option<String>, String) = sqlx::query_as(creation)
+                    .bind(characters[core_count + 1].as_slice())
+                    .fetch_one(&mut database)
+                    .await?;
+                let temple: (Option<String>, String) = sqlx::query_as(creation)
+                    .bind(characters[core_count + C20D_PACKET_CHARACTER].as_slice())
+                    .fetch_one(&mut database)
+                    .await?;
+                if ordinary.0.is_none() || ordinary != temple {
+                    return Err("isolated C20d Character birth vocation/starter differs from the ordinary packet Character".into());
+                }
+                evidence("node_boot_fixture role=c20d birth_vocation_and_starter_matches_packet=true");
             }
             let scope_generation: String = sqlx::query_scalar(
                 "SELECT ownership_generation::text FROM game_runtime_scope_assignments \
@@ -2865,6 +2888,9 @@ async fn wait_spell_fixture_release(
     }
     Ok(())
 }
+
+// Added only for the default/f6 world packet; the preceding five roles keep their indices.
+const C20D_PACKET_CHARACTER: usize = 5;
 
 /// Everything the #823 client stages need from a serving node: its address
 /// and TLS trust, the grant signer, the Characters and scope generation, and

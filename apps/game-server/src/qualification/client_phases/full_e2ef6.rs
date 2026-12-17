@@ -24,6 +24,7 @@ const TEMPLE: &[&str] = &[
     "lethal-damage-receipt",
     "exact-temple-full-health",
     "relog-saved-temple-full-health",
+    "accepted-terminal-logout",
 ];
 const VOCATION: &[&str] = &[
     "oressa-reachable",
@@ -43,7 +44,7 @@ impl Row {
         Self(verdict::Row::new("E2EF6", id, required))
     }
 
-    // Every row admits Character 1 first; the blessing rows also fight with Character 0.
+    // Ordinary rows use packet Character 1, blessings also use 0, and C20d owns a separate Character.
     fn needs(self, needs: &[verdict::Need]) -> Self {
         Self(self.0.needs(needs))
     }
@@ -86,13 +87,25 @@ pub(super) async fn run(
 ) {
     use verdict::Need::Row as After;
     // Own a connection per row: an error/timeout cannot prevent the next row's verdict.
-    let mut temple = Row::new("C20d", TEMPLE).needs(&[character_release_need(clients, 1)]);
+    let mut temple = Row::new("C20d", TEMPLE);
+    if clients.characters.get(C20D_PACKET_CHARACTER).is_some() {
+        temple = temple.needs(&[character_release_need(clients, C20D_PACKET_CHARACTER)]);
+    }
     let watch = temple.0.watch();
     let result = watch
         .bound(
             Duration::from_secs(330),
             "temple journey deadline; remaining actions unproven",
-            temple_respawn(&mut temple, clients, world, spawns),
+            async {
+                let (accounts, characters) = c20d_pair(clients.accounts, clients.characters)?;
+                // Death receipts and fresh relog use index 1 of this pair, not packet Character 1.
+                let isolated = SeamClients {
+                    accounts: &accounts,
+                    characters: &characters,
+                    ..*clients
+                };
+                temple_respawn(&mut temple, &isolated, world, spawns).await
+            },
         )
         .await;
     temple.finish(result);
@@ -863,6 +876,44 @@ async fn starter_backpack(row: &mut Row, clients: &SeamClients<'_>) -> TestResul
     result.and(released)
 }
 
+fn c20d_pair(accounts: &[String], characters: &[[u8; 16]]) -> TestResult<([String; 2], [[u8; 16]; 2])> {
+    let [first_account, ordinary_account, _, _, _, temple_account] = accounts else {
+        return Err("C20d requires its dedicated normal Platform Account".into());
+    };
+    let [first_character, ordinary_character, _, _, _, temple_character] = characters else {
+        return Err("C20d requires its dedicated normal Game Character".into());
+    };
+    if accounts[..C20D_PACKET_CHARACTER].iter().any(|account| account == temple_account)
+        || characters[..C20D_PACKET_CHARACTER].contains(temple_character)
+        || ordinary_account == first_account
+        || ordinary_character == first_character
+    {
+        return Err("C20d Character and Account must not alias ordinary packet actors".into());
+    }
+    Ok((
+        [first_account.to_owned(), temple_account.to_owned()],
+        [*first_character, *temple_character],
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn c20d_pair_routes_death_and_relogin_to_the_dedicated_character_only() -> TestResult {
+    let mut accounts = ["one", "two", "light", "w10", "c16c", "temple"].map(str::to_owned);
+    let mut characters = [[1; 16], [2; 16], [3; 16], [4; 16], [5; 16], [6; 16]];
+    let pair = c20d_pair(&accounts, &characters)?;
+    assert_eq!(pair.0, ["one", "temple"]);
+    assert_eq!(pair.1, [[1; 16], [6; 16]]);
+    assert!(c20d_pair(&accounts[..5], &characters[..5]).is_err());
+    assert!(c20d_pair(&accounts, &characters[..5]).is_err());
+    accounts[5] = accounts[1].clone();
+    assert!(c20d_pair(&accounts, &characters).is_err());
+    accounts[5] = String::from("temple");
+    characters[5] = characters[1];
+    assert!(c20d_pair(&accounts, &characters).is_err());
+    Ok(())
+}
+
 async fn temple_respawn(
     row: &mut Row,
     clients: &SeamClients<'_>,
@@ -871,6 +922,9 @@ async fn temple_respawn(
 ) -> TestResult {
     let mut client = connect_world(clients, 0xe3).await?;
     let result: TestResult = async {
+        if tile(client.world_spatial().actor_position)? != TOWN {
+            return Err("C20d dedicated Character did not start at the ordinary qualification entry".into());
+        }
         // death() has a route-less no-op path; that path cannot qualify this row.
         if !client
             .selected_capabilities()
@@ -972,17 +1026,16 @@ async fn temple_respawn(
         Ok(())
     }
     .await;
-    // Preserve the entry position required by the pre-existing phases, even on failure.
-    let restore: TestResult = async {
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            at == TOWN
-        })
-        .ok_or("E2EF6 return route unavailable")?;
-        walk(&mut client, world, &path).await
+    // Leave the dedicated Character at the saved temple. The ordinary actor, still
+    // used by later town journeys, was never moved or killed by this row.
+    let released: TestResult = async {
+        logout(&mut client).await?;
+        wait_character_released(clients, 1).await?;
+        row.pass("accepted-terminal-logout", "accepted and released");
+        Ok(())
     }
     .await;
-    let released = logout(&mut client).await;
-    result.and(restore).and(released)
+    result.and(released)
 }
 
 /// Observe live progression through the GeneralStats tab and its negotiated extensions.

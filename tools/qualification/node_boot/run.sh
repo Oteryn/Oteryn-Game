@@ -18,6 +18,8 @@ readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
 readonly PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000003
 readonly SECOND_PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000004
 readonly C16C_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000f
+readonly C20D_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000024
+readonly C20D_OPERATION=01934f10-7c04-7024-805b-3b1122334424
 readonly W10_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000e
 readonly G01_ACCOUNT=01934f10-7c00-7000-8000-000000000021
 readonly G17_ACCOUNT=01934f10-7c00-7000-8000-000000000020
@@ -166,7 +168,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w11|w19a
+node_boot_row_selection() { # batch|w11|w19a|f6
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -181,6 +183,11 @@ def env_text(value, default):
         return default
 
 mode, raw_batch, raw_groups = sys.argv[1:]
+if mode == "f6":
+    # Groups::parse gives all groups to an unset/blank selection. f6 has no dependency edges.
+    groups = env_text(raw_groups, "").strip()
+    print(int(not groups or "f6" in (group.strip() for group in groups.split(","))))
+    sys.exit(0)
 batch = env_text(raw_batch, "0:15")
 usize_max = (1 << (8 * struct.calcsize("P"))) - 1
 if batch == "all":
@@ -255,11 +262,19 @@ case "$NODE_BOOT_ISOLATE_ENTRY" in
     ;;
   *) blocked invalid_entry_isolation ;;
 esac
+c20d_fixture=0
+if [[ "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$NODE_BOOT_D150_LEGACY" == 1/0/0 ]]; then
+  c20d_fixture="$(node_boot_row_selection f6)"
+fi
+readonly c20d_fixture
+
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
   BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT")
   [[ -z "$w11_rows" ]] || BOOTSTRAP_ACCOUNTS+=("$W11_ACCOUNT_ID")
+  # Only the f6/default runs need a private, ordinary Character that stays at its temple.
+  [[ "${c20d_fixture:-0}" != 1 ]] || BOOTSTRAP_ACCOUNTS+=("$C20D_ACCOUNT_ID")
 fi
 readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
@@ -424,6 +439,11 @@ if [[ "$NODE_BOOT_REUSE_STACK" != 0 ]]; then
     echo 'NODE_BOOT_RESULT=BLOCKED reason=kept_stack_mode_mismatch'; exit 2
   fi
   if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
+    # The dedicated C20d actor remains at its home temple after a run.
+    # A kept stack cannot attest its original TOWN position; teardown remains available.
+    if [[ "${c20d_fixture:-0}" == 1 ]]; then
+      blocked f6_requires_fresh_stack
+    fi
     if [[ "$NODE_BOOT_WORLD" == 1 ]] && ! python3 - "${NODE_BOOT_E2E_ONLY:-}" <<'PY_REUSED_GROUPS'
 import os
 import sys
@@ -1815,8 +1835,14 @@ character_bootstrap() { # Â§4.5 Characters from real Platform intents
   local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
   [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
   for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do
-    operation="${INTENT_OPERATIONS[$index]}"
-    name="${INTENT_NAMES[$index]}"
+    if [[ "$account" == "$C20D_ACCOUNT_ID" ]]; then
+      # Appended after every existing role, including optional W11. Do not shift their identity.
+      operation="$C20D_OPERATION"
+      name="Temple Journey Player"
+    else
+      operation="${INTENT_OPERATIONS[$index]}"
+      name="${INTENT_NAMES[$index]}"
+    fi
     index=$((index + 1))
     requested_vocation="$vocation"
     [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" && "$account" != "$G23_ACCOUNT" ]] || requested_vocation=Sorcerer
@@ -1922,6 +1948,7 @@ seam_stages() { # Â§4.6 every #823 stage against the node's own port
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
+    [[ "${c20d_fixture:-0}" != 1 ]] || test_env+=("NODE_BOOT_C20D_ACCOUNT_ID=$C20D_ACCOUNT_ID")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID" "NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_ISOLATE_ENTRY" == 0 && ${STATUS[pvp_character_bootstrap]:-} == PASS ]]; then

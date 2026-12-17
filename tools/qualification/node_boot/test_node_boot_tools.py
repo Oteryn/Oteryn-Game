@@ -218,8 +218,15 @@ class ClassARowWiringTests(unittest.TestCase):
         self.assertTrue(all(len(index) == 1 for index in indices.values()), indices)
         self.assertNotEqual(indices['C16C'], indices['W10'])
         fixtures = (self.phases.parents[1] / 'qualification.rs').read_text()
-        packet_accounts = fixtures.split('let packet_accounts =', 1)[1].split('])', 1)[0]
-        accounts = re.findall(r'required\("(NODE_BOOT_\w+_ACCOUNT_ID)"\)', packet_accounts)
+        roster = re.search(r'let mut accounts = vec!\[(.*?)\];', fixtures, re.S)
+        self.assertIsNotNone(roster)
+        accounts = re.findall(r'required\("(NODE_BOOT_\w+_ACCOUNT_ID)"\)', roster[1])
+        self.assertEqual(accounts, [
+            'NODE_BOOT_PACKET_ACCOUNT_ID', 'NODE_BOOT_PACKET_SECOND_ACCOUNT_ID',
+            'NODE_BOOT_LIGHT_ACCOUNT_ID', 'NODE_BOOT_W10_ACCOUNT_ID', 'NODE_BOOT_C16C_ACCOUNT_ID',
+        ])
+        self.assertRegex(fixtures[roster.end():],
+                         r'^\s*if let Ok\(c20d\) = std::env::var\("NODE_BOOT_C20D_ACCOUNT_ID"\)\s*\{\s*accounts\.push\(c20d\);')
         for row in ('C16C', 'W10'):
             self.assertEqual(accounts[int(indices[row][0])], f'NODE_BOOT_{row}_ACCOUNT_ID')
         self.assertLess(world.index('client_row_c16c::run_packet'),
@@ -228,7 +235,7 @@ class ClassARowWiringTests(unittest.TestCase):
                       (self.phases / 'client_row_c16c.rs').read_text())
         for row in ('client_row_w10.rs', 'full_row_w10.rs'):
             self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
-        self.assertIn('"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT")', RUN_TEXT)
+        self.assertIn('"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT")', RUN_TEXT)
         self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
 
 class KnobTests(unittest.TestCase):
@@ -513,21 +520,28 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 15), ('W11.full', 16)):
-            with self.subTest(w11_rows=w11_rows):
-                result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
-                              + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                accounts = result.stdout.splitlines()
-                self.assertEqual(len(accounts), count)
-                self.assertEqual(len(set(accounts)), count)
+        for w11_rows, base_count in (('', 16), ('W11.full', 17)):
+            for fixture in (None, 0, 1):
+                with self.subTest(w11_rows=w11_rows, fixture=fixture):
+                    setup = '' if fixture is None else f'c20d_fixture={fixture}\n'
+                    result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
+                                  + setup + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    accounts = result.stdout.splitlines()
+                    self.assertEqual(len(accounts), base_count + (fixture == 1))
+                    self.assertEqual(len(set(accounts)), len(accounts))
+                    actor = '01934f10-7c00-7000-8000-000000000024'
+                    if fixture == 1:
+                        self.assertEqual(accounts[-1], actor)
+                    else:
+                        self.assertNotIn(actor, accounts)
 
 
 class ReuseTests(unittest.TestCase):
     GUARD = re.search(r'(?ms)^if \[\[ "\$NODE_BOOT_REUSE_STACK" != 0 \]\]; then.*?^fi\n', RUN_TEXT)
     WORLD_SELECTION = section('node_boot_row_selection() {', '# A kept or reused stack')
 
-    def run_guard(self, temp, mode, extra=''):
+    def run_guard(self, temp, mode, extra='', after_selection=''):
         guard = self.GUARD.group(0) if self.GUARD else 'echo GUARD_MISSING; exit 99\n'
         script = textwrap.dedent(f'''\
             set -Eeuo pipefail
@@ -545,7 +559,7 @@ class ReuseTests(unittest.TestCase):
             sudo() {{ return 0; }}
             blocked() {{ echo "NODE_BOOT_RESULT=BLOCKED reason=$1"; exit 2; }}
             {extra}
-            ''') + self.WORLD_SELECTION + guard + 'printf "kept=%s work=%s pid=%s fresh=%s\\n" "$STACK_KEPT" "$WORK" "$NODE_PID" "$([[ -e ' + f'{temp}/fresh' + ' ]] && echo yes || echo no)"\n'
+            ''') + self.WORLD_SELECTION + after_selection + guard + 'printf "kept=%s work=%s pid=%s fresh=%s\\n" "$STACK_KEPT" "$WORK" "$NODE_PID" "$([[ -e ' + f'{temp}/fresh' + ' ]] && echo yes || echo no)"\n'
         return bash(script)
 
     def save_state(self, temp, batch='0:15'):
@@ -608,6 +622,25 @@ class ReuseTests(unittest.TestCase):
                     self.assertEqual(result.stdout.strip(),
                                      'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack')
             self.assertEqual(self.run_guard(temp, 'teardown', 'NODE_BOOT_E2E_ONLY=mp').returncode, 0)
+
+    def test_world_f6_requires_fresh_stack_but_can_teardown(self):
+        selection = section('c20d_fixture=0', 'BOOTSTRAP_ACCOUNTS=(')
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(self.save_state(temp).returncode, 0)
+            for groups in ('', 'f6', 'rows, f6', '\u2003f6\u2003', '\u2003'):
+                with self.subTest(groups=groups):
+                    setup = ('NODE_BOOT_D150_LEGACY=0\n'
+                             + f'NODE_BOOT_E2E_ONLY="{groups}"\n' + selection)
+                    result = self.run_guard(temp, '1', after_selection=setup)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertEqual(result.stdout.strip(),
+                                     'NODE_BOOT_RESULT=BLOCKED reason=f6_requires_fresh_stack')
+                    self.assertEqual(self.run_guard(temp, 'teardown', after_selection=setup).returncode, 0)
+            for groups in ('rows', 'f7'):
+                setup = ('NODE_BOOT_D150_LEGACY=0\n'
+                         + f'NODE_BOOT_E2E_ONLY="{groups}"\n' + selection)
+                result = self.run_guard(temp, '1', after_selection=setup)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_w11_reruns_require_the_same_compiled_world_regions(self):
         with tempfile.TemporaryDirectory() as temp:
