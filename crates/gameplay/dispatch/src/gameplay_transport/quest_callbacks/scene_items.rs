@@ -585,10 +585,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         permit
                     }
                 };
+                // The durable MOVE already committed. When the actor can no longer
+                // arrive (lease gone, moved away, dead), only the teleport is skipped
+                // and the receipt settles; a state that can clear is retried.
                 if self
                     .publish_ground_scene_arrival(map, permit, arrival)
                     .await
                     .is_none()
+                    && !self.ground_arrival_lost(arrival).await
                 {
                     return false;
                 }

@@ -2705,8 +2705,21 @@ fn retain<'a>(
                 && tibia_tales_prior.is_some_and(|prior| is_successor(quest, current, Some(prior))))
         {
             let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
+            // A save written on an earlier train successor of the same unit pin
+            // (the staging definition before this train) stays accepted.
+            let earlier_trains = CONTENT_TRAIN_SUCCESSORS
+                .iter()
+                .filter(|&&(owner, unit, train)| {
+                    unit_pin.is_some() && owner == quest && unit == current && active != Some(train)
+                })
+                .map(|&(_, _, train)| train);
             let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
-            for hash in previous.iter().copied().chain(unit_pin) {
+            for hash in previous
+                .iter()
+                .copied()
+                .chain(unit_pin)
+                .chain(earlier_trains)
+            {
                 if !predecessors
                     .iter()
                     .any(|predecessor| predecessor.hash == hash)
@@ -3665,5 +3678,33 @@ fn troll_sabotage_accepts_staging_character_progress() -> Result<(), String> {
     )
     .ok_or("Troll Sabotage staging predecessor")?;
     assert!(defaults.is_empty());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn train_four_accepts_staging_successor_saves() -> Result<(), String> {
+    let state = super::loader::load_embedded_quest_state("train-four-staging-successor")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = state.catalogue();
+    // Unfinished saves written on staging carry the earlier train successor of the
+    // same unit pin; the writer accepts only the active hash or a listed predecessor.
+    for (quest, staging) in [
+        (
+            "oteryn:quest.the_rookie_guard_quest",
+            hash(b"c4b9cdca70ca0d3a9567c1eb5b95f151f877f15e1151d16aabb105fc0c6489c3"),
+        ),
+        (
+            "oteryn:quest.the_inquisition_quest",
+            hash(b"4a94af602928fe9581150b4d1ace34719a0f5ba5f2ec7518d98c4dcdaad7513a"),
+        ),
+    ] {
+        assert_ne!(catalogue.definition_hash(quest), Some(staging), "{quest}");
+        assert_eq!(
+            super::npc_rules::legacy_defaults(catalogue, quest, &staging),
+            Some(&Default::default()),
+            "{quest}"
+        );
+    }
     Ok(())
 }

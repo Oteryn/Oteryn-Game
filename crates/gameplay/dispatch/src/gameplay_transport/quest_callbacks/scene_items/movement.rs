@@ -348,6 +348,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(snapshot)
     }
 
+    /// True when a committed arrival can never be published: the session no
+    /// longer holds the actor, the actor left the entry tile, or it died.
+    pub(super) async fn ground_arrival_lost(&self, arrival: GroundSceneArrival) -> bool {
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        runtime
+            .bound_attacker_lease(arrival.actor, arrival.session)
+            .is_err()
+            || runtime.read_actor_position(arrival.actor) != Ok(arrival.entered)
+            || states.is_dead(arrival.actor)
+    }
+
     pub(super) async fn publish_ground_scene_arrival(
         &self,
         map: &BundleMap,
