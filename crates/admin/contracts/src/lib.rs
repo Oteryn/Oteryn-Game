@@ -33,6 +33,7 @@ mod placement;
 #[cfg(test)]
 mod restore_lifecycle_tests;
 mod schema;
+mod staff;
 mod world_maintenance;
 pub use activity::*;
 pub use world_maintenance::*;
@@ -68,6 +69,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 pub use sql_read::*;
+pub use staff::*;
 pub use staff_rename::{NamelockRef, StaffRenameParams, StaffRenameResult, staff_rename_reference};
 pub use wire_versions::*;
 pub use world_lifecycle::*;

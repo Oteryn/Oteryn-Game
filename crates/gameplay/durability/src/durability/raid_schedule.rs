@@ -7,6 +7,7 @@ mod claustrophobic;
 pub(super) mod defeat;
 mod feroxa;
 mod lua;
+mod operator_reservation;
 mod operator_trigger;
 mod scheduler;
 mod storage;
