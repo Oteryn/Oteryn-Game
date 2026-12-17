@@ -38,6 +38,10 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         matches!(&first.missions[0].journal, super::super::QuestJournal::PerStage(entries) if entries.len() == 2)
     );
     let source: serde_json::Value = serde_json::from_str(QUESTS).expect("source");
+    let chest_journals: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/chest-journey-journals.json"
+    ))
+    .expect("chest journey journals");
     // Source missions retain their order, except for the native Monk pilgrimage journal.
     for quest in source["quests"].as_array().expect("quests") {
         let key = quest["identity"]["key"]
@@ -138,6 +142,21 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "oteryn:quest-progress/to-blind-the-enemy/mission"
             );
             vec!["To Blind the Enemy"]
+        } else if let Some(journal) = chest_journals
+            .as_array()
+            .expect("chest journeys")
+            .iter()
+            .find(|journal| journal["quest"] == key.as_str())
+        {
+            // q115 train 5: the chest journey journal (log/loader.rs append_chest_journals)
+            // replaces the source missions with its authored missions, in order.
+            assert!(admitted.shown_in_quest_log);
+            journal["missions"]
+                .as_array()
+                .expect("chest journey missions")
+                .iter()
+                .map(|mission| mission["name"].as_str().expect("mission name"))
+                .collect()
         } else if matches!(
             key.as_str(),
             "oteryn:quest.fury_gates_mini_world_change" | "oteryn:quest.grimvale_mini_world_change"

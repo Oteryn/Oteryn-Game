@@ -719,8 +719,9 @@ mod main_native_contract {
         // Threatened Dreams.
         // q115 train 3 merged with origin/staging 1ba2acf1cc (2_715) measures 2_766; every
         // origin/staging track remains. q115 train 4 adds one Rookie Guard track; the Tyrsung
-        // and Hero Cave entry callbacks add six tracks in base lowering.
-        assert_eq!(before.tracks.len(), 2_767 + 6);
+        // and Hero Cave entry callbacks add six tracks in base lowering. q115 train 5 adds
+        // the New Frontier Mission 7 hidden note track.
+        assert_eq!(before.tracks.len(), 2_767 + 6 + 1);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

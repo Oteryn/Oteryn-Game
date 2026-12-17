@@ -811,6 +811,17 @@ const NEW_FRONTIER_PRE_ARENA_PIN: DefinitionHash =
 // Measured on q115 train 2 merged with origin/staging 06e9e18eed.
 const NEW_FRONTIER_NATIVE_PIN: DefinitionHash =
     hash(b"bf0e2174f7fc88a14bc30274b1fb20fbffa3f0acad041dd400831a09e12cd775");
+// q115 train 5 (on origin/staging 5e34835c38) adds the Mission 7 prison hidden note
+// track and its secret door callbacks; measured from the authored and native loaders.
+const NEW_FRONTIER_TRAIN5_PIN: DefinitionHash =
+    hash(b"f2d9f78c1c005d126a11179c497869ffbf23ed1a221e6f6b7870fd5241545391");
+const NEW_FRONTIER_TRAIN5_NATIVE_PIN: DefinitionHash =
+    hash(b"a8b248cbef41645adada5e62910556debbd7fcacafa9a9e45e93367a73bacebb");
+// q115 train 5 on origin/staging 5e34835c38, measured from the authored loader.
+const BEWITCHED_TRAIN5_PIN: DefinitionHash =
+    hash(b"af67741739e080633e0067fdad6e27d542e5f0d2c0e294b75000ffc001a3e1ad");
+const BEWITCHED_BEFORE_INGREDIENTS: DefinitionHash =
+    hash(b"74459527d0040318a2e0000f68e11ab4e6ca4a3acc0131eaac63fdb32ab2aebf");
 const BATTLE_MAGE_TRAIN_PIN: DefinitionHash =
     hash(b"bf24b693b8465b1fec5abb34015bfba0de01da69addd023156ec598fdf14ebb7");
 const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
@@ -1813,6 +1824,23 @@ const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    // q115 train 5 on origin/staging 5e34835c38: the New Frontier unit pins resolve to
+    // the train 5 authored and native successors; the train 2 pins stay predecessors.
+    (
+        "oteryn:quest.the_new_frontier_quest",
+        hash(b"6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233"),
+        NEW_FRONTIER_TRAIN5_PIN,
+    ),
+    (
+        "oteryn:quest.the_new_frontier_quest",
+        hash(b"61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f"),
+        NEW_FRONTIER_TRAIN5_NATIVE_PIN,
+    ),
+    (
+        "oteryn:quest.the_new_frontier_quest",
+        hash(b"6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233"),
+        NEW_FRONTIER_TRAIN5_NATIVE_PIN,
+    ),
     // q115 train 4 merged with origin/staging 80f20ad88d: the Rookie Guard, First Dragon,
     // Inquisition and Cradle of Monsters unit pins resolve to the train 4 successor.
     (
@@ -2289,9 +2317,12 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     ),
     (
         "oteryn:quest.authored.bewitched",
-        // q115 train 2 cauldron defence merged with the origin/staging 9a08f65d7a favour exchanges.
-        hash(b"74459527d0040318a2e0000f68e11ab4e6ca4a3acc0131eaac63fdb32ab2aebf"),
+        // q115 train 5 adds the spider fang and dry wood ingredient stages.
+        BEWITCHED_TRAIN5_PIN,
         &[
+            // q115 train 2 cauldron defence merged with the origin/staging 9a08f65d7a
+            // favour exchanges (origin/staging 5e34835c38).
+            BEWITCHED_BEFORE_INGREDIENTS,
             hash(b"91e2de0e2916705a84f22deaf7d1cd97c44a1dc9b46df674883fe19954532c61"),
             // origin/staging 9a08f65d7a.
             hash(b"2d5676e99d41bea1b5765a44453c37f03928ed7d0bbc535478da0ac2d6a7003e"),
@@ -2330,8 +2361,10 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     ),
     (
         "oteryn:quest.the_new_frontier_quest",
-        NEW_FRONTIER_TRAIN2_PIN,
+        NEW_FRONTIER_TRAIN5_PIN,
         &[
+            // origin/staging 5e34835c38 pin before the q115 train 5 prison note.
+            NEW_FRONTIER_TRAIN2_PIN,
             // origin/staging 9a08f65d7a pins before the q115 train 2 Horizons route.
             hash(b"6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233"),
             hash(b"6b29866c0cd2a9c1077702297d625de133557bdff9f6d056ec88a75324aa9906"),
@@ -2977,6 +3010,31 @@ mod tests {
     use super::*;
     use crate::quest::{loader, npc_rules};
 
+    const ASURA_PALACE: &str = "oteryn:quest.authored.asura_palace_quest";
+    // The three-chamber Asura Palace pin; captured from the reviewed package loader.
+    const ASURA_THREE_CHAMBER_PIN: DefinitionHash =
+        hash(b"7d2ff46451588dd3ff2352c5db743480e1511730cce8c4ffcdf10f716a1d7caa");
+
+    fn asura_three_chamber_defaults() -> Result<std::collections::BTreeMap<String, i64>, String> {
+        let snapshot: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/quests/authoring/asura-palace-predecessor.json"
+        ))
+        .map_err(|error| error.to_string())?;
+        let quest = &snapshot["quests"][0];
+        assert_eq!(quest["quest"], ASURA_PALACE);
+        quest["tracks"]
+            .as_array()
+            .ok_or("Asura snapshot tracks")?
+            .iter()
+            .map(|track| {
+                Ok((
+                    track["key"].as_str().ok_or("track key")?.to_owned(),
+                    track["initial"].as_i64().ok_or("track initial")?,
+                ))
+            })
+            .collect()
+    }
+
     #[test]
     fn iceberg_raid_journey_allows_the_staging_survey_save() -> Result<(), String> {
         let state =
@@ -3369,8 +3427,12 @@ mod tests {
         let native = loader::lower_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         let native = native.catalogue();
-        assert_eq!(native.definition_hash(quest), Some(NEW_FRONTIER_NATIVE_PIN));
+        assert_eq!(
+            native.definition_hash(quest),
+            Some(NEW_FRONTIER_TRAIN5_NATIVE_PIN)
+        );
         for pin in [
+            NEW_FRONTIER_NATIVE_PIN,
             NEW_FRONTIER_SOURCE_PIN,
             NEW_FRONTIER_NATIVE_PREDECESSORS.1,
             hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0"),
@@ -3382,9 +3444,13 @@ mod tests {
         let authored = authored.catalogue();
         assert_eq!(
             authored.definition_hash(quest),
-            Some(NEW_FRONTIER_AUTHORED_PIN)
+            Some(NEW_FRONTIER_TRAIN5_PIN)
         );
-        for pin in [NEW_FRONTIER_PRE_HORIZONS_PIN, NEW_FRONTIER_PRE_ARENA_PIN] {
+        for pin in [
+            NEW_FRONTIER_AUTHORED_PIN,
+            NEW_FRONTIER_PRE_HORIZONS_PIN,
+            NEW_FRONTIER_PRE_ARENA_PIN,
+        ] {
             assert!(npc_rules::legacy_defaults(authored, quest, &pin).is_some());
         }
         Ok(())
@@ -3470,6 +3536,21 @@ mod tests {
                         ),
                     ]
                     .into()
+                } else if quest == ASURA_PALACE && pin == ASURA_THREE_CHAMBER_PIN {
+                    // q115 train 5 registers the three-chamber save with the track
+                    // initials of its snapshot (authored_bindings.rs).
+                    asura_three_chamber_defaults()?
+                } else if pin == BEWITCHED_BEFORE_INGREDIENTS {
+                    // q115 train 5 registers the save before the ingredient stages with
+                    // the initials of every other Bewitched track (authored_bindings.rs).
+                    catalogue
+                        .declared_tracks()
+                        .filter(|track| {
+                            track.quest == quest
+                                && !super::super::bewitched::ingredient_track(&track.key)
+                        })
+                        .map(|track| (track.key.clone(), track.initial))
+                        .collect()
                 } else {
                     Default::default()
                 };

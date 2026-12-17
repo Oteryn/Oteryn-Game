@@ -263,6 +263,7 @@ async fn fight_using_owner_turns(
     .await?;
     let mut death_position = None;
     let mut dealt_damage = false;
+    let mut last_target_at = None;
     for _ in 0..512 {
         if chase == ChaseMode::Stand {
             // The Shaman can retreat again after the first hit. Follow its live
@@ -296,13 +297,17 @@ async fn fight_using_owner_turns(
         owner
             .refresh_attack_weapon(player, member.game_session_id)
             .await;
-        let before = owner
-            .runtime
-            .lock()
-            .await
-            .companion_snapshot(target)
-            .map(|s| s.health)
-            .unwrap_or(0);
+        let before = {
+            let runtime = owner.runtime.lock().await;
+            // Keep the pre-swing position: a lethal hit may retire the slot.
+            if let Ok(at) = runtime.read_actor_position(target) {
+                last_target_at = Some(at.position());
+            }
+            runtime
+                .companion_snapshot(target)
+                .map(|s| s.health)
+                .unwrap_or(0)
+        };
         owner.drain_auto_attacks().await;
         let after = owner
             .runtime
@@ -329,12 +334,11 @@ async fn fight_using_owner_turns(
             .map(|s| s.health)
             .unwrap_or(0);
         if remaining == 0 {
-            death_position = Some(
-                runtime
-                    .read_actor_position(target)
-                    .map_err(debug)?
-                    .position(),
-            );
+            death_position = runtime
+                .read_actor_position(target)
+                .map(|at| at.position())
+                .ok()
+                .or(last_target_at);
         }
         drop(runtime);
         if remaining == 0 {
