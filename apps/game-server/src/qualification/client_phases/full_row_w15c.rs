@@ -40,17 +40,32 @@ const REFUSALS: [&str; 2] = [
     "That task is outside your level range.",
 ];
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> TestResult {
+    let identity =
+        match character_prep::dedicated_character(clients, "NODE_BOOT_W15C_ACCOUNT").await {
+            Ok(identity) => identity,
+            Err(error) => {
+                verdict::indexed(row, async { Err(error) }).await;
+                return Ok(());
+            }
+        };
+    let scoped = identity.clients(clients);
+    character_prep::indexed_with_position_restore(row, &scoped, 0, async |fixture| {
+        report(&scoped, fixture).await
+    })
+    .await
+}
+
+async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     character_prep::declare_seeded(
         "W15c.full",
         "level-8-sorcerer,premium,port-hope-fare",
         "Drive Grizzly's eligible task conversation within the row budget",
     );
     let started = std::time::Instant::now();
-    // The first 89 paced steps took about 280 seconds; the authored route adds 208.
     let result = verdict::indexed_timeout(
         Duration::from_secs(1080),
-        verdict::observe(journey(clients)),
+        verdict::observe(journey(clients, fixture)),
     )
     .await;
     let (status, detail) = match result {
@@ -555,19 +570,20 @@ async fn sail_to_port_hope(
     }
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
+async fn journey(
+    scoped: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+) -> TestResult<Outcome> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
         &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
+        WorldId::decode(&scoped.world)?,
+        ChannelId::decode(&scoped.channel)?,
     )?;
-    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_W15C_ACCOUNT").await?;
-    let scoped = identity.clients(clients);
-    let mut client = connect_character(&scoped, 0xe5, 0).await?;
+    let mut client = connect_character(scoped, 0xe5, 0).await?;
     let initial_session = client.join_snapshot().game_session_id;
     request_fixture_control(
         uuid_text(initial_session.as_bytes()),
@@ -576,10 +592,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
     )
     .await?;
     character_prep::grant_item(&client, 3035, 2).await?;
-    logout(&mut client, &scoped).await?;
+    logout(&mut client, scoped).await?;
     drop(client);
 
-    let mut client = connect_character(&scoped, 0xe5, 0).await?;
+    let mut client = connect_character(scoped, 0xe5, 0).await?;
     if client.join_snapshot().game_session_id == initial_session {
         return Err("step=build observed=reused-session".into());
     }
@@ -590,6 +606,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
         (provisioning::item_reference(&index, 3035)?, 100),
         (provisioning::item_reference(&index, 3043)?, 10_000),
     ];
+    let start = character_prep::interaction_start(world, DOCK_LADDER, 1)
+        .ok_or("step=dock-ladder observed=no-fixture-approach")?;
+    fixture
+        .relocate(scoped, &mut client, start, "thais-dock-ladder")
+        .await?;
     let gold_after_fare = sail_to_port_hope(&mut client, world, &metadata.npcs, &coins).await?;
     let actor = reach(&mut client, world, &metadata.npcs, NPC).await?;
     const NONMEMBER: &str = "Would you like to join the Paw and Fur - Hunting Elite?";
@@ -637,9 +658,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
     };
     let played_session = client.join_snapshot().game_session_id;
     let saved_position = client.world_spatial().actor_position;
-    logout(&mut client, &scoped).await?;
+    logout(&mut client, scoped).await?;
     drop(client);
-    let mut client = connect_character(&scoped, 0xe5, 0).await?;
+    let mut client = connect_character(scoped, 0xe5, 0).await?;
     if client.join_snapshot().game_session_id == played_session
         || client.world_spatial().actor_position != saved_position
     {
@@ -666,7 +687,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
     )?;
     let durable_status = if started { TASK_PROGRESS } else { NO_TASK };
     expect_task_status(&mut client, actor, durable_status, "durable-task").await?;
-    logout(&mut client, &scoped).await?;
+    logout(&mut client, scoped).await?;
     Ok(if started {
         Outcome::Started(TASK_NAME.to_owned())
     } else {

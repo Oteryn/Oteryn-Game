@@ -1016,6 +1016,9 @@ pub struct PreparedTimedScene<'a> {
 }
 
 impl PreparedTimedScene<'_> {
+    pub fn item_key(&self) -> Option<u64> {
+        self.creation.map(|(id, _, _)| id.get())
+    }
     fn release(&self, states: &mut CallbackStates) {
         states.reserved.remove(&self.key);
         states.reserved_positions.remove(&self.position);
@@ -1829,6 +1832,52 @@ impl BundleFacts {
         }
         changed
     }
+    /// Change one encounter-owned scene entry. Its matching removal never mutates
+    /// a source tile or an identical item owned by a different lever.
+    pub fn project_encounter_item(
+        &self,
+        owner: u64,
+        position: TilePos,
+        appearance: u16,
+        solid: bool,
+        remove: bool,
+    ) -> bool {
+        let Ok(mut current) = self.callbacks.lock() else {
+            return false;
+        };
+        if self.house_tile(position) || current.position_reserved(position) {
+            return false;
+        }
+        let edit = if remove {
+            QuestSceneMutation::RemoveCreated {
+                position,
+                appearance,
+                allow_missing: true,
+            }
+        } else {
+            let Some(facts) = self.movement_item_facts(appearance) else {
+                return false;
+            };
+            if !current.has_capacity(2) {
+                return false;
+            }
+            QuestSceneMutation::Create {
+                position,
+                facts,
+                passable: !solid,
+                payment: None,
+                reuse_existing: true,
+                destination: None,
+            }
+        };
+        let mut staged = Arc::clone(&current);
+        if !project_scene(Arc::make_mut(&mut staged), owner, &[edit], false) {
+            return false;
+        }
+        *current = staged;
+        true
+    }
+
     /// A timed encounter portal shares the existing World projection and
     /// expiration owner. A conflicting portal or reserved tile refuses both ends.
     pub fn project_encounter_portal(
@@ -4227,6 +4276,42 @@ fn project_scene(
 mod primal_pod_removal_tests {
     use super::*;
     use std::num::NonZeroU32;
+
+    #[test]
+    fn encounter_scene_items_are_removed_only_by_their_owner() -> Result<(), String> {
+        let tile = TilePos {
+            x: 7,
+            y: 8,
+            floor: -12,
+        };
+        let mut map = BundleFacts::default();
+        map.movement_definitions.insert(
+            2184,
+            EntryFacts {
+                definition: MapDefinition::Item(NonZeroU32::MIN),
+                terrain_kind: None,
+                appearance_id: 2184,
+                blocks_projectile: false,
+                pickupable: false,
+                bound: false,
+                count: 1,
+                sub_type: 0,
+            },
+        );
+        assert!(map.project_encounter_item(1, tile, 2184, true, false));
+        assert!(map.project_encounter_item(2, tile, 2184, false, false));
+        assert!(map.project_encounter_item(1, tile, 2184, true, false));
+        {
+            let facts = map.callbacks.lock().map_err(|_| "callbacks")?;
+            assert_eq!(facts.movement_items.get(&tile).map(Vec::len), Some(2));
+            assert!(facts.phase_has_dynamic_blocker(tile));
+        }
+        assert!(map.project_encounter_item(1, tile, 2184, true, true));
+        let facts = map.callbacks.lock().map_err(|_| "callbacks")?;
+        assert_eq!(facts.movement_items.get(&tile).map(Vec::len), Some(1));
+        assert!(!facts.phase_has_dynamic_blocker(tile));
+        Ok(())
+    }
 
     #[test]
     fn quest_scene_portal_publishes_and_retires_with_its_scene() {

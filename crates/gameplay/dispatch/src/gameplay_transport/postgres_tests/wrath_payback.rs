@@ -1,19 +1,18 @@
 //! Production callback admission and native death projection for Payback Time.
 use super::fixture::{Harness, debug, id, run};
+use super::questpc8_authored_programmes_fixtures::use_target;
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, MovementLocalPosition,
     OwnerDamageCommand,
 };
-use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
-};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
+use oteryn_protocol_oteryn::channel_switch::SwitchLock;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use std::sync::{Arc, atomic::Ordering};
-
 
 #[test]
 fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> TestResult {
@@ -23,9 +22,11 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
     super::kill_reward_e2e_fixtures::scenario_thread::run("wrath-payback", move || {
         run(async |admin| {
             reset();
-            let h = Harness::create_with_admission_seed(admin, "wrath_payback", true, false).await?;
+            let h =
+                Harness::create_with_admission_seed(admin, "wrath_payback", true, false).await?;
             prepare_current_session(&h).await?;
-            let mut callback = super::quest_world_callbacks_fixtures::callback("authored-wrath-payback")?;
+            let mut callback =
+                super::quest_world_callbacks_fixtures::callback("authored-wrath-payback")?;
             let origin = callback.selector.position.ok_or("lever")?;
             // Translate the authored geometry to the fixture's map frame.
             let translate = |at: Position| -> TestResult<Position> {
@@ -52,7 +53,11 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
             let lease_us = u64::from(group.duration_ms) * 1000;
             let forms = group.boss_forms.clone();
             let monster_count = encounter.monsters.len();
-            let world = super::quest_world_callbacks_fixtures::world_with_cells(&callback, trigger, &[arrival])?;
+            let world = super::quest_world_callbacks_fixtures::world_with_cells(
+                &callback,
+                trigger,
+                &[arrival],
+            )?;
             let mut deps = Dependencies::new()?;
             let (controller, activated) =
                 super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -208,71 +213,175 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                     .await
             );
 
-            let key = oteryn_world_bundle::bundle::placement_key(trigger.floor, trigger.x, trigger.y, 1)
-                .ok_or("lever key")?;
+            let key =
+                oteryn_world_bundle::bundle::placement_key(trigger.floor, trigger.x, trigger.y, 1)
+                    .ok_or("lever key")?;
             let mut placement = world.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
             let stale = {
                 let mut runtime = owner.runtime.lock().await;
-                let [stale] = runtime.commit_quest_creature_spawn(&[
-                    (forms[0].as_str(), 1, super::quest_world_callbacks_fixtures::local(arrival))
-                ]).map_err(debug)?.try_into().map_err(|_| "stale creature count")?;
+                let [stale] = runtime
+                    .commit_quest_creature_spawn(&[(
+                        forms[0].as_str(),
+                        1,
+                        super::quest_world_callbacks_fixtures::local(arrival),
+                    )])
+                    .map_err(debug)?
+                    .try_into()
+                    .map_err(|_| "stale creature count")?;
                 stale
             };
             let session = admitted.game_session_id;
             owner.states.test_owner_time.store(1, Ordering::Relaxed);
-            let use_lever = async |command_id, expected_revision| {
-                owner.use_object(
-                    deps.actor,
-                    UseCommand { game_session_id: session, command_id, item_fence: admitted.item_fence },
-                    WorldObjectTarget { placement: placement.clone(), expected_revision },
-                ).await.disposition
+            let lever = |expected_revision| WorldObjectTarget {
+                placement: placement.clone(),
+                expected_revision,
             };
-            let outcome = use_lever(1, 0).await;
+            let outcome = use_target(&mut owner, &mut admitted, 1, &lever(0)).await?;
             assert_eq!(outcome, UseDisposition::Committed);
             {
                 let runtime = owner.runtime.lock().await;
                 assert!(!runtime.contains_live_creature(stale));
-                assert_eq!(runtime.read_actor_position(deps.actor).map_err(debug)?.position(),
-                           super::quest_world_callbacks_fixtures::local(arrival));
-                assert_eq!(runtime.current_live_creature_census().map_err(debug)?.len(), monster_count);
+                assert_eq!(
+                    runtime
+                        .read_actor_position(deps.actor)
+                        .map_err(debug)?
+                        .position(),
+                    super::quest_world_callbacks_fixtures::local(arrival)
+                );
+                assert_eq!(
+                    runtime.current_live_creature_census().map_err(debug)?.len(),
+                    monster_count
+                );
                 assert!(owner.encounter_blocks_channel_switch(
-                    &runtime, deps.actor, admitted.game_session_id,
+                    &runtime,
+                    deps.actor,
+                    session,
                     super::quest_world_callbacks_fixtures::local(arrival),
                 ));
+                assert_eq!(
+                    owner.switch_encounter_lock(&runtime, deps.actor, session),
+                    Some(SwitchLock::Event),
+                );
+            }
+            let staging = MovementLocalPosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            };
+            let move_member = |runtime: &mut ChannelRuntimeV1,
+                               map: &crate::map::boot::BundleMap,
+                               destination|
+             -> TestResult {
+                let closed = crate::map::floor::BundleDoors(&map.facts);
+                let expected = runtime.read_actor_position(deps.actor).map_err(debug)?;
+                let proof = crate::map::floor::prepare_quest_callback_teleport(
+                    runtime,
+                    &cells,
+                    deps.actor,
+                    session,
+                    expected,
+                    destination,
+                    false,
+                    &closed,
+                )
+                .map_err(debug)?;
+                runtime.commit_source_step(proof).map_err(debug)?;
+                Ok(())
+            };
+            let roster = {
+                let mut runtime = owner.runtime.lock().await;
+                move_member(
+                    &mut runtime,
+                    owner.bundle_map().ok_or("bundle map")?,
+                    staging,
+                )?;
+                runtime.current_live_creature_census().map_err(debug)?
+            };
+            assert_eq!(
+                use_target(&mut owner, &mut admitted, 2, &lever(1)).await?,
+                UseDisposition::Occupied
+            );
+            {
+                let mut runtime = owner.runtime.lock().await;
+                assert!(
+                    roster
+                        .into_iter()
+                        .all(|actor| runtime.contains_live_creature(actor))
+                );
+                move_member(
+                    &mut runtime,
+                    owner.bundle_map().ok_or("bundle map")?,
+                    super::quest_world_callbacks_fixtures::local(arrival),
+                )?;
             }
             for (index, form) in forms.iter().enumerate() {
                 let target = {
                     let runtime = owner.runtime.lock().await;
-                    let mut matching = runtime.current_live_creature_census().map_err(debug)?
-                        .into_iter().filter(|&actor| runtime.matches_live_creature_identity(actor, form.as_bytes()));
+                    let mut matching = runtime
+                        .current_live_creature_census()
+                        .map_err(debug)?
+                        .into_iter()
+                        .filter(|&actor| {
+                            runtime.matches_live_creature_identity(actor, form.as_bytes())
+                        });
                     let target = matching.next().ok_or("current boss form")?;
                     assert!(matching.next().is_none(), "one boss form per death");
                     target
                 };
                 kill(&owner, &admitted, target, form, 100 + u64::try_from(index)?).await?;
             }
-            assert_eq!(owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len(),
-                       monster_count - 1);
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .current_live_creature_census()
+                    .map_err(debug)?
+                    .len(),
+                monster_count - 1
+            );
             {
                 let map = owner.bundle_map().ok_or("bundle map")?;
                 let closed = crate::map::floor::BundleDoors(&map.facts);
                 let mut runtime = owner.runtime.lock().await;
                 let expected = runtime.read_actor_position(deps.actor).map_err(debug)?;
                 let proof = crate::map::floor::prepare_quest_callback_teleport(
-                    &runtime, &cells, deps.actor, session, expected,
-                    MovementLocalPosition { x: 100, y: 100, floor: 7 }, false, &closed,
-                ).map_err(debug)?;
+                    &runtime,
+                    &cells,
+                    deps.actor,
+                    session,
+                    expected,
+                    MovementLocalPosition {
+                        x: 100,
+                        y: 100,
+                        floor: 7,
+                    },
+                    false,
+                    &closed,
+                )
+                .map_err(debug)?;
                 runtime.commit_source_step(proof).map_err(debug)?;
             }
-            owner.states.test_owner_time.store(lease_us, Ordering::Relaxed);
-            assert_eq!(use_lever(2, 1).await, UseDisposition::Occupied);
-            assert_eq!(owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len(),
-                       monster_count - 1);
-            owner.states.test_owner_time.store(lease_us + 1, Ordering::Relaxed);
-            assert_eq!(use_lever(3, 1).await, UseDisposition::Committed);
-            assert_eq!(owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len(),
-                       monster_count);
+            owner
+                .states
+                .test_owner_time
+                .store(lease_us.saturating_sub(1), Ordering::Relaxed);
+            assert_eq!(
+                use_target(&mut owner, &mut admitted, 3, &lever(1)).await?,
+                UseDisposition::Committed,
+                "final death releases the arena before timeout",
+            );
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .current_live_creature_census()
+                    .map_err(debug)?
+                    .len(),
+                monster_count
+            );
             drop(owner);
             drop(authority);
             drop(seal);

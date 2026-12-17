@@ -161,6 +161,7 @@ fn scenario_case(
     let thieves = name == super::super::q115_thieves_guild_fixtures::NAME;
     let sarina_vine = name.starts_with("thieves-guild-sarina-vine-");
     let inquisition_ward = name == "inquisition-portal-2168";
+    let inquisition_reward = name == "inquisition-reward-1300";
     let vampire_coffin = super::super::inquisition_coffin_recovery_fixtures::matches(name);
     let dread_lord_retirement = name == "dreamer-dread-lord-scroll/retirement";
     let dread_lord_rebuild = name == "dreamer-dread-lord-scroll/rebuild";
@@ -249,6 +250,8 @@ fn scenario_case(
     let qm47 = name == "barbarian-test-mead-native";
     use super::super::q115_druid_griffinclaw_fixtures as q115_druid_griffinclaw;
     let griffinclaw = name == q115_druid_griffinclaw::NAME;
+    use super::super::retained_dive_fixtures;
+    let retained_dive = retained_dive_fixtures::dive(name);
     let sea_serpent_telescope = name == "sea-serpent-telescope";
     let m44_flower = name.starts_with("m44-lions-flower-0/");
     let lions_fountain = name == super::super::q115_lions_rock_fixtures::NAME;
@@ -365,6 +368,8 @@ fn scenario_case(
         || pinned_qc_world
         || orcsoberfest
         || sea_serpent_telescope
+        || retained_dive.is_some()
+        || inquisition_reward
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -436,7 +441,9 @@ fn scenario_case(
         || paradox_journey
         || demon_access;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
-    let start = if crystal_journey {
+    let start = if let Some(dive) = retained_dive {
+        dive.start
+    } else if crystal_journey {
         crystal_warlord::START
     } else if beregar_journey {
         beregar_railway::START
@@ -757,6 +764,7 @@ fn scenario_case(
         }
     };
     let firewater = name == super::super::q115_firewater_fixtures::SCENARIO;
+    let cook = name == super::super::q115_cook_fixtures::SCENARIO;
     let reward_fluids = name == "l6-reward-fluids";
     let ancient_instruments = name == "l6-ancient-instruments";
     let floor_profiles = name.starts_with("l6-treasure-reward-")
@@ -988,7 +996,7 @@ fn scenario_case(
             "triangle-tower-lever"
         } else if ancient_instruments {
             "ancient-tombs-diprath-sign-1"
-        } else if classic_npc || small_ruby || firewater || reward_fluids || sewer {
+        } else if classic_npc || small_ruby || cook || firewater || reward_fluids || sewer {
             "behemoth"
         } else if failure_landing {
             "liquid-black-shortcut"
@@ -1541,6 +1549,7 @@ fn scenario_case(
             || shared_rewards
             || name.starts_with("spring_into_life/")
             || qengine_reward
+            || inquisition_reward
             || demon_oak
             || outfit_world
             || liquid_black
@@ -1648,7 +1657,15 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if demon_access {
+        let world = if inquisition_reward {
+            use crate::map::overlay::TilePos;
+            super::super::source_world_crop::compiled_region(
+                TilePos { x: trigger.x - 2, y: trigger.y - 2, floor: trigger.floor },
+                TilePos { x: trigger.x + 2, y: trigger.y + 2, floor: trigger.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Inquisition reward native profiles")?,
+            )?
+        } else if demon_access {
             demon_helmet::world(
                 generation
                     .native_gameplay()
@@ -2015,6 +2032,8 @@ fn scenario_case(
             )?
         } else if gravedigger {
             drefia::world(generation.native_gameplay().ok_or("Drefia policies")?, &callback)?
+        } else if let Some(dive) = retained_dive {
+            dive.world(generation.native_gameplay().ok_or("native dive policies")?)?
         } else if sea_serpent_telescope {
             use crate::map::overlay::TilePos;
             let source = TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
@@ -3630,7 +3649,9 @@ fn scenario_case(
             .await?;
         } else if gravedigger {
             Box::pin(drefia::exercise(&mut owner, &mut admitted, &h, &callback)).await?;
-        } else if matches!(name, "sea-serpent-dive-north" | "sea-serpent-telescope") {
+        } else if let Some(dive) = retained_dive {
+            Box::pin(dive.exercise(&owner, &mut admitted, &h)).await?;
+        } else if name == "sea-serpent-telescope" {
             Box::pin(super::super::sea_serpent_fixtures::exercise(&owner, &mut admitted, &h, &callback)).await?;
         } else if qm47 {
             pin_scenario_future!(super::super::qm47_mead_dispatch_fixtures::exercise(
@@ -3834,6 +3855,11 @@ fn scenario_case(
                 &h,
                 fence,
                 &callback,
+            ))
+            .await?;
+        } else if cook {
+            pin_scenario_future!(super::super::q115_cook_fixtures::exercise(
+                &owner, &admitted, &authority,
             ))
             .await?;
         } else if firewater {
@@ -5050,6 +5076,11 @@ fn scenario_case(
                     destination,
                 );
             }
+        } else if inquisition_reward {
+            Box::pin(super::super::inquisition_ward_fixtures::exercise_reward(
+                &mut owner, &mut admitted, &h, &authority, &world, trigger,
+            ))
+            .await?;
         } else if inquisition_ward {
             Box::pin(super::super::inquisition_ward_fixtures::exercise(
                 &owner, deps.actor, admitted.game_session_id, &callback, variant,
