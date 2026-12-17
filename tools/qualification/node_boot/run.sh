@@ -243,6 +243,23 @@ readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows
 if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && -n "${NODE_BOOT_E2E_ONLY:-}" ]]; then
   NODE_BOOT_SKIP_BASIC=1
 fi
+# Fresh diagnostic probes operate on the pinned native World, never the full gate.
+readonly NODE_BOOT_M01_AUTOWALK_PROBE="${NODE_BOOT_M01_AUTOWALK_PROBE:-0}"
+readonly NODE_BOOT_STORE_PLATFORM_PROBE="${NODE_BOOT_STORE_PLATFORM_PROBE:-0}"
+case "$NODE_BOOT_M01_AUTOWALK_PROBE/$NODE_BOOT_STORE_PLATFORM_PROBE" in
+  0/0) ;;
+  1/0|0/1)
+    [[ "$NODE_BOOT_LIFECYCLE/$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$NODE_BOOT_D150_LEGACY/$NODE_BOOT_KEEP_STACK/$NODE_BOOT_REUSE_STACK" == native_reference/1/0/0/0/0 &&
+       "${NODE_BOOT_E2E_ONLY:-}/${NODE_BOOT_SKIP_BASIC:-0}/${NODE_BOOT_UNPRIVILEGED:-0}/${OTERYN_NODE_BOOT_REAL_CLOCK:-0}/$NODE_BOOT_WORLD_PROFILE" == core/1/0/0/town &&
+       -z "${OTERYN_E2E_ROW_BATCH:-}" ]] || blocked probe_requires_fresh_native_core_only
+    if [[ "$NODE_BOOT_STORE_PLATFORM_PROBE" == 1 && "${FULL_STACK_STORE:-1}" != 1 ]]; then
+      blocked store_probe_requires_enabled_platform_store
+    fi
+    ;;
+  1/1) blocked probe_modes_are_mutually_exclusive ;;
+  *) blocked invalid_probe ;;
+esac
+
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
   && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
   && "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
@@ -1991,7 +2008,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
-  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
+  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S NODE_BOOT_M01_AUTOWALK_PROBE NODE_BOOT_STORE_PLATFORM_PROBE; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
@@ -2320,6 +2337,21 @@ for name in "${ORDER[@]}"; do
 done
 unset FRESH_SEED_HEX RECOVERY_SEED_HEX
 if [[ $failures == 0 ]]; then
+  case "${NODE_BOOT_M01_AUTOWALK_PROBE:-0}/${NODE_BOOT_STORE_PLATFORM_PROBE:-0}" in
+    1/0|0/1)
+      coupled_receipt='SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed'
+      store_receipt='SEAM_EVIDENCE STORE_PLATFORM_PROBE status=PASS journey=native_platform_postgres order_debit_delivery=confirmed durable_logout=confirmed'
+      probe_log="$WORK/stage-seam_stages.log"
+      probe_mode="${NODE_BOOT_M01_AUTOWALK_PROBE:-0}/${NODE_BOOT_STORE_PLATFORM_PROBE:-0}"
+      [[ "$(grep -Fxc "$coupled_receipt" "$probe_log")/$(grep -Fxc "$store_receipt" "$probe_log")" == "$probe_mode" &&
+         "$(grep -Ec '^SEAM_EVIDENCE (M01_AUTOWALK_PROBE|STORE_PLATFORM_PROBE)( |$)' "$probe_log")" == 1 ]] ||
+        fail "probe_missing_duplicate_or_wrong_native_receipt"
+      result=NODE_BOOT_PARTIAL
+      exit 3
+      ;;
+    0/0) ;;
+    *) fail "invalid_or_mixed_probe" ;;
+  esac
   if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
     result=NODE_BOOT_D150_PASS
   else

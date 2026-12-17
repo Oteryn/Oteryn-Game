@@ -25,6 +25,27 @@ def selected_rows(shard, indices):
     return [i for i in indices if start <= i < start + length]
 
 
+class NativeProbePlanningTests(unittest.TestCase):
+    def test_single_fresh_native_core_shard_without_altering_plan(self):
+        ordinary = matrix.plan("custom", groups="core")
+        self.assertEqual(len(ordinary), 1)
+        for mode in ("m01_autowalk_probe", "store_platform_probe"):
+            self.assertEqual(matrix.plan("custom", groups="core", **{mode: True}), ordinary)
+
+    def test_diagnostic_scope_rejects_mixed_or_broader_plans(self):
+        with self.assertRaises(matrix.PlanError):
+            matrix.plan("custom", groups="core", m01_autowalk_probe=True, store_platform_probe=True)
+        for mode in ("m01_autowalk_probe", "store_platform_probe"):
+            with self.assertRaises(matrix.PlanError):
+                matrix.plan("full", **{mode: True})
+            for overrides in (
+                {"groups": "core;f6"}, {"groups": ""}, {"rows": "all"},
+                {"repeat": "2"}, {"basic": True}, {"spells": True}, {"game_platform": True},
+            ):
+                with self.subTest(mode=mode, overrides=overrides), self.assertRaises(matrix.PlanError):
+                    matrix.plan("custom", **({"groups": "core", mode: True} | overrides))
+
+
 class CoverageTests(unittest.TestCase):
     def setUp(self):
         self.groups = matrix.journey_groups()

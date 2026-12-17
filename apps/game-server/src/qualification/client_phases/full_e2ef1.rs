@@ -64,6 +64,18 @@ pub(super) async fn provision(
     let client = connect_character(clients, 0x91, index).await?;
     original::provision(client, clients, index).await
 }
+pub(super) async fn probe_m01_autowalk(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult {
+    // Match the ordinary pre-profile admission and terminal logout preceding the M01 actor.
+    let mut profile = connect_character(clients, 0x6e, 0).await?;
+    e2ef1::logout(&mut profile).await?;
+    drop(profile);
+    let client = connect_world(clients, 0x90).await?;
+    e2ef1::probe_m01_autowalk(client, clients, world).await
+}
+
 mod e2ef1 {
     use super::*;
     use crate::map::door::AuthoredClosedDoor;
@@ -540,6 +552,44 @@ mod e2ef1 {
         target_command(client, &[16, 1]).await?;
         with_peer_liveness(peer, stable(client, 1500)).await?;
         checks.pass("follow", (reference, client.world_spatial()));
+        Ok(())
+    }
+
+    pub(super) async fn probe_m01_autowalk(
+        mut client: DevClientSession,
+        clients: &SeamClients<'_>,
+        world: &BundleWorld,
+    ) -> TestResult {
+        let mut peer = with_peer_liveness(&mut client, connect_character(clients, 0xa0, 0)).await?;
+        let mut checks = Checks {
+            row: "M01.autowalk-probe",
+            ..Checks::default()
+        };
+        // The whole production M01 movement action sequence is shared unchanged.
+        m01(&mut client, &mut peer, world, &mut checks).await?;
+        if !checks.complete(&["paced-step", "autowalk", "stop", "turn", "follow"]) {
+            return Err("M01 probe action evidence is incomplete".into());
+        }
+        let previous = client.join_snapshot().game_session_id;
+        let saved_position = client.world_spatial().actor_position;
+        let saved_inventory = inventory_signature(&client)?;
+        with_peer_liveness(&mut client, logout(&mut peer)).await?;
+        drop(peer);
+        logout(&mut client).await?;
+        drop(client);
+        wait_character_released(clients, 1).await?;
+        let mut fresh = connect_world(clients, 0xc1).await?;
+        if fresh.join_snapshot().game_session_id == previous
+            || fresh.world_spatial().actor_position != saved_position
+            || inventory_signature(&fresh)? != saved_inventory
+        {
+            return Err("M01 probe fresh admission changed saved position or inventory".into());
+        }
+        logout(&mut fresh).await?;
+        drop(fresh);
+        wait_character_released(clients, 0).await?;
+        wait_character_released(clients, 1).await?;
+        evidence("M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed");
         Ok(())
     }
 

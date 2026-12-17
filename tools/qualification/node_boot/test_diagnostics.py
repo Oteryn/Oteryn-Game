@@ -41,6 +41,72 @@ def function(name):
     return found.group(0) if found else ""
 
 
+class NativeProbeScopeTests(unittest.TestCase):
+    def scope(self, m01, store, group="core", spells="0", reuse="0", store_enabled="1", real_clock="0"):
+        start = TEXT.index("# Fresh diagnostic probes operate")
+        end = TEXT.index('if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0', start)
+        setup = r"""
+set -Eeuo pipefail
+blocked() { printf '%s\n' "$1"; exit 2; }
+NODE_BOOT_LIFECYCLE=native_reference; NODE_BOOT_WORLD=1; NODE_BOOT_WORLD_PROFILE=town
+NODE_BOOT_M01_AUTOWALK_PROBE=$1; NODE_BOOT_STORE_PLATFORM_PROBE=$2; NODE_BOOT_E2E_ONLY=$3
+NODE_BOOT_SPELLS=$4; NODE_BOOT_REUSE_STACK=$5; FULL_STACK_STORE=$6; OTERYN_NODE_BOOT_REAL_CLOCK=$7
+NODE_BOOT_D150_LEGACY=0; NODE_BOOT_KEEP_STACK=0; NODE_BOOT_SKIP_BASIC=1
+"""
+        return subprocess.run(
+            ["bash", "-c", setup + TEXT[start:end], "probe", m01, store, group, spells, reuse, store_enabled, real_clock],
+            capture_output=True, text=True,
+        )
+
+    def test_only_fresh_physical_core_probe_is_allowed(self):
+        for m01, store in (("1", "0"), ("0", "1")):
+            self.assertEqual(self.scope(m01, store).returncode, 0)
+            for overrides in (
+                {"group": "core,f6"}, {"spells": "1"}, {"reuse": "1"}, {"real_clock": "1"},
+            ):
+                with self.subTest(m01=m01, store=store, overrides=overrides):
+                    self.assertEqual(self.scope(m01, store, **overrides).returncode, 2)
+        self.assertEqual(self.scope("0", "1", store_enabled="0").returncode, 2)
+        self.assertEqual(self.scope("1", "1").returncode, 2)
+        self.assertEqual(self.scope("invalid", "0").returncode, 2)
+        self.assertEqual(self.scope("0", "0", group="f6").returncode, 0)
+
+    def test_probe_never_promotes_to_full_pass_and_has_exactly_one_receipt(self):
+        start = TEXT.rindex('if [[ $failures == 0 ]]; then')
+        setup = r"""
+set -Eeuo pipefail
+fail() { printf '%s\n' "$1"; exit 1; }
+WORK=$1; failures=0; NODE_BOOT_D150_LEGACY=0
+NODE_BOOT_M01_AUTOWALK_PROBE=$2; NODE_BOOT_STORE_PLATFORM_PROBE=$3
+trap 'echo result=$result' EXIT
+result=NODE_BOOT_FAIL
+"""
+        m01 = "SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed"
+        store = ("SEAM_EVIDENCE STORE_PLATFORM_PROBE status=PASS journey=native_platform_postgres "
+                 "order_debit_delivery=confirmed durable_logout=confirmed")
+        with tempfile.TemporaryDirectory() as work:
+            log = Path(work, "stage-seam_stages.log")
+            for receipt, other, m01_flag, store_flag in ((m01, store, "1", "0"), (store, m01, "0", "1")):
+                for lines, rc in (
+                    ([receipt], 3), ([], 1), ([other], 1), ([receipt, receipt], 1),
+                    ([receipt, other], 1), ([receipt, other + " extra=x"], 1),
+                    (["NODE_BOOT_PASS"], 1),
+                ):
+                    with self.subTest(m01=m01_flag, store=store_flag, lines=lines):
+                        log.write_text("\n".join(lines) + "\n")
+                        run = subprocess.run(
+                            ["bash", "-c", setup + TEXT[start:], "probe", work, m01_flag, store_flag],
+                            capture_output=True, text=True,
+                        )
+                        self.assertEqual(run.returncode, rc, run.stdout + run.stderr)
+                        self.assertIn("result=NODE_BOOT_PARTIAL" if rc == 3 else "result=NODE_BOOT_FAIL", run.stdout)
+            log.write_text("")
+            run = subprocess.run(["bash", "-c", setup + TEXT[start:], "probe", work, "0", "0"],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("result=NODE_BOOT_PASS", run.stdout)
+
+
 class RuntimeEvidenceTests(unittest.TestCase):
     def test_terminal_join_phase_survives_normal_quota(self):
         monitor = function("start_runtime_diagnostics").split(
