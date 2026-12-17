@@ -1291,6 +1291,22 @@
       ],
       "type": "object"
     },
+    "CreatureSpawnResult": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "$ref": "#/$defs/SpawnCount"
+        },
+        "spawn_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "spawn_id",
+        "count"
+      ],
+      "type": "object"
+    },
     "CreatureTypeId": {
       "maxLength": 255,
       "minLength": 1,
@@ -3805,6 +3821,9 @@
           "$ref": "#/$defs/ConfiscationResult"
         },
         {
+          "$ref": "#/$defs/CreatureSpawnResult"
+        },
+        {
           "$ref": "#/$defs/DatabaseRestoreResult"
         },
         {
@@ -3910,6 +3929,12 @@
           "$ref": "#/$defs/PolicyView"
         },
         {
+          "$ref": "#/$defs/RaidScheduleResult"
+        },
+        {
+          "$ref": "#/$defs/RaidTriggerResult"
+        },
+        {
           "$ref": "#/$defs/RestartResult"
         },
         {
@@ -3953,6 +3978,9 @@
         },
         {
           "$ref": "#/$defs/WorldStateResult"
+        },
+        {
+          "$ref": "#/$defs/StaffResult"
         }
       ]
     },
@@ -4329,6 +4357,30 @@
         "step",
         "of",
         "text"
+      ],
+      "type": "object"
+    },
+    "RaidScheduleResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "schedule_id"
+      ],
+      "type": "object"
+    },
+    "RaidTriggerResult": {
+      "additionalProperties": false,
+      "properties": {
+        "firing_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "firing_id"
       ],
       "type": "object"
     },
@@ -4719,6 +4771,18 @@
       ],
       "type": "object"
     },
+    "SpawnCount": {
+      "format": "uint8",
+      "maximum": 16,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "StaffEnforcement": {
+      "enum": [
+        "applied"
+      ],
+      "type": "string"
+    },
     "StaffRenameResult": {
       "additionalProperties": false,
       "properties": {
@@ -4746,6 +4810,54 @@
         "projection_revision"
       ],
       "type": "object"
+    },
+    "StaffResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enforcement": {
+          "$ref": "#/$defs/StaffEnforcement"
+        },
+        "evidence_refs": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "sanction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "sanction_revision": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "staff_result": {
+          "$ref": "#/$defs/StaffResultKind"
+        }
+      },
+      "required": [
+        "staff_result",
+        "enforcement",
+        "sanction_id",
+        "sanction_revision",
+        "evidence_refs"
+      ],
+      "title": "StaffResult",
+      "type": "object"
+    },
+    "StaffResultKind": {
+      "enum": [
+        "warning_recorded",
+        "notation_recorded",
+        "namelocked",
+        "temporary_ban",
+        "permanent_ban",
+        "unbanned"
+      ],
+      "type": "string"
     },
     "StashBalance": {
       "additionalProperties": false,
@@ -5206,6 +5318,105 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "progress": {
+            "properties": {
+              "text": {
+                "const": "Platform account enforcement applies"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "progress"
+        ]
+      },
+      "then": {
+        "properties": {
+          "completed_at": {
+            "type": "null"
+          },
+          "dry_run_preview": {
+            "type": "null"
+          },
+          "error": {
+            "type": "null"
+          },
+          "game_ledger_id": {
+            "type": "string"
+          },
+          "progress": {
+            "properties": {
+              "of": {
+                "const": 2
+              },
+              "step": {
+                "const": 1
+              }
+            }
+          },
+          "result": {
+            "type": "null"
+          },
+          "status": {
+            "const": "in_progress"
+          }
+        },
+        "required": [
+          "status",
+          "result",
+          "error",
+          "dry_run_preview",
+          "completed_at",
+          "game_ledger_id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "result": {
+            "required": [
+              "staff_result"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "then": {
+        "properties": {
+          "completed_at": {
+            "type": "string"
+          },
+          "dry_run_preview": {
+            "type": "null"
+          },
+          "error": {
+            "type": "null"
+          },
+          "status": {
+            "const": "succeeded"
+          }
+        },
+        "required": [
+          "status",
+          "error",
+          "dry_run_preview",
+          "completed_at"
+        ]
+      }
+    }
+  ],
   "properties": {
     "admin_operation_id": {
       "type": "string"

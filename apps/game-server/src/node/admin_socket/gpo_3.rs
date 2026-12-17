@@ -64,6 +64,8 @@ pub async fn execute_character_session_disconnect(
     envelope: NodeAdminRequest,
 ) -> Reply {
     let scope = Scope {
+        spawn: None,
+        raid: None,
         world: uuid_text(world.as_bytes()),
         channel: uuid_text(channel.as_bytes()),
         registration,

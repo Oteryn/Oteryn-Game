@@ -44,6 +44,7 @@ impl From<sqlx::Error> for SpellItemError {
 type Result<T> = std::result::Result<T, SpellItemError>;
 
 mod direct_companion;
+mod operator_spawn;
 mod soul_war_caster;
 pub use direct_companion::{
     CommittedDirectCompanionAcquisition, DirectCompanionAcquisitionSource, DirectCompanionSource,
@@ -51,6 +52,7 @@ pub use direct_companion::{
     direct_companion_source_seal, reconcile_committed_direct_companion_acquisition_in_transaction,
     record_prepared_direct_companion_acquisition_in_transaction,
 };
+pub use operator_spawn::empty_operator_spawn_tiles;
 pub use soul_war_caster::read_current_soul_war_caster_taints_in_transaction;
 
 /// Read immutable source attribution only for an exact current live Ground item.
@@ -1150,6 +1152,25 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
     generation: u64,
 ) -> Result<SpellItemScopeAuthority> {
     permit.check_scope(scope)?;
+    let physical_transaction = lock_scope_fence_in_transaction(tx, node, scope, generation).await?;
+    Ok(SpellItemScopeAuthority {
+        physical_transaction,
+        runtime_scope: scope,
+        world: *scope.world_id().as_bytes(),
+        channel: scope.channel_id().map(|channel| *channel.as_bytes()),
+        ownership_generation: generation,
+    })
+}
+
+/// Lock admission and the current Channel's Ground scope under its node fence.
+/// Returns the physical transaction id only: it mints no Item authority, so a
+/// permit-less caller (the read-only operator census) gains no write power.
+async fn lock_scope_fence_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+) -> Result<String> {
     super::db::lock_admission_relations(tx).await?;
     let ownership = crate::foundation::ScopeOwnershipGeneration::new(generation)
         .map_err(|_| SpellItemError::Rejected("scope generation"))?;
@@ -1160,16 +1181,9 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
         ));
     }
     lock_ground_scope(tx, scope).await?;
-    let physical_transaction = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+    Ok(sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
-        .await?;
-    Ok(SpellItemScopeAuthority {
-        physical_transaction,
-        runtime_scope: scope,
-        world: *scope.world_id().as_bytes(),
-        channel: scope.channel_id().map(|channel| *channel.as_bytes()),
-        ownership_generation: generation,
-    })
+        .await?)
 }
 
 /// Ground DATA from a scoped read. The transaction stays inside this
@@ -4518,8 +4532,18 @@ pub async fn read_creature_empty_tiles_in_transaction(
         return Err(SpellItemError::Rejected("creature empty-cell read bound"));
     }
     check_scope_transaction(tx, authority).await?;
-    let (scope_kind, channel, instance) =
-        super::item_mint::ground_scope_columns(authority.runtime_scope());
+    empty_tiles_in_locked_scope(tx, authority.runtime_scope(), positions).await
+}
+
+/// The empty-cell query for a transaction that already holds the scope's
+/// node fence and Ground lock. Bounds are checked by every caller.
+async fn empty_tiles_in_locked_scope(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    positions: &[Vec<u8>],
+) -> Result<Vec<Vec<u8>>> {
+    let world = *scope.world_id().as_bytes();
+    let (scope_kind, channel, instance) = super::item_mint::ground_scope_columns(scope);
     // An opaque live placement invalidates emptiness everywhere, just as in
     // locked_tile_rows_for_scope. With <=256 distinct requested addresses,
     // LIMIT 257 cannot hide an opaque address behind requested cells.
@@ -4551,7 +4575,7 @@ pub async fn read_creature_empty_tiles_in_transaction(
     SELECT p.native FROM requested p
     WHERE NOT EXISTS(SELECT 1 FROM occupied WHERE native IS NULL OR native=p.native)")
         .persistent(false)
-        .bind(authority.world.as_slice())
+        .bind(world.as_slice())
         .bind(channel.map(|id| id.to_vec()))
         .bind(positions)
         .bind(scope_kind)

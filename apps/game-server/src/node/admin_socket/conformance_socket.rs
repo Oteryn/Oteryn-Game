@@ -33,6 +33,8 @@ pub(crate) async fn projected_reply(
     registration: NodeRegistrationFact,
 ) -> io::Result<(UnixStream, Reply)> {
     let scope = Scope {
+        spawn: None,
+        raid: None,
         world: world.into(),
         channel: channel.into(),
         registration,

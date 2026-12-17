@@ -69,6 +69,7 @@ pub fn schemas() -> Result<BTreeMap<String, String>, WireError> {
 /// The revision 2 envelope is outside the v1 catalog and its digest.
 pub fn result_schema_v2() -> Result<String, WireError> {
     let mut schema = serde_json::to_value(response_schema()?)?;
+    crate::staff::extend_result_schema(&mut schema)?;
     let revision = ResultSchemaRevision::V2.number();
     schema["properties"][ResultSchemaRevision::FIELD] = json!({"type":"integer","const":revision});
     schema["required"]

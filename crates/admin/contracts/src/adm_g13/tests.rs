@@ -267,20 +267,59 @@ fn raid_and_spawn_refusal_examples_keep_the_frozen_response_shape() -> Result<()
 }
 
 #[test]
-fn adm_g13_schema_goldens_stay_outside_negotiated_v1_schema_set() -> Result<(), WireError> {
+fn adm_g13_schema_goldens_match_exported_bodies() -> Result<(), WireError> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../docs/contracts/admin-control/v1/fixtures/adm-g13");
     let negotiated = crate::schemas()?;
-    for profile in Profile::ALL {
-        assert!(crate::Operation::parse(profile.operation()).is_none());
-    }
     for (name, expected) in schemas()? {
-        assert!(!negotiated.contains_key(&name));
+        if let Some(published) = negotiated.get(&name) {
+            assert_eq!(published, &expected);
+        }
         let path = root.join(name);
         if std::env::var_os("UPDATE_ADM_G13_GOLDENS").is_some() {
             fs::write(&path, &expected)?;
         }
         assert_eq!(fs::read_to_string(&path)?, expected, "{}", path.display());
     }
+    Ok(())
+}
+
+#[test]
+fn raid_trigger_is_decoded_by_the_production_node_registry() -> Result<(), WireError> {
+    let (request, _) = fixture(TRIGGER)?;
+    assert!(crate::NodeCommand::decode(&request).is_ok());
+    Ok(())
+}
+
+#[test]
+fn production_registry_and_deferred_plan_match_all_adm_g13_profiles() -> Result<(), WireError> {
+    use crate::{EffectJobPlan, NodeCommand, Operation};
+    for (vector, operation) in [
+        (SCHEDULE, Operation::WorldRaidSchedule),
+        (TRIGGER, Operation::WorldRaidTrigger),
+        (SPAWN, Operation::WorldSpawnCreature),
+    ] {
+        let (request, body) = fixture(vector)?;
+        assert!(crate::ACTIVE_NODE_OPERATIONS.contains(&operation));
+        NodeCommand::decode(&request).map_err(|error| format!("{error:?}"))?;
+        operation.validate_result(&body)?;
+    }
+    let vector = parse_json(SCHEDULE)?;
+    let plan: EffectJobPlan = serde_json::from_value(vector["plan"].clone())?;
+    let (request, _) = fixture(SCHEDULE)?;
+    let Params::RaidSchedule(params) = decode(&request)?.params else {
+        return Err("expected raid schedule".into());
+    };
+    assert_eq!(plan.job_id, request.admin_operation_id);
+    assert_eq!(plan.stages[0].stage_id, params.stage_id.as_str());
+    assert_eq!(plan.digest()?, params.plan_digest.as_str());
+    assert_eq!(plan.expires_at, params.plan_expires_at);
+    let expected = schedule::Revisions {
+        bundle_digest: params.expected_bundle_digest.as_str().into(),
+        raid_state_digest: params.expected_raid_state_digest.as_str().into(),
+        channel_set_digest: params.expected_channel_set_digest.as_str().into(),
+    };
+    let canonical = schedule::job(&params, plan.stages[0].targets.clone(), &expected)?;
+    assert_eq!(serde_json::to_value(canonical)?, vector["plan"]);
     Ok(())
 }
