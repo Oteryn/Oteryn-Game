@@ -509,10 +509,11 @@ impl SpellPremiumCoordinator {
                 let _ =
                     crate::premium::refresh::refresh_offline_snapshot(root, client, account).await;
                 let (record, hint) = root.load_premium_with_profile_b_hint(account).await?;
-                self.delivery
+                let now = self
+                    .delivery
                     .delivered_now(self.read_now())
-                    .and_then(|now| auction_snapshot_current(&record, hint, now))
-                    .unwrap_or(false)
+                    .ok_or(DurabilityError::Unavailable)?;
+                auction_snapshot_current(&record, hint, now).unwrap_or(false)
             }
         };
         Ok(if current {
