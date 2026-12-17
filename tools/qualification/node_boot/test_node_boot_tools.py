@@ -922,7 +922,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 pg_observability_dump() { :; }
                 ''')
             stage_test += '\n'.join(function(name) for name in (
-                'stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'stage'))
+                'stage_rows', 'known_rows', 'classified_stage_failures', 'node_boot_row_selection', 'w19a_rows', 'stage'))
             stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
             for batch, cause in (
                 ('0:0', 'empty-batch'),
@@ -991,7 +991,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             }
             ''')
         script += '\n'.join(function(name) for name in (
-            'stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'report_join_diagnostics', 'stage', 'cleanup'))
+            'stage_rows', 'known_rows', 'classified_stage_failures', 'node_boot_row_selection', 'w19a_rows', 'report_join_diagnostics', 'stage', 'cleanup'))
         script += '\ntrap cleanup EXIT\nstage seam_stages -- server\n'
         script += RUN_TEXT[RUN_TEXT.index('echo "NODE_BOOT_STAGES"'):]
 

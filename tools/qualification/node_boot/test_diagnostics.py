@@ -768,6 +768,9 @@ class JoinDiagnosticsTests(unittest.TestCase):
             *(f"{info} event=join_phase_timing trace={trace} phase={phase} elapsed_ms=120"
               for phase in ("join_native_scope", "join_staff_refresh", "join_admitted_premium",
                             "join_premium_snapshot", "join_premium_market_gate", "join_premium_spell_apply")),
+            *(f"{info} event=join_phase_timing trace={trace} phase=first_entry_{leaf} elapsed_ms=125"
+              for leaf in ("session_guard", "conditions", "character_facts", "native_durability",
+                           "position_revalidation", "publish", "positioned_progression")),
             *(f"{info} event=join_phase_timing trace={trace} phase=post_entry_{leaf} elapsed_ms=410"
               for leaf in ("hazard", "arrival", "training", "prey", "quest", "charm",
                            "spell_facts", "automatic_spells")),
@@ -785,6 +788,9 @@ class JoinDiagnosticsTests(unittest.TestCase):
                     f"{info} event=join_phase_timing trace={trace} phase=initial_tracker elapsed_ms=12extra",
                     f"{info} event=join_phase_timing trace={trace} phase=join_premium_unapproved elapsed_ms=120",
                     f"{info} event=join_phase_timing trace={trace} phase=familiar_login_restore_unapproved elapsed_ms=975",
+                    f"{info} event=join_phase_timing trace={trace} phase=first_entry_unknown elapsed_ms=125",
+                    f"{info} event=join_phase_timing trace={trace} phase=first_entry_publish_private elapsed_ms=125",
+                    f"{info} event=join_phase_timing trace={trace} phase=first_entry_publish elapsed_ms=12extra",
                     f"{info} event=join_phase_timing trace={trace} phase=post_entry_unknown elapsed_ms=410",
                     f"{info} event=join_phase_timing trace={trace} phase=post_entry_prey elapsed_ms=12extra",
                     f"{warn} event=join_sessions_refused trace={trace} stage=quest_log holder_deadline_elapsed=true-extra",
@@ -807,7 +813,7 @@ class JoinDiagnosticsTests(unittest.TestCase):
         inline = "\n".join(
             re.search(rf"(?m)^{name}\(\).*$", TEXT).group(0)
             for name in ("stage_rows", "known_rows")
-        )
+        ) + "\n" + function("classified_stage_failures")
         leaf = (
             "oteryn-game-server ts=1797437225831 level=warn module=gameplay_transport"
             " event=join_sessions_refused trace=01a27f9b-67bb-78e6-b0b9-2fc47a3ca566"
@@ -852,44 +858,56 @@ emit() {
 
 
 class KnownFailRowsTests(unittest.TestCase):
-    """A FAIL row fails its stage unless known_fail_rows.txt lists it."""
+    """Only an exact known failure signature may be accepted."""
 
-    def rows(self, log, status, known):
-        helpers = "\n".join(
-            re.search(rf"(?m)^{name}\(\).*$", TEXT).group(0)
-            for name in ("stage_rows", "known_rows")
-        )
+    def rows(self, log, known):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "stage.log").write_text(log)
-            Path(tmp, "known.txt").write_text(known)
-            script = (
-                helpers
-                + '\nstage_rows "$1/stage.log" "$2" | grep -vxFf <(known_rows "$1/known.txt") | paste -sd, - || true\n'
-                'stage_rows "$1/stage.log" "$2" | grep -xFf <(known_rows "$1/known.txt") | paste -sd, - || true\n'
-            )
+            if known is not None:
+                Path(tmp, "known.txt").write_text(known)
+            script = "\n".join((
+                function("classified_stage_failures"),
+                'classified_stage_failures "$1/stage.log" "$1/known.txt" new | paste -sd, -',
+                'classified_stage_failures "$1/stage.log" "$1/known.txt" known | paste -sd, -',
+            ))
             out = subprocess.run(
-                ["bash", "-c", "set -Eeuo pipefail\n" + script, "x", tmp, status],
-                capture_output=True,
-                text=True,
-                check=True,
+                ["bash", "-c", "set -Eeuo pipefail\n" + script, "x", tmp],
+                capture_output=True, text=True, check=True,
             ).stdout.split("\n")
         return out[0], out[1]
 
-    def test_new_failure_is_not_hidden_and_known_failure_is_listed(self):
+    def test_only_exact_known_failure_is_listed(self):
+        known = "# comment\n\nC01.full assertion at C01.full/admission; old note\n"
         log = (
-            "SEAM_EVIDENCE e2e_all scenario=C01.full status=FAIL seconds=1 cause=assertion\n"
-            "SEAM_EVIDENCE e2e_all scenario=Q01a.full status=FAIL seconds=1 cause=assertion\n"
+            "SEAM_EVIDENCE e2e_all scenario=C01.full status=FAIL seconds=1"
+            " cause=assertion root=C01.full/admission\n"
+            "SEAM_EVIDENCE e2e_all scenario=Q01a.full status=FAIL seconds=1"
+            " cause=assertion root=C01.full/admission\n"
             "SEAM_EVIDENCE e2e_all scenario=C03.full status=PASS seconds=1\n"
         )
-        known = (
-            "# comment\n\nC01.full assertion at C01.full/admission\nC03.full flaky\n"
-        )
-        self.assertEqual(self.rows(log, "FAIL", known), ("Q01a.full", "C01.full"))
-        self.assertEqual(self.rows(log, "PASS", known)[1], "C03.full")
+        self.assertEqual(self.rows(log, known), ("Q01a.full", "C01.full"))
+
+    def test_changed_or_missing_signature_is_new(self):
+        seeded = SOURCE.with_name("known_fail_rows.txt").read_text()
+        line = "SEAM_EVIDENCE e2e_all scenario=S13a.full status=FAIL seconds=1"
+        for suffix in (
+            " cause=transport root=S13a/two-admissions",
+            " cause=transport root=S13a/solo-refusal",
+            " cause=assertion root=S13a/two-admissions",
+            " cause=assertion",
+            " root=S13a/solo-refusal",
+            "",
+            " cause=assertion root=S13a/solo-refusal root=S13a/other",
+        ):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(self.rows(line + suffix + "\n", seeded), ("S13a.full", ""))
+        known = line + " cause=assertion root=S13a/solo-refusal\n"
+        self.assertEqual(self.rows(known, seeded), ("", "S13a.full"))
+        self.assertEqual(self.rows(known + line + "\n", seeded), ("S13a.full", ""))
 
     def test_missing_list_hides_nothing(self):
         log = "SEAM_EVIDENCE e2e_all scenario=C01.full status=FAIL seconds=1\n"
-        self.assertEqual(self.rows(log, "FAIL", ""), ("C01.full", ""))
+        self.assertEqual(self.rows(log, None), ("C01.full", ""))
 
     def test_w19a_actor_failure_fails_the_seam_stage(self):
         log = (
@@ -897,13 +915,13 @@ class KnownFailRowsTests(unittest.TestCase):
             "e2e_all scenario=W19a.client status=FAIL evidence=Messenger_absent\n"
         )
         known = SOURCE.with_name("known_fail_rows.txt").read_text()
-        self.assertEqual(self.rows(log, "FAIL", known), ("W19a.client,W19a.full", ""))
+        self.assertEqual(self.rows(log, known), ("W19a.client,W19a.full", ""))
 
     def test_w19a_shards_require_the_expected_live_verdict(self):
         helpers = "\n".join(
             re.search(rf"(?m)^{name}\(\).*$", TEXT).group(0)
             for name in ("stage_rows", "known_rows")
-        )
+        ) + "\n" + function("classified_stage_failures")
         script = "\n".join(
             (
                 "set -Eeuo pipefail",

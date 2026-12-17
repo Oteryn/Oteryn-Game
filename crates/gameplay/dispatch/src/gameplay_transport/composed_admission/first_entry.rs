@@ -81,6 +81,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 eprintln!("SEAM_EVIDENCE spell_first_entry stage={name}");
             }
         };
+        // Measure completed spans within this attempt, never time between retries.
+        let mut checkpoint_started = tokio::time::Instant::now();
+        let mut checkpoint = |name| {
+            crate::gameplay_transport::record_slow_join_phase(name, checkpoint_started);
+            checkpoint_started = tokio::time::Instant::now();
+        };
         #[cfg(test)]
         stage("resolve_session");
         phase.set("resolve_session");
@@ -115,6 +121,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(character_id) => character_id,
                 Err(error) => return phase.unavailable(format_args!("{error:?}")),
             };
+        checkpoint("first_entry_session_guard");
         phase.set("conditions");
         let saved_conditions = match self
             .root
@@ -133,6 +140,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(saved) => saved,
             Err(error) => return phase.unavailable(format_args!("{error:?}")),
         };
+        checkpoint("first_entry_conditions");
         phase.set("daily_streak");
         let daily_streak = match self
             .root
@@ -218,6 +226,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(stance) => stance,
             Err(error) => return phase.unavailable(format_args!("{error:?}")),
         };
+        checkpoint("first_entry_character_facts");
         if let Some(native) = native {
             // Equipment also checks interpretation, but reports a generic durability failure.
             // Classify the stale starter authority before asking the equipment owner to write.
@@ -297,6 +306,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return phase.unavailable(format_args!("{error:?}"));
             }
         }
+        checkpoint("first_entry_native_durability");
         // Character facts, monk and stance loads are data reads, never current session authority.
         // Reject a changed root and resolve session, guard and assignment again after them.
         phase.set("revalidate_character");
@@ -399,6 +409,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return phase.unavailable("equipment_effects_unavailable");
         };
+        checkpoint("first_entry_position_revalidation");
         // Finish detached reads under one captured lane predecessor. The final
         // session read proves the exact transport/lease before local publication.
         phase.set("spell_lane");
@@ -628,6 +639,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let decided = relocated.unwrap_or(decided);
         drop(permit);
+        checkpoint("first_entry_publish");
         #[cfg(test)]
         stage("runtime_facts_initialized");
         phase.set("party_presence");
@@ -653,6 +665,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(decided),
             );
         }
+        checkpoint("first_entry_positioned_progression");
         // A Character without a vocation has no familiar; its absent build row is valid.
         if facts.vocation != crate::spell::Vocation::None
             && let Some(native) = self

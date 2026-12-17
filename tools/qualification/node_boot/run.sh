@@ -1395,6 +1395,45 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
+# Classify failing rows by the recorded scenario, cause and root, not just row id.
+# A row with any changed or unclassified failure is new even if another attempt matches.
+classified_stage_failures() {
+  local log=$1 known=$2 classification=$3
+  [[ -r $known ]] || known=/dev/null
+  awk -v classification="$classification" '
+    FILENAME == ARGV[1] {
+      if ($1 ~ /^#/ || NF < 4 || $3 != "at") next
+      root = $4
+      sub(/;.*/, "", root)
+      expected[$1] = $2 SUBSEP root
+      entries[$1]++
+      next
+    }
+    {
+      for (i = 1; i + 2 <= NF; i++) {
+        if ($i != "e2e_all" || $(i+1) !~ /^scenario=[^=]+$/ || $(i+2) != "status=FAIL")
+          continue
+        row = substr($(i+1), 10)
+        seen[row] = 1
+        cause = root = ""
+        causes = roots = 0
+        for (j = i + 3; j <= NF; j++) {
+          if ($j ~ /^cause=/) { cause = substr($j, 7); causes++ }
+          if ($j ~ /^root=/) { root = substr($j, 6); roots++ }
+        }
+        if (entries[row] != 1 || causes != 1 || roots != 1 || cause == "" || root == "" ||
+            expected[row] != (cause SUBSEP root))
+          changed[row] = 1
+        break
+      }
+    }
+    END {
+      for (row in seen)
+        if ((classification == "new") == (row in changed)) print row
+    }
+  ' "$known" "$log" | sort -u
+}
+
 
 w19a_rows() {
   [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0
@@ -1409,6 +1448,7 @@ report_join_diagnostics() {
   grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=warn module=gameplay_transport event=join_sessions_refused( trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})? stage=(container_views|quest_log|prepare_chat|chat_revision|guild_chat|npc_conversation|npc_trade_window|expert_modes|expert_revision|combat_observe|combat_encode) holder_deadline_elapsed=(true|false)( |$)' "$log" 2>/dev/null | tail -n 8 || true
   grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=warn module=gameplay_transport event=join_chat_refused( trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})? stage=(foreground_demand|speaker_rejected|speaker_unavailable|speaker_other|transport|speaker_missing)( cause=(root_not_ready|operation_deadline|holder_busy|actor_not_found|other))?( holder_deadline_elapsed=(true|false))?( |$)' "$log" 2>/dev/null | tail -n 8 || true
   grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=(store_recovery|first_entry|post_entry|promotion|login_decorations|initial_analyser|initial_overlay|initial_vitals|initial_achievement_facts|initial_tracker|initial_spell_catalog|join_native_scope|join_staff_refresh|join_admitted_premium|join_premium_snapshot|join_premium_market_gate|join_premium_spell_apply) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
+  grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=first_entry_(session_guard|conditions|character_facts|native_durability|position_revalidation|publish|positioned_progression) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
   grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=post_entry_(hazard|arrival|training|prey|quest|charm|spell_facts|automatic_spells) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
   grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=info module=gameplay_transport event=join_phase_timing trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} phase=familiar_(spell_access|lifecycle_snapshot|owner_locks|retained_owner_locks|owner_write|final_fence_read|login_restore) elapsed_ms=[0-9]{1,20}( |$)' "$log" 2>/dev/null | tail -n 36 || true
   grep -oE '^oteryn-game-server ts=[0-9]{1,20} level=warn module=gameplay_transport event=familiar_finish_deadline trace=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} stage=(before_finish|before_write|before_final_fence|final_fence_read|retained_owner_locks|after_retained_owner_locks) retained_receipt=(true|false)( |$)' "$log" 2>/dev/null | tail -n 8 || true
@@ -1468,10 +1508,10 @@ stage() { # name prerequisite... -- function
       fi
     fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
-    # listed in known_fail_rows.txt (debt that every run prints).
+    # listed with the exact cause and root in known_fail_rows.txt.
     local known_fail="$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt" new_rows known_hit stale_rows
-    new_rows=$(stage_rows "$WORK/stage-$name.log" FAIL | grep -vxFf <(known_rows "$known_fail") | paste -sd, - || true)
-    known_hit=$(stage_rows "$WORK/stage-$name.log" FAIL | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
+    new_rows=$(classified_stage_failures "$WORK/stage-$name.log" "$known_fail" new | paste -sd, -)
+    known_hit=$(classified_stage_failures "$WORK/stage-$name.log" "$known_fail" known | paste -sd, -)
     stale_rows=$(stage_rows "$WORK/stage-$name.log" PASS | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
     [[ -z $known_hit ]] || echo "NODE_BOOT_KNOWN_FAIL $name rows=$known_hit"
     [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
