@@ -341,7 +341,7 @@
                 {
                   "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_portal_open",
                   "minimum": 0,
-                  "maximum": 0,
+                  "maximum": 1,
                   "set": 1
                 },
                 {
@@ -417,7 +417,7 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_portal_open",
-                  "minimum": 1,
+                  "minimum": 0,
                   "maximum": 1,
                   "set": 0
                 },
