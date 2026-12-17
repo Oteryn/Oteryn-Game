@@ -26,6 +26,7 @@ mod daily_world_gates;
 mod definition_target;
 mod demon_helmet_plates;
 mod dreamer_carrot;
+mod dreamer_puzzles;
 mod effects;
 mod encounter;
 pub(super) use encounter::room_contains;

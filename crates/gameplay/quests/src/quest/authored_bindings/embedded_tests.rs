@@ -718,8 +718,9 @@ mod main_native_contract {
         // Threatened Dreams.
         // q115 train 3 merged with origin/staging 1ba2acf1cc (2_715) measures 2_766; every
         // origin/staging track remains. q115 train 4 merged with origin/staging 80f20ad88d
-        // measures 2_767: the Rookie Guard questline adds one track.
-        assert_eq!(before.tracks.len(), 2_767);
+        // measures 2_767: the Rookie Guard questline adds one track. Dreamer's
+        // Challenge adds its read-only chosen-entrance track.
+        assert_eq!(before.tracks.len(), 2_768);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

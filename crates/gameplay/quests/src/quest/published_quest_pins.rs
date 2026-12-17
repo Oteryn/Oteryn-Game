@@ -1221,12 +1221,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             b"9db34a9d74b69bc46f47b39bfe3665cb009826d55cc02df1c5f9fee078fd12b6",
         )],
     ),
+    // The authored Dreamer journey keeps both published puzzle-route saves.
     (
         "oteryn:quest.dreamer_s_challenge_quest",
-        hash(b"6419507bfce77447ba549c62db2375b230d24ccb5677828e4c6eb2ce058d232f"),
-        &[hash(
-            b"96bb73ad6a5a0e319707484af264d9d6ac48b3d7b5abdd767e7cdae115dc8d8c",
-        )],
+        hash(b"d9f7983887d6fe88e17feca78c394ba5bdbd358eb77dd00fad82c35ac9a11e93"),
+        &[
+            hash(b"96bb73ad6a5a0e319707484af264d9d6ac48b3d7b5abdd767e7cdae115dc8d8c"),
+            hash(b"6419507bfce77447ba549c62db2375b230d24ccb5677828e4c6eb2ce058d232f"),
+        ],
     ),
     (
         "oteryn:quest.ferumbras_ascension_quest",

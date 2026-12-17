@@ -533,7 +533,9 @@ impl Bindings {
             ) {
                 catalogue.npc_legacy.remove(&quest.quest);
             }
-            catalogue.predecessors.remove(&quest.quest);
+            if quest.quest != super::dreamer_fire_bug::QUEST {
+                catalogue.predecessors.remove(&quest.quest);
+            }
             if quest.quest == "oteryn:quest.pilgrimage_of_ashes" {
                 // The visit-only route used the same track and stage values.
                 // Preserve completed saves and let unfinished pilgrims retain their stops.
@@ -608,8 +610,33 @@ impl Bindings {
                     }],
                 );
             }
+            // Dreamer's Challenge keeps its published predecessors and the
+            // published route; tracks the journey adds start at their initial values.
+            if quest.quest == super::dreamer_fire_bug::QUEST
+                && let Some(hash) = base.definition_hash(&quest.quest)
+            {
+                catalogue
+                    .predecessors
+                    .entry(quest.quest.clone())
+                    .or_default()
+                    .push(super::NpcDefinitionPredecessor {
+                        hash,
+                        defaults: quest
+                            .tracks
+                            .iter()
+                            .filter(|track| !base.tracks.contains_key(&track.key))
+                            .map(|track| (track.key.clone(), track.initial))
+                            .collect(),
+                    });
+            }
         }
         let mut world = super::world_callbacks::load()?;
+        if self.world_callbacks().any(|callback| {
+            callback.key == super::dreamer_death_ring::JOURNEY_RESET
+                && super::dreamer_death_ring::shared_reset(callback)
+        }) {
+            world.retain(|callback| callback.key != super::dreamer_death_ring::RESET);
+        }
         world.extend(self.world_callbacks().cloned());
         if world.len() > MAX_COMPOSED_WORLD_CALLBACKS
             || world.iter().map(|c| &c.key).collect::<BTreeSet<_>>().len() != world.len()

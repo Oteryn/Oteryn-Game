@@ -131,6 +131,24 @@ pub(super) fn resolves(quest: &Value, hold: &Value) -> bool {
 /// SOURCE claim hold: (Quest, claim, SOURCE claim, native contents SHA-256).
 const NATIVE_VARIANTS: &[(&str, &str, &str, &str)] = &[
     (
+        "oteryn:quest.dreamer_s_challenge_quest",
+        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.bplong_sword",
+        "canary:reward-claim/quest/u7_9/dreamers_challenge/bplong_sword",
+        "693238cc37e0c032d9c9a9c8217af8ecac634f828195a94d06e620e1b46432d7",
+    ),
+    (
+        "oteryn:quest.dreamer_s_challenge_quest",
+        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chest_book",
+        "canary:reward-claim/quest/u7_9/dreamers_challenge/chest_book",
+        "cbf4f5e13bae4eb37db3041c30d858c788e587b16adba9265a48e6a4f1a51bef",
+    ),
+    (
+        "oteryn:quest.dreamer_s_challenge_quest",
+        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests_wine",
+        "canary:reward-claim/quest/u7_9/dreamers_challenge/chests_wine",
+        "5d25404e84f9afa65236390b157c1a8496613a0bcd7a21c34704a4d012b2b14f",
+    ),
+    (
         "oteryn:quest.secret_service_quest",
         "oteryn:reward-claim.quest.u8_1.secret_service.lottery_ticket",
         "canary:reward-claim/quest/u8_1/secret_service/lottery_ticket",

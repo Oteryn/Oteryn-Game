@@ -3908,6 +3908,37 @@ def build():
             "sources": ["owner:chosen-Dreamers-Challenge-terminal-puzzle-s4:read-only"],
         }
     )
+    chosen_entrance = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1"
+    declarations.append(
+        {
+            "key": chosen_entrance,
+            "quest": parent_quest,
+            "initial": 0,
+            "min": 0,
+            "max": 1,
+            "writable": False,
+            "sources": ["owner:chosen-Dreamers-Challenge-entrance-s1:read-only"],
+        }
+    )
+    chosen_essences = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s6"
+    chosen_report = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7"
+    # Opening a conversation must not spend a durable one-shot. The authored
+    # report owns both the debit and completion, including a resumed offer.
+    offers.append(
+        {
+            "npc": "oteryn:npc.the_dream_master",
+            "keywords": ["advancement", "demonic essence"],
+            "topic": 0,
+            "next_topic": 3,
+            "storage": [],
+            "requires": [
+                requirement(chosen_entrance, 1),
+                requirement(chosen_essences, 1),
+                requirement(chosen_report, 0),
+            ],
+            "reply": ["Did you bring 100 demonic essences for your Document of the Follower?"],
+        }
+    )
     bindings = json.loads(
         (
             ROOT
@@ -3950,7 +3981,13 @@ def build():
         order = prefix + "u7_9/" + family + "_outfits/"
         rank = order + "outfits"
         other = prefix + "u7_9/" + opposite + "_outfits/outfits"
-        requirements = [requirement(parent, 1), requirement(other, 0)]
+        # The chosen 100-essence route owns the follower grant for characters
+        # who entered it. Preserve the independent donor routes for old saves.
+        requirements = [
+            requirement(parent, 1),
+            requirement(other, 0),
+            requirement(chosen_entrance, 0),
+        ]
         path = f"data-global/npc/{npc}.lua"
         donor = inputs[path].decode()
         for stage, before, after, item, count, topic, achievement in [

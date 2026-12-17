@@ -1743,6 +1743,10 @@ mod tests {
             "dreamers-challenge-carrot-entry",
             "dreamers-challenge-death-ring-reset",
             "dreamers-challenge-fire-bug-ignite",
+            "dreamers-challenge/colour-column",
+            "dreamers-challenge/colour-column-release",
+            "dreamers-challenge/colour-row",
+            "dreamers-challenge/colour-row-release",
             "engenc2/nomads-land-window",
             "engitem-ice-seal-0-0",
             "engitem-ice-seal-0-1",
@@ -1841,7 +1845,8 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81 + 18);
+        // The Dreamer colour board adds its four native controls.
+        assert_eq!(expected.len() - before_qmech_native, 81 + 18 + 4);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",

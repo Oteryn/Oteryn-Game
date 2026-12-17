@@ -239,7 +239,8 @@ mod tests {
         // Kroazur entry moved to train 4, so the train 2 entry is the only one.
         // q115 train 4 merged with origin/staging 80f20ad88d measures 2_451: the First
         // Dragon source callbacks (chests, treasure and annual-window entries) add 20.
-        assert_eq!(base.len(), 2_451);
+        // The Dreamer colour board adds its four native controls.
+        assert_eq!(base.len(), 2_455);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -259,18 +260,24 @@ mod tests {
         // Kissing a Pig adds three authored World callbacks.
         // The Hidden City of Beregar adds eight authored lift, Pythius and reward callbacks.
         // Secret Service TBI adds six authored mission and technomancer callbacks.
-        assert_eq!(bindings.world_callbacks().count(), 427);
+        // Dreamer's Challenge adds seven authored puzzle and passage callbacks.
+        assert_eq!(bindings.world_callbacks().count(), 434);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
         // train 3's fifteen Kroazur entry callbacks moved to train 4. q115 train 4 adds
         // the 20 First Dragon source callbacks. The Hidden City of Beregar adds its
-        // eight authored callbacks. Secret Service TBI adds its six.
-        assert_eq!(callbacks.len(), 2_878);
+        // eight authored callbacks. Secret Service TBI adds its six. Dreamer's
+        // Challenge adds four native colour controls and seven authored callbacks;
+        // its journey reset replaces the source death-ring reset.
+        assert_eq!(callbacks.len(), 2_888);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
+        let reset = crate::quest::dreamer_death_ring::RESET;
+        assert!(base.iter().any(|callback| callback.key == reset));
+        assert!(!callbacks.iter().any(|callback| callback.key == reset));
         assert_eq!(
-            callbacks.len(),
+            callbacks.len() + 1,
             base.len() + bindings.world_callbacks().count()
         );
         // The restored Twenty Miles routes remain part of the published set.
@@ -286,6 +293,7 @@ mod tests {
             .iter()
             .chain(bindings.world_callbacks())
             .map(|callback| &callback.key)
+            .filter(|key| key.as_str() != reset)
             .collect();
         let keys: BTreeSet<_> = callbacks.iter().map(|callback| &callback.key).collect();
         assert_eq!(keys.len(), callbacks.len());
