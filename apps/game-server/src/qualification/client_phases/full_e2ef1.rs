@@ -85,6 +85,14 @@ pub(super) async fn probe_m01_solo_target_move(
     e2ef1::probe_m01_solo_target_move(client, clients, world).await
 }
 
+pub(super) async fn probe_matched_admission(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    with_peer: bool,
+) -> TestResult {
+    e2ef1::probe_matched_admission(clients, world, with_peer).await
+}
+
 mod e2ef1 {
     use super::*;
     use crate::map::door::AuthoredClosedDoor;
@@ -621,6 +629,132 @@ mod e2ef1 {
         target_command(client, &[16, 1]).await?;
         with_peer_liveness(peer, stable(client, 1500)).await?;
         checks.pass("follow", (reference, client.world_spatial()));
+        Ok(())
+    }
+
+    pub(super) async fn probe_matched_admission(
+        clients: &SeamClients<'_>,
+        world: &BundleWorld,
+        with_peer: bool,
+    ) -> TestResult {
+        let ([peer_account, target_account], [peer_character, target_character]) =
+            (clients.accounts, clients.characters)
+        else {
+            return Err("matched admission needs the ordinary two-character fixture".into());
+        };
+        if peer_account == target_account || peer_character == target_character {
+            return Err("matched admission peer must be a distinct Account and Character".into());
+        }
+        // Both arms deliberately use the real Platform gateway grant path. A
+        // missing setup is not allowed to fall back to a locally signed grant.
+        if !requires_platform_grant(peer_account) || !requires_platform_grant(target_account) {
+            return Err("matched admission requires Platform gateway grants for both fixture Accounts".into());
+        }
+        let mode = if with_peer { "peer" } else { "solo" };
+        evidence(&format!("ADMISSION_MATCHED_STEP mode={mode} phase=fixture_ready grant_source=platform_gateway"));
+        for index in [0, 1] {
+            wait_character_released(clients, index).await?;
+        }
+        let mut peer = if with_peer {
+            let start = std::time::Instant::now();
+            let peer = connect_character(clients, 0xe7, 0).await?;
+            if tile(peer.world_spatial().actor_position)? != TOWN {
+                return Err("matched admission peer did not join the ordinary TOWN entry".into());
+            }
+            let _ = own(&peer)?;
+            evidence(&format!(
+                "ADMISSION_MATCHED_STEP mode={mode} phase=peer_ready elapsed_ms={}",
+                start.elapsed().as_millis()
+            ));
+            Some(peer)
+        } else {
+            None
+        };
+        let start = std::time::Instant::now();
+        evidence(&format!("ADMISSION_MATCHED_STEP mode={mode} phase=target_admission_begin"));
+        let joining = connect_world(clients, 0xe8);
+        let mut client = match peer.as_mut() {
+            Some(peer) => with_peer_liveness(peer, joining).await?,
+            None => joining.await?,
+        };
+        let at = client.world_spatial().actor_position;
+        let own_actor = own(&client)?;
+        if tile(at)? != TOWN || own_actor.position != at {
+            return Err("matched admission target did not observe its own actor at TOWN".into());
+        }
+        if let Some(peer) = peer.as_ref()
+            && (peer.join_snapshot().game_session_id == client.join_snapshot().game_session_id
+                || own(peer)?.entity == own_actor.entity)
+        {
+            return Err("matched admission target aliased the live peer".into());
+        }
+        let map = client.session_mut()
+            .gated_snapshot(oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW)
+            .ok_or("matched admission target has no served World map snapshot")?;
+        let map = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&map.payload)
+            .map_err(|error| format!("matched admission World map snapshot: {error:?}"))?;
+        if map.header.bundle_digest != world.base().digest() || map.tiles.is_empty() {
+            return Err("matched admission target observed the wrong or empty World map".into());
+        }
+        let EntityDetail::Actor { direction: before, .. } = own_actor.detail else {
+            return Err("matched admission target has no directional actor state".into());
+        };
+        evidence(&format!(
+            "ADMISSION_MATCHED_STEP mode={mode} phase=target_snapshot elapsed_ms={}",
+            start.elapsed().as_millis()
+        ));
+
+        let start = std::time::Instant::now();
+        let direction = if before == StepDirection::East {
+            StepDirection::North
+        } else {
+            StepDirection::East
+        };
+        let action = async {
+            target_command(&mut client, &[26, 2, 8, direction as u8]).await?;
+            until(&mut client, |client| {
+                own(client).is_ok_and(|actor| {
+                    actor.entity == own_actor.entity
+                        && matches!(actor.detail, EntityDetail::Actor { direction: seen, .. } if seen == direction)
+                })
+            })
+            .await?;
+            if client.world_spatial().actor_position != at || own(&client)?.position != at {
+                return Err("matched admission TURN changed the target position".into());
+            }
+            Ok(())
+        };
+        match peer.as_mut() {
+            Some(peer) => with_peer_liveness(peer, action).await?,
+            None => action.await?,
+        }
+        evidence(&format!(
+            "ADMISSION_MATCHED_STEP mode={mode} phase=target_turn elapsed_ms={}",
+            start.elapsed().as_millis()
+        ));
+
+        let start = std::time::Instant::now();
+        let release = async {
+            logout(&mut client).await?;
+            drop(client);
+            wait_character_released(clients, 1).await
+        };
+        match peer.as_mut() {
+            Some(peer) => with_peer_liveness(peer, release).await?,
+            None => release.await?,
+        }
+        evidence(&format!(
+            "ADMISSION_MATCHED_STEP mode={mode} phase=target_released elapsed_ms={}",
+            start.elapsed().as_millis()
+        ));
+        if let Some(mut peer) = peer {
+            logout(&mut peer).await?;
+            drop(peer);
+            wait_character_released(clients, 0).await?;
+        }
+        evidence(&format!(
+            "ADMISSION_MATCHED_PROBE status=PASS mode={mode} journey=native_platform_postgres action=turn durable_logout=confirmed"
+        ));
         Ok(())
     }
 

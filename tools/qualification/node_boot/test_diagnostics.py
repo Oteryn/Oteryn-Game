@@ -766,7 +766,7 @@ class TargetMoveEvidenceTests(unittest.TestCase):
 
 
 class NativeProbeScopeTests(unittest.TestCase):
-    def probe_guard(self, group="core", knob="1", spells="0", reuse="0", solo="0", store="0", store_enabled="1"):
+    def probe_guard(self, group="core", knob="1", spells="0", reuse="0", solo="0", store="0", store_enabled="1", matched=""):
         start = TEXT.index("# A fresh, deliberately partial native probe.")
         end = TEXT.index('if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0', start)
         setup = r"""
@@ -777,8 +777,9 @@ NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=$3; NODE_BOOT_D150_LEGACY=0
 NODE_BOOT_KEEP_STACK=0; NODE_BOOT_REUSE_STACK=$4; NODE_BOOT_ISOLATE_ENTRY=0
 NODE_BOOT_E2E_ONLY=$1; NODE_BOOT_M01_AUTOWALK_PROBE=$2; NODE_BOOT_SKIP_BASIC=1
 NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE=$5; NODE_BOOT_STORE_PLATFORM_PROBE=$6; FULL_STACK_STORE=$7
+NODE_BOOT_ADMISSION_MATCHED_PROBE=$8
 """
-        return subprocess.run(["bash", "-c", setup + TEXT[start:end], "probe", group, knob, spells, reuse, solo, store, store_enabled],
+        return subprocess.run(["bash", "-c", setup + TEXT[start:end], "probe", group, knob, spells, reuse, solo, store, store_enabled, matched],
                               capture_output=True, text=True)
 
     def test_only_fresh_native_sole_core_probe_is_allowed(self):
@@ -802,6 +803,46 @@ NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE=$5; NODE_BOOT_STORE_PLATFORM_PROBE=$6; FULL
         ):
             with self.subTest(store=kwargs):
                 self.assertEqual(self.probe_guard(**({"knob": "0", "store": "1"} | kwargs)).returncode, 2)
+
+    def test_matched_admission_scope_and_receipt(self):
+        for mode in ("solo", "peer"):
+            self.assertEqual(self.probe_guard(knob="0", matched=mode).returncode, 0)
+            for overrides in (
+                {"knob": "1"}, {"solo": "1"}, {"store": "1"},
+                {"spells": "1"}, {"reuse": "1"}, {"group": "rows"},
+            ):
+                with self.subTest(mode=mode, overrides=overrides):
+                    opts = {"knob": "0", "matched": mode} | overrides
+                    self.assertEqual(self.probe_guard(**opts).returncode, 2)
+        self.assertEqual(self.probe_guard(knob="0", matched="invalid").returncode, 2)
+        start = TEXT.rindex('if [[ $failures == 0 ]]; then')
+        setup = r"""
+set -Eeuo pipefail
+fail() { printf '%s\n' "$1"; exit 1; }
+WORK=$1; failures=0; NODE_BOOT_D150_LEGACY=0
+NODE_BOOT_ADMISSION_MATCHED_PROBE=$2
+trap 'echo result=$result' EXIT
+result=NODE_BOOT_FAIL
+"""
+        def receipt(mode):
+            return (f"SEAM_EVIDENCE ADMISSION_MATCHED_PROBE status=PASS mode={mode} "
+                    "journey=native_platform_postgres action=turn durable_logout=confirmed")
+
+        with tempfile.TemporaryDirectory() as work:
+            log = Path(work, "stage-seam_stages.log")
+            for mode in ("solo", "peer"):
+                other = "peer" if mode == "solo" else "solo"
+                for lines, rc in (
+                    ([receipt(mode)], 3), ([], 1), ([receipt(other)], 1),
+                    ([receipt(mode), receipt(mode)], 1), ([receipt(mode), receipt(other)], 1),
+                    ([receipt(mode) + " extra=forbidden"], 1),
+                ):
+                    with self.subTest(mode=mode, lines=lines):
+                        log.write_text("\n".join(lines) + "\n")
+                        run = subprocess.run(["bash", "-c", setup + TEXT[start:], "probe", work, mode],
+                                             capture_output=True, text=True)
+                        self.assertEqual(run.returncode, rc, run.stdout + run.stderr)
+                        self.assertIn("result=NODE_BOOT_PARTIAL" if rc == 3 else "result=NODE_BOOT_FAIL", run.stdout)
 
     def test_probe_never_sets_full_pass_and_requires_native_receipt(self):
         start = TEXT.rindex('if [[ $failures == 0 ]]; then')

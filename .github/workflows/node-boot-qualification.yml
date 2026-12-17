@@ -54,6 +54,11 @@ on:
         description: "Diagnostic only: native real-Platform Store order, debit and delivery (custom, core only, no extras, repeat 1)"
         type: boolean
         default: false
+      admission_matched_probe:
+        description: "Diagnostic only: native admission with no live peer or one idle live peer (custom core only)"
+        type: choice
+        options: [disabled, solo, peer]
+        default: disabled
       repeat:
         description: Copies of every shard, each on its own machine (1-5), to catch timing failures
         type: string
@@ -112,12 +117,13 @@ jobs:
           M01_AUTOWALK_PROBE: ${{ inputs.m01_autowalk_probe }}
           M01_SOLO_TARGET_MOVE_PROBE: ${{ inputs.m01_solo_target_move_probe }}
           STORE_PLATFORM_PROBE: ${{ inputs.store_platform_probe }}
+          ADMISSION_MATCHED_PROBE: ${{ inputs.admission_matched_probe }}
         run: |
           set -euo pipefail
           python3 tools/qualification/node_boot/matrix.py plan --set "$SET" --groups "$SHARD_GROUPS" --rows "$ROWS" \
             --batch "$BATCH" --basic "$BASIC" --spells "$SPELLS" --game-platform "$GAME_PLATFORM" --repeat "$REPEAT" \
             --m01-autowalk-probe "$M01_AUTOWALK_PROBE" --m01-solo-target-move-probe "$M01_SOLO_TARGET_MOVE_PROBE" \
-            --store-platform-probe "$STORE_PLATFORM_PROBE" > "$RUNNER_TEMP/shards.json"
+            --store-platform-probe "$STORE_PLATFORM_PROBE" --admission-matched-probe "$ADMISSION_MATCHED_PROBE" > "$RUNNER_TEMP/shards.json"
           printf 'shards=%s\n' "$(cat "$RUNNER_TEMP/shards.json")" >> "$GITHUB_OUTPUT"
           variants="$(python3 tools/qualification/node_boot/prebuilt.py plan "$RUNNER_TEMP/shards.json")"
           printf 'build_variants=%s\n' "$variants" >> "$GITHUB_OUTPUT"
@@ -299,6 +305,7 @@ jobs:
           NODE_BOOT_M01_AUTOWALK_PROBE: ${{ inputs.m01_autowalk_probe && '1' || '0' }}
           NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE: ${{ inputs.m01_solo_target_move_probe && '1' || '0' }}
           NODE_BOOT_STORE_PLATFORM_PROBE: ${{ inputs.store_platform_probe && '1' || '0' }}
+          NODE_BOOT_ADMISSION_MATCHED_PROBE: ${{ inputs.admission_matched_probe != 'disabled' && inputs.admission_matched_probe || '' }}
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           NODE_BOOT_PREBUILT_DIR: ${{ runner.temp }}/node-boot-prebuilt
           GAME_PLATFORM_PREBUILT_DIR: ${{ runner.temp }}/node-boot-prebuilt

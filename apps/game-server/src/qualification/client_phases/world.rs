@@ -1217,6 +1217,25 @@ pub(super) async fn journeys(
         started.elapsed().as_millis()
     ));
     let groups = verdict::Groups::from_env()?;
+    match std::env::var("NODE_BOOT_ADMISSION_MATCHED_PROBE") {
+        Ok(mode) if mode == "solo" || mode == "peer" => {
+            if std::env::var("NODE_BOOT_E2E_ONLY").as_deref() != Ok("core")
+                || [
+                    "NODE_BOOT_M01_AUTOWALK_PROBE",
+                    "NODE_BOOT_M01_SOLO_TARGET_MOVE_PROBE",
+                    "NODE_BOOT_STORE_PLATFORM_PROBE",
+                ]
+                .into_iter()
+                .any(|key| !matches!(std::env::var(key).as_deref(), Ok("0") | Err(std::env::VarError::NotPresent)))
+            {
+                return Err("matched admission probe requires the sole core selection and no other probe".into());
+            }
+            return provisioning::probe_matched_admission(clients, world, mode == "peer").await;
+        }
+        Ok(mode) if mode.is_empty() => {}
+        Err(std::env::VarError::NotPresent) => {}
+        _ => return Err("invalid matched admission probe mode".into()),
+    }
     // The required core keeps its ordinary pair; packet journeys own a separate pair.
     let mut client = connect_world(clients, 0x70).await?;
     let entered_at = tile(client.world_spatial().actor_position)?;

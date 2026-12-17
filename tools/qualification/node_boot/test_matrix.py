@@ -42,6 +42,27 @@ class M01ProbePlanningTests(unittest.TestCase):
             {"entry": "node_boot", "exit_code": 3, "result": "NODE_BOOT_PARTIAL"}
         ))
 
+    def test_matched_admission_requires_one_fresh_core_shard(self):
+        options = {"groups": "core"}
+        ordinary = matrix.plan("custom", **options)
+        self.assertEqual(len(ordinary), 1)
+        for mode in ("disabled", "solo", "peer"):
+            with self.subTest(mode=mode):
+                self.assertEqual(matrix.plan("custom", admission_matched_probe=mode, **options), ordinary)
+        for mode in ("solo", "peer"):
+            with self.assertRaises(matrix.PlanError):
+                matrix.plan("full", admission_matched_probe=mode)
+            for overrides in (
+                {"groups": "core;f6"}, {"rows": "all"}, {"repeat": "2"},
+                {"basic": True}, {"spells": True}, {"game_platform": True},
+                {"m01_autowalk_probe": True}, {"m01_solo_target_move_probe": True},
+                {"store_platform_probe": True},
+            ):
+                with self.subTest(mode=mode, overrides=overrides), self.assertRaises(matrix.PlanError):
+                    matrix.plan("custom", admission_matched_probe=mode, **(options | overrides))
+        with self.assertRaises(matrix.PlanError):
+            matrix.plan("custom", admission_matched_probe="anything-else", **options)
+
     def test_probe_rejects_incompatible_plans(self):
         for change in (
             {"set_name": "reference"}, {"set_name": "full"}, {"set_name": "pr"},
