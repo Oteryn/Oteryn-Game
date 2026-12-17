@@ -27,8 +27,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_monster.lua:1-23",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua:50-59",
-        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Final_Battle",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua:1-235"
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Final_Battle"
       ],
       "effects": {
         "encounter": {
@@ -45,104 +44,16 @@
                 "y": 32591,
                 "floor": -12
               }
-            },
-            {
-              "from": {
-                "x": 33811,
-                "y": 32584,
-                "floor": -12
-              },
-              "to": {
-                "x": 33831,
-                "y": 32591,
-                "floor": -12
-              }
-            },
-            {
-              "from": {
-                "x": 33810,
-                "y": 32584,
-                "floor": -12
-              },
-              "to": {
-                "x": 33831,
-                "y": 32591,
-                "floor": -12
-              }
-            },
-            {
-              "from": {
-                "x": 33809,
-                "y": 32584,
-                "floor": -12
-              },
-              "to": {
-                "x": 33831,
-                "y": 32591,
-                "floor": -12
-              }
-            },
-            {
-              "from": {
-                "x": 33808,
-                "y": 32584,
-                "floor": -12
-              },
-              "to": {
-                "x": 33831,
-                "y": 32591,
-                "floor": -12
-              }
             }
           ],
           "monsters": [
             {
+              "creature": "oteryn:creature.the_monster",
               "position": {
                 "x": 33845,
                 "y": 32591,
                 "floor": -12
-              },
-              "creature": "oteryn:creature.the_monster"
-            },
-            {
-              "position": {
-                "x": 33834,
-                "y": 32589,
-                "floor": -12
-              },
-              "creature": "oteryn:creature.antenna"
-            },
-            {
-              "position": {
-                "x": 33840,
-                "y": 32589,
-                "floor": -12
-              },
-              "creature": "oteryn:creature.antenna"
-            },
-            {
-              "position": {
-                "x": 33834,
-                "y": 32593,
-                "floor": -12
-              },
-              "creature": "oteryn:creature.antenna"
-            },
-            {
-              "position": {
-                "x": 33840,
-                "y": 32593,
-                "floor": -12
-              },
-              "creature": "oteryn:creature.antenna"
-            },
-            {
-              "position": {
-                "x": 33838,
-                "y": 32591,
-                "floor": -12
-              },
-              "creature": "oteryn:creature.doctor_marrow"
+              }
             }
           ],
           "room_min": {
@@ -154,8 +65,7 @@
             "x": 33846,
             "y": 32598,
             "floor": -12
-          },
-          "phase": "cradle_of_monsters"
+          }
         }
       },
       "requires_world_admission": true,
