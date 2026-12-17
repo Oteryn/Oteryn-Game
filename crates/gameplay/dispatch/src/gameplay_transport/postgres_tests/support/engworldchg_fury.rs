@@ -27,8 +27,10 @@ async fn use_at(
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
         .ok_or("clock")?;
-    super::engworldchg_journals_fixtures::use_marker_at_depth(owner, admitted, callback, command, ordinal)
-        .await
+    super::engworldchg_journals_fixtures::use_marker_at_depth(
+        owner, admitted, callback, command, ordinal,
+    )
+    .await
 }
 
 async fn assert_position(
@@ -62,7 +64,8 @@ pub(super) async fn exercise(
         .find(|c| c.key == "oteryn:quest-callback/worldchg-m31/fury_gates/egress")
         .ok_or("egress")?;
     let premium = owner.premium_coordinator;
-    super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.fury", 28999).await?;
+    super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.fury", 28999)
+        .await?;
     assert_eq!(
         value(h, KILLS).await?,
         0,
@@ -106,7 +109,8 @@ pub(super) async fn exercise(
         use_at(owner, admitted, entry, 5, 0).await?,
         UseDisposition::Committed
     );
-    super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.fury", 29000).await?;
+    super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.fury", 29000)
+        .await?;
     assert_eq!(
         value(h, KILLS).await?,
         0,
@@ -120,8 +124,13 @@ pub(super) async fn exercise(
         UseDisposition::Rejected
     );
     for n in 0..10 {
-        super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.fury", 29001 + n)
-            .await?;
+        super::qengine_kill_stories_fixtures::death(
+            owner,
+            admitted,
+            "oteryn:creature.fury",
+            29001 + n,
+        )
+        .await?;
     }
     assert_eq!(value(h, KILLS).await?, 10);
     assert_eq!(
@@ -173,6 +182,8 @@ pub(super) fn scene(
     use std::collections::BTreeMap;
     let at = entry.selector.position.ok_or("entry")?;
     let landing = entry.teleport.ok_or("landing")?;
+    let seal_action = seal.selector.action.ok_or("source seal action")?;
+    let seal_appearance = u32::from(seal.selector.appearance.ok_or("source seal appearance")?);
     let seal = seal.selector.position.ok_or("seal")?;
     let (bytes, mut pins) = crate::map::boot::tests::bundle();
     let mut data = bundle::read(&bytes)?;
@@ -228,7 +239,10 @@ pub(super) fn scene(
                                         + 1,
                                 )?,
                                 depth: 0,
-                                attrs: Default::default(),
+                                attrs: sector::Attrs {
+                                    action: (*appearance == seal_appearance).then_some(seal_action),
+                                    ..Default::default()
+                                },
                             })
                         })
                         .collect::<TestResult<Vec<_>>>()?

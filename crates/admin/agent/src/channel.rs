@@ -28,6 +28,8 @@ mod incident;
 
 mod market_cancel;
 
+mod staff;
+
 pub const PREFIX: &str = "/internal/v1/admin-control";
 const RESULT_RETRY_CAPACITY: usize = 32;
 
@@ -247,6 +249,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        operations.retain(|name| {
+            !staff::needs_revision_two(name)
+                || (self.config.negotiate_wire_versions
+                    && self.config.environment_trust.is_some()
+                    && self.policy.operations.contains_key(name))
+        });
         operations.extend(crate::read::activity::catalog_registration());
         let deletion_status = Operation::CharacterDeletionStatusGet.name();
         if self
@@ -343,7 +351,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .filter(|pair| pair.operation != Operation::CharacterRescueTeleport.name())
         };
         let legacy = WireVersions {
-            operations: advertised_pairs().filter(Self::legacy_pair).collect(),
+            operations: advertised_pairs()
+                .filter(Self::legacy_pair)
+                .filter(|pair| !staff::needs_revision_two(&pair.operation))
+                .collect(),
             result_schema_revisions: [ResultSchemaRevision::V1.number()].into(),
         };
         let mut body = json!({
@@ -1079,6 +1090,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     fn require_operation_version(&self, op: Operation, version: u32) -> Result<Operation, E> {
+        if op.is_staff_write() && self.result_schema_revision()? != ResultSchemaRevision::V2 {
+            return Err(E::AdmUnknownOperation);
+        }
         if op == Operation::AdminLedgerQuery
             && version == 2
             && self.result_schema_revision()? != ResultSchemaRevision::V2
@@ -1238,6 +1252,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             None => serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
         };
         let revision = self.result_schema_revision()?;
+        if ResultSchemaRevision::from_envelope(&body).map_err(|_| E::AdmInvalidParams)?
+            == ResultSchemaRevision::V2
+        {
+            revision
+                .decode(body.clone(), &self.signing_key.verifying_key())
+                .map_err(|_| E::AdmInvalidParams)?;
+            return Ok(body);
+        }
         if close_read_body(op, &mut body) {
             if self.config.environment_trust.is_some() || revision == ResultSchemaRevision::V2 {
                 return Err(E::AdmInvalidParams);
@@ -1269,10 +1291,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         trust.contains(self.clock.now())
             && body["agent_id"] == self.config.agent_id
             && delivery_ids_match(request, body)
-            && body["completed_at"]
-                .as_str()
-                .and_then(crate::policy::timestamp)
-                .is_some_and(|completed| trust.contains(completed))
+            && staff::receipt_time(request, revision, body).is_some_and(|time| trust.contains(time))
             && body["signature"]
                 .as_str()
                 .is_some_and(|sig| verify_signature(body, sig, &trust.public_key).is_ok())
@@ -1605,6 +1624,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         match (proof.status, &proof.receipt) {
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Agent(receipt))) => {
                 Ok((**receipt).clone())
+            }
+            (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::RevisionTwo(receipt))) => {
+                receipt.response().map_err(|_| E::AdmTargetUnavailable)
             }
             (
                 EffectLedgerStatus::Committed,

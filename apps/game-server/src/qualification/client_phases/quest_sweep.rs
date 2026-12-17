@@ -3448,9 +3448,9 @@ mod tests {
     #[test]
     fn shortfall_names_an_item_that_must_be_absent_and_grants_one_nobody_hands_out() -> TestResult {
         let absent = branch_item_needs(&serde_json::json!({
-            "inventory": [{"item": "oteryn:item.tibia.i1", "minimum": 0, "maximum": 0}],
+            "inventory": [{"item": "oteryn:item.tibia.i3317", "minimum": 0, "maximum": 0}],
         }))?;
-        let held = BTreeMap::from([("oteryn:item.tibia.i1".to_owned(), 1)]);
+        let held = BTreeMap::from([("oteryn:item.tibia.i3317".to_owned(), 1)]);
         assert!(
             item_shortfall(&absent, &held)
                 .err()
@@ -3727,7 +3727,7 @@ mod tests {
                 .iter()
                 .all(|chunk| chunk.len() <= crate::node::serve::FIXTURE_ITEM_ENTRIES)
         );
-        assert!(grant_requests(&[("oteryn:item.tibia.i1".to_owned(), 1_000)]).is_err());
+        assert!(grant_requests(&[("oteryn:item.tibia.i3317".to_owned(), 1_000)]).is_err());
         assert!(grant_requests(&[("oteryn:creature.rat".to_owned(), 1)]).is_err());
         Ok(())
     }

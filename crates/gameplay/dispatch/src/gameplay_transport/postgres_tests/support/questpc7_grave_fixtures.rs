@@ -408,6 +408,19 @@ pub(super) async fn exercise(
     step(owner, a, StepDirection::East).await?;
     assert_eq!(value(owner, a, TRACK).await?, 1);
     assert_eq!(value(owner, a, VISITS).await?, 0);
+    let fence = a.item_fence.ok_or("Grave Danger character fence")?;
+    let entry_pin: String = sqlx::query_scalar(
+        "SELECT encode(definition_hash, 'hex') FROM game_character_quest_states
+         WHERE character_id = encode($1, 'hex')::uuid AND quest_key = $2",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(QUEST)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        entry_pin, "d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a",
+        "fresh entry must retain the published Grave Danger save pin after citation refresh"
+    );
     for i in 0..12 {
         let c = callback(&rows, &format!("survey-{i}"))?;
         let target = c.selector.position.ok_or("grave")?;

@@ -104,6 +104,17 @@
       }
     }
   },
+  "oteryn:quest.berserk_potion_quest": {
+    "groups": [
+      [
+        "quest/u8_0/shardsof_ancient_winters/helheim"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/berserk_potion_quest/s2": 4
+    }
+  },
   "oteryn:quest.black_knight_quest": {
     "groups": [
       [
@@ -209,6 +220,17 @@
       ]
     ]
   },
+  "oteryn:quest.frost_dragon_quest": {
+    "groups": [
+      [
+        "quest/u8_0/shardsof_ancient_winters/okolnir"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/frost_dragon_quest/s2": 1
+    }
+  },
   "oteryn:quest.ghoul_room_quest": {
     "groups": [
       [
@@ -296,6 +318,17 @@
     ],
     "mint_only": true
   },
+  "oteryn:quest.skeleton_decoration_quest": {
+    "groups": [
+      [
+        "quest/u8_0/shardsof_ancient_winters/tyrsung"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s2": 1
+    }
+  },
   "oteryn:quest.skull_of_ratha_quest": {
     "groups": [
       [
@@ -326,5 +359,19 @@
       ]
     ],
     "mint_only": true
+  },
+  "oteryn:quest.wedding_ring_quest": {
+    "groups": [
+      [
+        "kv/weddingring1"
+      ],
+      [
+        "kv/weddingring2"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/wedding_ring_quest/s2": 3
+    }
   }
 }

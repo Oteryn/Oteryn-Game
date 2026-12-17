@@ -2008,6 +2008,23 @@ mod tests {
         ))? {
             assert!(expected.insert(callback.key));
         }
+        // q115 train 5: the New Frontier prison and the Skeleton Decoration and Wedding
+        // Ring chest journey World callbacks.
+        for text in [
+            include_str!(
+                "../../../../../content/quests/world-callbacks/new-frontier-mission-eight.json"
+            ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/r4_skeleton_decoration_quest_journey.json"
+            ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/r4_wedding_ring_quest_journey.json"
+            ),
+        ] {
+            for callback in crate::quest::world_callbacks::parse(text)? {
+                assert!(expected.insert(callback.key));
+            }
+        }
         assert_eq!(
             callbacks
                 .into_iter()

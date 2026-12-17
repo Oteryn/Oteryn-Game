@@ -238,6 +238,7 @@ pub enum EffectLedgerReceipt {
     Agent(Box<crate::Response>),
     MarketCancelPreview(Box<crate::MarketCancelPreviewReceipt>),
     Node(Box<crate::NodeReceipt>),
+    RevisionTwo(Box<crate::RevisionTwoReceipt>),
     NoEffect(NoEffectReceipt),
 }
 
@@ -290,6 +291,12 @@ impl SignedEffectLedger {
         let shape = match (e.status, &e.receipt) {
             (S::IssuedUnknown, None) | (S::NoEffect, Some(R::NoEffect(_))) => true,
             (S::Committed, Some(R::Agent(r))) => {
+                r.request_id == e.request_id
+                    && r.admin_operation_id == e.admin_operation_id
+                    && r.agent_id == e.original_agent_id
+            }
+            (S::Committed, Some(R::RevisionTwo(frame))) => {
+                let r = frame.response()?;
                 r.request_id == e.request_id
                     && r.admin_operation_id == e.admin_operation_id
                     && r.agent_id == e.original_agent_id

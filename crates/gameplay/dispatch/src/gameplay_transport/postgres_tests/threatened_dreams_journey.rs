@@ -56,7 +56,7 @@ fn threatened_dreams_poacher_book_journey() -> TestResult {
         return Ok(());
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run("threatened-dreams-book", move || {
-        scenario(&admin, false)
+        scenario(&admin, false, TABLE, 12648, "threatened_dreams_book")
     })
 }
 
@@ -68,11 +68,36 @@ fn threatened_dreams_fresh_journey_earns_feyrist_access_and_claims_the_fairy_tre
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "threatened-dreams-full",
         256 << 20,
-        move || scenario(&admin, true),
+        move || scenario(&admin, true, TABLE, 12648, "threatened_dreams_book"),
     )
 }
 
-fn scenario(configured_admin: &str, claim_treasure: bool) -> TestResult {
+#[test]
+fn threatened_dreams_poacher_book_accepts_second_table_half() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run(
+        "threatened-dreams-book-second",
+        move || {
+            scenario(
+                &admin,
+                false,
+                south(TABLE),
+                12649,
+                "threatened_dreams_book_second",
+            )
+        },
+    )
+}
+
+fn scenario(
+    configured_admin: &str,
+    claim_treasure: bool,
+    table: Position,
+    table_appearance: u16,
+    schema: &str,
+) -> TestResult {
     let trigger = CAMP;
     let chest = super::quest_catalogue_chests_fixtures::cases()?
         .into_iter()
@@ -90,7 +115,7 @@ fn scenario(configured_admin: &str, claim_treasure: bool) -> TestResult {
     assert_eq!(feathers.len(), 5);
     assert_eq!(shrines.len(), 4);
     let mut props = vec![
-        (TABLE, 12648, Default::default()),
+        (table, table_appearance, Default::default()),
         (BONES, 2516, Default::default()),
         (BONES, 25241, Default::default()),
         (STONE, 25237, Default::default()),
@@ -134,8 +159,7 @@ fn scenario(configured_admin: &str, claim_treasure: bool) -> TestResult {
             admin == configured_admin,
             "fixture must use the configured PostgreSQL route"
         );
-        let h = Harness::create_with_admission_seed(admin, "threatened_dreams_book", false, false)
-            .await?;
+        let h = Harness::create_with_admission_seed(admin, schema, false, false).await?;
         {
             prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
@@ -369,7 +393,7 @@ fn scenario(configured_admin: &str, claim_treasure: bool) -> TestResult {
             let intent = UseIntent {
                 target: UseTarget::ItemByDefinition(book),
                 use_with: None,
-                use_with_map_item: Some(MapUseTarget::Object(target(&owner, TABLE, 1)?)),
+                use_with_map_item: Some(MapUseTarget::Object(target(&owner, table, 1)?)),
                 use_with_position: None,
             };
             let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent)

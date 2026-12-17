@@ -120,3 +120,32 @@ fn engenc_asura_three_chambers_require_both_owned_defenders_before_each_door() -
     }
     Ok(())
 }
+
+#[test]
+fn asura_finale_retains_the_three_chamber_save() -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.authored.asura_palace_quest";
+    const OPENED: &str = "oteryn:quest-progress/engenc/asura/s4/opened";
+    let base = crate::quest::loader::lower_embedded_quest_state("asura-save")
+        .map_err(|error| format!("{error:?}"))?;
+    let snapshot: Bindings = serde_json::from_slice(include_bytes!(
+        "../../../../../../content/quests/authoring/asura-palace-predecessor.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let previous = snapshot.predecessor_state(base.catalogue())?;
+    let hash = previous
+        .definition_hash(QUEST)
+        .ok_or("three-chamber definition")?;
+    let active = crate::quest::loader::load_embedded_quest_state("asura-save")
+        .map_err(|error| format!("{error:?}"))?;
+    let current = active.catalogue();
+    assert_ne!(current.definition_hash(QUEST), Some(hash));
+    let defaults = crate::quest::npc_rules::legacy_defaults(current, QUEST, &hash)
+        .ok_or("three-chamber save must still be readable")?;
+    assert_eq!(defaults.get(OPENED), Some(&0));
+    assert!(
+        current
+            .transition("oteryn:quest-callback/engenc/asura/orchid/ruby")
+            .is_some()
+    );
+    Ok(())
+}

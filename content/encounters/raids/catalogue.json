@@ -10101,7 +10101,7 @@
               "regions": [
                 {
                   "path": "content/world/placements/region-z07-x127-y127.b3",
-                  "sha256": "73a839c9ca9f5aa623bd1e6deade1babd23fd656dae8ae5ced8c6192184fc2e8"
+                  "sha256": "3064d09e9a97fff6c4f01ea6277b48f75ef3778de12422877b2fa45b160e035b"
                 },
                 {
                   "path": "content/world/placements/region-z07-x127-y128.b3",
@@ -10415,7 +10415,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x127-y127.b3",
-                        "sha256": "73a839c9ca9f5aa623bd1e6deade1babd23fd656dae8ae5ced8c6192184fc2e8"
+                        "sha256": "3064d09e9a97fff6c4f01ea6277b48f75ef3778de12422877b2fa45b160e035b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x127-y128.b3",

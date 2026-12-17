@@ -28,9 +28,89 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/s2",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/s3",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
+        {
+          "key": "s2",
+          "completes": false,
+          "trigger": {
+            "kind": "collect",
+            "collection": {
+              "key": "oteryn:quest-collection/bewitched/spider-fangs",
+              "items": [
+                {
+                  "item": "oteryn:item.tibia.i8031",
+                  "count": 3
+                }
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s2",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s3",
+          "completes": false,
+          "trigger": {
+            "kind": "collect",
+            "collection": {
+              "key": "oteryn:quest-collection/bewitched/dry-wood",
+              "items": [
+                {
+                  "item": "oteryn:item.tibia.i11982",
+                  "count": 3
+                }
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s2",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s3",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948"
+              ]
+            }
+          }
+        },
         {
           "key": "s5-encounter",
           "completes": false,

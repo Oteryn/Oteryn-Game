@@ -140,7 +140,7 @@ const INVENTORY: &[Worker] = &[
         name: "kill and task rewards",
         owner: "task_board_lane_after_kills",
         source: "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
-        line: 3871,
+        line: 3875,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_reward_worker_liveness.rs",
             "task_reward_worker_discards_stale_lease_and_settles_current_death",
@@ -602,7 +602,7 @@ const INVENTORY: &[Worker] = &[
         name: "verify spell item chain",
         owner: "verify_spell_item_chain",
         source: "crates/gameplay/durability/src/durability/spell_item_transaction.rs",
-        line: 3196,
+        line: 3210,
         case: None,
         finding: "",
     },

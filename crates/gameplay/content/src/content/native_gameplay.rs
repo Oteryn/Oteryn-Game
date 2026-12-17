@@ -3364,6 +3364,39 @@ mod tests {
     }
 
     #[test]
+    fn library_corpse_profiles_are_materializable_from_the_native_manifest()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
+        let input = NativeGameplayInput::from_manifest(&path)?;
+        let profiles: ItemProfilesDocument = serde_json::from_slice(
+            &input
+                .item_profiles
+                .ok_or("pinned native Item profiles")?
+                .bytes,
+        )?;
+        for id in [
+            "4191", "4192", "4193", "6023", "12333", "12334", "12335", "12336", "26133", "26134",
+            "26135", "28599", "28600", "28601", "36840", "36841", "36842", "36843",
+        ] {
+            let key = format!("oteryn:item.tibia.i{id}");
+            let mut matching = profiles.records.iter().filter(|row| {
+                row.production_binding.external_id == id
+                    && row.production_definition.production_key == key
+            });
+            let row = matching
+                .next()
+                .ok_or_else(|| format!("missing library corpse profile {id}"))?;
+            assert!(row.admission.materializable, "library corpse profile {id}");
+            assert!(
+                matching.next().is_none(),
+                "duplicate library corpse profile {id}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn third_quarter_corpse_admissions_reach_the_pinned_reward_loader()
     -> Result<(), Box<dyn std::error::Error>> {
         let world = test_source(1)?.world_id;

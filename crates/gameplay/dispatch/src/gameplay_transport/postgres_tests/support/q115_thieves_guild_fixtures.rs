@@ -15,6 +15,7 @@ pub(super) async fn exercise(
     callback: &Callback,
     target: WorldObjectTarget,
     stage: i64,
+    main_era_save: bool,
 ) -> TestResult {
     let native = callback.selector.native.as_ref().ok_or("Cathedral wall")?;
     let position = native.position;
@@ -57,6 +58,18 @@ pub(super) async fn exercise(
     let definition = catalogue
         .definition_hash(&callback.quest)
         .ok_or("Thieves Guild definition")?;
+    let (revision, definition) = if main_era_save {
+        // The published main definition at 888210d08 predates the wall note.
+        let main_definition = [
+            0x11, 0xc7, 0xdc, 0x44, 0xcf, 0x1e, 0x00, 0xcc, 0xd7, 0xe4, 0x07, 0x3c, 0x3c, 0xc9,
+            0x33, 0xf8, 0xde, 0x33, 0x98, 0x5b, 0x56, 0x37, 0x95, 0x9e, 0x18, 0xfd, 0x93, 0xf0,
+            0x76, 0xab, 0x4e, 0xac,
+        ];
+        assert_ne!(definition.as_slice(), main_definition.as_slice());
+        ("content-main-era", main_definition)
+    } else {
+        (catalogue.content_revision(), definition)
+    };
     let character = fence.character_id.as_bytes().as_slice();
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -70,7 +83,7 @@ pub(super) async fn exercise(
     )
     .bind(character)
     .bind(&callback.quest)
-    .bind(catalogue.content_revision())
+    .bind(revision)
     .bind(definition.as_slice())
     .execute(&mut *tx)
     .await?;

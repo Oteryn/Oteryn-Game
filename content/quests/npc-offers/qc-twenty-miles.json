@@ -4,7 +4,10 @@
     {
       "npc": "oteryn:npc.mr_brandon",
       "keywords": [
-        "assist"
+        "assist",
+        "lost ring",
+        "wedding ring",
+        "ring"
       ],
       "topic": 0,
       "any_topic": true,
