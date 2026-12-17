@@ -1175,6 +1175,15 @@ pub trait FreshAdmissionAuthority {
         async { false }
     }
 
+    /// Recognize retired melee weapon enchanting from two pinned backpack definitions.
+    fn legacy_weapon_enchanting(
+        &self,
+        _source_definition: std::num::NonZeroU32,
+        _target_definition: std::num::NonZeroU32,
+    ) -> impl Future<Output = bool> {
+        async { false }
+    }
+
     /// CRAFT-1: use-with a map cooking station. Replay resolves before current handles.
     fn use_craft(
         &self,

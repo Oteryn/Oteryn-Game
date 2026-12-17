@@ -946,6 +946,37 @@
       "note": "A disposable node-boot taming command consumed its one-use forced draw. Connection trace when available. No player identifiers or payloads."
     },
     {
+      "event": "qualification_target_replan",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "server_sequence",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a target walk replan and its reason."
+    },
+    {
+      "event": "qualification_target_step_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "server_sequence",
+        "target",
+        "direction",
+        "from_x",
+        "from_y",
+        "floor",
+        "disposition"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a refused target walk step, its origin cell and disposition."
+    },
+    {
       "event": "quest_teleport_refused",
       "level": "warn",
       "span": false,
