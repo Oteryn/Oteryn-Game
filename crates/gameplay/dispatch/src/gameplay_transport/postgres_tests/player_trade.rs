@@ -70,6 +70,14 @@ fn player_trade_postgres_stale_look_keeps_trade_open_after_movement() -> TestRes
 }
 
 #[test]
+fn player_trade_postgres_sight_rejects_a_stale_partner_fence() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::player_trade_fixtures::run_sight_with_stale_partner_fence()
+}
+
+#[test]
 fn player_trade_postgres_recovery_settles_frozen_exchange_after_movement() -> TestResult {
     super::player_trade_fixtures::run_recover_after_movement()
 }

@@ -74,7 +74,14 @@ pub(super) enum CapacityCase {
 }
 
 #[derive(Clone, Copy)]
-enum ReadCase { Priority, AcceptDuringMovement, LookDuringMovement, RecoverAfterMovement, MissingPartner }
+enum ReadCase {
+    Priority,
+    AcceptDuringMovement,
+    LookDuringMovement,
+    RecoverAfterMovement,
+    MissingPartner,
+    StalePartnerFence,
+}
 
 pub(super) fn run_missing_partner() -> TestResult {
     run_trade_case(false, false, Some(ReadCase::MissingPartner), false, false, None)
@@ -86,6 +93,10 @@ pub(super) fn run_accept_during_movement() -> TestResult {
 
 pub(super) fn run_look_during_movement() -> TestResult {
     run_trade_case(false, false, Some(ReadCase::LookDuringMovement), false, false, None)
+}
+
+pub(super) fn run_sight_with_stale_partner_fence() -> TestResult {
+    run_trade_case(false, false, Some(ReadCase::StalePartnerFence), false, false, None)
 }
 
 pub(super) fn run_recover_after_movement() -> TestResult {
@@ -1838,6 +1849,39 @@ async fn read_priority_case(
         .ok_or("ready trade")?;
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
+    if matches!(case, ReadCase::StalePartnerFence) {
+        let room = owner.rooms().gate_attack_target().ok_or("trade sight room")?;
+        let actors = [
+            admitted[0].runtime_actor.ok_or("first actor")?,
+            admitted[1].runtime_actor.ok_or("partner actor")?,
+        ];
+        let sight = {
+            let runtime = owner.runtime.lock().await;
+            let objects = owner.door.lock().await;
+            let from = runtime.read_actor_position(actors[0]).map_err(debug)?.position();
+            let to = runtime.read_actor_position(actors[1]).map_err(debug)?.position();
+            crate::durability::native_world_read::TradeSightRead::prepare(
+                room, &runtime, &*objects, from, to,
+            ).map_err(debug)?
+        };
+        let fences = [
+            admitted[0].item_fence.ok_or("first fence")?,
+            admitted[1].item_fence.ok_or("partner fence")?,
+        ];
+        for side in 0..2 {
+            let command = CommandRef::new(
+                admitted[side].game_session_id,
+                CommandId::new(2).map_err(debug)?,
+            );
+            let result = sight.read(owner.root, owner.character, owner.holder, room, &fences, command).await?;
+            assert_eq!(result, Some(true));
+            let mut stale_fences = fences;
+            stale_fences[1 - side].character_lease_generation += 1;
+            let result = sight.read(owner.root, owner.character, owner.holder, room, &stale_fences, command).await?;
+            assert_eq!(result, None);
+        }
+        return Ok(());
+    }
     if matches!(case, ReadCase::MissingPartner) {
         owner.states.player_trades.remove_live_for_test(admitted[1].game_session_id)
             .ok_or("partner live state")?;
