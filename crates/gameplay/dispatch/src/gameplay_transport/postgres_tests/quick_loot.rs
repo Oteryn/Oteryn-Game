@@ -11,6 +11,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_protocol_oteryn::quick_loot::*;
 
+#[path = "quick_loot/session_fence.rs"]
 mod session_fence;
 
 const PLATINUM_COIN: &str = "oteryn:item.tibia.i3035";

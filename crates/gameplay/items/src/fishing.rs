@@ -465,26 +465,28 @@ mod tests {
 
     #[test]
     fn wcontrib_dirty_water_uses_source_yields_and_spent_tiles() {
-        for target in 12561..=12563 {
-            for (roll, item) in [
-                (1, Some(12557)),
-                (300, Some(12557)),
-                (301, Some(3111)),
-                (30_000, Some(3111)),
-                (30_001, None),
-                (100_000, None),
-            ] {
-                assert_eq!(
-                    gathering_attempt(3483, target, 10, 10_000, roll),
-                    Some(GatheringAttempt {
-                        after: Some(target - 3),
-                        yield_item: item,
-                        consumes_bait: true
-                    })
-                );
+        for tool in [3483, 9306] {
+            for target in 12561..=12563 {
+                for (roll, item) in [
+                    (1, Some(12557)),
+                    (300, Some(12557)),
+                    (301, Some(3111)),
+                    (30_000, Some(3111)),
+                    (30_001, None),
+                    (100_000, None),
+                ] {
+                    assert_eq!(
+                        gathering_attempt(tool, target, 10, 10_000, roll),
+                        Some(GatheringAttempt {
+                            after: Some(target - 3),
+                            yield_item: item,
+                            consumes_bait: true
+                        })
+                    );
+                }
+                assert_eq!(gathering_attempt(tool, target, 10, 10_001, 1), None);
+                assert_eq!(gathering_attempt(tool, target - 3, 10, 1, 1), None);
             }
-            assert_eq!(gathering_attempt(3483, target, 10, 10_001, 1), None);
-            assert_eq!(gathering_attempt(9306, target, 10, 1, 1), None);
         }
     }
 

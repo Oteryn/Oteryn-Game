@@ -253,13 +253,13 @@ mod tests {
         // Against origin/staging (148) the q115 train 2 merge adds 256: Within the Tides
         // 75, Threatened Dreams 69, Shards of a Broken Moon 42, Make Believe 35, 20 Years
         // a Cook 18, A Pirate's Death to Me 8, Annual Autumn Vintage 6, Bewitched 2 and
-        // the Small Ruby 1.
-        assert_eq!(bindings.world_callbacks().count(), 407);
+        // the Small Ruby 1. Awash adds three authored pump callbacks.
+        assert_eq!(bindings.world_callbacks().count(), 410);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
         // train 3's fifteen Kroazur entry callbacks moved to train 4.
-        assert_eq!(callbacks.len(), 2_838);
+        assert_eq!(callbacks.len(), 2_841);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(
