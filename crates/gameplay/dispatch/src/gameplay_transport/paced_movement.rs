@@ -507,23 +507,30 @@ impl PendingStepPublication {
         publish(queued, outcome.as_mut()?)
     }
 
-    pub(super) fn commit_reward(
+    /// Commit `proof` as the STEP's reward relocation. `Err(proof)` hands the proof back
+    /// when the receipt is no longer current, so the caller can commit it as an ordinary
+    /// source step; `Ok(false)` means the commit itself failed.
+    pub(super) fn commit_reward<P: crate::foundation::SourceStepCommitProof>(
         &mut self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         runtime: &mut ChannelRuntimeV1,
         states: &ChannelSpellStates,
-        proof: impl crate::foundation::SourceStepCommitProof,
-    ) {
-        if let Some(at) = self.with_current_reward(owner, states, |queued, outcome| {
-            let at = runtime.commit_source_step(proof).ok()?;
+        proof: P,
+    ) -> Result<bool, P> {
+        let mut proof = Some(proof);
+        let at = self.with_current_reward(owner, states, |queued, outcome| {
+            let at = runtime.commit_source_step(proof.take()?).ok()?;
             queued.at = at;
             queued.phase = StepCallback::Primal;
             outcome.moved_to = owner.wire_observation(runtime, at.position());
             Some(at)
-        }) {
+        });
+        if let Some(at) = at {
             self.at = at;
             self.phase = StepCallback::Primal;
+            return Ok(true);
         }
+        proof.map_or(Ok(false), Err)
     }
 
     fn apply_local(

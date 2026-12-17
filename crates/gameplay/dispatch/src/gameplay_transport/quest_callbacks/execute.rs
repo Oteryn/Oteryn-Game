@@ -685,7 +685,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || !self.ground_requirements_match(runtime, map, callback)
                 || !super::clear_area::area_is_clear(runtime, callback)
                 || (callback.key == oteryn_gameplay_quests::quest::dreamer_puzzles::WALL_EXIT
-                    && !super::dreamer_puzzles::walls_open(map)))
+                    && !super::dreamer_puzzles::walls_open(map, self.callback_content())))
         {
             if !world_requirements_match(map, callback)
                 && self.ground_requirements_match(runtime, map, callback)

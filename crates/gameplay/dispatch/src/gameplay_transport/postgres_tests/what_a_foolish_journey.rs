@@ -200,7 +200,7 @@ async fn journey(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.premium_coordinator = Some(&premium);
     owner.active_generation = Some(generation);
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
+    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(Some(&room), Some(&room));
     owner.movement_cells = (&cells).into();
     let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;

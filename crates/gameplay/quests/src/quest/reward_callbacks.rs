@@ -3049,6 +3049,9 @@ pub const MAKESHIFT_QUALIFICATION: &str =
 pub const MAKESHIFT_BASE_USE: &str = "oteryn:quest-transition/makeshift-base-use";
 pub const MAKESHIFT_FINAL_USE: &str = "oteryn:quest-transition/makeshift-final-use";
 
+/// The base use admits qualification 0 on purpose: using the tradeable plan for a makeshift
+/// armour (i27655) grants the outfit by itself, with no NPC step before it, so the first use
+/// both starts the quest and sets the outfit stage.
 pub fn makeshift_item_transition(key: &str) -> Option<QuestTransition> {
     let (maximum, stage, completes) = match key {
         MAKESHIFT_BASE_USE => (1, 2, false),
