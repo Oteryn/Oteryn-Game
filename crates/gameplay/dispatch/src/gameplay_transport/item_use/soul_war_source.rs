@@ -394,10 +394,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // original command pending for the loss/recovery owner.
                 return Err(());
             }
-            // This command has not prepared or sent a source mutation. The busy
-            // lane is a gameplay refusal for it, even during a probe for a
-            // different USE owner.
-            return Ok(Some(UseOutcome::rejected()));
+            // This command has not prepared or sent a source mutation. Routing
+            // probes this owner for every USE, so a busy lane refuses only a
+            // real Soul War source USE; any other item falls through to its owner.
+            return Ok(self
+                .qualify_soul_war_source_use(actor, command, intent, source, target)
+                .await
+                .map(|_| UseOutcome::rejected()));
         };
         let pending = if let Some(pending) = pending {
             if pending.actor != actor || pending.command != command || pending.wire != wire {
