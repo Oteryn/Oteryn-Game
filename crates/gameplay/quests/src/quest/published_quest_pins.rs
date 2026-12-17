@@ -1036,6 +1036,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION,
         ],
     ),
+    // Train J unit 3 adds the Corym Works door tracks; saves on the published pin continue.
+    (
+        "oteryn:quest.hidden_threats_quest",
+        HIDDEN_THREATS_CORYM_WORKS_DOORS,
+        &[hash(
+            b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc",
+        )],
+    ),
     (
         "oteryn:quest.authored.make_believe_quest",
         hash(b"649c365591d76be1aedab36653b3bc3ecada1f8f85bfdff829e74f021c252604"),
@@ -1755,6 +1763,10 @@ const WRATH_PIN: DefinitionHash =
 const WRATH_NPC_PIN: DefinitionHash =
     hash(b"23f754285625228422afc6e6465e7d68adde04fa1c91e2ab47037586e6719b8a");
 
+// Train JQ merged with origin/staging 8db97453c, measured by the published-pins test.
+const HIDDEN_THREATS_CORYM_WORKS_DOORS: DefinitionHash =
+    hash(b"9f8a3d2686fe7337c11d2ae2c8426b573a16325d6401bcc18eeafb2954d903b5");
+
 const SPIKE_MERGED_PIN: DefinitionHash =
     hash(b"4882256357664b3fb934eaed28527802aab62faec37084f65f4e6d6daa840193");
 
@@ -2260,6 +2272,12 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         "oteryn:quest.the_inquisition_quest",
         hash(b"072963573a04f538f1746de44e9e5f812079490e7dfbaab32ada96ab9a5717d8"),
         hash(b"4a94af602928fe9581150b4d1ace34719a0f5ba5f2ec7518d98c4dcdaad7513a"),
+    ),
+    // Train J unit 3 Corym Works doors succeed the published Hidden Threats pin.
+    (
+        "oteryn:quest.hidden_threats_quest",
+        hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
+        HIDDEN_THREATS_CORYM_WORKS_DOORS,
     ),
     (
         "oteryn:quest.spike_task",
