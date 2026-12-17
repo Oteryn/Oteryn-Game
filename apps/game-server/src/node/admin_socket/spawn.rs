@@ -303,10 +303,18 @@ pub(super) async fn publish(
         let Some(id) = uuid_bytes(result.spawn_id.as_str()) else {
             return Reply::ReadFailed;
         };
-        let pending = context.runtime.lock().await.pending_operator_spawn() == Some(id);
-        if pending
-            && !matches!(reconcile_on_connection(holder, context, id).await, Ok(true))
-            && context.runtime.lock().await.pending_operator_spawn() == Some(id)
+        // A Channel turn that does not come within the bound counts as pending.
+        let pending = async || {
+            tokio::time::timeout(RUNTIME_WAIT, context.runtime.lock())
+                .await
+                .map_or(true, |runtime| runtime.pending_operator_spawn() == Some(id))
+        };
+        if pending().await
+            && !matches!(
+                reconcile_on_connection(holder, context, id, RUNTIME_WAIT).await,
+                Ok(true)
+            )
+            && pending().await
         {
             return Reply::IssuedUnknown;
         }
@@ -340,13 +348,14 @@ async fn reconcile(context: &Context<'_>, id: [u8; 16]) -> Result<bool, Reply> {
             | DurabilityError::InvalidStoredState,
         ) => return Err(Reply::ReadFailed),
     };
-    reconcile_on_connection(&mut holder, context, id).await
+    reconcile_on_connection(&mut holder, context, id, RUNTIME_WAIT).await
 }
 
 async fn reconcile_on_connection(
     holder: &mut PgConnection,
     context: &Context<'_>,
     id: [u8; 16],
+    wait: Duration,
 ) -> Result<bool, Reply> {
     let mut tx = holder.begin().await.map_err(read_error)?;
     sqlx::query("SET LOCAL lock_timeout = '100ms'")
@@ -391,18 +400,33 @@ async fn reconcile_on_connection(
     .fetch_one(&mut *tx)
     .await
     .map_err(read_error)?;
-    // Publication or release happens while this transaction still holds the
-    // Channel custody fence and the World lock. The wait for the Channel turn
-    // is bounded; the run loop retries a busy reconcile.
-    let mut runtime = tokio::time::timeout(RUNTIME_WAIT, context.runtime.lock())
+    let outcome = finish_under_fence(&mut tx, context, &scope, id, exists, wait).await;
+    // End the read-only transaction now rather than when a dropped one is
+    // rolled back later; a failed rollback changes no runtime decision.
+    drop(tx.rollback().await);
+    outcome
+}
+
+/// Publication or release happens while this transaction still holds the
+/// Channel custody fence and the World lock. The wait for the Channel turn is
+/// bounded; the run loop retries a busy reconcile.
+async fn finish_under_fence(
+    tx: &mut PgConnection,
+    context: &Context<'_>,
+    scope: &Scope<'_>,
+    id: [u8; 16],
+    exists: bool,
+    wait: Duration,
+) -> Result<bool, Reply> {
+    let mut runtime = tokio::time::timeout(wait, context.runtime.lock())
         .await
         .map_err(|_| refused(E::AdmBusy))?;
+    // The fence must still be live under the Channel turn: a transaction the
+    // server ended during the wait, or a moved assignment, decides nothing.
+    super::check_custody(tx, scope).await?;
     runtime
         .finish_operator_spawn(id, exists)
         .map_err(|_| refused(E::AdmTargetUnavailable))?;
-    drop(runtime);
-    // The read-only transaction ends only after the runtime decision.
-    drop(tx);
     Ok(exists)
 }
 
@@ -504,6 +528,7 @@ pub(crate) async fn reconcile_spawn_fixture(
     movement: &NativeEntryMovementCells,
     bundle: [u8; 32],
     id: [u8; 16],
+    wait: Duration,
 ) -> crate::bestiary_postgres_harness::TestResult<Result<bool, Reply>> {
     let allowlist = ["oteryn:creature.rat".into()];
     let context = Context {
@@ -517,5 +542,9 @@ pub(crate) async fn reconcile_spawn_fixture(
         bundle,
         allowlist: &allowlist,
     };
-    Ok(reconcile(&context, id).await)
+    let mut holder = match h.root.checkout_ready().checkout_outcome() {
+        CheckoutOutcome::Acquired(holder) => holder,
+        _ => return Err("spawn reconcile holder unavailable".into()),
+    };
+    Ok(reconcile_on_connection(&mut holder, &context, id, wait).await)
 }

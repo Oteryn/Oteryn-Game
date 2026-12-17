@@ -10,7 +10,14 @@ use oteryn_admin_contracts::{ErrorCode as E, NodeAdminReply as Reply, Request};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use serde_json::{Value, json};
+use std::time::Duration;
 use tokio::sync::Mutex;
+
+/// A Channel custody fence (FOR SHARE on the assignment row) held by another
+/// session.
+const FENCE_HELD: &str = "SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
+     WHERE c.relname='game_runtime_scope_assignments' AND l.mode='RowShareLock'
+       AND l.granted AND l.pid<>pg_backend_pid())";
 
 #[test]
 fn signed_spawn_places_a_reward_free_batch_and_preserves_the_receipt() -> TestResult {
@@ -190,19 +197,15 @@ async fn exercise(h: &Harness) -> TestResult {
         sqlx::query("SET LOCAL lock_timeout = '100ms'")
             .execute(&mut *tx)
             .await?;
+        // Reconcile takes the fence before it waits for the Channel turn that
+        // this test holds, so the fence stays held until the test releases it.
         let mut shared = false;
-        for _ in 0..200 {
-            shared = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
-                 WHERE c.relname='game_runtime_scope_assignments' AND l.mode='RowShareLock'
-                   AND l.granted AND l.pid<>pg_backend_pid())",
-            )
-            .fetch_one(&mut *tx)
-            .await?;
+        for _ in 0..1000 {
+            shared = sqlx::query_scalar(FENCE_HELD).fetch_one(&mut *tx).await?;
             if shared {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
         let moved = sqlx::query(
             "SELECT 1 FROM game_runtime_scope_assignments
@@ -221,8 +224,16 @@ async fn exercise(h: &Harness) -> TestResult {
         drop(held);
         TestResult::Ok((shared, code))
     };
-    let reconcile =
-        reconcile_spawn_fixture(h, &runtime, &movement, bundle_digest, fixture::id(98));
+    // The Channel turn wait outlasts the whole mover, which ends well inside
+    // the holder's 2 s idle-transaction limit.
+    let reconcile = reconcile_spawn_fixture(
+        h,
+        &runtime,
+        &movement,
+        bundle_digest,
+        fixture::id(98),
+        Duration::from_millis(1500),
+    );
     let (reconciled, moved) = tokio::join!(reconcile, mover);
     let (shared, code) = moved?;
     assert!(shared, "reconcile never took the custody fence");
@@ -231,6 +242,65 @@ async fn exercise(h: &Harness) -> TestResult {
     let current = runtime.lock().await;
     assert_eq!(current.pending_operator_spawn(), None);
     assert_eq!(current.positioned_actor_census()?.len(), 3);
+    drop(current);
+
+    // A Channel turn that outlasts the holder's idle-transaction limit ends
+    // the fence. Reconcile then decides nothing and the spawn stays pending.
+    let position = serde_json::from_value(json!({"x":2,"y":0,"z":7}))?;
+    let reserved = reserve_pending_spawn_fixture(
+        &mut *runtime.lock().await,
+        &movement,
+        fixture::id(98),
+        "oteryn:creature.rat",
+        position,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(reserved, 1);
+    let held = runtime.lock().await;
+    let waiter = async move {
+        let held = held;
+        let (mut seen, mut ended) = (false, false);
+        for _ in 0..1000 {
+            let fenced: bool = sqlx::query_scalar(FENCE_HELD).fetch_one(&h.pool).await?;
+            seen |= fenced;
+            if seen && !fenced {
+                ended = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        drop(held);
+        TestResult::Ok((seen, ended))
+    };
+    let reconcile = reconcile_spawn_fixture(
+        h,
+        &runtime,
+        &movement,
+        bundle_digest,
+        fixture::id(98),
+        Duration::from_secs(10),
+    );
+    let (reconciled, waited) = tokio::join!(reconcile, waiter);
+    assert_eq!(waited?, (true, true), "the server never ended the fence");
+    assert!(reconciled?.is_err());
+    assert_eq!(
+        runtime.lock().await.pending_operator_spawn(),
+        Some(fixture::id(98))
+    );
+    // The next pass, on a fresh fence, publishes the committed placement.
+    let retried = reconcile_spawn_fixture(
+        h,
+        &runtime,
+        &movement,
+        bundle_digest,
+        fixture::id(98),
+        Duration::from_millis(1500),
+    )
+    .await?;
+    assert!(matches!(retried, Ok(true)));
+    let current = runtime.lock().await;
+    assert_eq!(current.pending_operator_spawn(), None);
+    assert_eq!(current.positioned_actor_census()?.len(), 4);
     drop(current);
     runtime.lock().await.retire_owner_cycle();
     let moved = delivery(&request, 75)?;
