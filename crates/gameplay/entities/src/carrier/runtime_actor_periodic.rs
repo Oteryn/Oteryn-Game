@@ -38,6 +38,7 @@ pub struct PreparedCreaturePeriodicTurn {
     ticks: Vec<ConditionTick<ExactActorRef>>,
     next_ordinal: u64,
     encounter_rebirth: Option<super::encounter_access::RebirthGuard>,
+    moonsnow: super::moonsnow::Revival,
     lethal_committed: Option<Box<super::runtime_actor_conditions::CreatureCommitState>>,
     native_death: Option<super::native_source_death::SourceCreatureDeathNotice>,
 }
@@ -322,12 +323,13 @@ impl ChannelRuntimeV1 {
             self.binding.runtime_scope(),
             &self.carrier.slots[index],
         )?;
-        let (soulpit, mut encounter_rebirth, mut activity_boss_forms) =
+        let (soulpit, mut encounter_rebirth, mut activity_boss_forms, mut moonsnow) =
             match &self.carrier.slots[index] {
                 Slot::CreatureOccupied { spell_combat, .. } => (
                     spell_combat.soulpit,
                     spell_combat.encounter_rebirth.clone(),
                     spell_combat.activity_boss_forms.clone(),
+                    spell_combat.moonsnow,
                 ),
                 _ => return Err(CarrierError::NotCreature),
             };
@@ -541,6 +543,9 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
+                    if settle_moonsnow_periodic_damage(&mut moonsnow, &mut health_after, damage) {
+                        continue;
+                    }
                     if let Some(rebirth) = &mut encounter_rebirth
                         && let Some(healed) = rebirth.intercept(
                             &self.carrier,
@@ -632,6 +637,9 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
+                    if settle_moonsnow_periodic_damage(&mut moonsnow, &mut health_after, damage) {
+                        continue;
+                    }
                     if let Some(rebirth) = &mut encounter_rebirth
                         && let Some(healed) = rebirth.intercept(
                             &self.carrier,
@@ -867,6 +875,7 @@ impl ChannelRuntimeV1 {
             ticks,
             next_ordinal,
             encounter_rebirth,
+            moonsnow,
             lethal_committed,
             native_death,
         })
@@ -1004,6 +1013,7 @@ impl ChannelRuntimeV1 {
         *damage_contributors = prepared.damage_contributors;
         *health = prepared.health_after;
         spell_combat.encounter_rebirth = prepared.encounter_rebirth;
+        spell_combat.moonsnow = prepared.moonsnow;
         spell_combat.activity_boss_forms = prepared.activity_boss_forms;
         committed.conditions = prepared.conditions_after;
         if prepared.health_after == 0 {
@@ -1023,6 +1033,24 @@ impl ChannelRuntimeV1 {
             health_after: prepared.health_after,
             ticks: prepared.ticks,
         })
+    }
+}
+
+/// The armed Magnolia's first lethal DoT or agony tick revives it like a
+/// direct hit (Crystal the_moonsnow_magnolia_mechanics.lua:31-78); while the
+/// ice burst is owed every tick is cancelled.
+fn settle_moonsnow_periodic_damage(
+    revival: &mut super::moonsnow::Revival,
+    health: &mut i64,
+    damage: i64,
+) -> bool {
+    match revival.cancel_damage(damage >= *health, *health) {
+        Some((stage, restored)) => {
+            *revival = stage;
+            *health = restored;
+            true
+        }
+        None => false,
     }
 }
 
@@ -1902,6 +1930,51 @@ mod tests {
                 .unwrap();
             assert_eq!(runtime.companion_snapshot(creature).unwrap(), current);
         }
+    }
+
+    #[test]
+    fn armed_magnolia_revives_on_first_lethal_periodic_tick_and_dies_after_its_burst() {
+        let mut magnolia = policy("rat");
+        magnolia.maximum_health = 60_000;
+        let (mut runtime, owner, session) = owner_with(magnolia);
+        let creature = runtime
+            .create_companion(
+                owner,
+                session,
+                "rat",
+                MovementLocalPosition {
+                    x: 1,
+                    y: 0,
+                    floor: 0,
+                },
+                None,
+                None,
+                0,
+            )
+            .unwrap();
+        let index = runtime
+            .carrier
+            .validate_ref(&runtime.continuity, creature.0)
+            .unwrap();
+        let Slot::CreatureOccupied { spell_combat, .. } = &mut runtime.carrier.slots[index] else {
+            unreachable!()
+        };
+        spell_combat.moonsnow = super::super::moonsnow::Revival::FirstLife;
+        install_dot(&mut runtime, creature, 100_000, 3);
+        let tick = |runtime: &mut ChannelRuntimeV1, at_us| {
+            let prepared = runtime
+                .stage_creature_periodic_turn(creature, at_us, TickFacts::default())
+                .unwrap();
+            runtime.commit_creature_periodic_turn(prepared).unwrap()
+        };
+        let revived = tick(&mut runtime, 1_000_000);
+        assert_eq!(revived.health_after, super::super::moonsnow::REVIVED_HEALTH);
+        assert!(runtime.moonsnow_revival_due(creature));
+        let owed = tick(&mut runtime, 2_000_000);
+        assert_eq!(owed.health_after, super::super::moonsnow::REVIVED_HEALTH);
+        runtime.finish_moonsnow_revival(creature);
+        let lethal = tick(&mut runtime, 3_000_000);
+        assert_eq!(lethal.health_after, 0);
     }
 
     #[test]

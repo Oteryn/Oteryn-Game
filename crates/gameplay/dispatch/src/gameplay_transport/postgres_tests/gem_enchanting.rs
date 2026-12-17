@@ -325,6 +325,33 @@ fn scenario(weapon: bool, rollback: bool, legacy_shield: bool) -> TestResult {
                 assert_eq!(live().await?, before);
                 assert_eq!(inventory().await?, before_inventory);
             }
+            // I19: retired melee enchanting answers while an unrelated writer holds the lane.
+            let busy_lane = owner
+                .spell_lane
+                .acquire()
+                .await
+                .map_err(|_| "busy fixture lane")?;
+            let (next, result, _) = exchange(
+                &owner,
+                admitted,
+                command,
+                &payload,
+                Some(ruby),
+                reference("oteryn:item.tibia.i3271"),
+                None,
+            )
+            .await?;
+            drop(busy_lane);
+            admitted = next;
+            command += 1;
+            assert_eq!(
+                result,
+                UseDisposition::NothingToUse,
+                "legacy sword, busy lane"
+            );
+            assert_eq!(live().await?, before);
+            assert_eq!(inventory().await?, before_inventory);
+            eprintln!("POSTGRES_CASE_COMPLETED i19_legacy_weapon_use_refuses_with_busy_lane");
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records")
                     .fetch_one(&harness.pool)
