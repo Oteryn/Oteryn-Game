@@ -433,6 +433,13 @@
                   "maximum": 0,
                   "set": 0,
                   "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/firewalker_boots",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
                 }
               ],
               "offerings": [],
