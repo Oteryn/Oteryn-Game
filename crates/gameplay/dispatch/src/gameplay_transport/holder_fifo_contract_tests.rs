@@ -100,7 +100,8 @@ fn kept_logout_session_read_uses_the_foreground_holder_queue() {
         .split_once("async fn reconcile_terminal_session(")
         .unwrap_or_default();
     assert!(
-        finishing.contains("let Ok(retry) = AdmissionRetryBudget::for_foreground_command(self.root)")
+        finishing
+            .contains("let Ok(retry) = AdmissionRetryBudget::for_foreground_command(self.root)")
     );
     assert!(finishing.contains(
         r#"let Ok(current) = retry
