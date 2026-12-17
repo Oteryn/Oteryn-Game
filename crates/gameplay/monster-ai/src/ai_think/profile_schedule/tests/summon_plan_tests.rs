@@ -86,7 +86,8 @@ impl MonsterThinkReader for Reader {
     }
 }
 #[test]
-fn one_think_reports_abilities_and_summons_and_changed_path_conflicts_without_redraw() {
+fn one_think_reports_abilities_and_summons_and_changed_path_conflicts_without_redraw()
+-> Result<(), String> {
     let (mut behavior, abilities) = summon_fixture();
     behavior.summons.as_mut().expect("summons").entries[0].interval_ms = 1000;
     let profile = CreatureBehaviourProfile::project_with_summons(Some(&behavior), &abilities)
@@ -133,20 +134,27 @@ fn one_think_reports_abilities_and_summons_and_changed_path_conflicts_without_re
         facts: Some(summon_facts(&behavior, 0)),
         selected: Vec::new(),
     };
-    let first = ready(state.think_current(0, &facts, &runtime, &mut reader, None)).expect("think");
+    let first = ready(state.think_current(0, &facts, &runtime, Some(&mut reader), None))
+        .map_err(|error| format!("first think: {error:?}"))?;
     assert_eq!(reader.selected, [Some(actor(2))]);
     assert_eq!(first.proposals.len(), 2);
     assert_eq!(first.summon_proposals.len(), 1);
-    let replay =
-        ready(state.think_current(0, &facts, &runtime, &mut reader, None)).expect("replay");
+    let replay = ready(state.think_current(0, &facts, &runtime, Some(&mut reader), None))
+        .map_err(|error| format!("replay: {error:?}"))?;
     assert_eq!(replay.proposals, first.proposals);
     assert_eq!(replay.summon_proposals, first.summon_proposals);
-    reader.facts.as_mut().expect("facts").target_with_path = None;
-    let changed = ready(state.think_current(0, &facts, &runtime, &mut reader, None))
-        .expect("conflicting facts");
+    reader
+        .facts
+        .as_mut()
+        .ok_or("summon facts")?
+        .target_with_path = None;
+    let changed = ready(state.think_current(0, &facts, &runtime, Some(&mut reader), None))
+        .map_err(|error| format!("conflicting facts: {error:?}"))?;
     assert_eq!(changed.refusal, Some(ScheduleError::OccurrenceConflict));
     assert!(changed.proposals.is_empty() && changed.summon_proposals.is_empty());
+    Ok(())
 }
+
 #[test]
 fn unknown_path_refuses_without_advancing_the_shared_clock() {
     let (behavior, abilities) = summon_fixture();

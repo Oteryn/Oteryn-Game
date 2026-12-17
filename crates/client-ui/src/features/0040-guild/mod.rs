@@ -104,10 +104,13 @@ pub fn request_message(
     own: &guild::GuildSummary,
     text: &str,
 ) -> Result<GuildCommand, &'static str> {
-    if own.own_rank > 2 {
+    if own.own_rank != 1 {
         return Err(tr!("Guild request refused by the server"));
     }
-    if text.trim().is_empty() || text.len() > 255 || text.chars().any(char::is_control) {
+    if (!text.is_empty() && text.trim().is_empty())
+        || text.len() > 255
+        || text.chars().any(char::is_control)
+    {
         return Err(tr!("Guild request refused by the server"));
     }
     Ok(GuildCommand::SetMessage(guild::GuildTextIntent {

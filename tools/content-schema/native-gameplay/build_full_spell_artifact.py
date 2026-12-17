@@ -717,6 +717,7 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
         and item_definitions.resolve() == ITEM_DEFINITIONS.resolve()
     )
     source_root = canonical_root or ROOT
+    native_only_corpses = set()
     if canonical_inputs:
         migration_tools = str(source_root / 'tools/content-migration')
         if migration_tools not in sys.path:
@@ -732,6 +733,15 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
             for creature, number in cohort['private_admissions'].items()
         }
         import quest_corpse_profiles
+        import w4_content
+        w4 = w4_content.read(source_root)
+        for creature in w4_content.ROOTTHINGS:
+            ref = w4_content.item(w4["corpses"][creature])
+            if ref["key"] not in facts:
+                facts[ref["key"]] = {
+                    "item": ref, "materializable": False, "container_capacity": None,
+                }
+                native_only_corpses.add(ref["key"])
         quest_corpse_profiles.apply_loot_facts(facts, source_root, creatures)
         import protected_loot_yields
         quest_yields = protected_loot_yields.ITEMS
@@ -860,6 +870,8 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
                     corpse_tables.setdefault(loot['key'], set()).add(corpse['key'])
                 def name_entries(entries):
                     for entry in entries:
+                        if entry['item']['key'] in native_only_corpses:
+                            raise ValueError(f"Native-only corpse cannot be a loot yield: {entry['item']['key']}")
                         name(entry['item'])
                         yield_keys.add(entry['item']['key'])
                         name_entries(entry.get('children', []))

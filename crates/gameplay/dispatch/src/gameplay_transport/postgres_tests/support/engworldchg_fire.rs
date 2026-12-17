@@ -69,8 +69,12 @@ pub(super) async fn exercise(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     entry: &Callback,
 ) -> TestResult<u64> {
-    super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.dragon", 26000).await?;
-    assert_eq!(super::engworldchg_journals_fixtures::value(h, KILLS).await?, 0);
+    super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.dragon", 26000)
+        .await?;
+    assert_eq!(
+        super::engworldchg_journals_fixtures::value(h, KILLS).await?,
+        0
+    );
     assert_eq!(achievements(h).await?, 0);
     let premium = owner.premium_coordinator;
     owner.premium_coordinator = None;
@@ -131,10 +135,12 @@ pub(super) async fn exercise(
         if credited == 50 {
             break;
         }
-        super::engworldchg_journals_fixtures::step(owner, admitted, command, StepDirection::North).await?;
+        super::engworldchg_journals_fixtures::step(owner, admitted, command, StepDirection::North)
+            .await?;
         command += 1;
         assert_eq!(
-            super::engworldchg_journals_fixtures::use_marker(owner, admitted, entry, command).await?,
+            super::engworldchg_journals_fixtures::use_marker(owner, admitted, entry, command)
+                .await?,
             UseDisposition::Committed
         );
         command += 1;
@@ -146,7 +152,8 @@ pub(super) async fn exercise(
         atomic,
         "counter, completion, grant request and account fact must share one PostgreSQL transaction"
     );
-    super::engworldchg_journals_fixtures::step(owner, admitted, command, StepDirection::North).await?;
+    super::engworldchg_journals_fixtures::step(owner, admitted, command, StepDirection::North)
+        .await?;
     command += 1;
     assert_eq!(
         super::engworldchg_journals_fixtures::use_marker(owner, admitted, entry, command).await?,
@@ -154,8 +161,12 @@ pub(super) async fn exercise(
     );
     command += 1;
     assert!(live(owner).await?.is_empty());
-    super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.dragon", 28000).await?;
-    assert_eq!(super::engworldchg_journals_fixtures::value(h, KILLS).await?, 50);
+    super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.dragon", 28000)
+        .await?;
+    assert_eq!(
+        super::engworldchg_journals_fixtures::value(h, KILLS).await?,
+        50
+    );
     assert_eq!(achievements(h).await?, 1);
     assert_eq!(completions(h).await?, 1);
     let requests: i64 = sqlx::query_scalar(
@@ -177,4 +188,108 @@ pub(super) async fn exercise(
         .map_err(debug)?;
     assert_eq!(state.tracks().get(KILLS), Some(&50));
     Ok(command)
+}
+
+pub(super) async fn spell_batch_notices(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    entry: &Callback,
+) -> TestResult {
+    use crate::foundation::runtime_actor_spell_types::{
+        OwnerCombatBatch, OwnerCombatChange, OwnerCombatEffect, SpellOccurrenceBinding,
+    };
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+
+    assert_eq!(
+        super::engworldchg_journals_fixtures::use_marker(owner, admitted, entry, 1).await?,
+        UseDisposition::Committed,
+    );
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[
+                oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
+                oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+            ],
+        )
+        .ok_or("quest notice capabilities")?;
+    assert!(owner.server_messages_joined(*admitted));
+    let drain_notices = || {
+        std::iter::from_fn(|| owner.take_server_notice(*admitted))
+            .map(|notice| notice.message)
+            .filter(|message| matches!(message, ServerMessage::Advance(_)))
+            .collect::<Vec<_>>()
+    };
+    drain_notices();
+    let actor = admitted.runtime_actor.ok_or("spell caster")?;
+    let session = admitted.game_session_id;
+    let now = owner.owner_now();
+    let targets: Vec<_> = live(owner).await?.into_iter().take(2).collect();
+    assert_eq!(targets.len(), 2);
+    let (batch, original) = {
+        let mut runtime = owner.runtime.lock().await;
+        let lease = runtime
+            .bound_attacker_lease(actor, session)
+            .map_err(debug)?;
+        let mut effects = Vec::new();
+        for (ordinal, target) in targets.into_iter().enumerate() {
+            runtime.set_test_creature_health(target, 1).map_err(debug)?;
+            effects.push(OwnerCombatEffect {
+                target,
+                sub_ordinal: u16::try_from(ordinal)?,
+                change: OwnerCombatChange::Damage {
+                    target_atom: runtime.creature_spell_target_atom(target).map_err(debug)?,
+                    magnitude: 1,
+                },
+            });
+        }
+        let batch = OwnerCombatBatch {
+            caster: actor,
+            attacker: lease.character_id(),
+            current_lease_generation: lease.generation(),
+            command: CommandRef::new(session, CommandId::new(30).map_err(debug)?),
+            occurrence: SpellOccurrenceBinding {
+                id: "fire-from-the-earth:two-lethal-targets".into(),
+                revisions: ["r1"; 5].map(str::to_owned),
+            },
+            binding: b"fire-from-the-earth:two-lethal-targets".to_vec(),
+            anchor: None,
+            now_us: Some(now),
+            now_ms: now.get() / 1_000,
+            effects,
+            deferred: None,
+        };
+        let staged = runtime.stage_spell_batch(&batch).map_err(debug)?;
+        let receipt = runtime.commit_spell_batch(staged).map_err(debug)?;
+        assert!(receipt.applied);
+        let states = owner.states.spell_states.try_lock()?;
+        let attack = owner.states.attack.try_lock()?;
+        owner.record_spell_kills_locked(&attack, &states, &mut runtime, std::iter::once(&receipt));
+        (batch, receipt)
+    };
+    super::grizzly_npc_fixtures::questpc8_campaign::drain_lethal(owner, admitted).await?;
+    assert_eq!(
+        drain_notices(),
+        vec![ServerMessage::Advance("Your questlog has been updated.".into()); 2]
+    );
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let staged = runtime.stage_spell_batch(&batch).map_err(debug)?;
+        let replay = runtime.commit_spell_batch(staged).map_err(debug)?;
+        assert!(!replay.applied);
+        assert_eq!(replay.effects, original.effects);
+        let states = owner.states.spell_states.try_lock()?;
+        let attack = owner.states.attack.try_lock()?;
+        owner.record_spell_kills_locked(&attack, &states, &mut runtime, std::iter::once(&replay));
+    }
+    super::grizzly_npc_fixtures::questpc8_campaign::drain_lethal(owner, admitted).await?;
+    assert!(drain_notices().is_empty());
+    assert_eq!(
+        super::engworldchg_journals_fixtures::value(h, KILLS).await?,
+        2
+    );
+    Ok(())
 }

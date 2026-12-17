@@ -219,14 +219,17 @@ pub(in crate::gameplay_transport) async fn execute(
                 }
             };
             let notice = member_notice(&result, intent, target);
-            owner.states.command_ingress.remember_team_finder_notice(admitted, command_id, notice.clone());
+            if matches!(&result, DatabaseResult::Mutation(receipt) if !receipt.replayed) {
+                owner.states.command_ingress.remember_team_finder_notice(admitted, command_id, notice.clone());
+            }
             crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
             Ok((result, notice))
         })
     }).await.ok()?;
     let (outcome, notice) = outcome;
-    if let Some(notice) = notice {
-        owner.states.command_ingress.remember_team_finder_notice(admitted, command_id, None);
+    if let Some(notice) = owner.states.command_ingress.take_team_finder_notice(admitted, command_id).or(notice)
+        && matches!(&outcome, DatabaseResult::Mutation(receipt) if receipt.accepted)
+    {
         notice.publish(owner, admitted);
     }
     project(view, admitted, outcome)

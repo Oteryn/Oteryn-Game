@@ -37,11 +37,10 @@ fn rapid_respawn_stacks_with_either_home_spawn_boost() {
     let schedule = Schedule::parse(r#"{"events":[{"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/02/2030",
         "ingame":{"spawnrate":500}}]}"#).expect("schedule");
     let _clock = test_clock::set(schedule, 1_893_456_000);
-    // Improved areas halve the interval. The daily boost adds 100 percentage
-    // points to the event rate under the retained respawn policy.
+    // Improved areas halve the interval. The daily boost doubles the event rate.
     for (improved, boosted, expected) in [
         (true, false, SPAWN_DELAY / 10),
-        (false, true, SPAWN_DELAY / 6),
+        (false, true, SPAWN_DELAY / 10),
     ] {
         let mut runtime = spawned_runtime(den_definition());
         runtime.apply_cyclopedia_respawn(|_, _| improved).expect("area");
@@ -102,7 +101,7 @@ fn initial_blocked_and_skipped_respawns_compose_all_rates() {
             .drive_spawn_respawns(0, reference_view)
             .expect("observe");
         let point = runtime.spawn_point_creatures()[0].0;
-        let delay = SPAWN_DELAY / 6;
+        let delay = SPAWN_DELAY / 8;
         assert_eq!(
             runtime.pending_respawn(point).map(|p| p.due_micros),
             Some(delay)

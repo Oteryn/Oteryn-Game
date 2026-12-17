@@ -572,10 +572,10 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
                 [(1, crate::foundation::CommandStatus::Rejected, Vec::new())]
             );
         }
-        if mode == promotion::MODE {
-            let result =
-                promotion::claim_promoted_day_seven(&harness, &authority, &owner, &mut admitted)
-                    .await;
+        if matches!(mode, promotion::MODE | promotion::LEGACY_MODE) {
+            let result = promotion::claim_promoted_day_seven(
+                &harness, &authority, &owner, &mut admitted, mode == promotion::LEGACY_MODE,
+            ).await;
             drop(owner);
             drop(authority);
             drop(seal);

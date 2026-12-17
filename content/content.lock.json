@@ -25,7 +25,7 @@
     "Encounter": 108,
     "Encounter.Raid": 246,
     "Formula": 6488,
-    "Item": 34143,
+    "Item": 34145,
     "Loot": 1360,
     "Mount": 252,
     "NPC": 1296,
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "2b7c432e928b09a5fd5ebbee2d125e05e91483d1cd233de13fa3b71266f4f8bd"
+          "sha256": "94c81049b0c34476772efa50150e90fb1f5a27256adb3581457b7888d1a9b154"
         },
         {
           "creates_canonical_identities": false,
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12287,
+          "record_count": 12290,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "9c23525ed41268f380dbbf4f01256d996cd56fe4e101d2c2fa6521a20fe8ecd1"
+          "sha256": "9f1493f24d143d1b6a7418f5ee64c5b0a0138408b3e199e48e19c0821c0e1247"
         },
         {
           "creates_canonical_identities": false,

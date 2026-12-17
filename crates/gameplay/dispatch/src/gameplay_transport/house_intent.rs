@@ -131,6 +131,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let _ = error;
                     None
                 }
+                Err(HouseOwnershipError::ConcurrentChange) => refuse(Reason::Busy),
                 Err(HouseOwnershipError::RequestConflict) => {
                     Some(wire::encode_house_result(D::Conflict, 0))
                 }

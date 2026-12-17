@@ -30296,7 +30296,7 @@
             ],
             "corpse_item": {
               "family": "Item",
-              "key": "oteryn:item.tibia.i48401",
+              "key": "oteryn:item.tibia.i48402",
               "revision": "definition-r1"
             },
             "critical_chance_ppm": 0,
@@ -30456,7 +30456,7 @@
             ],
             "corpse_item": {
               "family": "Item",
-              "key": "oteryn:item.tibia.i48396",
+              "key": "oteryn:item.tibia.i48397",
               "revision": "definition-r1"
             },
             "critical_chance_ppm": 0,

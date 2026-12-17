@@ -420,6 +420,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
+        #[cfg(test)]
+        transfer_guard_barrier(TransferGuard::Activity).await;
         self.note_activity_input(admitted).await
     }
     async fn reauthorize_retained_reply(
@@ -468,6 +470,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
+        #[cfg(test)]
+        transfer_guard_barrier(TransferGuard::House).await;
         self.note_house_input(admitted).await
     }
     async fn observe_house_map(
@@ -1530,6 +1534,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    async fn is_projected_non_container(&self, definition: std::num::NonZeroU32) -> bool {
+        crate::gameplay_transport::item_ref_admission::is_projected_non_container(self, definition)
+            .await
+    }
+
     /// Carried or reachable proven direct Ground container (capability 14).
     async fn observe_container(
         &self,
@@ -2405,6 +2414,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn legacy_weapon_enchanting(
+        &self,
+        source_definition: std::num::NonZeroU32,
+        target_definition: std::num::NonZeroU32,
+    ) -> bool {
+        self.is_legacy_weapon_enchanting(source_definition, target_definition)
+            .await
+    }
+
     async fn use_craft(
         &self,
         actor: ExactActorRef,
@@ -2824,6 +2842,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await;
         self.tick_actor_vitals(actor, game_session_id, continuity)
             .await
+    }
+
+    fn tick_native_regeneration(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        self.advance_actor_regeneration(actor, admitted)
     }
 
     async fn retry_house_login_awards(&self, admitted: AdmittedSession) {
@@ -3301,4 +3327,30 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static HOUSE_MOVE_PROBE_BUSY: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum TransferGuard {
+    Activity,
+    House,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static TRANSFER_GUARD_BARRIER:
+        (TransferGuard, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
+}
+
+#[cfg(test)]
+async fn transfer_guard_barrier(kind: TransferGuard) {
+    let barrier = TRANSFER_GUARD_BARRIER
+        .try_with(|(guard, barrier)| (*guard == kind).then(|| barrier.clone()))
+        .ok()
+        .flatten();
+    if let Some(barrier) = barrier {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+        barrier.1.notify_one();
+    }
 }

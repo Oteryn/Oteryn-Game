@@ -26,6 +26,9 @@ use std::cell::Cell;
 use std::num::NonZeroU32;
 use tokio::io::DuplexStream;
 
+#[path = "inbound/portal_connection_tests.rs"]
+mod portal_connection_tests;
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[test]
@@ -186,6 +189,8 @@ struct SlowOwner {
     last_step: Cell<Option<StepDirection>>,
     pending_successor: Cell<Option<AdmittedSession>>,
     switch_checks: Cell<usize>,
+    probe_pass: Option<tokio::sync::Notify>,
+    probe_pass_active: Cell<bool>,
     move_retry: Option<MoveRetry>,
     move_attempts: Cell<usize>,
     move_writes: Cell<usize>,
@@ -199,6 +204,15 @@ enum MoveRetry {
 }
 
 impl FreshAdmissionAuthority for SlowOwner {
+    async fn account_closure_check(&self, _: AdmittedSession) -> bool {
+        if let Some(release) = &self.probe_pass {
+            self.probe_pass_active.set(true);
+            release.notified().await;
+            self.probe_pass_active.set(false);
+        }
+        false
+    }
+
     async fn observe_current_actor_movement_effects(
         &self,
         actor: ExactActorRef,

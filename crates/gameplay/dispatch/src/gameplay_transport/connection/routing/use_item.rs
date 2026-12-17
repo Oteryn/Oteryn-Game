@@ -58,7 +58,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Ok(Dispatch::Use(outcome));
     }
-    // Removed gem actions are definite refusals. They need no unrelated receipt or write lane.
+    // Removed gem actions, including retired melee weapon enchanting, are definite
+    // refusals. They need no unrelated receipt or write lane.
     if admitted
         .continuity
         .selected_capabilities
@@ -68,7 +69,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         && let Some(view) = item_view.as_ref()
         && let Some(source) = view.resolve(handle)
         && let Some(definition) = view.backpack_definition(&source)
-        && authority
+        && (authority
             .legacy_gem_use_is_unusable(
                 actor,
                 definition,
@@ -81,6 +82,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 },
             )
             .await
+            || if let Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(handle)) =
+                intent.use_with_map_item
+                && let Some(target) = view
+                    .resolve(handle)
+                    .and_then(|target| view.backpack_definition(&target))
+            {
+                authority.legacy_weapon_enchanting(definition, target).await
+            } else {
+                false
+            })
     {
         let available = authority
             .player_trade_item_available(
@@ -872,13 +883,31 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 use_with_position: None,
             }) => {
                 let key = item_view.as_ref().and_then(|view| view.resolve(handle));
+                // A live carried projection can disqualify container opening without
+                // a durability read. Carried USE still validates current custody.
+                let projected_definition = match (item_view.as_ref(), key) {
+                    (Some(view), Some(key @ ItemKey::Instance(_)))
+                        if admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_USE_V1)
+                            && !view.is_main_backpack(&key) && view.equipped_slot(&key).is_none() =>
+                    {
+                        view.backpack_definition(&key).or_else(|| {
+                            container_views.as_ref()?.carried_entry_definition(key)
+                        })
+                    }
+                    _ => None,
+                };
+                let projected_non_container = match projected_definition {
+                    Some(definition) => authority.is_projected_non_container(definition).await,
+                    None => false,
+                };
                 // BAGS-WIRE-1: with capability 14 a container in reach opens in a new view,
                 // and one out of reach is TOO_FAR; anything else takes the corpse path.
                 let container = match (key, &*container_views) {
-                    (Some(key), Some(_)) => authority.observe_container_with_house_capacity(actor, admitted.item_fence, key, admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2)).await,
+                    (Some(key), Some(_)) if !projected_non_container => authority.observe_container_with_house_capacity(actor, admitted.item_fence, key, admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2)).await,
                     _ => None,
                 };
-                let carried_entry = matches!(container, Some(ContainerObservation::NotAContainer));
+                let carried_entry = projected_non_container
+                    || matches!(container, Some(ContainerObservation::NotAContainer));
                 let container = container.filter(|observation| {
                     matches!(
                         observation,

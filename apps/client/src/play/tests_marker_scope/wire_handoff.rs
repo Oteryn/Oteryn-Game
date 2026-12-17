@@ -6,6 +6,8 @@ use oteryn_session::{Admission, Session, read_frame, write_frame};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "wire_handoff/analyser_supply.rs"]
+mod analyser_supply;
 #[path = "wire_handoff/house_scope.rs"]
 mod house_scope;
 #[path = "wire_handoff/reply_order.rs"]
@@ -111,6 +113,14 @@ async fn join(peer: &mut DuplexStream, caps: &[u32]) -> Result<(), Error> {
         snapshot_type,
         payload: &spatial,
     }];
+    if caps.contains(&10) {
+        domains.push(DomainSnapshot {
+            domain_id: 15,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &[],
+        });
+    }
     let rooms = wire::chat::encode_chat_rooms(wire::chat::ChatRoomSet::default());
     if caps.contains(&wire::chat::CAPABILITY_CHAT_V1) {
         domains.push(DomainSnapshot {

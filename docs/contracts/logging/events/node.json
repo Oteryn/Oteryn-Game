@@ -152,6 +152,17 @@
       "note": "The boot database maintenance task failed to join during shutdown."
     },
     {
+      "event": "boot_stage",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "ms",
+        "stage"
+      ],
+      "codes": [],
+      "note": "Elapsed milliseconds when a node boot step completes."
+    },
+    {
       "event": "boot_step_failed",
       "level": "info",
       "span": false,
@@ -353,6 +364,14 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "house_auction_catalogue",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The node could not qualify ordinary auction listings from the checked map."
     },
     {
       "event": "house_rent_world_pass",

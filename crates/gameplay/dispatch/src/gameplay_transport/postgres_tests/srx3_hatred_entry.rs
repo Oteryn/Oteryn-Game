@@ -355,6 +355,53 @@ fn run_hatred_entry(advance_source_activation: bool, source_holder_expiry: bool)
                 command_id,
                 item_fence,
             };
+            // A fresh source USE that prepared nothing is refused, not left
+            // unresolved, while the lane stays busy past its retry budget. Like a
+            // first dispatch it runs without a holder deadline, under the routing
+            // USE timeout.
+            let lane = view.spell_lane.try_acquire().ok_or("held source lane")?;
+            let fenced = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                view.dispatch_soul_war_source_use(actor, command(1), &wrong, None, None),
+            )
+            .await
+            .map_err(|_| "fresh Sorrow USE outlived the routing USE timeout")?
+            .map_err(|_| "fresh Sorrow USE stayed unresolved on a busy lane")?
+            .ok_or("fresh Sorrow USE refusal")?;
+            assert_eq!(
+                fenced.disposition,
+                oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+            );
+            // Routing probes this owner for every USE: on the same busy lane a
+            // non-Soul-War item falls through to its real owner.
+            let other_item = view
+                .active_generation
+                .and_then(|generation| generation.native_gameplay())
+                .and_then(|native| native.item_index())
+                .and_then(|index| {
+                    index.definition_ref("Item", "oteryn:item.tibia.i3031", "definition-r1")
+                })
+                .ok_or("non-Soul-War Item")?;
+            let other = oteryn_protocol_oteryn::world_object::UseIntent {
+                target: oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(
+                    other_item,
+                ),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            };
+            let fell_through = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                view.dispatch_soul_war_source_use(actor, command(2), &other, None, None),
+            )
+            .await
+            .map_err(|_| "non-Soul-War USE outlived the routing USE timeout")?
+            .map_err(|_| "non-Soul-War USE stayed unresolved on a busy lane")?;
+            assert!(
+                fell_through.is_none(),
+                "a busy Soul War lane must not claim a non-Soul-War USE"
+            );
+            drop(lane);
             let rejected = view
                 .dispatch_soul_war_source_use(actor, command(1), &wrong, None, None)
                 .await

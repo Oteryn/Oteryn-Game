@@ -7,15 +7,20 @@ pub fn panel_text(panel: &QuestPanel) -> String {
     }
     if panel.request_busy {
         lines.push("Quest log busy. Try the request again shortly.".into());
+    } else if let Some(QuestRefusal::TrackingCapReached { cap }) = panel.state.refusal {
+        lines.push(format!(
+            "You can track up to {cap} missions. Untrack a mission first."
+        ));
     } else if let Some(refusal) = panel.state.refusal {
         lines.push(
             match refusal {
                 QuestRefusal::CapabilityNotSelected => tr!("Quest log unavailable in this session"),
                 QuestRefusal::UnknownQuest => tr!("Unknown quest; refresh the list"),
-                QuestRefusal::LimitExceeded if panel.state.mission_tracking => {
+                QuestRefusal::TrackingCapReached { .. }
+                | QuestRefusal::LimitExceeded if panel.state.mission_tracking => {
                     "Mission tracker is full. Untrack a mission first."
                 }
-                QuestRefusal::LimitExceeded => tr!("At most ten quests can be tracked"),
+                QuestRefusal::TrackingCapReached { .. } | QuestRefusal::LimitExceeded => tr!("At most ten quests can be tracked"),
                 QuestRefusal::MissionTrackingRejected => {
                     "Server refused the mission tracking change. Check your tracker limit and try again."
                 }
@@ -135,6 +140,6 @@ pub fn mission_tracking_summary(panel: &QuestPanel) -> String {
         "Tracked missions ({}) · Limit: {} free, {} Premium",
         panel.state.log.tracked.len(),
         MAX_FREE_TRACKED_MISSIONS,
-        MAX_TRACKED_MISSIONS
+        MAX_PREMIUM_TRACKED_MISSIONS
     )
 }

@@ -15,7 +15,7 @@ impl DurabilityRoot {
     pub fn issue_ready_semantic_pass(
         &self,
     ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
-        self.issue_ready_semantic_pass_at(Location::caller(), None)
+        self.issue_ready_semantic_pass_at(Location::caller(), None, None)
     }
 
     /// Wait for the same foreground holder under an existing operation deadline.
@@ -24,13 +24,22 @@ impl DurabilityRoot {
         &self,
         deadline: Instant,
     ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
-        self.issue_ready_semantic_pass_at(Location::caller(), Some(deadline))
+        self.issue_ready_semantic_pass_at(Location::caller(), Some(deadline), None)
+    }
+
+    #[track_caller]
+    pub(in crate::durability) fn issue_ready_premium_pass(
+        &self,
+        started: Instant,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
+        self.issue_ready_semantic_pass_at(Location::caller(), None, Some(started))
     }
 
     async fn issue_ready_semantic_pass_at(
         &self,
         caller: Site,
         budget: Option<Instant>,
+        premium_started: Option<Instant>,
     ) -> Result<IssuedSemanticPass, DurabilityError> {
         let _foreground = self.foreground_demand()?;
         let recovery_deadline = Instant::now() + ROOT_RECOVERY_WINDOW;
@@ -42,6 +51,7 @@ impl DurabilityRoot {
         // From the first refusal on, a returned holder goes to this owner before owners
         // refused later (see `HolderWaiter`).
         let mut waiter = None;
+        let mut attempt = 1_u32;
         loop {
             if self.pool.is_closed() {
                 return Err(DurabilityError::RootNotReady);
@@ -54,6 +64,10 @@ impl DurabilityRoot {
                 Some(end) => self.try_issue_semantic_pass_by_at(end, caller),
                 None => self.try_issue_semantic_pass_at(caller),
             };
+            if let Some(started) = premium_started {
+                attempt = attempt.saturating_add(1);
+                self.premium_checkout_attempt(attempt, started.elapsed(), pass.is_ok());
+            }
             match pass {
                 Ok(pass) => return Ok(pass),
                 Err(error) if error.is_holder_unavailable() && !holder_wait_forbidden() => {}

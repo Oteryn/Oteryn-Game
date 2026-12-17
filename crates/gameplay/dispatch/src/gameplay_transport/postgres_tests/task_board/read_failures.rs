@@ -41,7 +41,7 @@ fn run_fault(fault: Fault) -> TestResult {
 }
 
 #[test]
-fn task_board_buy_talisman_backpack_read_failure_rejects_and_keeps_session() -> TestResult {
+fn task_board_retired_talisman_purchase_refuses_with_backpack_unavailable() -> TestResult {
     run_fault(Fault::Backpack)
 }
 
@@ -61,7 +61,7 @@ fn task_board_sql_read_failure_refuses_claim_on_receipt_read_and_keeps_session()
 }
 
 #[test]
-fn task_board_talisman_preparation_commit_loss_is_a_sequenced_read_refusal() -> TestResult {
+fn task_board_shop_preparation_commit_loss_is_a_sequenced_read_refusal() -> TestResult {
     run_fault(Fault::PreparationCommit)
 }
 
@@ -87,7 +87,12 @@ async fn read_commit_loss(
     let receipts = || sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_receipts");
     let before = receipts().fetch_one(&harness.pool).await?;
     let armed = Arc::new(AtomicBool::new(true));
-    let requests = [full_request(17, 0, "")];
+    let requests = [if revision_read {
+        full_request(18, 0, "")
+    } else {
+        // The Vexclaw Doll offer reaches item mint preparation.
+        full_request(16, 21, "")
+    }];
     let attempt = serve_attempt_kind(owner, admitted, command, &requests, kind);
     let attempt = if revision_read {
         TASK_BOARD_REVISION_READ_COMMIT_LOSS
@@ -151,14 +156,9 @@ pub(super) async fn check(
     }
 
     let (kind, action, break_read, restore_read) = match fault {
+        Fault::Backpack => return retired_purchase_without_backpack(owner, harness, admitted).await,
         Fault::PreparationCommit => return read_commit_loss(owner, harness, admitted, false).await,
         Fault::RevisionReadCommit => return read_commit_loss(owner, harness, admitted, true).await,
-        Fault::Backpack => (
-            wire::COMMAND_TYPE_TASK_BOARD,
-            17,
-            "ALTER TABLE game_item_container_slots RENAME TO unavailable_backpack_slots",
-            "ALTER TABLE unavailable_backpack_slots RENAME TO game_item_container_slots",
-        ),
         Fault::Board => (
             wire::COMMAND_TYPE_TASK_BOARD,
             4,
@@ -226,11 +226,9 @@ pub(super) async fn check(
         before
     );
 
-    let follow_up = match fault {
-        Fault::Backpack => full_request(4, 0, ""),
-        _ => payload,
-    };
-    let (end, replies) = serve_attempt_kind(owner, admitted, first + 2, &[follow_up], kind).await?;
+    let follow_up = payload;
+    let (end, replies) =
+        serve_attempt_kind(owner, admitted, first + 2, &[follow_up], kind).await?;
     assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
     assert_eq!(
         (
@@ -252,5 +250,36 @@ pub(super) async fn check(
         "<TASK_BOARD> POSTGRES_CASE_COMPLETED: {} sequenced_rejections=2 resumed=true",
         fault.tag()
     );
+    Ok(())
+}
+
+async fn retired_purchase_without_backpack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    sqlx::query("ALTER TABLE game_item_container_slots RENAME TO unavailable_backpack_slots")
+        .execute(&harness.pool)
+        .await?;
+    let command = admitted.continuity.next_command_id;
+    let attempt = serve_attempt(
+        owner,
+        admitted,
+        command,
+        &[full_request(17, 0, "")],
+    )
+    .await;
+    sqlx::query("ALTER TABLE unavailable_backpack_slots RENAME TO game_item_container_slots")
+        .execute(&harness.pool)
+        .await?;
+    let (_, replies) = attempt?;
+    let [(id, status, payload)] = replies.as_slice() else {
+        return Err("expected one retired purchase reply".into());
+    };
+    assert_eq!((*id, *status), (command, CommandStatus::Accepted));
+    let (reply, _) = wire::full::decode_reply_with_extensions(payload, false, true).map_err(debug)?;
+    assert_eq!(reply.refusal, 12);
+    assert!(owner.states.command_ingress.resumable(admitted));
+    assert_eq!(full_board(owner, admitted, 4, 0, "").await?.refusal, 0);
     Ok(())
 }

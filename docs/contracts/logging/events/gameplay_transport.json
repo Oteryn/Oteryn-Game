@@ -18,7 +18,10 @@
         "outcome",
         "attempts",
         "elapsed_ms",
-        "phase"
+        "phase",
+        "waiter",
+        "caller",
+        "held_ms"
       ],
       "codes": [],
       "note": "First-entry retry decision and pre-snapshot callback phase completion. Outcome is phase-local playable, unplayable or retries_exhausted; attempts counts actual first-entry calls (one for each callback phase); elapsed_ms covers the retry loop or named callback phase. Phase identifies the last first-entry participant or callback phase. Connection trace when available; no player identity or raw errors."
@@ -337,6 +340,19 @@
       ],
       "codes": [],
       "note": "One committed cooldown slot in an outbound delta. The frame sequence identifies the delta, and exactly one deadline field identifies the kind of slot."
+    },
+    {
+      "event": "corpse_use_observation_stale",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "actor_scope_generation",
+        "scope_generation",
+        "corpse_revision"
+      ],
+      "codes": [],
+      "note": "Corpse target observation refusal. Records the command actor scope generation, the current scope generation and the corpse projection revision when available. Correlate with item_use_view_stale using the connection trace."
     },
     {
       "event": "daily_reward_refused",
@@ -930,6 +946,37 @@
       "note": "A disposable node-boot taming command consumed its one-use forced draw. Connection trace when available. No player identifiers or payloads."
     },
     {
+      "event": "qualification_target_replan",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "server_sequence",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a target walk replan and its reason."
+    },
+    {
+      "event": "qualification_target_step_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "server_sequence",
+        "target",
+        "direction",
+        "from_x",
+        "from_y",
+        "floor",
+        "disposition"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a refused target walk step, its origin cell and disposition."
+    },
+    {
       "event": "quest_teleport_refused",
       "level": "warn",
       "span": false,
@@ -995,6 +1042,19 @@
       ],
       "codes": [],
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Legacy rune use refused by a condition gate; gate is the closed gate key."
+    },
+    {
+      "event": "serve_command_close",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind",
+        "command",
+        "next_command_id"
+      ],
+      "codes": [],
+      "note": "The server ended a command stream. Stage names the failure origin and kind is the error classification."
     },
     {
       "event": "serve_command_end",

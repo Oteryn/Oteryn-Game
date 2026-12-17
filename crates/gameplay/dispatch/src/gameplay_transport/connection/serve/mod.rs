@@ -200,6 +200,7 @@ impl ServeState {
 // Fields drop in the reverse order of the original connection locals. In particular,
 // release the pacing claim before dropping the session command stream (which locks ingress).
 struct ServeState {
+    command_failure: Option<CommandFailure>,
     team_finder_lapse_retired: bool,
     cooldowns: Option<cooldowns::CooldownFeed>,
     cast_chat_revision: u64,
@@ -365,6 +366,7 @@ impl Drop for ServeState {
 pub(crate) enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
+    CommandFailure(CommandFailure),
     FrameReadFailed(std::io::ErrorKind),
     CommandRecovery(&'static str),
     ControlLost(&'static str),
@@ -372,7 +374,38 @@ pub(crate) enum ServeEnd {
     Closed(FoundationProtocolError),
 }
 
+pub(crate) struct CommandFailure {
+    stage: &'static str,
+    kind: String,
+}
+
 impl ServeEnd {
+    fn log_command_close(
+        &self,
+        admitted: AdmittedSession,
+        command: Option<u32>,
+        failure: Option<CommandFailure>,
+    ) {
+        let (stage, kind) = if let Some(failure) = failure {
+            (failure.stage, failure.kind)
+        } else {
+            match self {
+                Self::CommandFailure(failure) => (failure.stage, failure.kind.clone()),
+                Self::CommandRecovery(stage) => (*stage, "OutcomeUnavailable".into()),
+                Self::ControlLost(stage) => (*stage, "ControlLost".into()),
+                Self::Disconnected => ("command", "OutcomeUnavailable".into()),
+                Self::Closed(error) => ("command", format!("{error:?}")),
+                Self::FrameReadFailed(error) => ("command", format!("{error:?}")),
+                Self::LoggedOut | Self::Transferred(_) => return,
+            }
+        };
+        let command = command.map_or_else(|| "unknown".into(), |kind| kind.to_string());
+        operator_event(&format!(
+            "event=serve_command_close stage={stage} kind={kind} command={command} next_command_id={}",
+            admitted.continuity.next_command_id,
+        ));
+    }
+
     fn command_recovery(woken: bool, reason: &'static str) -> Self {
         if woken {
             Self::ControlLost(reason)
@@ -405,7 +438,7 @@ impl ServeEnd {
         }
         let reason = match &self {
             Self::Transferred(_) => "transferred",
-            Self::Disconnected => "disconnected",
+            Self::Disconnected | Self::CommandFailure(_) => "disconnected",
             Self::FrameReadFailed(_) => "frame_read_failed",
             Self::CommandRecovery(_) => "command_recovery",
             Self::ControlLost(_) => "control_lost",
@@ -425,7 +458,7 @@ impl ServeEnd {
         ));
         match self {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
-            Self::Disconnected | Self::CommandRecovery(_) => {
+            Self::Disconnected | Self::CommandFailure(_) | Self::CommandRecovery(_) => {
                 ConnectionEnd::AdmittedThenDisconnected(admitted)
             }
             Self::FrameReadFailed(kind) => {
@@ -1001,6 +1034,14 @@ where
                     );
                 }
             };
+            let command = decode_wire_envelope(&input.frame)
+                .ok()
+                .and_then(|envelope| {
+                    envelope
+                        .client_command(session.generation)
+                        .ok()
+                        .map(|command| command.command_type)
+                });
             if let Err(end) = observed(
                 "command",
                 Box::pin(command::execute_after_probe(
@@ -1025,6 +1066,7 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
+                end.log_command_close(session.admitted, command, session.command_failure.take());
                 operator_event(&format!(
                     "event=serve_command_end next_command_id={}",
                     session.admitted.continuity.next_command_id,
@@ -1084,4 +1126,85 @@ pub(crate) fn packed_trade_rejection() -> (crate::foundation::CommandStatus, Vec
             oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::RateLimited,
         ),
     )
+}
+
+/// Run the first live command while a background pass holds the PostgreSQL holder.
+#[cfg(test)]
+pub(in crate::gameplay_transport) async fn regression_world_use_with_busy_holder(
+    authority: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    stream: &mut tokio::io::DuplexStream,
+    target: oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, encode_use_intent};
+    use std::{future::Future, task::Poll};
+
+    let actor = admitted.runtime_actor.ok_or("admitted actor")?;
+    let baseline = authority.observe(actor).await.ok_or("admitted position")?;
+    let mut session = setup::prepare(
+        stream,
+        &mut admitted,
+        authority,
+        IDLE_LIVENESS,
+        actor,
+        baseline,
+        integrity::Integrity::default(),
+    )
+    .await
+    .map_err(|_| "world USE setup")?;
+    let command = UseCommand {
+        game_session_id: session.admitted.game_session_id,
+        command_id: session.commands.next_command_id(),
+        item_fence: session.admitted.item_fence,
+    };
+    let payload =
+        encode_use_intent(&target).map_err(|error| format!("world USE payload: {error:?}"))?;
+    let frame = oteryn_protocol_oteryn::encode_client_command(
+        session.generation,
+        &oteryn_protocol_oteryn::ClientCommandValue {
+            command_id: command.command_id,
+            command_type: COMMAND_TYPE_USE_INTENT,
+            payload: &payload,
+        },
+    )?;
+    let held = authority.root.issue_ready_semantic_pass().await?;
+    let input = inbound::receive(
+        stream,
+        authority,
+        &mut session,
+        poll::Next::Held(frame, false, tokio::time::Instant::now()),
+    )
+    .await
+    .map_err(|_| "receive world USE")?
+    .ok_or("missing world USE")?;
+    // Prove both unrelated receipts can return absence with the holder still occupied.
+    // The ladder's own PvP fence may use that holder once these checks are complete.
+    assert!(
+        authority
+            .use_event_world_object(actor, command, target.clone())
+            .await
+            .map_err(|_| "harvest probe closed on ladder")?
+            .is_none()
+    );
+    assert!(
+        authority
+            .use_cake_world_object(actor, command, &target)
+            .await
+            .is_none()
+    );
+    let work = crate::durability::DurabilityRoot::with_holder_owner(command::execute(
+        stream,
+        authority,
+        &mut session,
+        input,
+    ));
+    let mut work = std::pin::pin!(work);
+    let first = std::future::poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx))).await;
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    match first {
+        Poll::Ready(outcome) => outcome,
+        Poll::Pending => work.await,
+    }
+    .map_err(|end| format!("world USE: {:?}", end.finish(admitted)))?;
+    Ok(())
 }

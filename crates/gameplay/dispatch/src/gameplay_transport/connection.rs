@@ -5,7 +5,7 @@
 pub(super) mod appearance_change;
 mod authority;
 #[cfg(test)]
-pub(super) use authority::HOUSE_MOVE_PROBE_BUSY;
+pub(super) use authority::{HOUSE_MOVE_PROBE_BUSY, TRANSFER_GUARD_BARRIER, TransferGuard};
 
 pub use super::item_look::LookReply;
 pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};
@@ -14,6 +14,8 @@ pub(super) mod join_recovery;
 pub use gameplay_idle::{GameplayIdlePolicy, GameplayIdleState};
 use join_recovery::{UnpublishedJoin, join_published, join_requires_recovery};
 mod moved_step;
+#[cfg(test)]
+pub(super) use serve::regression_world_use_with_busy_holder;
 mod routing;
 pub(super) use routing::receipt::{original_wire, probed_wire};
 #[cfg(test)]

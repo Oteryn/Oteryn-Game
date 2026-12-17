@@ -200,7 +200,7 @@ pub(super) async fn execute(
             // Without a stash balance, retrieval moves the depot and Inbox items, nested
             // entries included, as one batch of conserved item-loop moves.
             Ok(None) => {
-                let retrieval = match wire {
+                let retrieval = async { match wire {
                     Some(wire) => owner.root.commit_depot_search_wire_retrieval(
                         &_permit, owner.character, owner.holder, fence,
                         CommandRef::new(admitted.game_session_id, command_id),
@@ -211,10 +211,13 @@ pub(super) async fn execute(
                         CommandRef::new(admitted.game_session_id, command_id),
                         &NativeItemWeights(native).for_admission(owner), client_id, all,
                     ).await,
-                };
-                return match retrieval {
+                } };
+                #[cfg(test)]
+                let retrieval = super::stash::commit_fault::observe(command, retrieval);
+                return match retrieval.await {
                     Ok(Ok(retrieval)) => Ok(custody_retrieval(retrieval)),
-                    Err(DurabilityError::CommitOutcomeUnknown) => Err(DurabilityError::CommitOutcomeUnknown),
+                    Err(error @ (DurabilityError::CommitOutcomeUnknown
+                        | DurabilityError::CommitTransactionTimeout)) => Err(error),
                     _ => Ok(rejected()),
                 };
             }
@@ -252,7 +255,8 @@ pub(super) async fn execute(
             .await;
         return match receipt {
             Ok(receipt) => Ok(stash_retrieval(receipt.outcome, amount)),
-            Err(DurabilityError::CommitOutcomeUnknown) => Err(DurabilityError::CommitOutcomeUnknown),
+            Err(error @ (DurabilityError::CommitOutcomeUnknown
+                        | DurabilityError::CommitTransactionTimeout)) => Err(error),
             Err(_) => Ok(rejected()),
         };
     }

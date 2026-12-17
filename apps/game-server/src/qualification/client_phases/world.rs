@@ -19,11 +19,15 @@ use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
+#[path = "interaction_sweep.rs"]
+mod interaction_sweep;
 #[path = "mp/mount.rs"]
 mod mp;
 #[path = "quest_sweep.rs"]
 mod quest_sweep;
 pub(in crate::qualification) use mp::legacy_d150;
+#[path = "npc_sweep.rs"]
+mod npc_sweep;
 
 include!("character_core.rs");
 include!("character_release.rs");
@@ -592,6 +596,16 @@ fn destination_with_teleports(
     direction: StepDirection,
     allow_teleport: bool,
 ) -> Option<TilePos> {
+    destination_with_floor_table(world, world.floors(), from, direction, allow_teleport)
+}
+
+fn destination_with_floor_table(
+    world: &BundleWorld,
+    floors: &crate::map::floor::FloorTable,
+    from: TilePos,
+    direction: StepDirection,
+    allow_teleport: bool,
+) -> Option<TilePos> {
     use crate::map::floor::{Ground, resolve_landing};
     use crate::movement::CardinalStep;
     let direction = match direction {
@@ -614,7 +628,7 @@ fn destination_with_teleports(
     let ground =
         |cell| position(cell).map_or(Ground::Absent, |at| world.qualification_step_ground(at));
     let next = resolve_landing(
-        world.floors(),
+        floors,
         ground,
         |_| allow_teleport,
         (i32::from(from.x), i32::from(from.y), -i32::from(from.floor)),
@@ -800,6 +814,17 @@ async fn walk(
     .await
 }
 
+#[derive(Debug)]
+struct WalkLandingRedirect(String);
+
+impl std::fmt::Display for WalkLandingRedirect {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for WalkLandingRedirect {}
+
 async fn walk_with_landings(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
@@ -916,10 +941,9 @@ async fn walk_with_landing_budget(
         verdict::Harness::global().progress("walk");
         let after = client.world_spatial().actor_position;
         if Some(tile(after)?) != expected {
-            return Err(format!(
+            return Err(Box::new(WalkLandingRedirect(format!(
                 "town step changed position unexpectedly: {before:?} -> {after:?}"
-            )
-            .into());
+            ))));
         }
         for event in client.take_events() {
             observe(&event);
@@ -1197,6 +1221,14 @@ pub(super) async fn journeys(
         started.elapsed().as_millis()
     ));
     let groups = verdict::Groups::from_env()?;
+    if groups.only("npc_sweep") {
+        let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
+        return npc_sweep::run(&sweep.clients(clients), world).await;
+    }
+    if groups.only("interaction_sweep") {
+        let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
+        return interaction_sweep::run(&sweep.clients(clients), world, &bytes).await;
+    }
     // The required core keeps its ordinary pair; packet journeys own a separate pair.
     let mut client = connect_world(clients, 0x70).await?;
     let entered_at = tile(client.world_spatial().actor_position)?;
@@ -3392,12 +3424,20 @@ pub(super) async fn journeys(
     let mp_selected = groups.runs("mp");
     let sweep_selected = groups.runs("creature_sweep")
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
+    let interaction_selected = groups.opted_in("interaction_sweep");
+    let npc_selected = groups.opted_in("npc_sweep");
     let quest_selected = groups.runs("quest_sweep")
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
-    if mp_selected || sweep_selected || quest_selected {
+    if mp_selected || sweep_selected || interaction_selected || npc_selected || quest_selected {
         let [mp_first, mp_second, sweep] = extra_world_fixtures(clients, packet_clients).await?;
         if sweep_selected {
             creature_sweep::run(&sweep.clients(clients), world, &generation.rewards).await?;
+        }
+        if interaction_selected {
+            interaction_sweep::run(&sweep.clients(clients), world, &bytes).await?;
+        }
+        if npc_selected {
+            npc_sweep::run(&sweep.clients(clients), world).await?;
         }
         if quest_selected {
             quest_sweep::run(&sweep.clients(clients), world, &metadata.npcs).await?;
@@ -3543,6 +3583,7 @@ async fn profile_journey(
     // before admission so the peer can keep acknowledging probes during the journey.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let model = map_journey::MapModel::load(world, bytes, &root)?;
+    let samples = model.samples(TOWN, 1);
     let client = connect_character(clients, 0x6e, 0).await?;
     let mut client = provisioning::provision(client, clients, 0).await?;
     let pz = if world
@@ -3572,7 +3613,7 @@ async fn profile_journey(
     })
     .ok_or("PZ comparison has no return route")?;
     walk(&mut client, world, &back).await?;
-    let map = map_journey::run(&mut client, world, &model).await;
+    let map = map_journey::run(&mut client, world, &model, samples).await;
     let combat = match travel_to_spawn(&mut client, world, spawns, "oteryn:creature.rat").await {
         Ok(()) => client_combat_journey::combat_journey(&mut client).await,
         Err(error) => Err(error),

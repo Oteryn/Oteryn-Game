@@ -683,6 +683,18 @@ async fn verify_speed_and_record_frames(
         .await
         .map_err(debug)?;
     assert_eq!(midpoint, (147, 147));
+    let outside = owner
+        .root
+        .read_cyclopedia_speed(
+            owner.character,
+            owner.holder,
+            fence,
+            &[(1, 2), (1, 3), (4, 5), (6, 6)],
+            None,
+        )
+        .await
+        .map_err(debug)?;
+    assert_eq!(outside, (147, 0));
     drop(slot);
 
     for (label, kind, payload) in [

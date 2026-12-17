@@ -1,8 +1,10 @@
 """Apply W4 donor facts before the native World writer seals the package."""
 
+import hashlib
 import json
 
 SOURCE = "imports/canary/w4-content.json"
+ROOTTHINGS = ("rootthing_amber_shaper", "rootthing_nutshell")
 # Crystal 201189f8 data/scripts/lib/shops.lua:1-156, the SupplyShopConfigTable that
 # Battlemart opens, lists no exercise wraps; the Canary capture does.
 CRYSTAL_ABSENT_OFFERS = {"battlemart": frozenset({50293, 50294, 50295})}
@@ -89,13 +91,54 @@ def bind_corpses(root, profiles):
         profile["profile"]["details"]["corpse_item"] = item(number)
 
 
-def bind_native(root, creatures):
+def bind_native(root, creatures, *, rootthings_only=False):
     data = read(root)
-    profiles = {
-        r["profile"]["target"]["key"]: r["profile"]["data"]["profile"]
-        for r in creatures["records"]
+    records = {r["profile"]["target"]["key"]: r for r in creatures["records"]}
+    if not rootthings_only:
+        for name, xp in data["experience"].items():
+            records["oteryn:creature." + name]["profile"]["data"]["profile"]["experience"] = xp
+    names = ROOTTHINGS if rootthings_only else data["corpses"]
+    for name in names:
+        record = records["oteryn:creature." + name]
+        profile = record["profile"]
+        profile["data"]["profile"]["details"]["corpse_item"] = item(data["corpses"][name])
+        if closure := record.get("attack_definitions"):
+            index, = (
+                i for i, bound in enumerate(closure["profiles"])
+                if bound["target"] == profile["target"]
+            )
+            closure["profiles"][index] = profile
+
+
+def admit_rootthings(root, items, order):
+    from srx1_profile_updates import same_projected_record
+
+    # Crystal's previous bodies are the second stages of the Canary decay chains.
+    # Michael's unconfirmed 44832 has ground flags only. Never admit it as a container.
+    data = read(root)
+    xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
+    expected = {data["corpses"][name] for name in ROOTTHINGS}
+    xml_digest = hashlib.sha256(xml).hexdigest()
+    existing = {
+        row["production_definition"]["production_key"]: row for row in items["records"]
     }
-    for name, xp in data["experience"].items():
-        profiles["oteryn:creature." + name]["experience"] = xp
-    for name, number in data["corpses"].items():
-        profiles["oteryn:creature." + name]["details"]["corpse_item"] = item(number)
+    for capture in data["rootthing_bodies"]:
+        record = capture["record"]
+        binding = record["production_binding"]
+        number = int(binding["external_id"])
+        if (
+            capture["xml_sha256"] != xml_digest
+            or binding["target"] != item(number)
+            or record["admission"]["legal_destinations"] != ["Ground"]
+        ):
+            raise ValueError(f"Invalid W4 corpse capture for {number}")
+        expected.remove(number)
+        key = binding["target"]["key"]
+        if key not in existing:
+            items["records"].append(record)
+            existing[key] = record
+        elif existing[key] != record and not same_projected_record(existing[key], record):
+            raise ValueError(f"Conflicting W4 corpse Item {key}")
+    if expected:
+        raise ValueError(f"Missing W4 bodies {expected}")
+    items["records"].sort(key=order)

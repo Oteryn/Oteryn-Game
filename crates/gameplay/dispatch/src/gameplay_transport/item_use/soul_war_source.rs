@@ -376,7 +376,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) {
             super::super::record_unresolved();
         }
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        // A fresh command waits for the lane at most the command holder window,
+        // so a busy lane is refused well inside the routing USE timeout. A first
+        // dispatch has no holder deadline of its own.
+        let permit = if pending.is_some() {
+            self.optional_spell_lane_permit().await
+        } else {
+            crate::durability::with_holder_deadline(
+                super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW),
+                self.optional_spell_lane_permit(),
+            )
+            .await
+        };
+        let Some(permit) = permit else {
+            if pending.is_some() {
+                // A retained source attempt can already have committed. Keep its
+                // original command pending for the loss/recovery owner.
+                return Err(());
+            }
+            // This command has not prepared or sent a source mutation. Routing
+            // probes this owner for every USE, so a busy lane refuses only a
+            // real Soul War source USE; any other item falls through to its owner.
+            return Ok(self
+                .qualify_soul_war_source_use(actor, command, intent, source, target)
+                .await
+                .map(|_| UseOutcome::rejected()));
+        };
         let pending = if let Some(pending) = pending {
             if pending.actor != actor || pending.command != command || pending.wire != wire {
                 return Err(());

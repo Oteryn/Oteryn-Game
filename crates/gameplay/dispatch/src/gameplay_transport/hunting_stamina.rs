@@ -331,7 +331,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let store = FreshAdmissionStore::from_root(self.root.clone());
         let Ok(current) = budget
             .retry_durability("stamina_session", async || {
-                store.current_session(session).await
+                store.try_current_session(session).await
             })
             .await
         else {
@@ -479,7 +479,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let store = FreshAdmissionStore::from_root(self.root.clone());
         let Ok(current) = budget
             .retry_durability("stamina_session", async || {
-                store.current_session(session).await
+                store.try_current_session(session).await
             })
             .await
         else {
@@ -622,7 +622,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // This single ready-only pass revalidates the exact fence while
         // the pending tuple is locked. A miss drops every guard before retry.
         let fresh = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session(session)
+            .try_current_session(session)
             .await?;
         if fresh.session_state() == GameSessionState::Terminal
             || super::item_fence_of(fresh) != Some(item)

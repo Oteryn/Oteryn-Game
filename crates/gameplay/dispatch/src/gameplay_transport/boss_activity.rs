@@ -15,6 +15,14 @@ use oteryn_protocol_oteryn::boss_encounter as wire;
 
 mod staged_room_admission;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PRIMAL_ROOM_LOOKUP: (
+        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<tokio::sync::Notify>,
+    );
+}
+
 pub(super) type BossActivityResult = Option<(CommandStatus, Vec<u8>)>;
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
@@ -288,6 +296,11 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             };
         }
         let owner = ActivityHandoffOwner::new(self.root.clone());
+        #[cfg(test)]
+        if primal && let Ok((reached, held)) = PRIMAL_ROOM_LOOKUP.try_with(Clone::clone) {
+            reached.notify_one();
+            held.notified().await;
+        }
         let read_room = || {
             owner.read_boss_room_with_pin(
                 self.character,

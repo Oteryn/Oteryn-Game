@@ -343,6 +343,5 @@ pub(super) fn select_tab(link: &crate::play::PlayLink, state: &mut State, tab: T
     state.fight_cursor = 0;
     state.restart_fights = false;
     state.confirm = false;
-    state.buy_talisman = false;
     state.dirty = true;
 }

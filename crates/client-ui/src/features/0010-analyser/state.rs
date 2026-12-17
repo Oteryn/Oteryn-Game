@@ -72,6 +72,8 @@ pub struct Panel {
     pub npc_prices: std::sync::Arc<std::collections::BTreeMap<u32, Option<u64>>>,
     pub supply_quotes: std::collections::BTreeMap<u32, Option<u64>>,
     pub supply_quote_pending: bool,
+    pub supply_quote_retry_at: Option<std::time::Instant>,
+    pub supply_quote_refusals: u8,
     pub npc_prices_pending: Vec<u32>,
     pub loot_sources: std::collections::BTreeMap<u32, super::PriceSource>,
     pub loot_prices: std::sync::Arc<std::collections::BTreeMap<u32, u64>>,

@@ -65,13 +65,11 @@ fn parse_setmotd(input: &str) -> Option<&str> {
 pub(in crate::play) fn setmotd(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
-) -> bool {
+) -> Option<bool> {
     if mailbox.chat.console.current != Some(ChannelTab::Guild) {
-        return false;
+        return None;
     }
-    let Some(text) = parse_setmotd(&mailbox.chat.text) else {
-        return false;
-    };
+    let text = parse_setmotd(&mailbox.chat.text)?;
     let own = mailbox.guild.own.as_ref().filter(|own| {
         mailbox.guild.selected && !mailbox.chat.pending
             && oteryn_client_ui::chat_guild_room::available(&mailbox.chat)
@@ -84,18 +82,18 @@ pub(in crate::play) fn setmotd(
         Ok(command) => command,
         Err(message) => {
             mailbox.chat.feedback = Some(message.into());
-            return true;
+            return Some(false);
         }
     };
     if commands.send(PlayCommand::Guild(command)).is_err() {
         mailbox.chat.feedback = Some(tr!("The session has ended").into());
-    } else {
-        mailbox.chat.pending = true;
-        mailbox.chat.feedback = None;
-        mailbox.chat.console.sent();
-        crate::play::feature_0233_player_typing::input::composer(mailbox, commands, false);
+        return Some(false);
     }
-    true
+    mailbox.chat.pending = true;
+    mailbox.chat.feedback = None;
+    mailbox.chat.console.sent();
+    crate::play::feature_0233_player_typing::input::composer(mailbox, commands, false);
+    Some(true)
 }
 
 #[cfg(test)]

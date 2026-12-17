@@ -99,6 +99,14 @@ pub struct SpawnPoint {
     pub respawn_ms: u32,
     pub boss_policy: Option<spawn::BossPolicy>,
     pub weight: Option<NonZeroU32>,
+    /// Older shards omit ownership and use the creature's encounter binding.
+    pub owner: Option<SpawnOwner>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum SpawnOwner {
+    World,
+    Encounter,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -301,6 +309,7 @@ struct PointRecord {
     respawn_ms: u32,
     #[serde(default)]
     boss_policy: Option<spawn::BossPolicy>,
+    owner: Option<SpawnOwner>,
     weight: Option<NonZeroU32>,
 }
 
@@ -389,6 +398,7 @@ impl Families {
                     direction,
                     respawn_ms: point.respawn_ms,
                     boss_policy: point.boss_policy,
+                    owner: point.owner,
                     weight: point.weight,
                 });
             }

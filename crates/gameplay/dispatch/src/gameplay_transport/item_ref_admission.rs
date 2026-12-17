@@ -81,6 +81,36 @@ pub(super) use oteryn_gameplay_items::item_ref_admission::{
     definition_ref, generation_inbox_item_facts, generation_item_facts,
 };
 
+pub(super) async fn is_projected_non_container(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    definition: NonZeroU32,
+) -> bool {
+    let runtime = admission.runtime.lock().await;
+    let Some((key, revision)) = pinned_index(&runtime, admission.active_generation)
+        .and_then(|index| index.definition_at(definition))
+    else {
+        return false;
+    };
+    admission
+        .active_generation
+        .and_then(ActiveGeneration::native_gameplay)
+        .and_then(|native| native.item_policy(key, revision))
+        .is_some_and(|policy| {
+            use crate::content::{ReferenceItemConsumption, ReferenceItemField};
+            let semantics = &policy.record().semantics;
+            // Source potion profiles prove their consumption type but may leave
+            // the separate container field unset.
+            matches!(
+                (&semantics.container, &semantics.consumption),
+                (ReferenceItemField::NotApplicable, _)
+                    | (
+                        ReferenceItemField::Unknown,
+                        ReferenceItemField::Known(ReferenceItemConsumption::Potion(_))
+                    )
+            )
+        })
+}
+
 fn native_corpse_appearance(
     runtime: &ChannelRuntimeV1,
     generation: Option<&ActiveGeneration>,
@@ -198,16 +228,33 @@ pub(super) async fn observe_item_target(
     if !matches!(target, ItemKey::Entity(_) | ItemKey::Instance(_)) {
         return None;
     }
-    let (position, corpse, index) = {
+    let actor_generation = actor.scope_generation().get();
+    let (position, corpse, index, scope_generation) = {
         let mut runtime = admission.runtime.lock().await;
-        let index = pinned_index(&runtime, admission.active_generation)?;
-        let position = runtime
-            .borrow_movement_position()
-            .read(actor)
-            .ok()?
-            .position();
-        (position, bound_corpse_for_key(&runtime, target), index)
+        let scope_generation = runtime.binding().scope_generation().get();
+        let Some(index) = pinned_index(&runtime, admission.active_generation) else {
+            log_corpse_observation_stale("content_pin", actor_generation, scope_generation, None);
+            return None;
+        };
+        let Ok(position) = runtime.borrow_movement_position().read(actor) else {
+            log_corpse_observation_stale(
+                "actor_position",
+                actor_generation,
+                scope_generation,
+                None,
+            );
+            return None;
+        };
+        (
+            position.position(),
+            bound_corpse_for_key(&runtime, target),
+            index,
+            scope_generation,
+        )
     };
+    let revision = corpse.as_ref().map(|corpse| corpse.revision);
+    let log =
+        |stage| log_corpse_observation_stale(stage, actor_generation, scope_generation, revision);
     let actor_position = ActorPosition {
         x: position.x,
         y: position.y,
@@ -229,6 +276,9 @@ pub(super) async fn observe_item_target(
         (None, _) => None,
     };
     let Some((corpse_id, position)) = corpse else {
+        if matches!(target, ItemKey::Entity(_)) {
+            log("runtime_corpse_gone");
+        }
         return matches!(target, ItemKey::Entity(_)).then_some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
@@ -254,18 +304,23 @@ pub(super) async fn observe_item_target(
                 if let Some(busy) = busy {
                     super::park_command(busy);
                 }
+                log("durable_contents_unavailable");
                 return None;
             }
-            Err(_) => return None,
+            Err(_) => {
+                log("durable_contents_refused");
+                return None;
+            }
         }
     };
     let Some(entries) = entries else {
+        log("durable_corpse_gone");
         return Some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
         });
     };
-    let contents = entries
+    let Some(contents) = entries
         .iter()
         .map(|entry| {
             Some(ViewItem {
@@ -276,7 +331,11 @@ pub(super) async fn observe_item_target(
                 sub_type: 0,
             })
         })
-        .collect::<Option<Vec<_>>>()?;
+        .collect::<Option<Vec<_>>>()
+    else {
+        log("contents_definition");
+        return None;
+    };
     Some(ItemTargetObservation {
         actor: actor_position,
         target: UseItemTarget::Corpse { position, contents },
@@ -769,3 +828,16 @@ pub(super) async fn observe_character_inventory(
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_ref_admission_tests.rs"]
 mod tests;
+
+fn log_corpse_observation_stale(
+    stage: &str,
+    actor_scope_generation: u64,
+    scope_generation: u64,
+    corpse_revision: Option<u64>,
+) {
+    let corpse_revision =
+        corpse_revision.map_or_else(|| "none".to_owned(), |revision| revision.to_string());
+    super::operator_event(&format!(
+        "event=corpse_use_observation_stale stage={stage} actor_scope_generation={actor_scope_generation} scope_generation={scope_generation} corpse_revision={corpse_revision}"
+    ));
+}

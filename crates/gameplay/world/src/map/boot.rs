@@ -1758,7 +1758,7 @@ pub mod tests {
     }
 
     /// [`bundle_with_item_ids`] with the house marker `door_house` on the tile at x 6.
-    fn bundle_with_house(
+    pub fn bundle_with_house(
         boxed: &str,
         boxed_id: u32,
         coin: &str,

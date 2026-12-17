@@ -277,6 +277,19 @@ impl PlayerSpellState {
     /// playable: a fresh admission, a same-GameSession reconnect or FND-04B §21 recovery. No
     /// command of a monk is accepted before it.
     pub fn make_playable(&mut self, now: SemanticTimeMicros) -> Result<(), MonkStateError> {
+        self.initialize_playable(now, false)
+    }
+
+    /// Reinitialize a retained actor without crediting missed regeneration ticks.
+    pub fn reattach(&mut self, now: SemanticTimeMicros) -> Result<(), MonkStateError> {
+        self.initialize_playable(now, true)
+    }
+
+    fn initialize_playable(
+        &mut self,
+        now: SemanticTimeMicros,
+        reattach: bool,
+    ) -> Result<(), MonkStateError> {
         let regeneration_due = now
             .get()
             .checked_add(u64::from(crate::spell::food_regeneration::FOOD_TICK_MS) * 1_000)
@@ -285,8 +298,12 @@ impl PlayerSpellState {
             Some(monk) => monk.initialize(now, &solo()),
             None => Ok(()),
         }?;
-        self.regeneration_next_tick_us
-            .get_or_insert(regeneration_due);
+        if self
+            .regeneration_next_tick_us
+            .is_none_or(|due| reattach && due < now.get())
+        {
+            self.regeneration_next_tick_us = Some(regeneration_due);
+        }
         Ok(())
     }
 
@@ -709,16 +726,27 @@ impl PlayerSpellState {
         }
     }
     /// DEATH-2 (Reference first player death decision §4.5, D63): the respawned actor's state,
-    /// health and mana at their maxima under one successor revision, published as one
+    /// health and mana initialized under one successor revision, published as one
     /// `ACTOR_VITALS` delta. A monk's Harmony and forced Serene are reset, as the death commit
     /// writes them (§8.2), and its Serene initialization evaluation runs at `now`, the owner step
     /// that makes the respawned actor playable. `None` when the revision is exhausted.
     pub fn respawned(&self, now: SemanticTimeMicros) -> Option<Self> {
+        self.respawned_with_vitals(now, None)
+    }
+
+    pub fn respawned_with_vitals(
+        &self,
+        now: SemanticTimeMicros,
+        vitals: Option<(u32, u32)>,
+    ) -> Option<Self> {
         let mut next = self.clone();
         crate::spell::actor_conditions::clear_on_lifecycle(&mut next);
         next.skip_dead_wear_through(now.get() / 1_000);
         next.health = next.facts.max_health;
         next.mana = next.facts.max_mana;
+        if let Some((health, mana)) = vitals {
+            next.restore_saved_vitals(health, mana);
+        }
         next.revision = next.revision.checked_add(1)?;
         next.divine_empowerment = None;
         next.monk = MonkState::load(next.facts.vocation, 0, 0).ok()?;
@@ -829,6 +857,59 @@ mod recovery_tests {
         assert_eq!(state.after_base_health_recovery().as_ref(), Some(&state));
         state.health = 0;
         assert!(state.after_base_health_recovery().is_none());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod divine_empowerment_tests {
+    use super::*;
+    use crate::foundation::{ChannelId, ExactActorRef, MovementLocalPosition, WorldId};
+    use crate::spell::chain::TilePosition;
+
+    #[test]
+    fn divine_empowerment_checks_standing_and_stops_at_field_expiry() -> Result<(), &'static str> {
+        let id = |n| [n, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, n];
+        let caster = ExactActorRef::transport_fixture(
+            WorldId::decode(&id(1)).map_err(|_| "world")?,
+            ChannelId::decode(&id(2)).map_err(|_| "channel")?,
+        );
+        let mut player = PlayerSpellState::new(
+            CharacterCastFacts {
+                vocation: Vocation::RoyalPaladin,
+                level: 100,
+                magic_level: 10,
+                max_health: 1_000,
+                max_mana: 500,
+                max_soul: 100,
+            },
+            0,
+            0,
+        )
+        .ok_or("qualified caster")?;
+        let field = TilePosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
+        player.install_divine_empowerment(caster, vec![field], field, 5_000_000, 1_000_000, 6, 0);
+        let away = MovementLocalPosition {
+            x: 12,
+            y: 10,
+            floor: 7,
+        };
+        player.poll_divine_empowerment(caster, away, 999_999);
+        assert_eq!(player.divine_empowerment_percent(caster, 999_999), 6);
+        player.poll_divine_empowerment(caster, away, 1_000_000);
+        assert_eq!(player.divine_empowerment_percent(caster, 1_000_000), 0);
+        let standing = MovementLocalPosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
+        player.poll_divine_empowerment(caster, standing, 2_000_000);
+        assert_eq!(player.divine_empowerment_percent(caster, 4_999_999), 6);
+        assert_eq!(player.divine_empowerment_percent(caster, 5_000_000), 0);
         Ok(())
     }
 }

@@ -38,10 +38,12 @@ impl GuildTextAuditProposal {
             if self.text.chars().count() > 29 || self.text.contains('\0') {
                 return None;
             }
-        } else if crate::durability::chat_text::ChatText::parse(&self.text)
-            .ok()?
-            .as_str()
-            != self.text
+        } else if self.text.len() > 255
+            || (!self.text.is_empty()
+                && crate::durability::chat_text::ChatText::parse(&self.text)
+                    .ok()?
+                    .as_str()
+                    != self.text)
         {
             return None;
         }

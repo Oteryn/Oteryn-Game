@@ -274,6 +274,8 @@ async fn complete(
         root,
         answer,
         reply,
+        paid_awaiting_delivery: admitted.continuity.selected_capabilities
+            .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
     };
     Some(super::ServerModalOutcome::Receipt(
         super::super::store::purchase_recovery::execute(
@@ -295,6 +297,7 @@ pub(in crate::gameplay_transport) struct Completion {
     root: Root,
     answer: Answer,
     reply: Vec<u8>,
+    paid_awaiting_delivery: bool,
 }
 impl Completion {
     pub(in crate::gameplay_transport) fn settle(
@@ -321,10 +324,10 @@ impl Completion {
         // A settled checkout consumes the dialog when the original connection is still live.
         let _ = owner.states.server_modals.finish_rule(self.root, self.answer);
         let (status, bytes) = result;
-        if status != CommandStatus::Accepted {
+        if status != CommandStatus::Accepted && bytes.is_empty() {
             return (status, Vec::new());
         }
-        let Ok(result) = wire::decode_purchase_result(&bytes) else {
+        let Ok(result) = wire::decode_purchase_result_selected(self.paid_awaiting_delivery, &bytes) else {
             return (CommandStatus::Rejected, Vec::new());
         };
         // Notification is presentation; a lost connection cannot erase a committed result.
@@ -341,6 +344,10 @@ impl Completion {
                 image: None,
             },
         );
-        (CommandStatus::Accepted, self.reply.clone())
+        if status == CommandStatus::Accepted {
+            (status, self.reply.clone())
+        } else {
+            (status, Vec::new())
+        }
     }
 }

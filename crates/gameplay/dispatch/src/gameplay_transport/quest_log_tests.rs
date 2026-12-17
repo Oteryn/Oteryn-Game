@@ -943,7 +943,7 @@ mod connection {
                             },
                         )
                     };
-                    for (premium, limit) in [(false, 10), (true, 25)] {
+                    for (premium, limit) in [(false, 5), (true, 20)] {
                         authority.premium = premium;
                         let (end, frames) = serve(
                             &authority,
@@ -953,8 +953,20 @@ mod connection {
                         .await?;
                         assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
                         assert!(frames.contains(&result(2, 2, CommandStatus::Accepted)));
-                        assert_eq!(ended(end)?.quest_log.missions.len, usize::from(limit));
+                        let continuity = ended(end)?;
+                        assert_eq!(continuity.quest_log.missions.len, usize::from(limit));
                         assert_eq!(authority.saved.borrow().len(), usize::from(limit));
+                        if premium {
+                            let saved = serde_json::to_value(&*authority.saved.borrow())?;
+                            authority.premium = false;
+                            let mut resumed = session(selected(&[16, 577]))?;
+                            resumed.continuity.quest_log.missions = continuity.quest_log.missions;
+                            let (end, frames) =
+                                serve(&authority, resumed, &[track(1, limit)?]).await?;
+                            assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
+                            assert_eq!(ended(end)?.quest_log.missions.len, usize::from(limit));
+                            assert_eq!(serde_json::to_value(&*authority.saved.borrow())?, saved);
+                        }
                     }
                     Ok(())
                 })

@@ -478,6 +478,115 @@ pub(super) async fn qualify_transform_timing(
     Ok(())
 }
 
+pub(super) async fn qualify_live_condition_tick(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use oteryn_gameplay_domain::domain::condition::DotElement;
+    use oteryn_gameplay_foundation::foundation::condition::{
+        ApplicationFacts, ConditionDefinition, DamageSchedule, DamageSegment,
+    };
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    assert!(owner.ensure_source_map_initialized().await, "live owner map is ready");
+    let armed_at = 100_000_001;
+    let interval_ms = 1_000;
+    let until_due = Duration::from_millis(u64::from(interval_ms));
+    let interval_us = u64::from(interval_ms) * 1_000;
+    let poison = ConditionDefinition::new_damage_schedule(
+        "test.source.poison",
+        1,
+        DotElement::Poison,
+        DamageSchedule::Fixed {
+            delayed: true,
+            segments: vec![DamageSegment { count: 2, interval_ms, amount: 2 }],
+        },
+    ).ok_or("authored test poison")?;
+    let before = {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states.get(&runtime, actor, session).ok_or("live player spell state")?;
+        let health = state.vitals().health;
+        let effect = state.stage_owned_test_conditions(&[poison], &ApplicationFacts {
+            now: armed_at,
+            base_speed: 220,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &GameplayDecisionRoot::from_bytes([36; 32]),
+            occurrence: DecisionOccurrenceId::from_bytes([77; 16]),
+        }).ok_or("install delayed poison")?;
+        assert!(states.commit(&runtime, actor, session, effect));
+        health
+    };
+    let health = async || {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        states.get(&runtime, actor, session).map(|state| state.vitals().health)
+    };
+    super::journal_inventory::runtime_role(owner.root).await?;
+    let clock = &owner.states.test_owner_time;
+    // Zero is a sentinel, so test_owner_time stores the owner time plus one.
+    clock.store(armed_at + 1, Relaxed);
+    let demand = h.root.foreground_demand()?;
+    let held = h.root.issue_ready_semantic_pass().await?;
+    let stop = oteryn_foundation::CancellationToken::new();
+    let swept = Arc::new(tokio::sync::Notify::new());
+    let wake = owner.states.spell_states.lock().await.owner_wake.clone();
+    wake.notify_one();
+    let cycle = DurabilityRoot::with_background_holder(
+        SOURCE_OWNER_SWEEP_COMPLETE.scope(Arc::clone(&swept), owner.run_source_owner_cycles(&stop)),
+    );
+    tokio::pin!(cycle);
+    let (release_clock, wait) = std::sync::mpsc::channel::<()>();
+    // A blocking task prevents paused-clock auto-advance while PostgreSQL does
+    // real I/O. The receive avoids a runnable loop competing for CPU.
+    let clock_guard = tokio::task::spawn_blocking(move || {
+        let _ = wait.recv();
+    });
+    tokio::time::pause();
+    let observe = async {
+        swept.notified().await;
+        assert_eq!(health().await, Some(before), "a future poison tick is pending");
+        clock.fetch_add(interval_us, Relaxed);
+        tokio::time::advance(until_due).await;
+        assert_eq!(owner.owner_now().get(), armed_at + interval_us);
+        assert_eq!(health().await, Some(before), "standing-tile facts require the holder");
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        let limit = std::time::Instant::now() + Duration::from_millis(500);
+        while health().await == Some(before) && std::time::Instant::now() < limit {
+            tokio::time::advance(Duration::from_millis(1)).await;
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            health().await,
+            Some(before - 2),
+            "the live owner must process the poison at its due tick, once",
+        );
+        clock.fetch_add(50_000, Relaxed);
+        tokio::time::advance(Duration::from_millis(50)).await;
+        assert_eq!(health().await, Some(before - 2), "the next poison tick is still pending");
+        Ok(())
+    };
+    let result: TestResult = tokio::select! {
+        result = observe => result,
+        () = &mut cycle => Err("owner cycle stopped before poison was due".into()),
+    };
+    tokio::time::resume();
+    drop(release_clock);
+    clock_guard.await?;
+    stop.cancel();
+    cycle.await;
+    drop(demand);
+    result?;
+    eprintln!("POSTGRES_CASE_EXECUTED live player poison due_us={} damage=2", armed_at + interval_us);
+    Ok(())
+}
+
 pub(super) async fn qualify_first_transform(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
@@ -1297,5 +1406,121 @@ pub(super) async fn qualify_liveness(
     let attempts: bool = sqlx::query_scalar("SELECT is_called FROM fixture_decay_attempts").fetch_one(&h.pool).await?;
     assert!(attempts, "the real retirement writer must encounter the refusal");
     worker_liveness::assert_allowlisted("decay-01", violations, Violations::POISON_PENDING);
+    Ok(())
+}
+
+pub(super) async fn assert_first_corpse_open(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    identity: [u8; 16],
+    children: usize,
+) -> TestResult {
+    use super::autowalk_fixtures::{read, send};
+    use crate::durability::item_transfer::with_refused_first_corpse_read;
+    use crate::gameplay_transport::{
+        capabilities::SelectedCapabilities,
+        connection::{
+            ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+        },
+    };
+    use oteryn_protocol_oteryn::{
+        CommandStatus, MessageType, decode_command_result, decode_snapshot_chunk,
+        decode_state_delta, decode_wire_envelope,
+        item_view::{CAPABILITY_ITEM_VIEW_MOVE_V1, STATE_DOMAIN_OPEN_CONTAINER, decode_open_container},
+        world_object::{
+            COMMAND_TYPE_USE_INTENT, UseDisposition, decode_use_result, encode_use_item_intent,
+        },
+        world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        world_spatial_entities::{
+            CAPABILITY_WORLD_SPATIAL_ENTITIES, EntityDetail,
+            decode_world_spatial_entities_snapshot_with_item_handles,
+        },
+    };
+    use tokio::io::AsyncWriteExt;
+
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[CAPABILITY_ITEM_VIEW_MOVE_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES],
+    )
+    .ok_or("corpse view capabilities")?;
+    let command_id = admitted.continuity.next_command_id;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let drive = async {
+        let mut handle = None;
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            match envelope.message_type() {
+                MessageType::SnapshotChunk => {
+                    for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                        if domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+                            let snapshot = decode_world_spatial_entities_snapshot_with_item_handles(
+                                domain.payload,
+                            )
+                            .map_err(debug)?;
+                            handle = snapshot.entities.iter().find_map(|entry| match entry.detail {
+                                EntityDetail::Object { item_handle, .. }
+                                    if entry.entity.identity == identity =>
+                                {
+                                    item_handle
+                                }
+                                _ => None,
+                            });
+                        }
+                    }
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        let handle = handle.ok_or("published corpse handle")?;
+        send(
+            &mut client,
+            command_id,
+            COMMAND_TYPE_USE_INTENT,
+            &encode_use_item_intent(handle),
+        )
+        .await?;
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload())?;
+                assert_eq!(reply.command_id, command_id);
+                assert_eq!(reply.status, CommandStatus::Accepted);
+                assert_eq!(
+                    decode_use_result(reply.payload).map_err(debug)?,
+                    UseDisposition::Committed,
+                    "the first USE must open the corpse"
+                );
+                break;
+            }
+        }
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::StateDelta {
+                let delta = decode_state_delta(envelope.payload())?;
+                if delta.domain_id == STATE_DOMAIN_OPEN_CONTAINER {
+                    let opened = decode_open_container(delta.payload).map_err(debug)?;
+                    assert_eq!(opened.container_handle, Some(handle));
+                    assert_eq!(opened.entries.len(), children);
+                    break;
+                }
+            }
+        }
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let serving = with_refused_first_corpse_read(Box::pin(serve_admitted(
+        &mut server, admitted, owner, IDLE_LIVENESS,
+    )));
+    let ((end, injected), result) =
+        tokio::time::timeout(Duration::from_secs(30), super::fixture::join_two(serving, drive))
+            .await?;
+    result?;
+    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+    assert!(injected, "the first issued corpse read returned the transient failure");
     Ok(())
 }

@@ -251,6 +251,31 @@ fn galthen_tree_uses_the_registered_clocked_transfer() -> Result<(), String> {
 }
 
 #[test]
+fn cradle_battle_has_four_antennae_and_doctor_marrow() -> Result<(), String> {
+    let battle = load()?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/cradle-of-monsters-battle-lever")
+        .and_then(|c| c.effects.encounter.clone())
+        .ok_or("Cradle battle")?;
+    assert_eq!(
+        battle
+            .monsters
+            .iter()
+            .filter(|m| m.creature == "oteryn:creature.antenna")
+            .count(),
+        4
+    );
+    assert!(
+        battle
+            .monsters
+            .iter()
+            .any(|m| m.creature == "oteryn:creature.doctor_marrow")
+    );
+    assert!(battle.phase.is_some());
+    Ok(())
+}
+
+#[test]
 fn lions_rock_fountain_lowers_to_tibia_tales_and_uses_a_personal_clock() -> Result<(), String> {
     let callback = load()?
         .into_iter()

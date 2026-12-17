@@ -144,6 +144,16 @@ def compact_item_record(row):
     return row
 
 
+def same_projected_record(existing, capture):
+    """Whether an admitted row is the capture after provider compaction."""
+    rows = [copy.deepcopy(existing), copy.deepcopy(capture)]
+    for row in rows:
+        compact_item_record(row)
+        row["attributes"].pop("always_on_top", None)
+        row["attributes"].pop("always_on_top_order", None)
+    return rows[0] == rows[1]
+
+
 def encode_updates(document):
     return (
         json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

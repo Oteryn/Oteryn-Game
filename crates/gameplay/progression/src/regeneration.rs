@@ -253,7 +253,11 @@ pub fn credit_second(
             vocation,
             percent(vocation).health_bp,
             rate.health_amount,
-            rate.health_period_ms,
+            if fed {
+                rate.health_period_ms.min(health_period_ms)
+            } else {
+                rate.health_period_ms
+            },
         );
     }
     state.regen_mana_ms = state.regen_mana_ms.saturating_add(FOOD_TICK_MS);
@@ -475,9 +479,9 @@ mod tests {
     fn low_level_gets_global_floor() {
         let mut state = state(1, 0);
         tick(&mut state, Vocation::Knight, 185, 90, true, 5);
-        assert_eq!((state.health, state.mana), (1, 1));
+        assert_eq!((state.health, state.mana), (2, 1));
         tick(&mut state, Vocation::Knight, 185, 90, true, 5);
-        assert_eq!((state.health, state.mana), (2, 2));
+        assert_eq!((state.health, state.mana), (4, 2));
     }
 
     #[test]
@@ -521,7 +525,7 @@ mod tests {
             90,
             true,
         );
-        assert_eq!((state.health, state.mana), (1, 1));
+        assert_eq!((state.health, state.mana), (2, 1));
         assert_eq!((state.regen_health_ms, state.regen_mana_ms), (0, 0));
     }
 
