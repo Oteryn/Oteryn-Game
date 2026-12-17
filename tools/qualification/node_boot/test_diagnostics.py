@@ -984,6 +984,7 @@ GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1
 node_log=$PWD/node.log
 export OTERYN_E2E_ROW_BATCH=$2
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
+NODE_BOOT_ISOLATE_ENTRY=0
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
@@ -1017,7 +1018,12 @@ sleep() { :; }
                         cwd=work,
                         capture_output=True,
                         text=True,
-                        check=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn(
+                        "test result: ok. 1 passed; 0 failed; 0 ignored;",
+                        result.stdout.splitlines(),
                     )
                     self.assertEqual(
                         result.stdout.splitlines()[-1], f"batch={expected} g23=g23"
