@@ -3,7 +3,9 @@ use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_reque
 use super::{Dependencies, TestResult};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId, GameSessionState};
-use crate::gameplay_transport::composed_admission::{FRESH_ENTRY_BARRIER, FreshEntryBarrier};
+use crate::gameplay_transport::composed_admission::{
+    FINAL_ENTRY_PROBE, FRESH_ENTRY_BARRIER, FinalEntryProbe, FreshEntryBarrier,
+};
 use crate::gameplay_transport::connection::{
     ConnectionIdentifiers, LivenessPolicy, admit_frame, serve_admitted,
 };
@@ -39,7 +41,7 @@ fn p11_first_entry_after_release_reaches_live_start_postgres() -> TestResult {
                 let harness =
                     Harness::create_with_admission_seed(admin, "p11_first_entry", true, false)
                         .await?;
-                let result = scenario(&harness).await;
+                let result = scenario(&harness, false).await;
                 let cleanup = harness.cleanup().await;
                 result.and(cleanup)
             });
@@ -64,7 +66,30 @@ fn p11_first_entry_after_release_reaches_live_start_postgres() -> TestResult {
     })
 }
 
-async fn scenario(harness: &Harness) -> TestResult {
+#[test]
+fn p11_final_session_observation_retries_busy_holder_without_replaying_entry_postgres() -> TestResult
+{
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("p11-final-session-holder", || {
+        run(async |admin| {
+            let harness =
+                Harness::create_with_admission_seed(admin, "p11_final_session_holder", true, false)
+                    .await?;
+            let result = scenario(&harness, true).await;
+            let cleanup = harness.cleanup().await;
+            result.and(cleanup)
+        })
+    })?;
+    // A missing PostgreSQL opt-in, failed SnapshotCommit, or failed cleanup never emits this.
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED p11_final_session_observation_retries_busy_holder_without_replaying_entry_postgres"
+    );
+    Ok(())
+}
+
+async fn scenario(harness: &Harness, hold_at_final_session: bool) -> TestResult {
     let recovery = RecoverySource::start(harness).await?;
     let prior = prepare_owned_session_request(harness).await?;
     let binding = prior.binding();
@@ -99,12 +124,15 @@ async fn scenario(harness: &Harness) -> TestResult {
     let barrier = Arc::new(FreshEntryBarrier::default());
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let admission = async {
-        let result = FRESH_ENTRY_BARRIER
-            .scope(
-                barrier.clone(),
-                Box::pin(admit_frame(&mut server, &frame, &owner, &FreshIds)),
-            )
-            .await;
+        let admission = FRESH_ENTRY_BARRIER.scope(
+            barrier.clone(),
+            Box::pin(admit_frame(&mut server, &frame, &owner, &FreshIds)),
+        );
+        let result = if hold_at_final_session {
+            contend_at_final_session(owner.root.issue_ready_semantic_pass(), admission).await?
+        } else {
+            admission.await
+        };
         // On the refusal path the read never signals success. Release the writer
         // after admission returns so the server can still send the held-entry error.
         barrier.finished_resolving.notify_one();
@@ -169,6 +197,54 @@ async fn scenario(harness: &Harness) -> TestResult {
     .await
     .map_err(|_| "first connection did not finish serving the join")?;
     entry
+}
+
+async fn contend_at_final_session<T, H>(
+    checkout: impl std::future::Future<Output = Result<H, crate::durability::DurabilityError>>,
+    admission: impl std::future::Future<Output = T>,
+) -> Result<T, Box<dyn std::error::Error>> {
+    use crate::gameplay_transport::logout::{
+        DURABILITY_RETRY_ATTEMPTS, DURABILITY_RETRY_BARRIER, DurabilityRetryAttempts, RetryBarrier,
+    };
+
+    const STAGE: &str = "entry_final_session";
+    let probe = Arc::new(FinalEntryProbe::default());
+    let retry_barrier = RetryBarrier::default();
+    let retry = Arc::new(DurabilityRetryAttempts {
+        second_attempt_started: tokio::sync::Notify::new(),
+        attempts: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let admission = FINAL_ENTRY_PROBE.scope(
+        probe.clone(),
+        DURABILITY_RETRY_BARRIER.scope(
+            (STAGE, std::cell::Cell::new(Some(retry_barrier.clone()))),
+            DURABILITY_RETRY_ATTEMPTS.scope((STAGE, retry.clone()), admission),
+        ),
+    );
+    tokio::pin!(admission);
+    tokio::select! {
+        _ = &mut admission => return Err("admission ended before observing the final session".into()),
+        () = probe.before_observe.0.notified() => {}
+    }
+    assert_eq!(probe.preflights.get(), 1);
+    assert_eq!(probe.placements.get(), 0);
+    let holder = checkout.await.map_err(debug)?;
+    probe.before_observe.1.notify_one();
+    tokio::select! {
+        _ = &mut admission => return Err("admission ended instead of retrying HolderBusy".into()),
+        () = retry_barrier.0.notified() => {}
+        () = probe.before_observe.0.notified() => return Err("admission replayed preflight instead of retrying the final observation".into()),
+    }
+    drop(holder);
+    retry_barrier.1.notify_one();
+    let result = tokio::select! {
+        result = &mut admission => result,
+        () = probe.before_observe.0.notified() => return Err("admission replayed preflight after the second final observation".into()),
+    };
+    assert_eq!(retry.attempts.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(probe.preflights.get(), 1);
+    assert_eq!(probe.placements.get(), 1);
+    Ok(result)
 }
 
 fn admit_result(

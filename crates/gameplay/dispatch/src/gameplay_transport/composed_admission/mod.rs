@@ -5,6 +5,7 @@ use super::*;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static FRESH_ENTRY_BARRIER: std::sync::Arc<FreshEntryBarrier>;
+    pub(super) static FINAL_ENTRY_PROBE: std::sync::Arc<FinalEntryProbe>;
     pub(super) static FRESH_COMMIT_START_BARRIER: std::sync::Arc<FreshCommitStartBarrier>;
     pub(super) static FRESH_COMMIT_ACK_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
@@ -34,6 +35,14 @@ pub(super) struct FreshEntryBarrier {
     pub(super) writer_locked: tokio::sync::Notify,
     pub(super) finished_resolving: tokio::sync::Notify,
     pub(super) writer_released: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct FinalEntryProbe {
+    pub(super) before_observe: super::logout::RetryBarrier,
+    pub(super) preflights: std::cell::Cell<usize>,
+    pub(super) placements: std::cell::Cell<usize>,
 }
 
 #[cfg(test)]

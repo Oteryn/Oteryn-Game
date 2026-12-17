@@ -81,6 +81,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 eprintln!("SEAM_EVIDENCE spell_first_entry stage={name}");
             }
         };
+        #[cfg(test)]
+        let _ = FINAL_ENTRY_PROBE.try_with(|probe| {
+            probe.preflights.set(probe.preflights.get() + 1);
+        });
         // Measure completed spans within this attempt, never time between retries.
         let mut checkpoint_started = tokio::time::Instant::now();
         let mut checkpoint = |name| {
@@ -431,7 +435,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
         }
         phase.set("final_session");
-        let fresh = match store.observe_committed_admission(request.operation()).await {
+        #[cfg(test)]
+        if let Ok(barrier) = FINAL_ENTRY_PROBE.try_with(|probe| probe.before_observe.clone()) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        // A busy shared holder need not replay first entry. This stays inside the
+        // existing budget, and the detached lane predecessor must still be current.
+        let fresh = match budget
+            .retry_durability("entry_final_session", || {
+                store.observe_committed_admission(request.operation())
+            })
+            .await
+        {
             Ok(Some(fresh)) => fresh,
             Ok(None) => return phase.unavailable("committed_session_missing"),
             Err(error) => return phase.unavailable(format_args!("{error:?}")),
@@ -481,6 +497,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         let _ = FAMILIAR_LOGIN_CHECKOUT.try_with(|probe| {
             probe.placement.set(probe.placement.get() + 1);
+        });
+        #[cfg(test)]
+        let _ = FINAL_ENTRY_PROBE.try_with(|probe| {
+            probe.placements.set(probe.placements.get() + 1);
         });
         let outcome = match self
             .initialize_admitted_position(&mut runtime, actor, game_session_id, placement)

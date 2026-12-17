@@ -15,6 +15,10 @@ on:
         description: Run only the PostgreSQL initial Chat speaker cause case
         type: boolean
         default: false
+      focused_final_session:
+        description: Run only the PostgreSQL busy holder final session observation case
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       revision:
@@ -31,12 +35,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: gameplay-server-seam-${{ inputs.revision != '' && github.run_id || github.ref }}${{ inputs.focused_i09 == true && '-i09' || '' }}${{ inputs.focused_atelier == true && '-atelier' || '' }}${{ inputs.focused_chat == true && '-chat' || '' }}
+  group: gameplay-server-seam-${{ inputs.revision != '' && github.run_id || github.ref }}${{ inputs.focused_i09 == true && '-i09' || '' }}${{ inputs.focused_atelier == true && '-atelier' || '' }}${{ inputs.focused_chat == true && '-chat' || '' }}${{ inputs.focused_final_session == true && '-final-session' || '' }}
   cancel-in-progress: true
 
 jobs:
   composed-qualification:
-    if: ${{ inputs.focused_i09 != true && inputs.focused_atelier != true && inputs.focused_chat != true }}
+    if: ${{ inputs.focused_i09 != true && inputs.focused_atelier != true && inputs.focused_chat != true && inputs.focused_final_session != true }}
     name: Server Seam / real owners over TCP+TLS
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -137,8 +141,8 @@ jobs:
           grep -E '^(S3B_EVIDENCE |SEAM_EVIDENCE |S3B_RESULT=)' "$evidence" >> "$GITHUB_STEP_SUMMARY" || true
 
   focused-i09:
-    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.focused_i09 == true || inputs.focused_atelier == true || inputs.focused_chat == true) }}
-    name: Focused PostgreSQL / ${{ inputs.focused_chat == true && 'initial Chat admission' || inputs.focused_atelier == true && 'Atelier balances' || 'I09 map rotation' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.focused_i09 == true || inputs.focused_atelier == true || inputs.focused_chat == true || inputs.focused_final_session == true) }}
+    name: Focused PostgreSQL / ${{ inputs.focused_final_session == true && 'final session observation' || inputs.focused_chat == true && 'initial Chat admission' || inputs.focused_atelier == true && 'Atelier balances' || 'I09 map rotation' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -197,22 +201,27 @@ jobs:
           FOCUSED_I09: ${{ inputs.focused_i09 }}
           FOCUSED_ATELIER: ${{ inputs.focused_atelier }}
           FOCUSED_CHAT: ${{ inputs.focused_chat }}
+          FOCUSED_FINAL_SESSION: ${{ inputs.focused_final_session }}
           OTERYN_TEST_POSTGRES_ADMIN_URL: postgresql://oteryn_test_admin:ci-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
         run: |
           set -euo pipefail
           test -n "$OTERYN_TEST_POSTGRES_ADMIN_URL"
           prefix=gameplay_transport::monk_save::postgres_tests
-          if [[ "$FOCUSED_I09" == true && "$FOCUSED_ATELIER" != true && "$FOCUSED_CHAT" != true ]]; then
+          if [[ "$FOCUSED_I09" == true && "$FOCUSED_ATELIER" != true && "$FOCUSED_CHAT" != true && "$FOCUSED_FINAL_SESSION" != true ]]; then
             case_name=i09_native_map_rotation_persists_installs_and_sends_delta
             test_path="$prefix::f_m08_terrain::$case_name"
             receipt="POSTGRES_CASE_COMPLETED $case_name"
-          elif [[ "$FOCUSED_ATELIER" == true && "$FOCUSED_I09" != true && "$FOCUSED_CHAT" != true ]]; then
+          elif [[ "$FOCUSED_ATELIER" == true && "$FOCUSED_I09" != true && "$FOCUSED_CHAT" != true && "$FOCUSED_FINAL_SESSION" != true ]]; then
             case_name=atelier_wire_resource_balances_are_negotiated_live_and_read_only
             test_path="$prefix::atelier::wire_paid::$case_name"
             receipt="ATELIER_Resources POSTGRES_CASE_COMPLETED"
-          elif [[ "$FOCUSED_CHAT" == true && "$FOCUSED_I09" != true && "$FOCUSED_ATELIER" != true ]]; then
+          elif [[ "$FOCUSED_CHAT" == true && "$FOCUSED_I09" != true && "$FOCUSED_ATELIER" != true && "$FOCUSED_FINAL_SESSION" != true ]]; then
             case_name=initial_chat_speaker_distinguishes_held_root_from_absent_session_postgres
             test_path="$prefix::quest_callback_admission_retry::$case_name"
+            receipt="POSTGRES_CASE_COMPLETED $case_name"
+          elif [[ "$FOCUSED_FINAL_SESSION" == true && "$FOCUSED_I09" != true && "$FOCUSED_ATELIER" != true && "$FOCUSED_CHAT" != true ]]; then
+            case_name=p11_final_session_observation_retries_busy_holder_without_replaying_entry_postgres
+            test_path="$prefix::p11_first_entry::$case_name"
             receipt="POSTGRES_CASE_COMPLETED $case_name"
           else
             echo "Select exactly one focused PostgreSQL case" >&2
@@ -229,3 +238,7 @@ jobs:
             --test oteryn-gameplay-dispatch "$test_path" -- --exact --nocapture 2>&1 \
             | tee "$RUNNER_TEMP/focused-postgres.log"
           grep -Fx "$receipt" "$RUNNER_TEMP/focused-postgres.log"
+          if [[ "$FOCUSED_FINAL_SESSION" == true ]]; then
+            grep -Fx "running 1 test" "$RUNNER_TEMP/focused-postgres.log"
+            grep -E '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/focused-postgres.log"
+          fi
