@@ -188,8 +188,47 @@ async fn exercise(h: &Harness) -> TestResult {
             .position(),
         ENTRY
     );
+    let blocker = owner
+        .runtime
+        .lock()
+        .await
+        .admit_pinned_test_creature(EXIT)
+        .map_err(debug)?;
+    assert!(
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, digest, closes_at, &mut progress)
+            .await
+            .is_err(),
+        "an occupied exit must leave the terminal effect pending"
+    );
+    let generation = owner.runtime.lock().await.binding().scope_generation();
+    let pending = owner
+        .root
+        .pending_raid_effect(owner.holder, firing, owner.channel_id, generation)
+        .await
+        .map_err(debug)?
+        .ok_or("unacknowledged terminal effect")?;
+    assert!(matches!(
+        pending.action,
+        crate::durability::raid_runner::CommittedRaidAction::Complete { .. }
+    ));
+    {
+        let mut runtime = owner.runtime.lock().await;
+        assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), ENTRY);
+        let occupied = runtime.read_actor_position(blocker).map_err(debug)?;
+        runtime
+            .borrow_movement_position()
+            .commit_cardinal(
+                occupied,
+                MovementLocalPosition {
+                    x: EXIT.x - 1,
+                    ..EXIT
+                },
+            )
+            .map_err(debug)?;
+    }
     owner
-        .drive_raid_firing(firing, &key, &catalogue, digest, closes_at, &mut progress)
+        .drive_raid_firing(firing, &key, &catalogue, digest, closes_at + 1, &mut progress)
         .await
         .map_err(|_| "Pale Count timeout")?;
     assert_eq!(

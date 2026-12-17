@@ -173,6 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let doors = BundleDoors(&map.facts);
         let now = self.owner_now().get();
         let players = runtime.positioned_melee_census().map_err(|_| ())?;
+        let mut evacuation_pending = false;
         for (actor, before, session) in players {
             let Some(session) = session else {
                 continue;
@@ -194,9 +195,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 destination,
                 &doors,
             ) else {
+                evacuation_pending = true;
                 continue;
             };
             let Ok(after) = runtime.commit_source_step(proof) else {
+                evacuation_pending = true;
                 continue;
             };
             let after = after.position();
@@ -220,7 +223,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, after),
             );
         }
-        Ok(())
+        // The committed terminal step remains pending. The next raid tick
+        // retries only occupants who are still inside.
+        if evacuation_pending { Err(()) } else { Ok(()) }
     }
 }
 

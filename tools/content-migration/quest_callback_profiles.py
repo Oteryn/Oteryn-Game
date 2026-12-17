@@ -782,6 +782,9 @@ def _requested_inputs(root, extra_keys=(), railway=True):
             for task in grizzly["tasks"]
             if task.get("item")
         )
+    # Nested journey stages and reward draws can also reference ITEMCAP Items.
+    # Preserve ITEMCAP's header ownership across every authored input surface.
+    authored_keys.difference_update(itemcap_cohort)
     return keys, authored_keys, authored_callbacks
 
 
