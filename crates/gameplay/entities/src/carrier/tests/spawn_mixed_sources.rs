@@ -425,10 +425,9 @@ fn occupied_weighted_spawn_retries_the_original_draw() {
             assert_eq!((result.retried, result.admitted.len()), (1, 0));
             let retry = runtime.pending_respawn(point).expect("retry");
             assert_eq!((retry.step, retry.attempt), (spawn::RespawnStep::Retry, 1));
-            let [blocker] = runtime.current_live_creature_census().expect("live census")[..] else {
-                panic!("only the blocker should be alive");
-            };
-            runtime.remove_test_actor(blocker).expect("remove blocker");
+            let live = runtime.current_live_creature_census().expect("live census");
+            assert_eq!(live.len(), 1, "only the blocker should be alive");
+            runtime.remove_test_actor(live[0]).expect("remove blocker");
             runtime.drive_spawn_respawns(retry.due_micros, reference_view).expect("retry warning");
             retry.due_micros + spawn::SPAWN_WARNING_MICROS
         } else {

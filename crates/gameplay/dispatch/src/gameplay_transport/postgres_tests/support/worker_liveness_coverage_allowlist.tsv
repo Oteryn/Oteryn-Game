@@ -36,7 +36,7 @@ retained activity returns	crates/gameplay/dispatch/src/gameplay_transport/native
 retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:178	Needs one permanently ineligible room and an independently retireable room.
 return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:476	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:117	Needs two independently recoverable Characters under the node recovery locator.
-run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:739	Needs scripted clock ticks over two separately acknowledged raid firings.
+run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:758	Needs scripted clock ticks over two separately acknowledged raid firings.
 run source owner cycles	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:19	Needs mixed queued units with independent tick and progress observations.
 Store purchase answer recovery	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:365	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:32	Needs a peer that returns distinct terminal answers for two retained receipt publications.

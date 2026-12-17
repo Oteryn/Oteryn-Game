@@ -61,7 +61,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.evidence = &evidence.evidence;
     owner.active_generation = scene.controller.active();
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&scene.room), Some(&scene.room));
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&scene.room));
     owner.reset_epoch = 1;
     owner
         .active_generation
