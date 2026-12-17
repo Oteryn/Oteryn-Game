@@ -166,7 +166,6 @@ def qualify(root, reference):
 
 def install(root, world):
     from cake_native_successor import source_profile
-    import undead_jester
 
     locators = (
         "definitions/reference.json",
@@ -177,20 +176,6 @@ def install(root, world):
     docs = [json.loads((world / locator).read_bytes()) for locator in locators]
     reference, declarations, sources, imports = docs
     delta_raw, delta, raid_raw, cohort = qualify(root, reference["records"])
-    source_key = "oteryn:source.crystalserver"
-    packets = [
-        (delta_raw, delta, DELTA_BATCH, DELTA_REVISION, source_key, "zimbadev/crystalserver", PIN),
-        (raid_raw, cohort, BATCH, REVISION, source_key, "zimbadev/crystalserver", PIN),
-    ]
-    if (root / undead_jester.SOURCE).is_file():
-        raw, jester = undead_jester.stage(root, reference["records"])
-        packets.append((
-            raw, jester, undead_jester.BATCH, undead_jester.REVISION,
-            undead_jester.SOURCE_KEY, undead_jester.REPOSITORY, undead_jester.PIN,
-        ))
-        for store, incoming in ((cohort.records, jester.records), (cohort.profiles, jester.profiles)):
-            for (family, key), row in incoming.items():
-                cohort.add(store, family, key, row, undead_jester.KEY)
     for rows, incoming, field in (
         (reference["records"], cohort.records.values(), "identity"),
         (declarations["authoring_profiles"], cohort.profiles.values(), "target"),
@@ -206,9 +191,11 @@ def install(root, world):
                 raise ValueError(
                     f"Crystal spawn Creature definition conflict: {row[field]}"
                 )
-    for raw, staged, batch, revision, key, repository, pin in packets:
+    for raw, staged, batch, revision in (
+        (delta_raw, delta, DELTA_BATCH, DELTA_REVISION),
+        (raid_raw, cohort, BATCH, REVISION),
+    ):
         payload = json.loads(raw)
-        schema = payload.get("schema", "OTERYN_TFS_MONSTER_SOURCE_PROFILE/v1")
         digest = hashlib.sha256(raw).hexdigest()
         sources["source_identity_bindings"] = [
             row
@@ -219,7 +206,7 @@ def install(root, world):
             row for row in sources["sources"] if row["import_batch_id"] != batch
         ] + [
             {
-                "key": key,
+                "key": "oteryn:source.crystalserver",
                 "import_batch_id": batch,
                 "revision": revision,
                 "sha256": digest,
@@ -231,14 +218,14 @@ def install(root, world):
         ] + [
             {
                 "batch_id": batch,
-                "source_repository": repository,
+                "source_repository": "zimbadev/crystalserver",
                 "source_revision": revision,
                 "source_artifact_sha256": digest,
                 "access_disposition": "PENDING",
-                "source_generation_profile": schema,
-                "importer": schema,
+                "source_generation_profile": payload["schema"],
+                "importer": payload["schema"],
                 "mapper": "creature_admission_stage.py",
-                "mapper_revision": pin,
+                "mapper_revision": PIN,
                 "mapper_sha256": hashlib.sha256(
                     (
                         root / "tools/content-migration/creature_admission_stage.py"
