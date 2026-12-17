@@ -38,7 +38,7 @@ pub use elemental_summons::{
 pub(super) mod first_move_decay;
 mod floor_assembly;
 mod ground_add;
-pub use ground_add::{GroundAddReceipt, GroundAddTarget};
+pub use ground_add::{GroundAddDelivery, GroundAddReceipt, GroundAddRecipient, GroundAddTarget};
 pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
 
@@ -269,14 +269,21 @@ pub(super) async fn rotated_drawer_capacity(
     item: [u8; 16],
     definition: &TypedDefinitionRef,
 ) -> Result<Option<u16>, DurabilityError> {
-    if !matches!(definition.production_key.as_str(), "oteryn:item.tibia.i17355" | "oteryn:item.tibia.i17356") {
+    if !matches!(
+        definition.production_key.as_str(),
+        "oteryn:item.tibia.i17355" | "oteryn:item.tibia.i17356"
+    ) {
         return Ok(None);
     }
-    let capacity: Option<i16> = sqlx::query_scalar("SELECT game_house_drawer_capacity(encode($1,'hex')::uuid)")
-        .bind(item.as_slice())
-        .fetch_one(connection)
-        .await?;
-    capacity.map(u16::try_from).transpose().map_err(|_| DurabilityError::InvalidStoredState)
+    let capacity: Option<i16> =
+        sqlx::query_scalar("SELECT game_house_drawer_capacity(encode($1,'hex')::uuid)")
+            .bind(item.as_slice())
+            .fetch_one(connection)
+            .await?;
+    capacity
+        .map(u16::try_from)
+        .transpose()
+        .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
 /// One live loop drop or map-MINT Ground item with its persisted append ordinal, for the overlay.
@@ -1121,7 +1128,10 @@ async fn plan_loop_destination<C: ItemLoopContent>(
             } else {
                 None
             };
-            if house_limit.is_some() && let Some(retained) = rotated_drawer_capacity(tx, parent, &parent_definition).await? {
+            if house_limit.is_some()
+                && let Some(retained) =
+                    rotated_drawer_capacity(tx, parent, &parent_definition).await?
+            {
                 capacity = u32::from(retained);
             }
             if house_limit.is_some_and(|limit| capacity > limit) {
@@ -1605,7 +1615,8 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         }
         if let Some(expected) = exact_ground
             && (*expected != definition
-                || row.try_get::<String, _>("ground_generation")? != fence.scope_ownership_generation.get().to_string())
+                || row.try_get::<String, _>("ground_generation")?
+                    != fence.scope_ownership_generation.get().to_string())
         {
             return refuse(LoopMoveRefusal::Stale);
         }
@@ -2185,7 +2196,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             Target::Ground(ground) => {
                 write_loop_ground(
                     tx,
-                    ground_authority.as_ref().ok_or(DurabilityError::InvalidStoredState)?,
+                    ground_authority
+                        .as_ref()
+                        .ok_or(DurabilityError::InvalidStoredState)?,
                     placed_item,
                     ground,
                 )
@@ -2779,9 +2792,10 @@ impl DurabilityRoot {
     ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
     {
         self.commit_loop_with_source(
-            permit, recovery, node, fence, command, content, request, depot, house,
-            slot, hops, current, reprove, None,
-        ).await
+            permit, recovery, node, fence, command, content, request, depot, house, slot, hops,
+            current, reprove, None,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]

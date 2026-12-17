@@ -169,7 +169,11 @@ mod tests {
         let previous = crate::quest::published_quest_pins::hash(
             b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38",
         );
-        assert!(crate::quest::npc_rules::legacy_defaults(catalogue, quest, &previous).is_some());
+        assert!(
+            crate::quest::npc_rules::legacy_defaults(catalogue, quest, &previous).is_some(),
+            "Hero of Rathleton predecessor for active pin {:02x?}",
+            catalogue.definition_hash(quest),
+        );
         let callbacks = super::super::load_for(catalogue)?;
         assert!(
             callbacks

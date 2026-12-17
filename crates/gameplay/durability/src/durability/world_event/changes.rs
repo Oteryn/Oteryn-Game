@@ -6,7 +6,10 @@ use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use oteryn_gameplay_world_change::{
     content::fury_gate_activation_permille,
     daily::{DailyCandidates, DailyWorldChanges},
-    owner::{CATALOGUE_JSON, ContributionKind, add_contribution, contribution_bindings, contribution_rule},
+    owner::{
+        CATALOGUE_JSON, ContributionKind, add_contribution, contribution_bindings,
+        contribution_rule,
+    },
 };
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -15,12 +18,14 @@ use sha2::{Digest, Sha256};
 mod bindings;
 pub mod callbacks;
 pub mod civic;
+#[cfg(test)]
+mod counter_upgrade_tests;
 pub mod counters;
-pub(crate) mod timed_hatch;
-pub mod seasonal;
-pub mod variants;
-pub mod escort;
 pub mod encounters;
+pub mod escort;
+pub mod seasonal;
+pub(crate) mod timed_hatch;
+pub mod variants;
 
 /// Preview a legacy UTC-calendar roll. Committed resets use the Berlin server-save day.
 pub fn roll(
@@ -93,34 +98,52 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
                 continue;
             }
             Some("twisted_waters") => continue,
-            Some(key) if contribution_bindings().iter().any(|(binding, _)| binding == key) => {
+            Some(key)
+                if contribution_bindings()
+                    .iter()
+                    .any(|(binding, _)| binding == key) =>
+            {
                 continue;
             }
             Some(oteryn_gameplay_world_change::escort::NOODLES_CHANGE)
                 if noodles.is_none() && entry["trigger"]["kind"] == "at_reset" =>
             {
-                noodles = Some(entry["trigger"]["chance_permille"].as_u64()
-                    .filter(|chance| *chance <= 1000)
-                    .ok_or(DurabilityError::InvalidStoredState)? as u16);
+                noodles = Some(
+                    entry["trigger"]["chance_permille"]
+                        .as_u64()
+                        .filter(|chance| *chance <= 1000)
+                        .ok_or(DurabilityError::InvalidStoredState)? as u16,
+                );
                 continue;
             }
-            Some("river_runs_deep") if river.is_none() && entry["trigger"]["kind"] == "at_reset" => {
-                river = Some(entry["trigger"]["chance_permille"]
-                    .as_u64()
-                    .filter(|chance| *chance <= 1000)
-                    .and_then(|chance| u16::try_from(chance).ok())
-                    .ok_or(DurabilityError::InvalidStoredState)?);
+            Some("river_runs_deep")
+                if river.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                river = Some(
+                    entry["trigger"]["chance_permille"]
+                        .as_u64()
+                        .filter(|chance| *chance <= 1000)
+                        .and_then(|chance| u16::try_from(chance).ok())
+                        .ok_or(DurabilityError::InvalidStoredState)?,
+                );
                 continue;
             }
             Some("down_the_drain")
                 if down_the_drain.is_none() && entry["trigger"]["kind"] == "at_reset" =>
             {
-                down_the_drain = Some(entry["trigger"]["chance_permille"].as_u64()
-                    .filter(|chance| *chance <= 1000)
-                    .ok_or(DurabilityError::InvalidStoredState)? as u16);
+                down_the_drain = Some(
+                    entry["trigger"]["chance_permille"]
+                        .as_u64()
+                        .filter(|chance| *chance <= 1000)
+                        .ok_or(DurabilityError::InvalidStoredState)? as u16,
+                );
                 continue;
             }
-            Some(key) if contribution_bindings().iter().any(|(binding, _)| binding == key) => {
+            Some(key)
+                if contribution_bindings()
+                    .iter()
+                    .any(|(binding, _)| binding == key) =>
+            {
                 continue;
             }
             Some("stampede") if stampede.is_none() && entry["trigger"]["kind"] == "at_reset" => {
@@ -156,8 +179,13 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
-            Some(key) if oteryn_gameplay_world_change::owner::timed_hatch::events()
-                .iter().any(|event| event.key == key) => continue,
+            Some(key)
+                if oteryn_gameplay_world_change::owner::timed_hatch::events()
+                    .iter()
+                    .any(|event| event.key == key) =>
+            {
+                continue;
+            }
             // Spirit Grounds rolls its passage in the world-change day, not here.
             Some(oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS)
                 if entry["trigger"].is_null() =>
@@ -165,9 +193,14 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
                 continue;
             }
             Some(key) if contribution_rule(key).is_some() => continue,
-            Some(key) if entry["binding"]["kind"] == "daily_encounter"
-                && oteryn_gameplay_world_change::owner::encounters::definitions()
-                    .iter().any(|encounter| encounter.key == key) => continue,
+            Some(key)
+                if entry["binding"]["kind"] == "daily_encounter"
+                    && oteryn_gameplay_world_change::owner::encounters::definitions()
+                        .iter()
+                        .any(|encounter| encounter.key == key) =>
+            {
+                continue;
+            }
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,
             Some("oriental_trader") => {
@@ -258,7 +291,8 @@ pub fn utc_month_day(unix_ms: i64) -> (u8, u8) {
 pub(super) async fn record(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
-    epoch: u64,new_reset:bool,
+    epoch: u64,
+    new_reset: bool,
 ) -> Result<DailyWorldChanges, DurabilityError> {
     let existing: Option<(serde_json::Value, bool)> = sqlx::query_as("SELECT decision,native_binding_required FROM game_world_change_days WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric")
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_optional(&mut **tx).await?;
@@ -281,9 +315,16 @@ pub(super) async fn record(
          ) reset
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric",
     )
-    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .fetch_one(&mut **tx)
+    .await?;
     let mut selected = roll_on_day(world, epoch, calendar_day(month, day)?)?;
-if new_reset {selected.recipes=oteryn_gameplay_world_change::recipes::Selected::roll(world.as_bytes(),epoch).map_err(|_|DurabilityError::InvalidStoredState)?;}
+    if new_reset {
+        selected.recipes =
+            oteryn_gameplay_world_change::recipes::Selected::roll(world.as_bytes(), epoch)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+    }
     let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT reset_epoch::text, decision FROM game_world_change_days
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch<$2::text::numeric
@@ -294,12 +335,14 @@ if new_reset {selected.recipes=oteryn_gameplay_world_change::recipes::Selected::
     .fetch_optional(&mut **tx)
     .await?;
     if let Some((previous_epoch, decision)) = previous {
-        let previous_epoch = previous_epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
-        let previous: DailyWorldChanges = serde_json::from_value(decision)
+        let previous_epoch = previous_epoch
+            .parse()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        selected.lake_state = previous.lake_state.at_save(
-            tally(tx, world, previous_epoch, ContributionKind::Corpses).await?,
-        );
+        let previous: DailyWorldChanges =
+            serde_json::from_value(decision).map_err(|_| DurabilityError::InvalidStoredState)?;
+        selected.lake_state = previous
+            .lake_state
+            .at_save(tally(tx, world, previous_epoch, ContributionKind::Corpses).await?);
     }
     if let Some(previous) = epoch.checked_sub(1)
         && let Some(rule) = contribution_rule("swamp_fever")
@@ -346,7 +389,7 @@ pub async fn load(
     if current.as_deref() != Some(epoch.to_string().as_str()) {
         return Ok(None);
     }
-    record(tx, world, epoch,false).await.map(Some)
+    record(tx, world, epoch, false).await.map(Some)
 }
 
 impl DurabilityRoot {
@@ -453,15 +496,25 @@ pub(crate) async fn contribute_reward(
     let Some(epoch) = epoch else {
         return Ok(false);
     };
-    let epoch = epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+    let epoch = epoch
+        .parse()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
     if epoch == 0 {
         return Ok(false);
     }
     // The enclosing quest receipt owns replay. Never commit another carried
     // debit if this World receipt has already been written.
     Ok(matches!(
-        contribute(tx, recovery, world, epoch, operation_id, rule.resource, u32::from(input.count))
-            .await?,
+        contribute(
+            tx,
+            recovery,
+            world,
+            epoch,
+            operation_id,
+            rule.resource,
+            u32::from(input.count)
+        )
+        .await?,
         ContributionWrite::Applied(_)
     ))
 }
@@ -480,6 +533,9 @@ pub async fn tally(
         .transpose()
         .map(|v| v.unwrap_or(0))
 }
+
+#[cfg(test)]
+mod upgrade_tests;
 /// Drive the production reset finalization with an already inserted test epoch.
 #[cfg(feature = "test-support")]
 pub async fn finalize_reset_for_test(
@@ -489,4 +545,4 @@ pub async fn finalize_reset_for_test(
 ) -> Result<(), DurabilityError> {
     let catalogue = super::prepare_catalogue()?;
     super::record_reset(tx, world, epoch, true, &catalogue).await
- }
+}

@@ -51,6 +51,16 @@ impl NativeBindings {
     /// Compile only identities already implemented by map, spawn, NPC and raid owners.
     /// The durable owner binds the resulting bytes to the World and immutable reset day.
     pub fn compile(day: &DailyWorldChanges) -> Result<Self, InvalidNativeBinding> {
+        Self::compile_with_roshamuul(day, true)
+    }
+    /// Reconstruct bindings sealed before the Roshamuul counter was added.
+    pub fn compile_legacy(day: &DailyWorldChanges) -> Result<Self, InvalidNativeBinding> {
+        Self::compile_with_roshamuul(day, false)
+    }
+    fn compile_with_roshamuul(
+        day: &DailyWorldChanges,
+        roshamuul: bool,
+    ) -> Result<Self, InvalidNativeBinding> {
         if !crate::owner::encounters::valid(day.encounters)
             || !FURY_LAYERS.contains(&day.fury_exit)
             || !NIGHTMARE_LAYERS.contains(&day.nightmare_isles)
@@ -142,6 +152,7 @@ impl NativeBindings {
             // The breach is already owned by the reset-scoped counter row.
             // Preserve the immutable v1 document of previously committed saves.
             if kind != crate::counter::CounterKind::Nimmersatt
+                && (roshamuul || kind != crate::counter::CounterKind::Roshamuul)
                 && crate::owner::counter_admitted(kind)
                 && (kind != crate::counter::CounterKind::Thornfire || day.thornfire_stage != 0)
                 && (kind != crate::counter::CounterKind::PoacherCaves || day.poacher_caves)

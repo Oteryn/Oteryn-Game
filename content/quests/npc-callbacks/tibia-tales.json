@@ -851,11 +851,17 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:305-313"
       ],
-      "requires": [
+      "participants": [
         {
-          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
-          "minimum": 10,
-          "maximum": 10
+          "quest": "oteryn:quest.sea_of_light_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+              "minimum": 10,
+              "maximum": 10,
+              "set": 11
+            }
+          ]
         }
       ]
     },
