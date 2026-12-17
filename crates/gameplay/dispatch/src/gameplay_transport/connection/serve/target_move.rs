@@ -344,12 +344,11 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
                 return Ok(());
             }
         }
-        effects::step(stream, authority, session, outcome)
+        effects::step_classified(stream, authority, session, outcome)
             .await
-            .inspect_err(|_| {
-                crate::gameplay_transport::operator_event(
-                    "event=target_move_tick_end cause=step_effect",
-                );
+            .map_err(|failure| {
+                crate::gameplay_transport::operator_event(failure.target_move_event());
+                failure.end
             })?;
     }
     if stopped {

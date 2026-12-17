@@ -25,6 +25,28 @@ def selected_rows(shard, indices):
     return [i for i in indices if start <= i < start + length]
 
 
+class M01ProbePlanningTests(unittest.TestCase):
+    def test_exact_physical_core_probe_selection(self):
+        ordinary = matrix.plan("custom", groups="core")
+        self.assertEqual(matrix.plan("custom", groups="core", m01_autowalk_probe=True), ordinary)
+        self.assertEqual(len(ordinary), 1)
+        self.assertEqual(ordinary[0]["env"], {"NODE_BOOT_SKIP_BASIC": "1", "NODE_BOOT_E2E_ONLY": "core"})
+        self.assertFalse(matrix.shard_passed(
+            {"entry": "node_boot", "exit_code": 3, "result": "NODE_BOOT_PARTIAL"}
+        ))
+
+    def test_probe_rejects_incompatible_plans(self):
+        for change in (
+            {"set_name": "reference"}, {"set_name": "full"}, {"set_name": "pr"},
+            {"groups": ""}, {"groups": "core,f6"}, {"groups": "core;f6"},
+            {"groups": "core;"}, {"groups": " core"}, {"rows": "all"}, {"rows": " "},
+            {"basic": True}, {"spells": True}, {"game_platform": True}, {"repeat": "2"},
+        ):
+            with self.subTest(change=change), self.assertRaises(matrix.PlanError):
+                matrix.plan(**({"set_name": "custom", "groups": "core",
+                                "m01_autowalk_probe": True} | change))
+
+
 class CoverageTests(unittest.TestCase):
     def setUp(self):
         self.groups = matrix.journey_groups()

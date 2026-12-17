@@ -154,6 +154,7 @@ def plan(
     spells: bool = False,
     game_platform: bool = False,
     repeat: str = "1",
+    m01_autowalk_probe: bool = False,
     root: Path = ROOT,
 ) -> list[dict]:
     if set_name not in SETS:
@@ -165,6 +166,11 @@ def plan(
     size = int(batch)
     if not re.fullmatch(r"[1-5]", repeat or ""):
         raise PlanError("repeat must be 1 to 5")
+    if m01_autowalk_probe and (
+        set_name != "custom" or groups != "core" or rows != ""
+        or basic or spells or game_platform or repeat != "1"
+    ):
+        raise PlanError("M01 AutoWalk probe requires custom, exact core, empty rows, no extras and repeat 1")
     registry = journey_groups(root)
     indices = row_indices(root)
     platform = pinned_sha(root, NODE_BOOT_RUN, "PLATFORM_SHA")
@@ -406,6 +412,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--spells", default="")
     p.add_argument("--game-platform", default="")
     p.add_argument("--repeat", default="1")
+    p.add_argument("--m01-autowalk-probe", default="")
     e = sub.add_parser("export-env")
     e.add_argument("shard_json")
     x = sub.add_parser("extract")
@@ -429,7 +436,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "plan":
             shards = plan(args.set, groups=args.groups, rows=args.rows, batch=args.batch,
                           basic=truthy(args.basic), spells=truthy(args.spells),
-                          game_platform=truthy(args.game_platform), repeat=args.repeat)
+                          game_platform=truthy(args.game_platform), repeat=args.repeat,
+                          m01_autowalk_probe=truthy(args.m01_autowalk_probe))
             print(json.dumps(shards, separators=(",", ":")))
         elif args.command == "export-env":
             sys.stdout.write(export_env(json.loads(args.shard_json)))

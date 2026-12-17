@@ -268,6 +268,18 @@ if [[ "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$NODE_BOOT_D150_LEGACY" == 1/0/0 ]]; t
 fi
 readonly c20d_fixture
 
+# A fresh, deliberately partial native probe. Never allows qualification success.
+readonly NODE_BOOT_M01_AUTOWALK_PROBE="${NODE_BOOT_M01_AUTOWALK_PROBE:-0}"
+case "$NODE_BOOT_M01_AUTOWALK_PROBE" in
+  0) ;;
+  1)
+    [[ "$NODE_BOOT_LIFECYCLE/$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$NODE_BOOT_D150_LEGACY/$NODE_BOOT_KEEP_STACK/$NODE_BOOT_REUSE_STACK/$NODE_BOOT_ISOLATE_ENTRY" == native_reference/1/0/0/0/0/0 &&
+       "${NODE_BOOT_E2E_ONLY:-}" == core && "${NODE_BOOT_SKIP_BASIC:-0}" == 1 ]] ||
+      blocked m01_probe_requires_fresh_native_core_only
+    ;;
+  *) blocked invalid_m01_probe ;;
+esac
+
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
@@ -1223,7 +1235,8 @@ events = {'transport_close', 'serve_end', 'serve_command_end', 'command_guard_fa
           'control_loss_publication', 'control_loss_grace', 'character_authority_check_failed',
           'appearance_initial_failed', 'appearance_observation_failed'}
 target_move_causes = {
-    'target_move_tick_end': {'operation_deadline', 'activity_switch_read', 'step_effect'},
+    'target_move_tick_end': {'operation_deadline', 'activity_switch_read', 'step_effect',
+                             'step_effect_spatial', 'step_effect_vitals', 'step_effect_inventory', 'step_effect_tutorial'},
     'target_move_route_end': {'initial_no_route', 'input_unavailable', 'invalid_snapshot',
                              'refresh_refused', 'refresh_no_authority', 'steps_exhausted',
                              'second_step_refused', 'repath_refused', 'repath_no_authority',
@@ -1574,7 +1587,7 @@ stage() { # name prerequisite... -- function
     echo "--- classified session failures"
     grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=store_command_unresolved platform_answer=(none|awaiting_response|platform_disabled|accepted|other_platform_refusal|local_invalid_input|transport|rate_limited|no_terminal_answer) answer_persist=(none|holder_busy|root_not_ready|deadline|commit_unknown|commit_timeout|authority_rejected|binding_conflict|other) fixed_retry_window=(elapsed|remaining|not_scoped)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=store_command_unresolved /event=store_command_unresolved /' | tail -n 4 || true
     grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=store_receipt_required source=(parked_command_exit|buffered_original)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=store_receipt_required /event=store_receipt_required /' | tail -n 4 || true
-    grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=target_move_tick_end cause=(operation_deadline|activity_switch_read|step_effect)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=target_move_tick_end /event=target_move_tick_end /' | tail -n 4 || true
+    grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=target_move_tick_end cause=(operation_deadline|activity_switch_read|step_effect(_(spatial|vitals|inventory|tutorial))?)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=target_move_tick_end /event=target_move_tick_end /' | tail -n 4 || true
     report_join_diagnostics "${node_log:-}"
     grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=resume_recovery_rejected stage=(no_runtime_loss_and_not_reconnectable|missing_epoch|not_reconnectable|missing_item_fence|platform_proof|authorize|flow_begin|current_policy|policy_revalidate|take_prepare|prepare_unexpected_outcome|prepare_rejected|commit_unexpected_outcome|commit_rejected)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=resume_recovery_rejected /event=resume_recovery_rejected /' | tail -n 4 || true
     grep -oE '^oteryn-game-server ts=[0-9]+ level=warn module=gameplay_transport( trace=[0-9a-f-]+)? event=resume_recovery_path stage=(retained_capability_mismatch)( |$)' "$node_log" 2>/dev/null | sed -E 's/^.* event=resume_recovery_path /event=resume_recovery_path /' | tail -n 4 || true
@@ -1960,7 +1973,7 @@ seam_stages() { # Â§4.6 every #823 stage against the node's own port
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
-  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
+  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S NODE_BOOT_M01_AUTOWALK_PROBE; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
@@ -2296,6 +2309,13 @@ for name in "${ORDER[@]}"; do
 done
 unset FRESH_SEED_HEX RECOVERY_SEED_HEX
 if [[ $failures == 0 ]]; then
+  if [[ "${NODE_BOOT_M01_AUTOWALK_PROBE:-0}" == 1 ]]; then
+    # A partial probe cannot become NODE_BOOT_PASS even if all its stages succeeded.
+    [[ "$(grep -Fxc 'SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed' "$WORK/stage-seam_stages.log")" == 1 ]] ||
+      fail "m01_probe_missing_or_duplicate_native_receipt"
+    result=NODE_BOOT_PARTIAL
+    exit 3
+  fi
   if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
     result=NODE_BOOT_D150_PASS
   else

@@ -731,6 +731,10 @@ class TargetMoveEvidenceTests(unittest.TestCase):
         game = "oteryn-game-server "
         inputs = (
             f"{game}event=target_move_tick_end cause=step_effect trace={trace} detail=PRIVATE_TAIL",
+            f"{game}event=target_move_tick_end cause=step_effect_spatial trace={trace} detail=PRIVATE_TAIL",
+            f"{game}event=target_move_tick_end cause=step_effect_vitals trace={trace} detail=PRIVATE_TAIL",
+            f"{game}event=target_move_tick_end cause=step_effect_inventory trace={trace} detail=PRIVATE_TAIL",
+            f"{game}event=target_move_tick_end cause=step_effect_tutorial trace={trace} detail=PRIVATE_TAIL",
             f"{game}event=target_move_route_end cause=repath_refused trace={trace}",
             f"{game}event=target_move_tick_end cause=repath_refused trace=PRIVATE_TRACE",
             f"{game}event=target_move_route_end cause=PRIVATE_CAUSE trace=invalid",
@@ -747,6 +751,10 @@ class TargetMoveEvidenceTests(unittest.TestCase):
              for line in run.stdout.splitlines()],
             [
                 f"event=target_move_tick_end cause=step_effect trace={trace}",
+                f"event=target_move_tick_end cause=step_effect_spatial trace={trace}",
+                f"event=target_move_tick_end cause=step_effect_vitals trace={trace}",
+                f"event=target_move_tick_end cause=step_effect_inventory trace={trace}",
+                f"event=target_move_tick_end cause=step_effect_tutorial trace={trace}",
                 f"event=target_move_route_end cause=repath_refused trace={trace}",
                 "event=target_move_tick_end",
                 "event=target_move_route_end",
@@ -755,6 +763,61 @@ class TargetMoveEvidenceTests(unittest.TestCase):
             ],
         )
 
+
+
+class M01AutowalkProbeScopeTests(unittest.TestCase):
+    def probe_guard(self, group="core", knob="1", spells="0", reuse="0"):
+        start = TEXT.index("# A fresh, deliberately partial native probe.")
+        end = TEXT.index("BOOTSTRAP_ACCOUNTS=(", start)
+        setup = r"""
+set -Eeuo pipefail
+blocked() { printf '%s\n' "$1"; exit 2; }
+NODE_BOOT_LIFECYCLE=native_reference
+NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=$3; NODE_BOOT_D150_LEGACY=0
+NODE_BOOT_KEEP_STACK=0; NODE_BOOT_REUSE_STACK=$4; NODE_BOOT_ISOLATE_ENTRY=0
+NODE_BOOT_E2E_ONLY=$1; NODE_BOOT_M01_AUTOWALK_PROBE=$2; NODE_BOOT_SKIP_BASIC=1
+"""
+        return subprocess.run(["bash", "-c", setup + TEXT[start:end], "probe", group, knob, spells, reuse],
+                              capture_output=True, text=True)
+
+    def test_only_fresh_native_sole_core_probe_is_allowed(self):
+        self.assertEqual(self.probe_guard().returncode, 0)
+        for group, knob, spells, reuse in [
+            ("", "1", "0", "0"), ("core,f6", "1", "0", "0"),
+            ("rows", "1", "0", "0"), ("core", "1", "1", "0"),
+            ("core", "1", "0", "1"), ("core", "invalid", "0", "0"),
+        ]:
+            with self.subTest(group=group, knob=knob, spells=spells, reuse=reuse):
+                self.assertEqual(self.probe_guard(group, knob, spells, reuse).returncode, 2)
+        self.assertEqual(self.probe_guard("f6", "0").returncode, 0)
+
+    def test_probe_never_sets_full_pass_and_requires_native_receipt(self):
+        start = TEXT.rindex('if [[ $failures == 0 ]]; then')
+        setup = r"""
+set -Eeuo pipefail
+fail() { printf '%s\n' "$1"; exit 1; }
+WORK=$1; failures=0; NODE_BOOT_D150_LEGACY=0; NODE_BOOT_M01_AUTOWALK_PROBE=$2
+trap 'echo result=$result' EXIT
+result=NODE_BOOT_FAIL
+"""
+        with tempfile.TemporaryDirectory() as work:
+            log = Path(work, "stage-seam_stages.log")
+            for line, knob, rc, result in [
+                ("NODE_BOOT_PASS", "1", 1, "NODE_BOOT_FAIL"),
+                ("SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres", "1", 1, "NODE_BOOT_FAIL"),
+                ("SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed",
+                 "1", 3, "NODE_BOOT_PARTIAL"),
+                ("SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed\n"
+                 "SEAM_EVIDENCE M01_AUTOWALK_PROBE status=PASS journey=native_postgres durable_logout=confirmed",
+                 "1", 1, "NODE_BOOT_FAIL"),
+                ("", "0", 0, "NODE_BOOT_PASS"),
+            ]:
+                with self.subTest(line=line, knob=knob):
+                    log.write_text(line + "\n")
+                    run = subprocess.run(["bash", "-c", setup + TEXT[start:], "probe", work, knob],
+                                         capture_output=True, text=True)
+                    self.assertEqual(run.returncode, rc, run.stdout + run.stderr)
+                    self.assertIn(f"result={result}", run.stdout)
 
 
 class JoinDiagnosticsTests(unittest.TestCase):

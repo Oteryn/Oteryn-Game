@@ -2,12 +2,72 @@
 
 use super::*;
 
+pub(super) struct StepEffectFailure {
+    kind: StepEffectStage,
+    pub(super) end: ServeEnd,
+}
+
+#[derive(Clone, Copy)]
+enum StepEffectStage {
+    Spatial,
+    Vitals,
+    Inventory,
+    Tutorial,
+}
+
+impl StepEffectStage {
+    const fn target_move_event(self) -> &'static str {
+        match self {
+            Self::Spatial => "event=target_move_tick_end cause=step_effect_spatial",
+            Self::Vitals => "event=target_move_tick_end cause=step_effect_vitals",
+            Self::Inventory => "event=target_move_tick_end cause=step_effect_inventory",
+            Self::Tutorial => "event=target_move_tick_end cause=step_effect_tutorial",
+        }
+    }
+}
+
+impl StepEffectFailure {
+    pub(super) const fn target_move_event(&self) -> &'static str {
+        self.kind.target_move_event()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn target_move_step_effect_diagnostics_are_closed() {
+    use StepEffectStage::*;
+    assert_eq!(
+        [Spatial, Vitals, Inventory, Tutorial].map(StepEffectStage::target_move_event),
+        [
+            "event=target_move_tick_end cause=step_effect_spatial",
+            "event=target_move_tick_end cause=step_effect_vitals",
+            "event=target_move_tick_end cause=step_effect_inventory",
+            "event=target_move_tick_end cause=step_effect_tutorial",
+        ],
+    );
+}
+
 pub(super) async fn step<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
     outcome: StepOutcome,
 ) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    step_classified(stream, authority, session, outcome)
+        .await
+        .map_err(|failure| failure.end)
+}
+
+pub(super) async fn step_classified<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    outcome: StepOutcome,
+) -> Result<(), StepEffectFailure>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
@@ -31,10 +91,18 @@ where
         .await
         .is_none()
     {
-        return Err(command::disconnected("effects.step.spatial", "none"));
+        return Err(StepEffectFailure {
+            kind: StepEffectStage::Spatial,
+            end: command::disconnected("effects.step.spatial", "none"),
+        });
     }
     if outcome.disposition == StepDisposition::Moved {
-        movement_vitals(stream, authority, session).await?;
+        movement_vitals(stream, authority, session)
+            .await
+            .map_err(|end| StepEffectFailure {
+                kind: StepEffectStage::Vitals,
+                end,
+            })?;
     }
     refresh_newhaven_inventory(
         stream,
@@ -46,7 +114,10 @@ where
         &mut session.sequence,
     )
     .await
-    .ok_or_else(|| command::disconnected("effects.step.tutorial_notice", "none"))?;
+    .ok_or_else(|| StepEffectFailure {
+        kind: StepEffectStage::Inventory,
+        end: command::disconnected("effects.step.tutorial_notice", "none"),
+    })?;
     if tutorial_notices_transport::emit(
         stream,
         authority,
@@ -56,7 +127,10 @@ where
     .await
     .is_none()
     {
-        return Err(command::disconnected("effects.step.refresh_vitals", "none"));
+        return Err(StepEffectFailure {
+            kind: StepEffectStage::Tutorial,
+            end: command::disconnected("effects.step.refresh_vitals", "none"),
+        });
     }
     Ok(())
 }

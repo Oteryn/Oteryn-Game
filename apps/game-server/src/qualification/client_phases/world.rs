@@ -1235,6 +1235,12 @@ pub(super) async fn journeys(
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
     drop(client);
+    if std::env::var("NODE_BOOT_M01_AUTOWALK_PROBE").as_deref() == Ok("1") {
+        if std::env::var("NODE_BOOT_E2E_ONLY").as_deref() != Ok("core") {
+            return Err("M01 probe requires the sole core selection".into());
+        }
+        return provisioning::probe_m01_autowalk(clients, world).await;
+    }
     {
         let core_clients = clients;
         let clients = packet_clients;
