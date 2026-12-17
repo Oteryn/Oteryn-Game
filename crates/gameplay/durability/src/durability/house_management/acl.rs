@@ -7,6 +7,7 @@ pub(super) async fn replace(
     fence: &CurrentCharacterItemFence,
     request: &HouseManagementRequest,
     owner: bool,
+    ownership_generation: &str,
     (list, expected, revision): (HouseManagementList, u64, u64),
     members: &[[u8; 16]],
 ) -> Result<u64> {
@@ -21,7 +22,15 @@ pub(super) async fn replace(
     }
     let world = request.house.world_id();
     let house = request.house.house_key();
-    let next = next_revision(tx, fence, request, owner, list, expected, revision).await?;
+    let next = next_revision(
+        tx,
+        fence,
+        request,
+        owner,
+        ownership_generation,
+        (list, expected, revision),
+    )
+    .await?;
     let members: Vec<String> = members
         .iter()
         .map(|id| id.iter().map(|b| format!("{b:02x}")).collect())
@@ -43,9 +52,8 @@ pub(super) async fn next_revision(
     fence: &CurrentCharacterItemFence,
     request: &HouseManagementRequest,
     owner: bool,
-    list: HouseManagementList,
-    expected: u64,
-    revision: u64,
+    ownership_generation: &str,
+    (list, expected, revision): (HouseManagementList, u64, u64),
 ) -> Result<u64> {
     if !owner {
         if list != HouseManagementList::Guest {
@@ -75,11 +83,13 @@ pub(super) async fn next_revision(
         // The caller holds the property lock through the ACL write.
         let stored_ordered: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_house_acl_guild_ranks
-             WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key=$3 AND ordered_rules)",
+             WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key=$3
+               AND ownership_generation=$4::text::numeric AND ordered_rules)",
         )
         .bind(request.house.world_id().as_bytes().as_slice())
         .bind(request.house.house_key())
         .bind(key)
+        .bind(ownership_generation)
         .fetch_one(&mut **tx)
         .await?;
         if stored_ordered {

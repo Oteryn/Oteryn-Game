@@ -301,6 +301,7 @@ pub(super) async fn apply(
                 fence,
                 request,
                 owner == fence.character_id.as_bytes(),
+                property.try_get::<&str, _>("ownership_generation")?,
                 (*list, *expected_revision, current),
                 members,
             )
@@ -318,9 +319,8 @@ pub(super) async fn apply(
                 fence,
                 request,
                 owner == fence.character_id.as_bytes(),
-                *list,
-                *expected_revision,
-                current,
+                property.try_get::<&str, _>("ownership_generation")?,
+                (*list, *expected_revision, current),
             )
             .await?;
             qualified_guild =

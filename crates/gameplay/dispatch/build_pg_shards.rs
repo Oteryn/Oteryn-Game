@@ -65,6 +65,9 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
     let mut groups = Vec::new();
     let mut reward_claim_group = Vec::new();
     let mut reward_claim_bytes = 0;
+    // The dragon essence case runs through the all-charms outgoing scenario.
+    let mut outgoing_charm_group = Vec::new();
+    let mut outgoing_charm_bytes = 0;
     let mut lines = source.lines();
     while let Some(path_line) = lines.next() {
         let module = lines.next().ok_or("expected a module after #[path]")?;
@@ -85,12 +88,21 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
         {
             reward_claim_group.push((path_line, module));
             reward_claim_bytes += bytes;
+        } else if matches!(
+            module,
+            "mod all_charms_dragon_essence;" | "mod all_charms_outgoing;"
+        ) {
+            outgoing_charm_group.push((path_line, module));
+            outgoing_charm_bytes += bytes;
         } else {
             groups.push((bytes, vec![(path_line, module)]));
         }
     }
     if !reward_claim_group.is_empty() {
         groups.push((reward_claim_bytes, reward_claim_group));
+    }
+    if !outgoing_charm_group.is_empty() {
+        groups.push((outgoing_charm_bytes, outgoing_charm_group));
     }
     groups.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1[0].1.cmp(b.1[0].1)));
 

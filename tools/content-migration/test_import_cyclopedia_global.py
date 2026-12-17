@@ -30,7 +30,7 @@ class ClientWeightAdmission(unittest.TestCase):
             283: 100,
             284: 135,
             285: 75,
-            3031: 10,
+            3031: 1,
             3035: 10,
             3043: 10,
             9147: 100,

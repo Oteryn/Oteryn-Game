@@ -22,6 +22,7 @@ pub type SourceBossCommit<'a> =
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
+    Cradle,
     Drume,
     Arbaziloth,
     FacelessBane,
@@ -49,6 +50,7 @@ impl SourceBossLever {
     pub fn boss(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
+            Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
             Self::Drume => "oteryn:boss.drume",
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
             Self::FacelessBane => "oteryn:boss.faceless_bane",
@@ -67,6 +69,7 @@ impl SourceBossLever {
     pub(super) fn creature(self) -> &'static str {
         match self {
             Self::CourtWarlock => "oteryn:creature.court_warlock",
+            Self::Cradle => "oteryn:creature.the_monster",
             Self::Drume => "oteryn:creature.drume",
             Self::Arbaziloth => "oteryn:creature.arbaziloth",
             Self::FacelessBane => "oteryn:creature.faceless_bane",
@@ -80,7 +83,11 @@ impl SourceBossLever {
 
     fn cooldown_seconds(self) -> u64 {
         match self {
-            Self::CourtWarlock | Self::Drume | Self::FacelessBane | Self::NightmareBeast => 72_000,
+            Self::CourtWarlock
+            | Self::Cradle
+            | Self::Drume
+            | Self::FacelessBane
+            | Self::NightmareBeast => 72_000,
             // Crystal 201189f8 arbaziloth_lever.lua, timeToFightAgain.
             Self::Arbaziloth => 20 * 60 * 60,
             // The qualified source levers use Crystal's 20-hour default or the
@@ -258,6 +265,7 @@ impl DurabilityRoot {
                     | SourceBossLever::DreadMaiden
                     | SourceBossLever::FearFeaster
                     | SourceBossLever::PaleWorm
+                    | SourceBossLever::Cradle
                     | SourceBossLever::Unwelcome => None,
                 };
                 if let Some((quest, track, minimum)) = quest_gate {

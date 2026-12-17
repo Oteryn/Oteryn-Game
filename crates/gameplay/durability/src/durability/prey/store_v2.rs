@@ -176,7 +176,13 @@ async fn decide(
     .fetch_optional(&mut **tx)
     .await?
     .unwrap_or((0, None));
-    if i32::from(balance.0) + i32::from(offer.quantity) > 52 {
+    let limit: i16 =
+        sqlx::query_scalar("SELECT game_store_prey_credit_limit($1::text::uuid,$2::text::uuid)")
+            .bind(&intent.account_id)
+            .bind(&intent.world_id)
+            .fetch_one(&mut **tx)
+            .await?;
+    if i32::from(balance.0) + i32::from(offer.quantity) > i32::from(limit) {
         Ok((ReceiptCode::WildcardLimit, None))
     } else {
         Ok((ReceiptCode::Ok, Some(balance)))

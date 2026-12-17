@@ -1487,6 +1487,14 @@ fn scenario_with_premium(
             if mode == Mode::TargunaTasks {
                 targuna_tasks::start(&harness.pool, &owner, &mut admitted).await?;
             }
+            if mode == Mode::Plain && stash_premium.is_none() {
+                super::depot_capacity_fixture::fill(
+                    &harness.pool,
+                    fence.character_id,
+                    main_bag.ok_or("stash backpack")?,
+                    i64::from(oteryn_gameplay_items::depot::DEPOT_HARD_ENTRIES),
+                ).await?;
+            }
             let result = stash_cases::exercise(
                 &owner,
                 admitted,
