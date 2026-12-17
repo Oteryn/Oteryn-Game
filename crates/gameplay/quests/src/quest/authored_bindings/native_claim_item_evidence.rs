@@ -129,12 +129,20 @@ pub(super) fn resolves(quest: &Value, hold: &Value) -> bool {
 
 /// Exact native claim variants whose generated lowering discharges their
 /// SOURCE claim hold: (Quest, claim, SOURCE claim, native contents SHA-256).
-const NATIVE_VARIANTS: &[(&str, &str, &str, &str)] = &[(
-    "oteryn:quest.the_hidden_city_of_beregar_quest",
-    "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare",
-    "canary:reward-claim/quest/u8_4/the_hidden_city_of_beregar/bpthe_undeath_stare",
-    "7c7249244b2f08b5218f129069664b8add5d3e319d265b2640ecfa9a42f6d7dc",
-)];
+const NATIVE_VARIANTS: &[(&str, &str, &str, &str)] = &[
+    (
+        "oteryn:quest.secret_service_quest",
+        "oteryn:reward-claim.quest.u8_1.secret_service.lottery_ticket",
+        "canary:reward-claim/quest/u8_1/secret_service/lottery_ticket",
+        "52903d98c9f2501edb25444c3270794f504807263650a762faf19f2928f4c237",
+    ),
+    (
+        "oteryn:quest.the_hidden_city_of_beregar_quest",
+        "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare",
+        "canary:reward-claim/quest/u8_4/the_hidden_city_of_beregar/bpthe_undeath_stare",
+        "7c7249244b2f08b5218f129069664b8add5d3e319d265b2640ecfa9a42f6d7dc",
+    ),
+];
 
 /// A standalone native claim variant preserves its SOURCE core digest; only
 /// its exact generated native lowering reconciles the claim hold.

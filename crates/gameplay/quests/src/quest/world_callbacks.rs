@@ -134,6 +134,7 @@ pub mod timira_water;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
+pub use effects::TBI_TECHNOMANCER_LEVER;
 pub use effects::{
     ActorRelativeSpawn, AnnualWindow, CallbackEffectSet, CallbackEffects, CarriedTargetTransform,
     ClearedEncounterWave, Encounter, EncounterCreatureMorph, EncounterDeployment,
