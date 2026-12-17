@@ -424,7 +424,7 @@ mod e2ef1 {
         checks: &mut Checks,
     ) -> TestResult {
         let basis = spatial_basis::current(client)?;
-        if let Some(peer) = peer.as_deref()
+        if let Some(peer) = peer.as_deref_mut()
             && spatial_basis::current(peer)? != basis
         {
             return Err("peer spatial basis differs from actor".into());
