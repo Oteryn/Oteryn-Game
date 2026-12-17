@@ -3934,17 +3934,6 @@ def build():
     chosen_entrance = chosen_prefix + "s1"
     chosen_essences = chosen_prefix + "s6"
     chosen_report = chosen_prefix + "s7"
-    declarations.append(
-        {
-            "key": chosen_entrance,
-            "quest": parent_quest,
-            "initial": 0,
-            "min": 0,
-            "max": 1,
-            "writable": False,
-            "sources": ["owner:chosen-Dreamers-Challenge-entrance-s1:read-only"],
-        }
-    )
     # Conversation state is transient. The authored report owns the debit and completion.
     source_offer(
         "the_dream_master", ["advancement", "demonic essence"], 0, 3, [],
@@ -3980,7 +3969,6 @@ def build():
         requirements = [
             requirement(parent, 1),
             requirement(other, 0),
-            requirement(chosen_entrance, 0),
         ]
         path = f"data-global/npc/{npc}.lua"
         donor = inputs[path].decode()

@@ -49,6 +49,7 @@ def canonical_schema(root):
                     'achievement_grant': {'$ref': 'oteryn:schema/reward-claim-source-migration-packet/v1#/properties/records/items/properties/achievement_grants/items/properties/grant_request'}}}},
         'data_holds': {'type': 'array', 'items': {'type': 'object'}},
         'source_variant': {'$ref': 'oteryn:schema/reward-claim-source-migration-packet/v1#/properties/records/items'}}
+    props['claim']['properties']['requires_premium'] = {'type': 'boolean'}
     props['native_contents'] = {
         'type': 'object', 'additionalProperties': False,
         'required': ['schema', 'revision', 'source_sha256', 'placements'],
@@ -252,6 +253,8 @@ def derive_definitions(packet, items, stack_problem, root=Path(__file__).resolve
                 # The donor projection retains the original once-only recipe.
                 # BR wiki revision 428720 documents a seven-day replacement.
                 definition['claim']['repeat'] = {'kind': 'cooldown', 'hours': 7 * 24}
+        if marker == 'quest.u8_1.strong_potions.reward':
+            definition['claim']['requires_premium'] = True
         key = definition['identity']['key']
         if key in identities:
             raise ValueError('canonical variant identity collision')

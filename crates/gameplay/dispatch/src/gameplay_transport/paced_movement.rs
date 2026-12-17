@@ -813,7 +813,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return super::park_step(busy);
             }
         };
-        let (permit, mut runtime, mut states, objects, field_pass) = loop {
+        let erayo_approach = self.bundle_map().zip(position).filter(|(map, origin)| {
+            super::quest_callbacks::erayo::is_hut_approach(map, origin.position())
+        });
+        let (permit, mut runtime, mut states, objects, field_pass, erayo_ring) = loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
                 CheckoutOutcome::Acquired(permit) => permit,
                 CheckoutOutcome::Busy(_)
@@ -847,6 +850,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             }
+            let erayo_ring = if erayo_approach.is_some() {
+                self.erayo_ring(session).await
+            } else {
+                Ok(false)
+            };
             let Ok(runtime) = self.runtime.try_lock() else {
                 drop(permit);
                 drop(
@@ -923,10 +931,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let busy = match pass {
                 CheckoutOutcome::Acquired(pass) => {
-                    break (permit, runtime, states, objects, Ok(pass));
+                    break (permit, runtime, states, objects, Ok(pass), erayo_ring);
                 }
                 CheckoutOutcome::Failed(refusal) => {
-                    break (permit, runtime, states, objects, Err(refusal));
+                    break (permit, runtime, states, objects, Err(refusal), erayo_ring);
                 }
                 CheckoutOutcome::Busy(busy) => busy,
             };
@@ -1243,7 +1251,73 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ordinary_input: Cell::new(false),
             deadline: crate::durability::holder_deadline(),
         };
-        let outcome = if ordinary_step {
+        let erayo_entry = erayo_approach.filter(|(_, origin)| {
+            turn.as_ref().is_some_and(|current| {
+                crate::map::floor::prepare_bundle_step(
+                    &current.runtime,
+                    self.movement_cells(),
+                    actor,
+                    session,
+                    *origin,
+                    cardinal,
+                    false,
+                    blocking,
+                )
+                .is_ok_and(|step| step.destination() == super::quest_callbacks::erayo::STAIRS)
+            })
+        });
+        let outcome = if let Some((map, origin)) = erayo_entry
+            && erayo_ring != Ok(true)
+            && let Some(current) = turn.as_mut()
+            && current.states.native_actor_invisible(
+                &current.runtime,
+                actor,
+                Some(session),
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
+            ) != Some(true)
+        {
+            drop(field_pass);
+            if erayo_ring.is_err() {
+                Err(MovementError::Blocked)
+            } else {
+                (|| {
+                    publication.reserve(self, &current.runtime, &current.states)?;
+                    let step = super::actor_spell::actor_movement::prepare_bundle_player_step(
+                        &current.runtime,
+                        &current.states,
+                        self.movement_cells(),
+                        actor,
+                        session,
+                        now,
+                        cardinal,
+                        blocking,
+                        equipped_speed_delta,
+                        &|| self.owner_now().get(),
+                    )?;
+                    if step.proof().destination() != super::quest_callbacks::erayo::STAIRS {
+                        return Err(MovementError::Blocked);
+                    }
+                    let duration = step.duration();
+                    let arrived = self.eject_erayo_visitor(
+                        &mut current.runtime,
+                        actor,
+                        session,
+                        origin,
+                        map,
+                        blocking,
+                    )?;
+                    publication.stage(
+                        self,
+                        &mut current.runtime,
+                        &mut current.states,
+                        arrived,
+                        duration,
+                        false,
+                    );
+                    Ok((arrived, duration))
+                })()
+            }
+        } else if ordinary_step {
             let snow = self
                 .bundle_map()
                 .zip(origin)

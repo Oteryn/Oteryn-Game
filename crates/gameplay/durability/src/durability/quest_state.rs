@@ -744,6 +744,63 @@ pub async fn request_pending_obligations<G: grizzly::GrizzlyPremiumGate>(
             Err(_) => retry = true,
         }
     }
+    // Makeshift's immutable consume receipt is the recovery evidence. The
+    // qualification track is the cursor, so recovery can replay after relog
+    // and still applies the base before the final addon when both are owed.
+    use oteryn_gameplay_quests::quest::reward_callbacks::{
+        MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE, MAKESHIFT_QUALIFICATION,
+    };
+    for (key, next) in [(MAKESHIFT_BASE_USE, 2), (MAKESHIFT_FINAL_USE, 3)] {
+        if catalogue.transition(key).is_none()
+            || copy
+                .tracks()
+                .get(MAKESHIFT_QUALIFICATION)
+                .copied()
+                .unwrap_or(0)
+                >= next
+        {
+            continue;
+        }
+        let command = match root
+            .read_makeshift_consume(authority, fence.character_id, key)
+            .await
+        {
+            Ok(Some(command)) => command,
+            Ok(None) => continue,
+            Err(_) => {
+                retry = true;
+                break;
+            }
+        };
+        let mut slot = sequencer.acquire(fence.character_id).await;
+        let committed = match slot
+            .commit_quest_transition_with_admission(
+                root,
+                authority,
+                node,
+                fence,
+                QuestTransitionRequest {
+                    transition_key: key.into(),
+                    cause: QuestCause::Use(command),
+                },
+                Arc::clone(catalogue),
+                premium,
+            )
+            .await
+        {
+            Ok(
+                QuestTransitionOutcome::Committed(receipt)
+                | QuestTransitionOutcome::AlreadyCommitted(receipt),
+            ) => receipt,
+            _ => {
+                retry = true;
+                break;
+            }
+        };
+        if !copy.apply(&committed) {
+            return None;
+        }
+    }
     Some(retry)
 }
 

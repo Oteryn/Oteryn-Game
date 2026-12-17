@@ -239,7 +239,7 @@ mod tests {
         // Kroazur entry moved to train 4, so the train 2 entry is the only one.
         // q115 train 4 merged with origin/staging 80f20ad88d measures 2_451: the First
         // Dragon source callbacks (chests, treasure and annual-window entries) add 20.
-        assert_eq!(base.len(), 2_451);
+        assert_eq!(base.len(), 2_460);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -257,18 +257,25 @@ mod tests {
         // a Cook 18, A Pirate's Death to Me 8, Annual Autumn Vintage 6, Bewitched 2 and
         // the Small Ruby 1. Awash adds three authored pump callbacks.
         // Kissing a Pig adds three authored World callbacks.
-        assert_eq!(bindings.world_callbacks().count(), 413);
+        assert_eq!(bindings.world_callbacks().count(), 427);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
         // train 3's fifteen Kroazur entry callbacks moved to train 4. q115 train 4 adds
         // the 20 First Dragon source callbacks.
-        assert_eq!(callbacks.len(), 2_864);
+        assert_eq!(callbacks.len(), 2_886);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
+        // The authored ring reset replaces its base callback in the composed registry.
+        let base_reset = crate::quest::dreamer_death_ring::RESET;
+        assert!(base.iter().any(|callback| callback.key == base_reset));
+        assert!(!callbacks.iter().any(|callback| callback.key == base_reset));
         assert_eq!(
             callbacks.len(),
-            base.len() + bindings.world_callbacks().count()
+            base.iter()
+                .filter(|callback| callback.key != base_reset)
+                .count()
+                + bindings.world_callbacks().count()
         );
         // The restored Twenty Miles routes remain part of the published set.
         assert_eq!(
@@ -281,6 +288,7 @@ mod tests {
         );
         let expected: BTreeSet<_> = base
             .iter()
+            .filter(|callback| callback.key != base_reset)
             .chain(bindings.world_callbacks())
             .map(|callback| &callback.key)
             .collect();

@@ -497,10 +497,15 @@ impl NpcRuleCatalog {
                     || (definition.initial != track.initial
                         && !(definition.initial == 0
                             && track.initial == -1
-                            && native
-                                .npc_legacy
-                                .get(&track.quest)
-                                .is_some_and(|(_, defaults)| defaults.get(&track.key) == Some(&0))))
+                            && (native.npc_legacy.get(&track.quest).is_some_and(
+                                |(_, defaults)| defaults.get(&track.key) == Some(&0),
+                            ) || (track.quest
+                                == "oteryn:quest.the_hidden_city_of_beregar_quest"
+                                && native.predecessors.get(&track.quest).is_some_and(|prior| {
+                                    prior
+                                        .iter()
+                                        .any(|entry| entry.defaults.get(&track.key) == Some(&0))
+                                })))))
                     || writes
                         .get(&track.key)
                         .is_some_and(|&(min, max)| definition.min > min || definition.max < max)

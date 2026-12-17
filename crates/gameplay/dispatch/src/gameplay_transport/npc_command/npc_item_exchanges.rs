@@ -179,10 +179,8 @@ pub(super) async fn talk(
                     && yes
                 {
                     confirmed = true;
-                    pick_quest_exchange = recipe.npc == PICK_RECIPE.npc
-                        && tracks
-                            .get(pick_quest::TRACK)
-                            .is_some_and(|stage| *stage >= 1);
+                    pick_quest_exchange =
+                        recipe.npc == PICK_RECIPE.npc && tracks.get(pick_quest::TRACK) == Some(&2);
                     (Some(recipe.success), 0)
                 } else if !fresh
                     && topic.number == 1

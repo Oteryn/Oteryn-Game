@@ -52,6 +52,12 @@
           "maximum": 9223372036854775807
         },
         {
+          "key": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_dungeon",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_portal_open",
           "initial": 0,
           "minimum": 0,
@@ -173,32 +179,38 @@
               },
               "storage": [
                 {
+                  "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_dungeon",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                },
+                {
                   "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/going_down",
                   "minimum": 2,
                   "maximum": 2,
                   "set": 2,
-                  "read_only": true
+                  "preserve": true
                 },
                 {
                   "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/justice_for_all",
                   "minimum": 6,
                   "maximum": 6,
                   "set": 6,
-                  "read_only": true
+                  "preserve": true
                 },
                 {
                   "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/sweet_as_chocolate_cake",
                   "minimum": 3,
                   "maximum": 3,
                   "set": 3,
-                  "read_only": true
+                  "preserve": true
                 },
                 {
                   "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/the_good_guard",
                   "minimum": 2,
                   "maximum": 2,
                   "set": 2,
-                  "read_only": true
+                  "preserve": true
                 }
               ],
               "offerings": [],
@@ -337,7 +349,7 @@
                   "minimum": 0,
                   "maximum": 0,
                   "set": 0,
-                  "read_only": true
+                  "preserve": true
                 }
               ],
               "offerings": [],
@@ -412,8 +424,15 @@
                 {
                   "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_fight",
                   "minimum": 0,
-                  "maximum": 0,
+                  "maximum": 1,
                   "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_defeated",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
                 }
               ],
               "offerings": [],
@@ -522,7 +541,6 @@
               },
               "lever": null,
               "reversible": false,
-              "requires_world_admission": true,
               "passages": [],
               "teleport": {
                 "x": 32577,
@@ -587,7 +605,7 @@
                   "minimum": 1,
                   "maximum": 1,
                   "set": 1,
-                  "read_only": true
+                  "preserve": true
                 },
                 {
                   "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/firewalker_boots",

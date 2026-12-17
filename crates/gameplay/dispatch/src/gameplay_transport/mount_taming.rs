@@ -441,9 +441,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 floor: at.floor,
             };
             tools.extend(callbacks.iter().filter_map(|callback| {
-                if !callback.admits_direct_use(actor_position)
-                    || (callback.direct_native_tool_anchor().is_some() && source.is_none())
-                {
+                if !callback.admits_direct_use(actor_position) {
                     return None;
                 }
                 let (position, ordinal) = if let Some(anchor) = callback.direct_native_tool_anchor()

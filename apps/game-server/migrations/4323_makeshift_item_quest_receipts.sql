@@ -1,5 +1,11 @@
 -- Native outfit unlocks retain their existing item-action and achievement guards.
 -- Bind the follow-up quest receipt to the committed cosmetic use and its Character.
+-- The immutable consume records also serve as the admission recovery source.
+CREATE INDEX game_makeshift_pending_consumes
+    ON game_item_consume_transform_records (character_id, occurred_at, game_session_id, command_id)
+    WHERE consume_source AND effects->>'kind' = 'cosmetic'
+      AND recipe IN ('oteryn:item-cosmetic.i27655.v1', 'oteryn:item-cosmetic.i27656.v1', 'oteryn:item-cosmetic.i27657.v1');
+
 CREATE FUNCTION game_makeshift_item_quest_proven(expected_character UUID, expected_session UUID, expected_command NUMERIC, expected_transition TEXT)
 RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
     SELECT EXISTS (

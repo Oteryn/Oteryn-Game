@@ -483,7 +483,7 @@ impl Journey<'_, '_, '_> {
             NpcIntentDisposition::Ok
         );
         self.check("hand-in prompt").await?;
-        self.reconnect(npc).await?;
+        self.reconnect(npc, id(110)).await?;
         assert_eq!(
             self.talk(npc, "advancement").await?,
             NpcIntentDisposition::Ok
@@ -512,7 +512,7 @@ impl Journey<'_, '_, '_> {
         assert_eq!(replay, reply);
         self.check("terminal command replay").await?;
         self.terminal_receipts().await?;
-        self.reconnect(npc).await?;
+        self.reconnect(npc, id(111)).await?;
         assert_eq!(
             self.talk(npc, "advancement").await?,
             NpcIntentDisposition::Rejected
@@ -805,13 +805,13 @@ impl Journey<'_, '_, '_> {
         decode_npc_intent_result(&response).map_err(|error| format!("{text}: {error:?}").into())
     }
 
-    async fn reconnect(&mut self, npc: EntityRef) -> TestResult {
+    async fn reconnect(&mut self, npc: EntityRef, successor: [u8; 16]) -> TestResult {
         let previous = self.admitted.game_session_id;
         assert_eq!(
             self.owner.logout_session(self.admitted).await,
             LogoutReply::Result(LogoutResult::Accepted)
         );
-        let next = super::full_world_support::relogin(self.h).await?;
+        let next = super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(next, previous);
         let fence = self
             .owner

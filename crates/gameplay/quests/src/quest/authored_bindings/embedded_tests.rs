@@ -666,7 +666,7 @@ mod main_native_contract {
         // The claims include three Devil Helmet markers and one Dragon Corpse marker;
         // the q115 train 2 Panpipe claim set adds its `kv/panpipe` marker and the
         // vintage its production track.
-        assert_eq!(additions.len(), 77);
+        assert_eq!(additions.len(), 85);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;

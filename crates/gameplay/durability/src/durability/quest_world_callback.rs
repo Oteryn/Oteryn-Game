@@ -721,6 +721,7 @@ pub(super) async fn consume(
             wrong_station
                 || ((tool.bare || tool.direct)
                     && !callback.fixed_horn_target()
+                    && callback.direct_native_tool_anchor().is_none()
                     && callback.effects.direct_use_area.is_none()
                     && !direct_corpse)
         })

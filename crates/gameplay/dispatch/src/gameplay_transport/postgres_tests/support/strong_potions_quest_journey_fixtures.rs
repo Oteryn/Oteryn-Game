@@ -199,12 +199,12 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(position(&owner, admitted).await?, local(LANDING));
     checkpoint(&owner, &mut admitted, h, log_index, 1).await?;
     walk(&mut owner, &mut admitted, &[East; 8]).await?;
-    walk(&mut owner, &mut admitted, &[South, South]).await?;
+    walk(&mut owner, &mut admitted, &[South, East, South]).await?;
     assert_eq!(
         position(&owner, admitted).await?,
-        local(tile(33162, 31602, -15))
+        local(tile(33163, 31602, -15))
     );
-    checkpoint(&owner, &mut admitted, h, log_index, 2).await?;
+    checkpoint(&owner, &mut admitted, h, log_index, 1).await?;
 
     let map = owner.bundle_map().ok_or("bundle map")?;
     let key = placement_key(CHEST, 1).ok_or("source chest placement")?;
@@ -214,6 +214,25 @@ async fn play(h: &Harness) -> TestResult {
         placement,
         expected_revision: map.facts.object_revision(key),
     };
+    assert_eq!(
+        super::annihilator_route_fixtures::use_target(&mut owner, &mut admitted, &chest).await?,
+        UseDisposition::Rejected
+    );
+    checkpoint(&owner, &mut admitted, h, log_index, 1).await?;
+
+    walk(&mut owner, &mut admitted, &[West]).await?;
+    assert_eq!(
+        position(&owner, admitted).await?,
+        local(tile(33162, 31602, -15))
+    );
+    checkpoint(&owner, &mut admitted, h, log_index, 2).await?;
+    owner.premium_coordinator = None;
+    assert_eq!(
+        super::annihilator_route_fixtures::use_target(&mut owner, &mut admitted, &chest).await?,
+        UseDisposition::Rejected
+    );
+    checkpoint(&owner, &mut admitted, h, log_index, 2).await?;
+    owner.premium_coordinator = Some(&premium);
     assert_eq!(
         super::annihilator_route_fixtures::use_target(&mut owner, &mut admitted, &chest).await?,
         UseDisposition::Committed

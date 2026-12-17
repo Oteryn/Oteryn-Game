@@ -516,7 +516,7 @@ pub(super) async fn exercise(
 }
 
 async fn makeshift(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
@@ -550,8 +550,16 @@ async fn makeshift(
     };
     assert_eq!(progress().await?, None);
     for (item, addons, achievements) in [(27655, 0, 0), (27656, 2, 0), (27657, 3, 1)] {
+        // Simulate a quest owner unavailable during USE. A later admission
+        // refresh must recover the receipt without another USE of the token.
+        let catalogue = owner.quest_catalogue.take();
         use_native(owner, admitted, item, UseDisposition::Committed).await?;
         assert_eq!(quantity(h, item).await?, 0);
+        assert_eq!(progress().await?, (item != 27655).then_some((2, false)));
+        owner.quest_catalogue = catalogue;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
         mask(owner, admitted, OUTFIT, addons).await?;
         assert_eq!(achievement().await?, achievements);
         assert_eq!(

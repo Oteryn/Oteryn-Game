@@ -491,6 +491,7 @@ impl Bindings {
                 "oteryn:quest.the_new_frontier_quest"
                     | "oteryn:quest.the_shattered_isles_quest"
                     | "oteryn:quest.forgotten_knowledge_quest"
+                    | "oteryn:quest.the_hidden_city_of_beregar_quest"
                     | super::dreamer_fire_bug::QUEST
             ) {
                 // Existing NPC programs already wrote tracks in the published

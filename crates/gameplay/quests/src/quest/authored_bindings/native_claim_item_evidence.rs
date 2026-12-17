@@ -344,7 +344,14 @@ fn dreamer_placement_matches(
             && projection["capacity"].is_null()
             && item_matches(&projection["root"], &reward[0])
             && reward[1] == 1
-            && text().is_some_and(|entry| projection["root_text"] == entry["text"]);
+            // The chosen text prepends the heading to the unchanged donor names.
+            && text().is_some_and(|entry| {
+                projection["root_text"]
+                    .as_str()
+                    .and_then(|text| text.strip_prefix("Book of the Lost Heroes\n"))
+                    == entry["text"].as_str()
+                    && entry["text"].is_string()
+            });
     }
     item_matches(&projection["root"], &setting["container"])
         && projection["capacity"] == if uid == 6195 { 20 } else { 8 }

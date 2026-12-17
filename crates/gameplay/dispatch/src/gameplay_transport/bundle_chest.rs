@@ -275,6 +275,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) else {
                     return outcome(UseDisposition::Rejected);
                 };
+                // The bag's one-time claim can settle the quest only after discovery.
+                if claim.key.as_str() == "oteryn:reward-claim.quest.u8_1.strong_potions.reward"
+                    && !self
+                        .root
+                        .read_character_quest_state(self.character, fence.character_id)
+                        .await
+                        .is_ok_and(|copy| {
+                            copy.tracks()
+                                .get("oteryn:quest-progress/authored/strong-potions/stage")
+                                .is_some_and(|stage| *stage >= 2)
+                        })
+                {
+                    return outcome(UseDisposition::Rejected);
+                }
                 let command_ref = CommandRef::new(command.game_session_id, command_id);
                 let claim_ref = TypedDefinitionRef {
                     family: "RewardClaim".into(),
@@ -404,6 +418,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .with_suspended_imbuements(self, self.premium_coordinator),
                             )
                             .await?;
+                        if claim.requires_premium
+                            && !self
+                                .session_premium_gate(command.game_session_id)
+                                .await
+                                .premium_current()
+                        {
+                            return Err(RewardClaimMintError::AuthorityRejected);
+                        }
                         // A freeze refusal leaves the claim untouched. Arm recovery only
                         // once the mint can commit and its acknowledgement could be lost.
                         if needs_quest_refresh {

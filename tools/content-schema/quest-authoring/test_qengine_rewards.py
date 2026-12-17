@@ -711,13 +711,21 @@ class QuestRewards(unittest.TestCase):
             [{"track": prefix + stage, "minimum": value, "maximum": value}
              for stage, value in [("s1", 1), ("s6", 1), ("s7", 0)]],
         )
-        for family in ("brotherhood", "nightmare"):
-            for rank in ("join", "officer", "leader"):
-                key = f"oteryn:quest-reward/l10-{family}-{rank}"
-                (callback,) = [
-                    row for row in self.callbacks["callbacks"] if row["key"] == key
-                ]
-                self.assertIn({"track": prefix + "s1", "minimum": 0, "maximum": 0}, callback["requires"])
+        order_quests = {
+            "oteryn:quest.brotherhood_outfits_quest",
+            "oteryn:quest.nightmare_outfits_quest",
+        }
+        order_callbacks = [
+            row for row in self.callbacks["callbacks"] if row["quest"] in order_quests
+        ]
+        order_offers = [
+            row for row in offers if row["npc"] in
+            {"oteryn:npc.the_bone_master", "oteryn:npc.the_dream_master"} and row != prompt
+        ]
+        self.assertTrue(order_callbacks)
+        self.assertTrue(order_offers)
+        for row in order_callbacks + order_offers:
+            self.assertNotIn(prefix + "s1", {rule["track"] for rule in row.get("requires", [])})
 
     def test_l10_distinct_order_documents_and_exact_carried_binding(self):
         rows = {c["key"].rsplit("/", 1)[-1]: c for c in self.callbacks["callbacks"]}

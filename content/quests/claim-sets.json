@@ -123,7 +123,10 @@
       [
         "kv/blackknight2"
       ]
-    ]
+    ],
+    "minimum_tracks": {
+      "oteryn:quest-progress/black-knight/kills": 1
+    }
   },
   "oteryn:quest.devil_helmet_quest": {
     "groups": [

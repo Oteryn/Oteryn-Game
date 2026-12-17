@@ -239,7 +239,7 @@ def native_numbered_door(root, position, appearance, number):
     ]
     if len(matches) != 1:
         raise ValueError(f'Expected one native key {number} door at {position}')
-    return (x << 32) | (y << 16) | (((-z) & 255) << 8) | matches[0], region + f':{x},{y},{z}'
+    return (x << 32) | (y << 16) | (z << 8) | matches[0], region + f':{x},{y},{z}'
 
 
 

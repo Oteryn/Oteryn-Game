@@ -512,10 +512,12 @@ fn retain_classic_predecessors(
             .collect();
         let mut hash = super::definition_hash(quest, &tracks, &transitions);
         if had_claim_set {
-            let rule = rules.get(quest).ok_or("classic claim set")?;
+            let mut rule = rules.get(quest).cloned().ok_or("classic claim set")?;
+            rule.minimum_tracks
+                .retain(|track, _| !new_tracks.contains(&track.as_str()));
             hash = Sha256::new()
                 .chain_update(hash)
-                .chain_update(serde_json::to_vec(rule).map_err(|error| error.to_string())?)
+                .chain_update(serde_json::to_vec(&rule).map_err(|error| error.to_string())?)
                 .finalize()
                 .into();
         }
@@ -724,6 +726,32 @@ mod tests {
     }
 
     #[test]
+    fn black_knight_requires_personal_kill_even_after_both_claims() -> Result<(), String> {
+        let lowered = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|e| format!("{e:?}"))?;
+        let catalogue = lowered.catalogue();
+        let death = catalogue
+            .transition("oteryn:quest-death/black-knight")
+            .ok_or("Black Knight death transition")?;
+        let mut stored = BTreeMap::from([
+            ("oteryn:quest-progress/kv/blackknight1/claimed".into(), 1),
+            ("oteryn:quest-progress/kv/blackknight2/claimed".into(), 1),
+            ("oteryn:quest-progress/black-knight/chamber".into(), 1),
+        ]);
+        let chest = catalogue
+            .transition("oteryn:quest-transition/kv/blackknight2/chest")
+            .ok_or("Black Knight chest transition")?;
+        assert!(!catalogue.completes_after_claim_sets(chest, &stored, &[]));
+        let changes = catalogue
+            .evaluate(death, &stored, 0)
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(catalogue.completes_after_claim_sets(death, &stored, &changes));
+        stored.remove("oteryn:quest-progress/kv/blackknight1/claimed");
+        assert!(!catalogue.completes_after_claim_sets(death, &stored, &changes));
+        Ok(())
+    }
+
+    #[test]
     fn every_declared_set_requires_all_groups_in_any_order() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
@@ -731,7 +759,7 @@ mod tests {
         // Devil Helmet and Dragon Corpse add two source claim sets; the q115 train 2
         // Panpipe quest adds its one-group `kv/panpipe` set.
         let shared = parse(SHARED_CLAIM_SETS)?;
-        assert_eq!(shared.len(), 32);
+        assert_eq!(shared.len(), 33);
         assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
         for quest in shared.keys() {
             let rule = &catalogue.completion_sets[quest];

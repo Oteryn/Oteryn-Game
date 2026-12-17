@@ -1813,6 +1813,11 @@ const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    (
+        "oteryn:quest.dreamer_s_challenge_quest",
+        hash(b"6419507bfce77447ba549c62db2375b230d24ccb5677828e4c6eb2ce058d232f"),
+        hash(b"677fdf20378514f21bac356f7d8b7630d94825ab5c1fe139df93fe0aff8b04b9"),
+    ),
     // q115 train 4 merged with origin/staging 80f20ad88d: the Rookie Guard, First Dragon,
     // Inquisition and Cradle of Monsters unit pins resolve to the train 4 successor.
     (
@@ -2723,7 +2728,12 @@ fn beregar_before_journey(catalogue: &QuestStateCatalogue, before_railway: bool)
             track.quest == QUEST
                 && !matches!(
                     key.rsplit('/').next(),
-                    Some("pythius_defeated" | "pythius_fight" | "pythius_portal_open")
+                    Some(
+                        "pythius_defeated"
+                            | "pythius_dungeon"
+                            | "pythius_fight"
+                            | "pythius_portal_open"
+                    )
                 )
         })
         .map(|(key, track)| (key.clone(), track.clone()))

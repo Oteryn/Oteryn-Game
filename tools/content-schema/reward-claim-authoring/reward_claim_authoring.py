@@ -630,6 +630,10 @@ def bind_magic_sword_to_mintwallin(claims: list[dict], rules: dict) -> None:
             {"track": f"{chosen}/upper", "minimum": 2, "maximum": 2},
             {"track": f"{chosen}/lower", "minimum": 4, "maximum": 4},
         ]
+    # The relocated caches no longer read the old encounter prerequisite.
+    rules["tracks"] = [
+        row for row in rules["tracks"] if row["key"] != native.track("magic_sword", 4)
+    ]
     after_north = next(
         i for i, row in enumerate(rules["tracks"]) if row["key"] == native.track("magic_sword", 5)
     ) + 1

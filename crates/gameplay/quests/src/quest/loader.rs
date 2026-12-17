@@ -1902,6 +1902,9 @@ mod tests {
             "age-cloth",
             "cat-basket",
             "collect-sulphur",
+            "confiscate-pies-33190",
+            "confiscate-pies-33191",
+            "confiscate-pies-33192",
             "cut-flower",
             "scare-kazzan",
             "seat-cushion",
@@ -1912,7 +1915,7 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/foolish-{suffix}")));
         }
-        assert_eq!(expected.len() - before_foolish, 10);
+        assert_eq!(expected.len() - before_foolish, 13);
         let before_roshamuul = expected.len();
         for suffix in [
             "roshamuul-cross-traverse",
@@ -2000,8 +2003,15 @@ mod tests {
         // q115 ports: the Calassa comb door, the Last Creep native winner and the
         // Down the Drain mini World change passage.
         for suffix in [
+            "black-knight-chamber",
             "calassa-comb-door",
             "last-creep-native-winner",
+            "stealth-ring-discover",
+            "stealth-ring-enter",
+            "steel-helmet-discover",
+            "steel-helmet-enter",
+            "strong-potions-discover",
+            "strong-potions-enter",
             "worldchg-m31/down_the_drain/egress",
             "worldchg-m31/down_the_drain/entry",
         ] {

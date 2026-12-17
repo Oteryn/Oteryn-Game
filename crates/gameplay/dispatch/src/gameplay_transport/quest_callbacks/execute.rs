@@ -804,7 +804,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if callback.effects.random_outcome.is_some()
             && (selected_tool.is_none()
-                || callback.selector.appearance != Some(after.appearance_id))
+                || callback
+                    .selector
+                    .native
+                    .as_ref()
+                    .map(|selector| selector.appearance)
+                    .or(callback.selector.appearance)
+                    != Some(after.appearance_id))
         {
             return UseDisposition::StaleState;
         }

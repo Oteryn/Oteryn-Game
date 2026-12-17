@@ -521,7 +521,7 @@ mod tests {
             );
         }
         // Wrath of the Emperor Payback adds the Zalamon terminal objective.
-        assert_eq!(objectives.len(), 110);
+        assert_eq!(objectives.len(), 112);
         assert_eq!(
             objectives
                 .iter()
