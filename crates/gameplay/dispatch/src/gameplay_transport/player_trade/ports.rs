@@ -82,20 +82,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await?;
         let fences = self.trade_fences(&lives).await?;
-        if !sight
-            .read(
-                self.root,
-                self.character,
-                self.holder,
-                room,
-                &fences[side],
-                command,
-            )
-            .await
-            .map_err(CheckError::from)?
-        {
-            return Err(ResultCode::TooFar.into());
-        }
+        self.read_trade_sight(&sight, &fences, command).await?;
         self.trade_unchanged(&record, fences).await?;
         self.trade_fences(&lives).await?;
 
@@ -373,7 +360,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<(), CheckError> {
         let side = usize::from(session == record.sessions[1]);
         let fences = self.trade_fences(lives).await?;
-        self.read_trade_sight(captured, &fences, record.commands[side]).await?;
+        self.read_trade_sight(&captured.sight, &fences, record.commands[side]).await?;
         self.trade_unchanged(record, fences).await?;
         for (side, item) in record.items.iter().enumerate() {
             if let Some(item) = item {

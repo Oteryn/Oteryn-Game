@@ -223,7 +223,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let captured = self.capture_trade_read(&runtime, &lives).await?;
                     drop(runtime);
                     let fences = self.trade_fences(&lives).await?;
-                    self.read_trade_sight(&captured, &fences, command).await?;
+                    self.read_trade_sight(&captured.sight, &fences, command).await?;
                     if let Err(error) = self.trade_unchanged(&record, fences).await {
                         if matches!(error, CheckError::Refused(ResultCode::Stale))
                             && let Ok(mut book) = self.states.player_trades.0.lock()
@@ -340,7 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let captured = self.capture_trade_read(&runtime, &lives).await?;
         drop(runtime);
         let fences = self.trade_fences(&lives).await?;
-        self.read_trade_sight(&captured, &fences, command).await?;
+        self.read_trade_sight(&captured.sight, &fences, command).await?;
         // A new offer after READY retires the old pair and both accepts. Its id can
         // never authorize a later exchange (PLAYER-TRADE0 changes-cancel rule).
         if let Some(old) = &prior {
@@ -528,10 +528,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(ResultCode::Stale.into());
                 }
             }
-            if !sight.read(self.root, self.character, self.holder, room, &fences[side], command)
-                .await.map_err(CheckError::from)? {
-                return Err(ResultCode::TooFar.into());
-            }
+            self.read_trade_sight(&sight, &fences, command).await?;
             self.trade_unchanged(&record, fences).await?;
             let pair = record.pair.ok_or(ResultCode::Stale)?;
             let native = self

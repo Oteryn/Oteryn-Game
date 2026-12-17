@@ -9,7 +9,7 @@ pub(super) struct TradeRead {
     pub(super) digest: [u8; 32],
     positions: [crate::foundation::MovementPositionSnapshot; 2],
     objects_revision: u64,
-    sight: crate::durability::native_world_read::TradeSightRead,
+    pub(super) sight: crate::durability::native_world_read::TradeSightRead,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -252,12 +252,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     pub(super) async fn read_trade_sight(
         &self,
-        captured: &TradeRead,
+        sight: &crate::durability::native_world_read::TradeSightRead,
         fences: &[CurrentCharacterItemFence; 2],
         command: CommandRef,
     ) -> Result<(), CheckError> {
         let room = self.rooms().gate_attack_target().ok_or(ResultCode::Rejected)?;
-        match captured.sight.read(self.root, self.character, self.holder, room, fences, command)
+        match sight.read(self.root, self.character, self.holder, room, fences, command)
             .await.map_err(CheckError::from)?
         {
             Some(true) => Ok(()),
