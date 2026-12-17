@@ -356,13 +356,16 @@ fn run_hatred_entry(advance_source_activation: bool, source_holder_expiry: bool)
                 item_fence,
             };
             // A fresh source USE that prepared nothing is refused, not left
-            // unresolved, while the lane stays busy past its retry budget.
+            // unresolved, while the lane stays busy past its retry budget. Like a
+            // first dispatch it runs without a holder deadline, under the routing
+            // USE timeout.
             let lane = view.spell_lane.try_acquire().ok_or("held source lane")?;
-            let fenced = crate::durability::with_holder_deadline(
-                tokio::time::Instant::now(),
+            let fenced = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
                 view.dispatch_soul_war_source_use(actor, command(1), &wrong, None, None),
             )
             .await
+            .map_err(|_| "fresh Sorrow USE outlived the routing USE timeout")?
             .map_err(|_| "fresh Sorrow USE stayed unresolved on a busy lane")?
             .ok_or("fresh Sorrow USE refusal")?;
             assert_eq!(

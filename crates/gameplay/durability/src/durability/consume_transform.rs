@@ -943,6 +943,18 @@ async fn write<C: ItemLoopContent>(
         .count();
     let additional_freed =
         i64::try_from(additional_freed).map_err(|_| DurabilityError::InvalidStoredState)?;
+    // A fully consumed carried input frees a tree entry wherever it sits, also
+    // in another container than the output parent (an exhausted keg in its own bag).
+    let tree_freed = conversion
+        .extra_inputs
+        .iter()
+        .filter(|input| {
+            matches!(input.source_kind, 1 | 4)
+                && input.before.get("quantity").and_then(Value::as_i64)
+                    == Some(i64::from(input.count))
+        })
+        .count();
+    let tree_freed = i64::try_from(tree_freed).map_err(|_| DurabilityError::InvalidStoredState)?;
     let occupied: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid)+(SELECT count(*) FROM game_item_nested_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid)").bind(&parent).fetch_one(&mut ***tx).await?;
     let tree_count: i64 =
         sqlx::query_scalar("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)")
@@ -953,6 +965,7 @@ async fn write<C: ItemLoopContent>(
         .map_err(|_| DurabilityError::InvalidStoredState)?
         - i64::from(quantity == i64::from(conversion.source_count))
         - additional_freed;
+    let tree_slots_needed = slots_needed + additional_freed - tree_freed;
     let bag = sqlx::query("SELECT definition_family,definition_production_key,definition_revision_ref FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE")
         .bind(&parent).fetch_one(&mut ***tx).await?;
     let bag_definition = TypedDefinitionRef {
@@ -979,7 +992,7 @@ async fn write<C: ItemLoopContent>(
     // Crystal cask_and_kegs.lua:47-53 (Player:addItem map fallback): a dispenser
     // that cannot place its potions in the carried tree drops them at the player.
     let refusal = 'carried: {
-        if tree_count + slots_needed > 500 || occupied + slots_needed > i64::from(parent_capacity) {
+        if tree_count + tree_slots_needed > 500 || occupied + slots_needed > i64::from(parent_capacity) {
             break 'carried Some(UseDisposition::NoRoom);
         }
         // Whole carried weight and capacity use the same locked projection as the item loop.

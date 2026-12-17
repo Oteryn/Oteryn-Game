@@ -376,7 +376,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) {
             super::super::record_unresolved();
         }
-        let Some(permit) = self.optional_spell_lane_permit().await else {
+        // A fresh command waits for the lane at most the command holder window,
+        // so a busy lane is refused well inside the routing USE timeout. A first
+        // dispatch has no holder deadline of its own.
+        let permit = if pending.is_some() {
+            self.optional_spell_lane_permit().await
+        } else {
+            crate::durability::with_holder_deadline(
+                super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW),
+                self.optional_spell_lane_permit(),
+            )
+            .await
+        };
+        let Some(permit) = permit else {
             if pending.is_some() {
                 // A retained source attempt can already have committed. Keep its
                 // original command pending for the loss/recovery owner.

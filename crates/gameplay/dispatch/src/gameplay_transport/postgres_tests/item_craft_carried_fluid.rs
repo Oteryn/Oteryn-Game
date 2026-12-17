@@ -33,11 +33,12 @@ enum Case {
     NestedLast,
     MangoHoneyJuice,
     NestedFlaskOverflow,
+    NestedTreeFull,
 }
 
 impl Case {
-    fn keg(self)->bool {matches!(self,Self::Keg|Self::KegLast|Self::KegMove|Self::KegFull|Self::GroundFull|Self::GroundOverflow|Self::Ground|Self::GroundLast|Self::Nested|Self::NestedLast|Self::NestedFlaskOverflow)}
-    fn last(self)->bool {matches!(self,Self::KegLast|Self::KegFull|Self::GroundFull|Self::GroundOverflow|Self::GroundLast|Self::NestedLast|Self::NestedFlaskOverflow)}
+    fn keg(self)->bool {matches!(self,Self::Keg|Self::KegLast|Self::KegMove|Self::KegFull|Self::GroundFull|Self::GroundOverflow|Self::Ground|Self::GroundLast|Self::Nested|Self::NestedLast|Self::NestedFlaskOverflow|Self::NestedTreeFull)}
+    fn last(self)->bool {matches!(self,Self::KegLast|Self::KegFull|Self::GroundFull|Self::GroundOverflow|Self::GroundLast|Self::NestedLast|Self::NestedFlaskOverflow|Self::NestedTreeFull)}
     fn ground(self)->bool {matches!(self,Self::Ground|Self::GroundLast|Self::GroundFull|Self::GroundOverflow)}
     fn moves(self)->bool {matches!(self,Self::KegMove)}
     fn nested(self)->bool {matches!(self,Self::Nested|Self::NestedLast)}
@@ -64,6 +65,14 @@ fn carried_keg_drops_filled_flasks_when_the_nested_source_container_is_full() ->
         return Ok(());
     };
     postgres_case(Case::NestedFlaskOverflow, "dispenser_nested_flask_overflow")
+}
+
+#[test]
+fn exhausted_keg_in_another_bag_frees_the_full_carried_tree_for_the_potion() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    postgres_case(Case::NestedTreeFull, "dispenser_nested_tree_full")
 }
 
 #[test]
@@ -285,6 +294,10 @@ fn scenario(case: Case, name: &str) -> TestResult {
             // transform limit, and is insufficient to decide whether this parent is full.
             entries.push(("oteryn:item.tibia.i3253", 1));
         }
+        if matches!(case, Case::NestedTreeFull) {
+            entries.push((bag, 1));
+            entries.push((bag, 1));
+        }
         if case.moves() {entries.push((flour,2));entries.push((bag,1));}
         if matches!(case,Case::KegFull|Case::GroundFull|Case::GroundOverflow) {
             while entries.len()<20 {entries.push(("oteryn:item.tibia.i3031",1));}
@@ -377,6 +390,31 @@ fn scenario(case: Case, name: &str) -> TestResult {
                 .bind(id(42).as_slice()).bind(id(73).as_slice()).execute(&mut *tx).await?;
             tx.commit().await?;
         }
+        if matches!(case, Case::NestedTreeFull) {
+            // Flasks in bag 73 with free slots, the one-charge keg in bag 74, and
+            // the carried tree at exactly 500 items.
+            let mut tx = harness.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+            for (item, parent) in [(71, 73), (72, 74)] {
+                sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")
+                    .bind(id(item).as_slice()).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)
+                    VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,game_character_uuid_v7())")
+                    .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(id(parent).as_slice()).execute(&mut *tx).await?;
+            }
+            sqlx::query("WITH added AS (
+                   INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+                   SELECT game_character_uuid_v7(),encode($1,'hex')::uuid,'Item','oteryn:item.tibia.i3031','definition-r1',1,1,game_character_uuid_v7()
+                   FROM generate_series(1,496) RETURNING item_instance_id
+                ) INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)
+                SELECT item_instance_id,encode($1,'hex')::uuid,encode($2,'hex')::uuid,1+row_number() OVER (ORDER BY item_instance_id),game_character_uuid_v7()
+                FROM added")
+                .bind(id(42).as_slice()).bind(id(74).as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
+            let tree: i64 = sqlx::query_scalar("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)")
+                .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
+            assert_eq!(tree, 500, "the carried tree starts full");
+        }
         if case.last() {
             let mut tx = harness.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role = replica")
@@ -393,7 +431,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
             Case::Milk | Case::MortarMilk => Some(9_i16),
             Case::Empty | Case::Keg | Case::KegLast | Case::KegMove | Case::KegFull
             | Case::GroundFull | Case::GroundOverflow | Case::Ground | Case::GroundLast | Case::Nested
-            | Case::NestedLast | Case::MangoHoneyJuice | Case::NestedFlaskOverflow => None,
+            | Case::NestedLast | Case::MangoHoneyJuice | Case::NestedFlaskOverflow | Case::NestedTreeFull => None,
         };
         let snapshot_subtype = match initial_fluid {
             Some(fluid) => u32::try_from(fluid)?,
@@ -433,7 +471,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
-        let direct=case.ground() || case.nested() || matches!(case, Case::NestedFlaskOverflow);
+        let direct=case.ground() || case.nested() || matches!(case, Case::NestedFlaskOverflow | Case::NestedTreeFull);
         let use_command=crate::gameplay_transport::connection::UseCommand{game_session_id:admitted.game_session_id,command_id:1,item_fence:Some(fence)};
         let (continued,result,actual)=if direct {
             let result=owner.use_craft(deps.actor,use_command,intent.clone(),Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(71))),Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(72)))).await.ok_or("dispenser production caller")?;
@@ -476,6 +514,18 @@ fn scenario(case: Case, name: &str) -> TestResult {
                 assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_instances").fetch_one(&harness.pool).await?, initial_instances + 1);
                 assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_ground_locations WHERE item_instance_id=encode($1,'hex')::uuid")
                     .bind(id(72).as_slice()).fetch_one(&harness.pool).await?, 0);
+            }
+            Case::NestedTreeFull => {
+                assert_eq!(result, UseDisposition::Committed);
+                assert_eq!(flour_state, (1, 1));
+                assert_eq!(vessel_state, (2, 0));
+                let carried: (i64, i64) = sqlx::query_as("SELECT coalesce(sum(i.quantity),0)::bigint,count(*) FROM game_item_instances i JOIN game_item_nested_entries n USING(item_instance_id) WHERE n.parent_item_instance_id=encode($1,'hex')::uuid AND i.definition_production_key='oteryn:item.tibia.i236' AND i.lifecycle=1")
+                    .bind(id(73).as_slice()).fetch_one(&harness.pool).await?;
+                assert_eq!(carried, (1, 1), "the exhausted keg frees the tree entry the potion needs");
+                assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key='oteryn:item.tibia.i236'").fetch_one(&harness.pool).await?, 0);
+                assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&harness.pool).await?, 0);
+                assert_eq!(sqlx::query_scalar::<_,i64>("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)").bind(id(41).as_slice()).fetch_one(&harness.pool).await?, 500);
+                assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_consume_transform_records WHERE recipe='oteryn:dispenser.fill'").fetch_one(&harness.pool).await?, 1);
             }
             Case::MangoHoneyJuice => unreachable!(),
             Case::GroundFull => {
