@@ -609,7 +609,7 @@ fn map_entries(
 fn report_races(root: &Path) -> TestResult<BTreeMap<String, Option<u16>>> {
     use crate::content::{ProjectEvidenceLimits, canonical_bestiary_rows};
     let rows = canonical_bestiary_rows(ProjectEvidenceLimits {
-        max_documents: 5,
+        max_documents: 6, // Canonical Creature index plus five shards.
         max_document_bytes: 2_500_000,
         max_total_bytes: 8_000_000,
         max_json_depth: 10,

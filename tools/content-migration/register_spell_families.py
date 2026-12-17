@@ -2539,10 +2539,12 @@ def register_outputs(root, generated, descriptors):
 
 def w4_rootthing_outputs(root):
     """Refresh the W4 and Cradle bodies and their dependent native pins."""
+    sys.path.insert(0, str(root / "tools/content-schema/native-gameplay"))
     import cradle_item_profiles
     import srx1_profile_updates
     import w4_content
     from native_profile_composition import read_starting_loadout_profiles, require_item_record_bound
+    from starting_loadout_profiles import FRAGMENT
 
     manifest = json.loads((root / NATIVE_MANIFEST).read_bytes())
     registry = json.loads((root / "content/manifest.json").read_bytes())
@@ -2589,6 +2591,8 @@ def w4_rootthing_outputs(root):
         (entry,) = [record for record in descriptors[family] if record["path"] == path]
         entry.update(sha256=digest, record_count=len(json.loads(generated[path])["records"]))
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
+    generated[FRAGMENT] = (root / FRAGMENT).read_bytes()
+    refresh_registered_loot(root, generated)
     return register_outputs(root, generated, descriptors)
 
 

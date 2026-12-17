@@ -3929,9 +3929,10 @@ mod tests {
         // i54396-i54399, i54412-i54415 and i54678-i54681 in spell-native-profiles.json.
         // xdecay adds 201 distinct Items against staging 1ba2acf1cc:
         // 208 original primary keys minus five already in SRX-1 and two held lamp forms.
+        // W4 adds i48397 and i48402. Cradle adds i2184 alongside the retained i42075.
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 2 + 7 + 1 + 23 + 3 + 7 + 201
+            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 2 + 7 + 1 + 23 + 3 + 7 + 201 + 3
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
