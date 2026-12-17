@@ -125,8 +125,25 @@ def row_scenarios(root: Path = ROOT) -> dict[int, str]:
             r'let packets = release_row_characters\(clients\)\.await;\s*'
             r'let core = release_row_characters\(core_clients\)\.await;\s*'
             r'packets\.and\(core\))\s*}\)\s*\.await;\s*', body)
-        if indexed:
-            scenario = indexed[1]
+        # character_prep::indexed_with_position_restore wraps verdict::indexed
+        # around the same literal row id and restores the fixture position.
+        restored = re.fullmatch(
+            r'\s*(?://[^\n]*\n\s*)*character_prep::indexed_with_position_restore\(\s*'
+            r'"([^\"]+)",\s*clients,\s*(?:\d+|[A-Z][A-Z0-9_]*),\s*'
+            r'async \|fixture\|\s*[a-z0-9_]+::[a-z0-9_]+\([^;]*\bfixture\)\.await,?\s*'
+            r'\)\s*\.await\?;\s*', body)
+        # A packet that takes its row id runs verdict::indexed itself; its
+        # literal emitter must name that same row.
+        passed = re.fullmatch(
+            r'\s*(?://[^\n]*\n\s*)*([a-z0-9_]+)::run_packet\("([^\"]+)", clients\)\.await\?;\s*', body)
+        if indexed or restored:
+            scenario = (indexed or restored)[1]
+        elif passed:
+            scenario = passed[2]
+            emitted = set(re.findall(r'e2e_all scenario=([A-Za-z0-9_.-]+) status=',
+                                     read(root, CLIENT_PHASES / f"{passed[1]}.rs")))
+            if emitted != {scenario}:
+                raise PlanError(f"row {index}: packet emitter differs from its scenario contract")
         else:
             direct = re.fullmatch(
                 r'\s*([a-z0-9_]+::[a-z0-9_]+)\(clients\)\.await;\s*'
