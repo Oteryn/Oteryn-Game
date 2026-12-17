@@ -211,6 +211,11 @@ PY_ROW_SELECTION
 }
 
 
+# Named f7add includes W20b, whose real Platform grant also requires Game activation.
+node_boot_named_group_requires_premium() {
+  [[ ${NODE_BOOT_E2E_ONLY:-} =~ (^|,)[[:space:]]*f7add[[:space:]]*(,|$) ]]
+}
+
 NODE_BOOT_WORLD_PROFILE="${NODE_BOOT_WORLD_PROFILE:-town}"
 case "$NODE_BOOT_WORLD_PROFILE" in
   # Real Thais/town outskirts and the default-start and seller regions.
@@ -444,7 +449,7 @@ PY_REUSED_GROUPS
       export NODE_BOOT_E2E_ONLY OTERYN_E2E_ROW_BATCH
       premium_required="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py")" ||
         blocked kept_stack_row_selection_failed
-      if [[ "$premium_required" == 1 ]] &&
+      if { [[ "$premium_required" == 1 ]] || node_boot_named_group_requires_premium; } &&
         ! sudo grep -Fxq 'activation_id = "node-boot-fixture-premium"' "$BASE/node/node.toml"; then
         echo 'NODE_BOOT_RESULT=BLOCKED reason=kept_stack_missing_premium_activation'; exit 2
       fi
@@ -1033,15 +1038,14 @@ TOML
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     local groups="${NODE_BOOT_E2E_ONLY:-}"
-    case ",${groups//[[:space:]]/}," in
-      ,,|*,rows,*)
-        cat >> "$WORK/node.toml" <<'TOML'
+    if node_boot_named_group_requires_premium ||
+      [[ ",${groups//[[:space:]]/}," == ,, || ",${groups//[[:space:]]/}," == *,rows,* ]]; then
+      cat >> "$WORK/node.toml" <<'TOML'
 [premium_activation]
 activation_id = "node-boot-fixture-premium"
 switch_over_us = 1
 TOML
-        ;;
-    esac
+    fi
   fi
   install_owned root -m 0644 "$WORK/node.toml" "$BASE/node/node.toml"
 }

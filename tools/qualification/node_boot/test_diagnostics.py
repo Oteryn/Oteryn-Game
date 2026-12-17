@@ -17,6 +17,7 @@ from test_node_boot_tools import (  # noqa: F401
     FailureSummaryTests,
     KnobTests,
     PgObserveTests,
+    PremiumFixtureTests,
     ReadyActivationTests,
     ReuseTests,
     SeamPassThroughTests,

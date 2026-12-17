@@ -414,6 +414,39 @@ class KnobTests(unittest.TestCase):
                     self.assertEqual(result.stdout.strip(), f'NODE_BOOT_RESULT=BLOCKED reason={reason}')
 
 
+class PremiumFixtureTests(unittest.TestCase):
+    def test_f7add_renders_real_fixture_activation(self):
+        for groups, needs in (
+            ('', True), ('rows', True), ('f7add', True), ('core, f7add, f6', True),
+            ('f6', False), ('f7run', False), ('f7addendum', False),
+        ):
+            with self.subTest(groups=groups), tempfile.TemporaryDirectory() as work:
+                pin = Path(work, 'pin.json')
+                pin.write_text(json.dumps(dict.fromkeys(
+                    ('digest', 'project_format_version', 'world_schema_version', 'content_revision'),
+                    'fixture',
+                )))
+                setup = '''
+install_owned() { :; }
+game_platform_config() { :; }
+PG_PORT=15433
+WP5_PORT=18463
+DESCRIPTOR_INSTALLED_AT=1
+NODE_REQUIRED_CAPABILITIES=[]
+'''
+                result = bash(
+                    setup + function('node_boot_named_group_requires_premium') + '\n'
+                    + function('write_node_config') + '\nwrite_node_config launch.json\n',
+                    {'WORK': work, 'BASE': work, 'PIN': str(pin), 'NODE_BOOT_WORLD': '1',
+                     'NODE_BOOT_LIFECYCLE': 'native_reference', 'NODE_BOOT_E2E_ONLY': groups},
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                config = tomllib.loads(Path(work, 'node.toml').read_text())
+                expected = {'activation_id': 'node-boot-fixture-premium', 'switch_over_us': 1}
+                self.assertEqual(config.get('premium_activation'), expected if needs else None)
+                self.assertIs(config['platform']['world_event_outcomes']['enabled'], False)
+
+
 class WorldFixtureTests(unittest.TestCase):
     def test_all_groups_disable_the_unprovisioned_world_event_exporter(self):
         with tempfile.TemporaryDirectory() as work:
@@ -608,6 +641,16 @@ class ReuseTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(self.run_guard(temp, 1).returncode, 0)
+
+    def test_f7add_reuse_requires_the_kept_premium_activation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(self.save_state(temp).returncode, 0)
+            groups = "NODE_BOOT_E2E_ONLY='core, f7add, f6'"
+            missing = self.run_guard(temp, 1, groups + '; sudo() { [[ "$1" != grep ]]; }')
+            self.assertEqual(missing.returncode, 2, missing.stdout + missing.stderr)
+            self.assertIn('reason=kept_stack_missing_premium_activation', missing.stdout)
+            ready = self.run_guard(temp, 1, groups)
+            self.assertEqual(ready.returncode, 0, ready.stdout + ready.stderr)
 
     def test_every_premium_row_blocks_reuse_without_activation(self):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
