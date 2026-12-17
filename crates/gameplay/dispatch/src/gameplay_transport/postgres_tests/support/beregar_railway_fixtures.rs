@@ -694,18 +694,25 @@ pub(super) async fn exercise(
         .and_then(|native| native.item_index())
         .and_then(|index| index.definition_ref("Item", "oteryn:item.tibia.i3456", "definition-r1"))
         .ok_or("native pick")?;
+    let target = at(32551, 31379, -15);
+    let ordinal = 2;
+    let pick_target = journey.target(target, ordinal)?;
+    let key = oteryn_world_bundle::bundle::placement_key(target.floor, target.x, target.y, ordinal)
+        .ok_or("Pythius pick target key")?;
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::ItemByDefinition(pick),
         use_with: None,
-        use_with_map_item: Some(MapUseTarget::Object(
-            journey.target(at(32551, 31379, -15), 2)?,
-        )),
+        use_with_map_item: Some(MapUseTarget::Object(pick_target)),
         use_with_position: None,
     })
     .map_err(debug)?;
     assert_eq!(
         decode_use_result(&journey.send(2, payload).await?).map_err(debug)?,
         UseDisposition::Committed
+    );
+    assert!(
+        journey.owner.bundle_map().ok_or("Beregar map")?.facts.base_hidden(key),
+        "the first successful pick use removes its target"
     );
     journey
         .state("pythius_portal_open", 1, &[(3456, 1), (9019, 0)])

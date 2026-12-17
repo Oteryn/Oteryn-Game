@@ -407,6 +407,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let result = crate::durability::quest_state::collect_outcome::with_collect_probe(
                     collect_probe,
                     async {
+                        // Refuse under the lane before freeze can commit a reservation.
+                        if claim.requires_premium
+                            && !self
+                                .session_premium_gate(command.game_session_id)
+                                .await
+                                .premium_current()
+                        {
+                            return Err(RewardClaimMintError::AuthorityRejected);
+                        }
                         let mut candidate = self
                             .root
                             .freeze_reward_claim_mint_weighted(
@@ -418,14 +427,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .with_suspended_imbuements(self, self.premium_coordinator),
                             )
                             .await?;
-                        if claim.requires_premium
-                            && !self
-                                .session_premium_gate(command.game_session_id)
-                                .await
-                                .premium_current()
-                        {
-                            return Err(RewardClaimMintError::AuthorityRejected);
-                        }
                         // A freeze refusal leaves the claim untouched. Arm recovery only
                         // once the mint can commit and its acknowledgement could be lost.
                         if needs_quest_refresh {

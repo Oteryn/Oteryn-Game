@@ -37,7 +37,7 @@ use std::sync::Arc;
 const QUEST: &str = "oteryn:quest.strong_potions_quest";
 const TRACK: &str = "oteryn:quest-progress/authored/strong-potions/stage";
 const CLAIM_MARKER: &str = "oteryn:quest-progress/quest/u8_1/strong_potions/reward/claimed";
-const CLAIM: &str = "oteryn:reward-claim.quest.u8_1.strong_potions.reward";
+pub(super) const CLAIM: &str = "oteryn:reward-claim.quest.u8_1.strong_potions.reward";
 const START: TilePos = tile(33155, 31599, -14);
 const LANDING: TilePos = tile(33154, 31600, -15);
 const CHEST: TilePos = tile(33163, 31603, -15);
@@ -54,6 +54,40 @@ pub(super) async fn journey(admin: String) -> TestResult {
     result
 }
 
+pub(super) fn source_world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    super::source_world_crop::compiled_region(
+        tile(33153, 31598, -15),
+        tile(33165, 31604, -14),
+        START,
+        native,
+    )
+}
+
+pub(super) async fn discover(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    walk(owner, admitted, &[West]).await?;
+    walk_to_discovery_approach(owner, admitted).await?;
+    walk(owner, admitted, &[West]).await?;
+    assert_eq!(
+        super::m39_bone_journey_fixtures::stage(h, TRACK).await?,
+        Some(2)
+    );
+    Ok(())
+}
+
+async fn walk_to_discovery_approach(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    walk(owner, admitted, &[East; 8]).await?;
+    walk(owner, admitted, &[South, East, South]).await
+}
+
 async fn play(h: &Harness) -> TestResult {
     let world_id = super::fence(1)?.runtime_scope.world_id();
     let (controller, activation) =
@@ -63,12 +97,7 @@ async fn play(h: &Harness) -> TestResult {
         )?;
     let generation = controller.active().ok_or("production content generation")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let world = super::source_world_crop::compiled_region(
-        tile(33153, 31598, -15),
-        tile(33165, 31604, -14),
-        START,
-        native,
-    )?;
+    let world = source_world(native)?;
     let cells = world
         .movement_cells(activation.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -121,6 +150,37 @@ async fn play(h: &Harness) -> TestResult {
     let premium = SpellPremiumCoordinator::new(
         consumer,
         Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
+    use crate::gameplay_transport::spell_premium_coordinator::{
+        RegisteredPremiumClock, clock_registration,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct LapsingClock {
+        current: Arc<dyn RegisteredPremiumClock>,
+        reads: AtomicUsize,
+    }
+    impl clock_registration::Registered for LapsingClock {}
+    impl RegisteredPremiumClock for LapsingClock {
+        fn read_current_window(&self) -> Option<crate::premium::TrustedNow> {
+            if self.reads.fetch_add(1, Ordering::Relaxed) == 0 {
+                self.current.read_current_window()
+            } else {
+                None
+            }
+        }
+    }
+
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    let clock = Arc::new(LapsingClock {
+        current: clock,
+        reads: AtomicUsize::new(0),
+    });
+    let lapsing = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock.clone()),
         Some(activation),
         Some(h.root.clone()),
     );
@@ -198,8 +258,7 @@ async fn play(h: &Harness) -> TestResult {
     walk(&mut owner, &mut admitted, &[West]).await?;
     assert_eq!(position(&owner, admitted).await?, local(LANDING));
     checkpoint(&owner, &mut admitted, h, log_index, 1).await?;
-    walk(&mut owner, &mut admitted, &[East; 8]).await?;
-    walk(&mut owner, &mut admitted, &[South, East, South]).await?;
+    walk_to_discovery_approach(&mut owner, &mut admitted).await?;
     assert_eq!(
         position(&owner, admitted).await?,
         local(tile(33163, 31602, -15))
@@ -232,6 +291,13 @@ async fn play(h: &Harness) -> TestResult {
         UseDisposition::Rejected
     );
     checkpoint(&owner, &mut admitted, h, log_index, 2).await?;
+    owner.premium_coordinator = Some(&lapsing);
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    assert_premium_lapse_leaves_no_reservation(&owner, &admitted, h, &chest).await?;
+    assert!(clock.reads.load(Ordering::Relaxed) >= 2);
     owner.premium_coordinator = Some(&premium);
     assert_eq!(
         super::annihilator_route_fixtures::use_target(&mut owner, &mut admitted, &chest).await?,
@@ -253,6 +319,39 @@ async fn play(h: &Harness) -> TestResult {
         UseDisposition::NothingToUse
     );
     checkpoint(&owner, &mut successor, h, log_index, 3).await
+}
+
+async fn assert_premium_lapse_leaves_no_reservation(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    chest: &WorldObjectTarget,
+) -> TestResult {
+    use crate::gameplay_transport::connection::UseCommand;
+    let map = owner.bundle_map().ok_or("bundle map")?;
+    let outcome = owner
+        .use_bundle_chest(
+            admitted.runtime_actor.ok_or("actor")?,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 9_001,
+                item_fence: admitted.item_fence,
+            },
+            map,
+            chest,
+        )
+        .await
+        .ok_or("Strong Potions bundle owner")?;
+    assert_eq!(outcome.disposition, UseDisposition::Rejected);
+    let reservations: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_reward_claim_mint_reservations")
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(
+        reservations, 0,
+        "Premium lapse must leave the claim available"
+    );
+    Ok(())
 }
 
 fn local(tile: TilePos) -> MovementLocalPosition {

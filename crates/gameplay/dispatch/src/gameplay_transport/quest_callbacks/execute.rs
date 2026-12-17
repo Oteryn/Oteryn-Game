@@ -994,6 +994,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        let mut remove_source_with_presence = false;
         if callback
             .item_on_target
             .as_ref()
@@ -1002,6 +1003,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             match projection {
                 Some(crate::map::facts::QuestCallbackProjection::TimedRemoval { .. }) => {}
+                Some(QuestCallbackProjection::ItemPresence { .. })
+                    if !close
+                        && callback.key == "oteryn:quest-callback/beregar/open-pythius-portal" =>
+                {
+                    remove_source_with_presence = true;
+                }
                 None => {
                     projection = Some(crate::map::facts::QuestCallbackProjection::ItemCycle {
                         position: pos,
@@ -1110,6 +1117,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut restored_trees = Vec::new();
         let mut passages = Vec::new();
         let mut replacements = Vec::new();
+        if remove_source_with_presence {
+            // Publish the removed target with the other passages and the portal.
+            passages.push(key);
+        }
         if callback.effects.startup_transform.is_some() {
             let Some(passable) = map.facts.timed_tile_replacement(after) else {
                 return UseDisposition::Rejected;
@@ -1247,13 +1258,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(projection) => projection,
             Err(result) => return result,
         };
-        let projection_target = if matches!(
-            callback.key.as_str(),
-            super::serpentine_lever::JOURNEY | super::serpentine_lever::SOURCE
-        ) || (matches!(
-            &projection,
-            Some(QuestCallbackProjection::Scene { .. })
-        ) && callback.lever.is_some())
+        let projection_target = if remove_source_with_presence
+            || matches!(
+                callback.key.as_str(),
+                super::serpentine_lever::JOURNEY | super::serpentine_lever::SOURCE
+            )
+            || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
+                && callback.lever.is_some())
             || super::amphoras::is_strike(callback)
             || callback.effects.timed_item_placement.is_some()
             || callback.effects.source_appearance.is_some()
@@ -1715,7 +1726,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     8
                 } else {
-                    callback.passages.len()
+                    callback.passages.len() + usize::from(remove_source_with_presence)
                 },
             )
         {
