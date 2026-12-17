@@ -478,3 +478,44 @@ pub(crate) async fn dispatch_spawn_fixture(
     h.root.await_ready().await?;
     Ok(super::execute(&h.root, &scope, envelope).await)
 }
+
+/// Reserve one more actor under an already committed placement id, so a test
+/// can hold a committed spawn pending in the runtime.
+#[cfg(test)]
+pub(crate) fn reserve_pending_spawn_fixture(
+    runtime: &mut ChannelRuntimeV1,
+    movement: &NativeEntryMovementCells,
+    id: [u8; 16],
+    creature: &str,
+    anchor: SpawnPosition,
+) -> Result<usize, EncounterSpawnError> {
+    let at = positions(anchor)
+        .filter(|at| runtime.native_summon_cell_free(*at) && admits(movement, *at))
+        .take(1)
+        .collect::<Vec<_>>();
+    Ok(runtime.reserve_operator_spawn(id, creature, &at)?.len())
+}
+
+/// Run one reconcile pass of the spawn loop for `id`.
+#[cfg(test)]
+pub(crate) async fn reconcile_spawn_fixture(
+    h: &crate::bestiary_postgres_harness::Harness,
+    runtime: &Mutex<ChannelRuntimeV1>,
+    movement: &NativeEntryMovementCells,
+    bundle: [u8; 32],
+    id: [u8; 16],
+) -> crate::bestiary_postgres_harness::TestResult<Result<bool, Reply>> {
+    let allowlist = ["oteryn:creature.rat".into()];
+    let context = Context {
+        root: &h.root,
+        node: &h.node,
+        runtime,
+        movement,
+        scope: crate::bestiary_postgres_harness::scope()?,
+        generation: 1,
+        reset_epoch: 1,
+        bundle,
+        allowlist: &allowlist,
+    };
+    Ok(reconcile(&context, id).await)
+}

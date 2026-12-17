@@ -2,7 +2,9 @@ use super::adm_raid_node::{AGENT, NOW, completed, delivery, register, world_epoc
 use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, debug};
 use crate::foundation::ChannelRuntimeV1;
 use crate::map::boot::tests::{door_items, door_world_in};
-use crate::node::{dispatch_spawn_fixture, uuid_text};
+use crate::node::{
+    dispatch_spawn_fixture, reconcile_spawn_fixture, reserve_pending_spawn_fixture, uuid_text,
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use oteryn_admin_contracts::{ErrorCode as E, NodeAdminReply as Reply, Request};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
@@ -168,6 +170,68 @@ async fn exercise(h: &Harness) -> TestResult {
             code: E::AdmIdempotencyConflict
         }
     ));
+    // A committed placement still pending in the runtime is published while
+    // reconcile holds the Channel custody fence: an assignment move waits.
+    let position = serde_json::from_value(json!({"x":2,"y":0,"z":7}))?;
+    let reserved = reserve_pending_spawn_fixture(
+        &mut *runtime.lock().await,
+        &movement,
+        fixture::id(98),
+        "oteryn:creature.rat",
+        position,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(reserved, 1);
+    let held = runtime.lock().await;
+    let fenced_channel = channel_text.clone();
+    let mover = async move {
+        let held = held;
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '100ms'")
+            .execute(&mut *tx)
+            .await?;
+        let mut shared = false;
+        for _ in 0..200 {
+            shared = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
+                 WHERE c.relname='game_runtime_scope_assignments' AND l.mode='RowShareLock'
+                   AND l.granted AND l.pid<>pg_backend_pid())",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if shared {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+        let moved = sqlx::query(
+            "SELECT 1 FROM game_runtime_scope_assignments
+             WHERE channel_id=$1::text::uuid FOR UPDATE",
+        )
+        .bind(&fenced_channel)
+        .execute(&mut *tx)
+        .await;
+        let code = moved
+            .as_ref()
+            .err()
+            .and_then(|error| error.as_database_error())
+            .and_then(|error| error.code())
+            .map(|code| code.into_owned());
+        drop(tx);
+        drop(held);
+        TestResult::Ok((shared, code))
+    };
+    let reconcile =
+        reconcile_spawn_fixture(h, &runtime, &movement, bundle_digest, fixture::id(98));
+    let (reconciled, moved) = tokio::join!(reconcile, mover);
+    let (shared, code) = moved?;
+    assert!(shared, "reconcile never took the custody fence");
+    assert_eq!(code.as_deref(), Some("55P03"), "assignment moved during publication");
+    assert!(matches!(reconciled?, Ok(true)));
+    let current = runtime.lock().await;
+    assert_eq!(current.pending_operator_spawn(), None);
+    assert_eq!(current.positioned_actor_census()?.len(), 3);
+    drop(current);
     runtime.lock().await.retire_owner_cycle();
     let moved = delivery(&request, 75)?;
     register(h, &moved).await?;
