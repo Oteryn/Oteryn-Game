@@ -163,6 +163,7 @@ impl ChannelAttackStates {
                 &before,
                 &state.cooldowns,
                 None,
+                None,
             );
         }
     }

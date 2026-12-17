@@ -11,11 +11,42 @@ use super::storage::{account_matches, assert_store_fence, lookup_delivery, write
 use super::{
     DeliveryIdentity, DeliveryReceipt, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
 };
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, Row, Transaction};
+
+const STORE_CAP: i16 = 50;
+
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(try_from = "i16")]
+pub enum StorePreyPack {
+    Five,
+    Twenty,
+}
+
+impl TryFrom<i16> for StorePreyPack {
+    type Error = &'static str;
+
+    fn try_from(count: i16) -> Result<Self, Self::Error> {
+        match count {
+            5 => Ok(Self::Five),
+            20 => Ok(Self::Twenty),
+            _ => Err("unknown Crystal Prey wildcard pack"),
+        }
+    }
+}
+
+impl StorePreyPack {
+    const fn quantity(self) -> i16 {
+        match self {
+            Self::Five => 5,
+            Self::Twenty => 20,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum StoreService {
+    PreyWildcards { count: StorePreyPack },
     XpBoost { tier: i16 },
     WeeklyTaskExpansion,
     InstantRewardAccess,
@@ -26,7 +57,7 @@ pub enum StoreService {
 impl StoreService {
     pub fn matches_price(self, price: u64) -> bool {
         match self {
-            Self::WeeklyTaskExpansion | Self::InstantRewardAccess => {
+            Self::PreyWildcards { .. } | Self::WeeklyTaskExpansion | Self::InstantRewardAccess => {
                 price > 0
             }
             Self::PremiumTime { days } => matches!(days, 30 | 90 | 180 | 360) && price > 0,
@@ -50,6 +81,7 @@ impl StoreService {
 
     const fn kind(self) -> &'static str {
         match self {
+            Self::PreyWildcards { .. } => "PREY_WILDCARDS",
             Self::XpBoost { .. } => "XP_BOOST",
             Self::Blessings { .. } => "BLESSINGS",
             Self::WeeklyTaskExpansion => "WEEKLY_TASK_EXPANSION",
@@ -60,6 +92,7 @@ impl StoreService {
 
     fn amount(self) -> i16 {
         match self {
+            Self::PreyWildcards { count } => count.quantity(),
             Self::XpBoost { tier } => tier,
             Self::Blessings { count, .. } => count,
             Self::WeeklyTaskExpansion | Self::InstantRewardAccess => 1,
@@ -381,6 +414,9 @@ pub(in crate::durability) async fn settle_service(
     .execute(&mut **tx)
     .await?;
     match service {
+        StoreService::PreyWildcards { count } => {
+            credit(tx, identity, *operation_id, count.quantity()).await?;
+        }
         StoreService::XpBoost { .. } => {
             super::super::store_hunting_xp::grant(tx, identity, *operation_id).await?
         }
@@ -405,6 +441,9 @@ pub(in crate::durability) async fn settle_service(
 
 fn retained_service(kind: &str, amount: i16, keys: &[String]) -> Option<StoreService> {
     match kind {
+        "PREY_WILDCARDS" if keys.is_empty() => Some(StoreService::PreyWildcards {
+            count: amount.try_into().ok()?,
+        }),
         "XP_BOOST" if keys.is_empty() && (1..=5).contains(&amount) => {
             Some(StoreService::XpBoost { tier: amount })
         }
@@ -486,6 +525,17 @@ async fn reserve(
         return Ok(true);
     }
     let reset = match service {
+        StoreService::PreyWildcards { .. } => {
+            let balance: i16 = sqlx::query_scalar(
+                "SELECT coalesce((SELECT balance FROM game_account_prey_wildcards
+                 WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid),0)::smallint",
+            ).bind(request.account_id.as_slice()).bind(world.as_slice()).fetch_one(&mut **tx).await?;
+            if balance + service.amount() > STORE_CAP {
+                return Ok(false);
+            }
+            None
+        }
+
         StoreService::XpBoost { tier } => {
             let Some((epoch, current_tier)) =
                 super::super::store_hunting_xp::available_tier(tx, &request.character_id, world)
@@ -560,4 +610,38 @@ async fn settlement_state(
     ).bind(request.purchase_request_id.as_slice()).bind(identity.account_id.as_slice())
         .bind(identity.world_id.as_slice()).bind(service.amount()).bind(identity.character_id.as_slice())
         .bind(request.binding_digest().as_slice()).bind(uuid_string(&operation)).bind(service.kind()).bind(service.blessing_keys()?).fetch_optional(&mut **tx).await
+}
+
+async fn credit(
+    tx: &mut Transaction<'_, Postgres>,
+    identity: &DeliveryIdentity,
+    operation: [u8; 16],
+    quantity: i16,
+) -> Result<(), sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT balance,last_claim_id::text FROM game_account_prey_wildcards
+         WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid FOR UPDATE",
+    )
+    .bind(identity.account_id.as_slice())
+    .bind(identity.world_id.as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (before, last): (i16, Option<String>) = match row {
+        Some(row) => (row.try_get("balance")?, Some(row.try_get("last_claim_id")?)),
+        None => (0, None),
+    };
+    let after = before + quantity;
+    sqlx::query(
+        "INSERT INTO game_account_prey_wildcard_entries
+         (claim_id,account_id,world_id,previous_claim_id,kind,requested,credited,balance_before,balance_after)
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4::text::uuid,'STORE',$5,$5,$6,$7)",
+    ).bind(operation.as_slice()).bind(identity.account_id.as_slice()).bind(identity.world_id.as_slice())
+        .bind(last).bind(quantity).bind(before).bind(after).execute(&mut **tx).await?;
+    sqlx::query(
+        "INSERT INTO game_account_prey_wildcards(account_id,world_id,balance,last_claim_id)
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid)
+         ON CONFLICT(account_id,world_id) DO UPDATE SET balance=EXCLUDED.balance,last_claim_id=EXCLUDED.last_claim_id",
+    ).bind(identity.account_id.as_slice()).bind(identity.world_id.as_slice()).bind(after)
+        .bind(operation.as_slice()).execute(&mut **tx).await?;
+    Ok(())
 }

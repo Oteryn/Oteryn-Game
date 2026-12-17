@@ -90,6 +90,10 @@ CHARACTER_SERVICES = (
 )
 
 
+# Crystal 201189f8, gamestore.lua:6536.
+PREY_WILDCARD_PACKS = ((5, 25), (20, 100))
+
+
 def with_character_services(catalogue: dict) -> dict:
     services = [
         {
@@ -103,6 +107,18 @@ def with_character_services(catalogue: dict) -> dict:
         }
         for key, title, price, order, line in CHARACTER_SERVICES
     ]
+    services.extend(
+        {
+            "key": f"store:prey-wildcards-{count}",
+            "category": "extras.useful-things",
+            "title": f"{count} Prey Wildcards",
+            "price": price,
+            "currency": "TIBIA_COIN",
+            "source_line": 6536,
+            "service": {"kind": "prey_wildcards", "count": count},
+        }
+        for count, price in PREY_WILDCARD_PACKS
+    )
     keys = {row["key"] for row in services}
     offers = [row for row in catalogue["offers"] if row["key"] not in keys]
     return catalogue | {"offers": sorted(offers + services, key=lambda row: row["key"])}
@@ -413,7 +429,9 @@ def check(platform_base: dict | None = None) -> list[str]:
             "value": weights[item_id],
         }:
             errors.append(f"{item_id}: native converter weight differs from Crystal")
-    service_keys = {key for key, *_ in CHARACTER_SERVICES}
+    service_keys = {
+        row["key"] for row in with_character_services({"offers": []})["offers"]
+    }
     for offer in catalogue["offers"]:
         if offer["key"] in service_keys:
             continue  # Exact positive prices and coin class were checked against source above.

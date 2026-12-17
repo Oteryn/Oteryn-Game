@@ -616,7 +616,7 @@ async fn plan<C: ItemLoopContent>(
     if !stow && i64::from(amount) > before {
         refuse!(Insufficient);
     }
-    if stow && let Err(refusal) = check_stow_capacity(tx, fence, before, amount).await? {
+    if stow && let Err(refusal) = check_stow_capacity(before, amount) {
         return Ok(Err(refusal));
     }
     let mut lines = Vec::new();
@@ -669,25 +669,11 @@ async fn balance(
     })
 }
 
-async fn check_stow_capacity(
-    tx: &mut Transaction<'_, Postgres>,
-    fence: CurrentCharacterItemFence,
-    before: i64,
-    amount: u32,
-) -> Result<Result<(), StashOutcome>, DurabilityError> {
-    let world = fence.runtime_scope.world_id();
-        let after = before + i64::from(amount);
-        if after > i64::from(MAX_STASH_UNITS) {
-            return Ok(Err(StashOutcome::AmountLimit));
-        }
-        let used:i64=sqlx::query_scalar("SELECT COALESCE(sum((quantity+99)/100),0)::bigint FROM game_character_stash_balances WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND quantity>0")
-            .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-        let depot:i64=sqlx::query_scalar("SELECT COALESCE(max(n),0)::bigint FROM (SELECT sum(committed) AS n FROM game_character_depot_box_counters WHERE character_id=encode($1,'hex')::uuid GROUP BY town_id) towns")
-            .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-        if depot + used - (before + 99) / 100 + (after + 99) / 100 > 15_000 {
-            return Ok(Err(StashOutcome::NoRoom));
-        }
-    Ok(Ok(()))
+fn check_stow_capacity(before: i64, amount: u32) -> Result<(), StashOutcome> {
+    if before + i64::from(amount) > i64::from(MAX_STASH_UNITS) {
+        return Err(StashOutcome::AmountLimit);
+    }
+    Ok(())
 }
 
 async fn apply(
@@ -752,6 +738,13 @@ async fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stash_stow_uses_the_per_balance_unit_limit() {
+        let limit = i64::from(MAX_STASH_UNITS);
+        assert_eq!(check_stow_capacity(limit - 100, 100), Ok(()));
+        assert_eq!(check_stow_capacity(limit - 99, 100), Err(StashOutcome::AmountLimit));
+    }
 
     #[test]
     fn historical_premium_refusal_remains_replayable() {
