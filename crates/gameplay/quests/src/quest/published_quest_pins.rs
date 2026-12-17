@@ -849,13 +849,16 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 
 // The staging survey and chamber tracks keep their previous save identity. The q115
 // train 3 merge with origin/staging 1ba2acf1cc re-measured the current pin with
-// quest_definition_hashes; dcc9003ce8ad is origin/staging's pin.
+// quest_definition_hashes; dcc9003ce8ad is origin/staging's pin. The q115 train 6 merge
+// with origin/staging 307fc909 refreshed the definition shard citations and measured
+// 0b382eea9acb; 736fef4155e9 stays admitted as the train 3 pin on origin/staging.
 const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
     "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
-    hash(b"736fef4155e9c4f022bc1cbc5913919eff636567a6c43ea8bde3fe8b7aabe7a8"),
+    hash(b"0b382eea9acbf0a157d4ad82d6c5e55ac5bcbc5f1252fb401367c6bfb38a23c7"),
     &[
         hash(b"dcc9003ce8adaa91ab3c64f09d851ad985a939736cee59f41af9d89340d9c8e4"),
         hash(b"8117124412f55078b97942eb7c7ecbc7796ffa2213019dd6f80fb5b8f453babf"),
+        hash(b"736fef4155e9c4f022bc1cbc5913919eff636567a6c43ea8bde3fe8b7aabe7a8"),
     ],
 );
 
@@ -1949,11 +1952,32 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"e7262552558e41f8213c5f4a8dd38f9b976f772606b06df3ba258b3fd545e0ec"),
         hash(b"b192b6a7b8470fcff0dd3385f370d569032e8a112d422493b316e83fd575af29"),
     ),
-    // q115 Feaster of Souls rooms, levers and room-death credits.
+    // q115 Feaster of Souls rooms, levers and room-death credits. The q115 train 6 merge
+    // with origin/staging 307fc909 adds the Zarganash callbacks (b1fc5f62f9a1, measured on
+    // train 6 and on the merge); origin/staging's 522d59374b15 stays a predecessor.
     (
         "oteryn:quest.feaster_of_souls_quest",
         hash(b"7c08681102af71573c120d922e239bcc2670ca46bf255779feeb84bc715cece2"),
         hash(b"522d59374b1591140aefe1800fe65ea0de74a5395f9ce1be29cffeddfa96fa31"),
+    ),
+    (
+        "oteryn:quest.feaster_of_souls_quest",
+        hash(b"7c08681102af71573c120d922e239bcc2670ca46bf255779feeb84bc715cece2"),
+        hash(b"b1fc5f62f9a1ab7663b0867d5fceb4492877088aaf8baff3e9ebd49a8ce23d68"),
+    ),
+    // q115 train 6 Thieves Guild additions (measured on train 6 and on the merge with
+    // origin/staging 307fc909); the unit pin is origin/staging's definition.
+    (
+        "oteryn:quest.the_thieves_guild_quest",
+        hash(b"a2e3b069b6005d6d045d784a662a7a48e30954355cc8d97af44f6b4f39926a5d"),
+        hash(b"632f9b025884357dcf04ca7b00eea6107ba26b5d2a3f30bafab004e346a9ed47"),
+    ),
+    // q115 train 6 chosen-route bindings (measured on train 6 and on the merge with
+    // origin/staging 307fc909); the unit pin is origin/staging's definition.
+    (
+        "oteryn:quest.authored.magic_sword_quest",
+        hash(b"b4c39f0264af5ac1d290b16d312f3d836f016120b222155c52fecac8d9a3851a"),
+        hash(b"efab3f436bf9e057abea6398856d6964671f4bdbdcb48d1ac830e91e2dba6ce7"),
     ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
@@ -3691,18 +3715,46 @@ mod tests {
         {
             // `retain` judges Tibia Tales by its definition before the fountain clock.
             let active = active_before_fountain(catalogue, quest);
+            // `retain` accepts the railway unit pin of the Beregar quest by its definition
+            // before the Pythius journey.
+            let beregar_railway = quest == "oteryn:quest.the_hidden_city_of_beregar_quest"
+                && beregar_before_journey(catalogue, false) == current;
             if AUTHORED_GAMEPLAY_PREDECESSORS
                 .iter()
                 .any(|&(owner, pin, _)| owner == quest && pin == current)
             {
                 assert_eq!(active, Some(current), "{quest}");
             } else {
-                assert!(is_successor(quest, current, active), "{quest}: {active:?}");
+                assert!(
+                    is_successor(quest, current, active) || beregar_railway,
+                    "{quest}: {active:?}"
+                );
             }
-            let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
+            let unit_pin = (beregar_railway || is_content_train_successor(quest, current, active))
+                .then_some(current);
             for pin in previous.iter().copied().chain(unit_pin) {
                 let actual = npc_rules::legacy_defaults(catalogue, quest, &pin);
-                let defaults = if pin == GRAVE_DANGER_PRE_ZELOS {
+                let defaults = if beregar_railway && pin == current {
+                    // The q115 train 6 Pythius journey adds four tracks to the railway
+                    // unit pin; the saved definition keeps every other track's initial
+                    // (authored_bindings.rs).
+                    catalogue
+                        .declared_tracks()
+                        .filter(|track| {
+                            track.quest == quest
+                                && !matches!(
+                                    track.key.rsplit('/').next(),
+                                    Some(
+                                        "pythius_defeated"
+                                            | "pythius_dungeon"
+                                            | "pythius_fight"
+                                            | "pythius_portal_open"
+                                    )
+                                )
+                        })
+                        .map(|track| (track.key.clone(), track.initial))
+                        .collect()
+                } else if pin == GRAVE_DANGER_PRE_ZELOS {
                     catalogue
                         .declared_tracks()
                         .filter(|track| track.quest == quest)
