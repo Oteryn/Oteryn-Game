@@ -677,6 +677,46 @@ fn bewitched_journal_shows_the_cauldron_defence_and_reward() -> Result<(), Strin
 }
 
 #[test]
+fn chakoya_iceberg_journal_follows_the_patrol_to_the_igloo() -> Result<(), String> {
+    const BASE: &str = "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/";
+    let s1 = format!("{BASE}s1");
+    let s2 = format!("{BASE}s2");
+    let s4 = format!("{BASE}s4");
+    let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let journal = loader::load_embedded_quest_log(&lowered)?.content;
+    let find_title = |facts: &Session| {
+        journal
+            .titles(facts)
+            .into_iter()
+            .find_map(|(index, title)| (title == "Chakoya Iceberg").then_some(index))
+    };
+    assert!(find_title(&Session::with(&[])).is_none());
+
+    let hunting = Session::with(&[(s1.as_str(), 1), (s2.as_str(), 1)]);
+    let quest = find_title(&hunting).ok_or("Chakoya Iceberg absent after reaching the iceberg")?;
+    let line = journal
+        .line(&hunting, quest)
+        .ok_or("Chakoya Iceberg quest line")?;
+    assert!(line.missions.iter().any(|mission| {
+        mission.name == "Chakoya patrol"
+            && mission.text == "Defeat three Chakoyas in the iceberg."
+            && !mission.done
+    }));
+    let recorded = Session::with(&[(s1.as_str(), 1), (s2.as_str(), 3), (s4.as_str(), 1)]);
+    assert!(journal.progressed(&hunting, &recorded));
+    let line = journal
+        .line(&recorded, quest)
+        .ok_or("recorded Chakoya Iceberg quest line")?;
+    assert!(
+        line.missions
+            .iter()
+            .any(|mission| { mission.name == "Record the patrol" && mission.done })
+    );
+    Ok(())
+}
+
+#[test]
 fn annual_vintage_journal_advances_through_the_vat_and_gruffy() -> Result<(), String> {
     const QUEST: &str = "oteryn:quest.authored.annual_autumn_vintage";
     const ACCEPTED: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/s1";

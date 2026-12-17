@@ -285,6 +285,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     if let Some(journal) = bewitched_journal(lowered) {
         entries.push(journal);
     }
+    if let Some(journal) = chakoya_iceberg_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     if let Some(journal) = blind_the_enemy_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
@@ -830,6 +834,52 @@ fn bewitched_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                 .collect(),
             ),
         }],
+    })
+}
+
+fn chakoya_iceberg_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.chakoya_iceberg_mini_world_change";
+    const BASE: &str = "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/";
+    let catalogue = lowered.catalogue();
+    let missions = [
+        (
+            "Reach the iceberg",
+            "s1",
+            "Reach the iceberg north of Port Hope.",
+        ),
+        (
+            "Chakoya patrol",
+            "s2",
+            "Defeat three Chakoyas in the iceberg.",
+        ),
+        ("Northern igloo", "s3", "Visit the northern igloo chamber."),
+        (
+            "Record the patrol",
+            "s4",
+            "Inspect the furnishings to record the patrol.",
+        ),
+    ]
+    .into_iter()
+    .map(|(name, stage, objective)| {
+        let key = format!("{BASE}{stage}");
+        let track = catalogue.track(&key).filter(|track| track.quest == QUEST)?;
+        Some(QuestLogMission {
+            name: name.into(),
+            track: key,
+            start_value: 0,
+            end_value: track.max,
+            journal: QuestJournal::Fixed(JournalText::Text(objective.into())),
+        })
+    })
+    .collect::<Option<Vec<_>>>()?;
+    Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "Chakoya Iceberg".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((format!("{BASE}s1"), 1)),
+        hide_when_completed: false,
+        missions,
     })
 }
 
