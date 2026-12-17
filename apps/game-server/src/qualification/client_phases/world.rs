@@ -1209,12 +1209,36 @@ pub(super) async fn journeys(
         )
         .into());
     }
+    let m01_probe = std::env::var("NODE_BOOT_M01_AUTOWALK_PROBE").as_deref() == Ok("1");
+    let store_probe = std::env::var("NODE_BOOT_STORE_PLATFORM_PROBE").as_deref() == Ok("1");
+    if (m01_probe || store_probe)
+        && ((m01_probe && store_probe)
+            || std::env::var("NODE_BOOT_E2E_ONLY").as_deref() != Ok("core"))
+    {
+        return Err("native probes are mutually exclusive and require the sole core selection".into());
+    }
+    if store_probe {
+        // Reuse the ordinary, funded World actor and the unchanged real Store assertions.
+        client_store::store(&mut client, clients.url, true).await?;
+        let (result, logout, attempts, busy_timed_out) =
+            fixture_logout_retrying_busy(&mut client).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err(format!("Store probe terminal logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
+        }
+        drop(client);
+        wait_character_released(clients, 1).await?;
+        evidence("STORE_PLATFORM_PROBE status=PASS journey=native_platform_postgres order_debit_delivery=confirmed durable_logout=confirmed");
+        return Ok(());
+    }
     let (result, logout, attempts, busy_timed_out) =
         fixture_logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
     drop(client);
+    if m01_probe {
+        return provisioning::probe_m01_autowalk(clients, world).await;
+    }
     {
         let core_clients = clients;
         let clients = packet_clients;

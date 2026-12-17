@@ -597,7 +597,8 @@ class ReuseTests(unittest.TestCase):
 
     def test_rows_reuse_requires_the_kept_premium_activation(self):
         with tempfile.TemporaryDirectory() as temp:
-            self.assertEqual(self.save_state(temp).returncode, 0)
+            # Exclude W23 (index 14), whose extra region would fail the topology guard first.
+            self.assertEqual(self.save_state(temp, batch='0:14').returncode, 0)
             without_activation = 'sudo() { [[ "$1" != grep ]]; }'
             rows = self.run_guard(temp, 1, f"{without_activation}; OTERYN_E2E_ROW_BATCH=118:1")
             self.assertEqual(rows.returncode, 2, rows.stdout + rows.stderr)
@@ -609,7 +610,10 @@ class ReuseTests(unittest.TestCase):
                     temp, mode, f'{without_activation}; NODE_BOOT_E2E_ONLY={groups}'
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(self.run_guard(temp, 1).returncode, 0)
+            with_activation = self.run_guard(temp, 1, 'OTERYN_E2E_ROW_BATCH=118:1')
+            self.assertEqual(
+                with_activation.returncode, 0, with_activation.stdout + with_activation.stderr
+            )
 
     def test_every_premium_row_blocks_reuse_without_activation(self):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
@@ -618,7 +622,7 @@ class ReuseTests(unittest.TestCase):
             r'(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_w15c::run_packet)\(\s*"([^"]+)"', world,
         ))
         with tempfile.TemporaryDirectory() as temp:
-            self.assertEqual(self.save_state(temp).returncode, 0)
+            self.assertEqual(self.save_state(temp, batch='0:14').returncode, 0)
             for row in ("E06.full", "C12.full", "S07.full", "W12.full", "S13c.full",
                         "P14.full", "S13a.client", "S13b.client", "S13c.client",
                         "W15c.full", "I07.client", "P06.full", "P20.full", "S05.full"):
