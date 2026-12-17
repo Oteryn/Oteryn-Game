@@ -373,7 +373,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<(), CheckError> {
         let side = usize::from(session == record.sessions[1]);
         let fences = self.trade_fences(lives).await?;
-        self.read_trade_sight(captured, &fences[side], record.commands[side]).await?;
+        self.read_trade_sight(captured, &fences, record.commands[side]).await?;
         self.trade_unchanged(record, fences).await?;
         for (side, item) in record.items.iter().enumerate() {
             if let Some(item) = item {

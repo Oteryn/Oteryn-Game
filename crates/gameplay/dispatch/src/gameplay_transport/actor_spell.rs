@@ -804,7 +804,7 @@ impl ChannelSpellStates {
         now: SemanticTimeMicros,
     ) -> bool {
         self.get_mut(runtime, actor, game_session_id)
-            .is_some_and(|state| state.make_playable(now).is_ok())
+            .is_some_and(|state| state.reattach(now).is_ok())
     }
 
     /// The session left the actor (control loss): no command is accepted until [`Self::resume`].
@@ -836,7 +836,7 @@ impl ChannelSpellStates {
         }
         self.index(actor, game_session_id)
             .and_then(|index| self.actors.get_mut(index))
-            .is_some_and(|(_, _, state)| state.make_playable(now).is_ok())
+            .is_some_and(|(_, _, state)| state.reattach(now).is_ok())
     }
 
     /// The House path retains the exact same condition owner across control

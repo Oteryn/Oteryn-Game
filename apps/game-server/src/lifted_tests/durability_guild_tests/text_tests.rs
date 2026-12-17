@@ -26,11 +26,16 @@ fn guild_text_native_parser_bounds_empty_title_and_closed_audit() -> TestResult 
         )
         .is_err()
     );
-    for input in ["", "   ", "control\nline", "\u{0085}"] {
+    assert_eq!(text_request(1, GuildCommand::SetMessage, 1, "").text, "");
+    for input in ["   ", "control\nline", "\u{0085}"] {
         assert!(GuildTextRequest::new(request(1, 1, GuildCommand::SetMessage), 1, input).is_err());
     }
     assert!(
         GuildTextRequest::new(request(1, 1, GuildCommand::SetMessage), 1, &"x".repeat(256))
+            .is_err()
+    );
+    assert!(
+        GuildTextRequest::new(request(1, 1, GuildCommand::SetMessage), 1, &"🦀".repeat(64))
             .is_err()
     );
     assert!(
@@ -47,7 +52,7 @@ fn guild_text_native_parser_bounds_empty_title_and_closed_audit() -> TestResult 
         text_request(1, GuildCommand::SetMessage, 1, "  hello  ").text,
         "hello"
     );
-    let text = "🦀".repeat(255);
+    let text = format!("{}abc", "🦀".repeat(63));
     let req = text_request(1, GuildCommand::SetMessage, 1, &text);
     let mut audit = GuildTextAuditProposal {
         operation: GuildAuditProposal {
@@ -108,7 +113,7 @@ fn guild_text_native_found_source_exact_title_message_and_clear_title() -> TestR
             GuildResult::Ok
         );
         let title = "🦀".repeat(29);
-        let message = "🦀".repeat(255);
+        let message = format!("{}abc", "🦀".repeat(63));
         assert_eq!(
             result(
                 text_apply(
@@ -126,12 +131,12 @@ fn guild_text_native_found_source_exact_title_message_and_clear_title() -> TestR
             Some(3)
         );
         let actual:(String,String,String,Option<i64>)=sqlx::query_as("SELECT motd,revision::text,title,vice_deficit_since FROM game_guilds JOIN game_guild_members USING(guild_id)").fetch_one(&h.pool).await?;
-        assert_eq!(actual, (message, "3".into(), title, None));
+        assert_eq!(actual, (message.clone(), "3".into(), title, None));
         let op:(String,String,String)=sqlx::query_as("SELECT expected_revision::text,edit_text,revision::text FROM game_guild_operations WHERE action=8").fetch_one(&h.pool).await?;
-        assert_eq!(op, ("2".into(), "🦀".repeat(255), "3".into()));
+        assert_eq!(op, ("2".into(), message.clone(), "3".into()));
         let payload:Vec<u8>=sqlx::query_scalar("SELECT payload FROM game_guild_event_outbox e JOIN game_guild_operations o USING(occurrence) WHERE o.action=8").fetch_one(&h.pool).await?;
         let audit: serde_json::Value = serde_json::from_slice(&payload)?;
-        assert_eq!(audit["text"].as_str(), Some("🦀".repeat(255).as_str()));
+        assert_eq!(audit["text"].as_str(), Some(message.as_str()));
         assert_eq!(
             result(
                 text_apply(
@@ -172,7 +177,7 @@ fn guild_text_native_current_role_target_and_world_are_read_not_supplied() -> Te
                 assert_eq!(title.result,if role==0{GuildResult::Ok}else{GuildResult::NotAllowed});
                 let revision=if role==0{2}else{1};
                 let message=result(text_apply(&h,text_request(2,GuildCommand::SetMessage,revision,"Guild Message")).await?);
-                assert_eq!(message.result,if role<=1{GuildResult::Ok}else{GuildResult::NotAllowed});
+                assert_eq!(message.result,if role==0{GuildResult::Ok}else{GuildResult::NotAllowed});
                 let before=text_snapshot(&h).await?;
                 let seal=h.recovery.seal_current().map_err(debug)?;let authority=h.root.open_character_authority(&seal).await.map_err(debug)?;
                 let mut missing=text_request(3,GuildCommand::SetTitle(character(999)),revision,"Unknown Member");
@@ -185,7 +190,7 @@ fn guild_text_native_current_role_target_and_world_are_read_not_supplied() -> Te
                 assert!(matches!(h.root.commit_guild_text(&authority,&h.node,foreign,text_request(4,GuildCommand::SetMessage,revision,"No Foreign World")).await,Err(GuildError::NotCurrent)));
                 assert_eq!(text_character_revision(&h).await?,"1");
                 // Ordinary refusal receipts are expected; no foreign/current-authority error writes another receipt.
-                assert_eq!(h.count("game_guild_event_outbox").await?,if role==0{2}else if role==1{1}else{0});
+                assert_eq!(h.count("game_guild_event_outbox").await?,if role==0{2}else{0});
                 assert_ne!(text_snapshot(&h).await?,before,"typed missing-target refusal is receipted");
                 Ok(())
             }.await;

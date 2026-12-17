@@ -591,7 +591,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(ControlLossResult::Unknown);
         };
         let Ok(current) = retry
-            .retry_durability("terminal_session", || store.current_session(hold.session))
+            .retry_durability("terminal_session", || {
+                store.try_current_session(hold.session)
+            })
             .await
         else {
             return Some(ControlLossResult::Unknown);

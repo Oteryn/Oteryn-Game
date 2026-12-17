@@ -501,17 +501,18 @@ impl SpellPremiumCoordinator {
         let current = match auction_snapshot_current(&record, hint, now) {
             Some(current) => current,
             None => {
-                let client = self
-                    .auction_premium_client
-                    .as_ref()
-                    .ok_or(DurabilityError::Unavailable)?;
-                crate::premium::refresh::refresh_offline_snapshot(root, client, account).await?;
+                let Some(client) = self.auction_premium_client.as_ref() else {
+                    return Ok(PremiumStatus::NotCurrent);
+                };
+                // Re-read the durable record even when this pull failed. Another
+                // writer may have refreshed it while the request was in flight.
+                let _ =
+                    crate::premium::refresh::refresh_offline_snapshot(root, client, account).await;
                 let (record, hint) = root.load_premium_with_profile_b_hint(account).await?;
-                let now = self
-                    .delivery
+                self.delivery
                     .delivered_now(self.read_now())
-                    .ok_or(DurabilityError::Unavailable)?;
-                auction_snapshot_current(&record, hint, now).ok_or(DurabilityError::Unavailable)?
+                    .and_then(|now| auction_snapshot_current(&record, hint, now))
+                    .unwrap_or(false)
             }
         };
         Ok(if current {

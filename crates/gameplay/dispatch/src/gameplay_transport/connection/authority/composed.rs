@@ -1535,6 +1535,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Carried or reachable proven direct Ground container (capability 14).
+    async fn is_projected_non_container(&self, definition: std::num::NonZeroU32) -> bool {
+        crate::gameplay_transport::item_ref_admission::is_projected_non_container(self, definition)
+            .await
+    }
+
     async fn observe_container(
         &self,
         actor: ExactActorRef,

@@ -1447,7 +1447,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // FOOD-REGEN-1: while fed, eating to reach the fullness threshold is refused.
             if let Some(Effect::Food { seconds, .. }) = effect
-                && seconds > 0
                 && eat_food(&mut state.clone(), seconds, self.owner_ms()).is_err()
             {
                 return Err(UseDisposition::Full);

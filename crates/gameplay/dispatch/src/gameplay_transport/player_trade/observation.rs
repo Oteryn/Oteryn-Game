@@ -253,16 +253,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn read_trade_sight(
         &self,
         captured: &TradeRead,
-        fence: &CurrentCharacterItemFence,
+        fences: &[CurrentCharacterItemFence; 2],
         command: CommandRef,
     ) -> Result<(), CheckError> {
         let room = self.rooms().gate_attack_target().ok_or(ResultCode::Rejected)?;
-        if !captured.sight.read(self.root, self.character, self.holder, room, fence, command)
+        match captured.sight.read(self.root, self.character, self.holder, room, fences, command)
             .await.map_err(CheckError::from)?
         {
-            return Err(ResultCode::TooFar.into());
+            Some(true) => Ok(()),
+            Some(false) => Err(ResultCode::TooFar.into()),
+            None => Err(ResultCode::Stale.into()),
         }
-        Ok(())
     }
 
     pub(super) async fn validate_trade_read(

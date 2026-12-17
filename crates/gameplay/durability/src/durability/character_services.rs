@@ -148,7 +148,7 @@ impl DurabilityRoot {
             if decision.is_none() && command == "CancelCharacterDeletion"
                 && let Ok(intent) = CharacterCommandIntentV2::decode(&raw)
                 && !operation_decided_by_another_profile(&mut tx, &operation).await?
-                && record_pending_cancel(&mut tx, &intent, &raw).await?
+                && record_pending_cancel(&mut tx, &intent, &raw, recovery.recovery_generation > 1).await?
             {
                 commit_semantic_transaction(tx, deadline).await?;
             }
@@ -376,6 +376,7 @@ async fn record_pending_cancel(
     tx: &mut Tx<'_>,
     intent: &CharacterCommandIntentV2,
     raw: &[u8],
+    restored: bool,
 ) -> Result<bool, DurabilityError> {
     let character = text(intent, "character_id")?;
     let account = text(intent, "account_id")?;
@@ -396,7 +397,7 @@ async fn record_pending_cancel(
     let expires = text(intent, "expires_at_source")?.parse::<u64>()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     if issued > now.saturating_add(5)
-        || expires <= now
+        || (!restored && expires <= now)
         || service_revision_decided(tx, text(intent, "variant")?, text(intent, "source_revision")?).await?
     {
         return Ok(false);

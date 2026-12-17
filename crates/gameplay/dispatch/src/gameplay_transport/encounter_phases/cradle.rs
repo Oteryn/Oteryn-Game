@@ -63,6 +63,7 @@ const CAGE: TilePos = TilePos {
 #[derive(Debug)]
 pub(super) struct MonsterFight {
     phase: StagedDamage,
+    participants: Vec<crate::foundation::CharacterId>,
     containers: [Option<ExactActorRef>; POSTS.len()],
     pending: Vec<(usize, MovementLocalPosition, u64)>,
     shells: [Option<TilePos>; POSTS.len()],
@@ -99,6 +100,14 @@ impl MonsterFight {
             return Err(CarrierError::CreatureTargetMismatch);
         }
         runtime.companion_policy(CONTAINER)?;
+        let participants = players
+            .iter()
+            .map(|&(actor, session)| {
+                runtime
+                    .bound_attacker_lease(actor, session)
+                    .map(|lease| lease.character_id())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let phase = StagedDamage::bind(
             runtime,
             Plan {
@@ -119,6 +128,7 @@ impl MonsterFight {
         )?;
         Ok(Self {
             phase,
+            participants,
             containers: [None; POSTS.len()],
             pending: Vec::new(),
             shells: [None; POSTS.len()],
@@ -142,6 +152,15 @@ impl MonsterFight {
 
     pub(super) fn contains_terminal(&self, actor: ExactActorRef) -> bool {
         self.phase.terminal() == actor
+    }
+
+    pub(super) fn rewards_character(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        character: crate::foundation::CharacterId,
+    ) -> bool {
+        self.victors(runtime).is_ok_and(|roster| roster.is_some())
+            && self.participants.contains(&character)
     }
 
     pub(super) fn victors<'a>(

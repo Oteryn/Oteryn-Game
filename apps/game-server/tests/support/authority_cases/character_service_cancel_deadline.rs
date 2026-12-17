@@ -23,6 +23,11 @@ fn character_service_worker_honors_pending_cancel_at_restored_deadline() -> Test
 }
 
 #[test]
+fn character_service_worker_retains_cancel_already_expired_at_restore() -> TestResult {
+    run("restored_expired_cancel", Scenario::Expired)
+}
+
+#[test]
 fn character_service_worker_waits_for_in_flight_cancel() -> TestResult {
     run("cancel_in_flight", Scenario::InFlight)
 }
@@ -40,6 +45,7 @@ fn character_restore_keeps_authority_closed_on_reopen_notice_failure() -> TestRe
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
     Pending,
+    Expired,
     InFlight,
     Backlog,
     RestoreNotice,
@@ -235,6 +241,7 @@ async fn exercise(database: &Database, scenario: Scenario) -> TestResult {
     }
     let worker_now = deadline + match scenario {
         Scenario::InFlight | Scenario::Backlog => 1,
+        Scenario::Expired => MAX_INTENT_TTL_SECONDS as i64,
         _ => 0,
     };
     sqlx::query("UPDATE cancel_deadline_clock SET value=$1")
@@ -370,8 +377,9 @@ async fn exercise(database: &Database, scenario: Scenario) -> TestResult {
                 }
                 "ReadAccountSecurityV1" => {
                     assert_eq!(body["account_id"], account);
+                    let observed_at = if scenario == Scenario::Expired { worker_now } else { now };
                     json!({"version":1,"operation":operation,"result":"observed","source_authority":"platform",
-                        "source_revision":"1000","decision_identity":"1000","source_observed_at":now.to_string(),
+                        "source_revision":"1000","decision_identity":"1000","source_observed_at":observed_at.to_string(),
                         "clock_uncertainty_seconds":"0","account_id":account,"purpose":"platform_security",
                         "scope":"fresh_admission","allowed":true,"minimum_valid_generation":"1"})
                 }

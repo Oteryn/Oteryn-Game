@@ -58,11 +58,22 @@ def admit(root, generated, profile_path, manifest_path, order, encode):
             or [int(row["production_binding"]["external_id"]) for row in rows] != sorted(IDS)):
         raise ValueError("Cradle capture identity")
     document = json.loads(generated[profile_path])
-    present = {row["production_definition"]["production_key"] for row in document["records"]}
+    present = {row["production_definition"]["production_key"]: row for row in document["records"]}
     for row in rows:
         key = row["production_definition"]["production_key"]
         if key in present:
-            raise ValueError(f"Cradle profile already owned: {key}")
+            existing = present[key]
+            if existing != row and (
+                key != "oteryn:item.tibia.i42075"
+                or any(existing[field] != row[field] for field in (
+                    "production_binding", "production_definition", "admission"
+                ))
+                or existing["authoring"]["item"] != row["production_binding"]["target"]
+            ):
+                raise ValueError(f"Cradle profile conflicts with existing owner: {key}")
+            # The authored goo already has the same exact source identity and
+            # ground custody. Keep its qualified top-order projection.
+            continue
         document["records"].append(row)
     document["records"].sort(key=order)
     raw = encode(document)

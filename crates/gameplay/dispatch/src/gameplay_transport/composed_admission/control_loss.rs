@@ -144,7 +144,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let store = FreshAdmissionStore::from_root(self.root.clone());
                 let current = AdmissionRetryBudget::for_optional_read(self.root)
                     .retry_durability("retire_session", async || {
-                        store.current_session(session).await
+                        store.try_current_session(session).await
                     })
                     .await;
                 if let Ok(current) = current

@@ -462,13 +462,11 @@ impl<'a> MapModel<'a> {
                 for sample in selected {
                     if has_eligible_approach(sample, None)
                         && !has_eligible_approach(sample, Some((&returnable, start)))
+                        && let Some(replacement) = alternatives.iter_mut().find(|alternative| {
+                            has_eligible_approach(alternative, Some((&returnable, start)))
+                        })
                     {
-                        if let Some(replacement) = alternatives
-                            .iter_mut()
-                            .find(|alternative| has_eligible_approach(alternative, Some((&returnable, start))))
-                        {
-                            std::mem::swap(sample, replacement);
-                        }
+                        std::mem::swap(sample, replacement);
                     }
                 }
             }

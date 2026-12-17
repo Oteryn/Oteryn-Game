@@ -21,6 +21,7 @@ enum Case {
     Refusals,
     EatAndReadmit,
     StaleGeneration,
+    FullZeroUnit,
 }
 
 #[test]
@@ -45,6 +46,11 @@ fn f_c09_old_generation_cannot_consume_food() -> TestResult {
         Case::StaleGeneration,
         "f_c09_old_generation_cannot_consume_food",
     )
+}
+
+#[test]
+fn f_c09_zero_unit_food_is_refused_when_full() -> TestResult {
+    run_case(Case::FullZeroUnit, "f_c09_zero_unit_food_is_refused_when_full")
 }
 
 fn run_case(case: Case, name: &'static str) -> TestResult {
@@ -75,6 +81,7 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
 
 async fn exercise(h: &Harness, case: Case) -> TestResult {
     const FISH: &str = "oteryn:item.tibia.i3578";
+    const ZERO_UNIT: &str = "oteryn:item.tibia.i15795";
     const PEAR: &str = "oteryn:item.tibia.i3584";
     const SWORD: &str = "oteryn:item.tibia.i3264";
 
@@ -146,7 +153,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&h.pool).await?;
-    super::item_look_fixtures::seed_main_backpack(h, &[(FISH, 2), (SWORD, 1)]).await?;
+    let stock = if matches!(case, Case::FullZeroUnit) {
+        [(ZERO_UNIT, 2), (SWORD, 1)]
+    } else {
+        [(FISH, 2), (SWORD, 1)]
+    };
+    super::item_look_fixtures::seed_main_backpack(h, &stock).await?;
 
     let fish = index
         .definition_ref("Item", FISH, index.revision(FISH).ok_or("revision")?)
@@ -404,6 +416,22 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     .is_none()
             );
             return Ok(());
+        }
+        Case::FullZeroUnit => {
+            {
+                let runtime = deps.runtime.lock().await;
+                let mut states = owner.states.spell_states.lock().await;
+                let state = states.get_mut(&runtime, deps.actor, session).ok_or("state")?;
+                *state = state.after_food(1_201, owner.owner_now().get() / 1000).ok_or("full food")?;
+            }
+            let wanted = index.definition_ref("Item", ZERO_UNIT, index.revision(ZERO_UNIT).ok_or("revision")?)
+                .ok_or("zero-unit food definition")?;
+            let command_id = admitted.continuity.next_command_id;
+            let payload = hotkey(wanted)?;
+            let (_, output) =
+                wire_dispatch::exchange_retained(&owner, admitted, [(command_id, &payload)]).await?;
+            assert_eq!(use_replies(&output)?, [(command_id, CommandStatus::Accepted, UseDisposition::Full)]);
+            return assert_inventory(h, 2, 0).await;
         }
         Case::Refusals => {}
     }

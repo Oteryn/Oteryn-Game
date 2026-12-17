@@ -178,5 +178,29 @@ async fn activation_case(h: &Harness) -> TestResult {
         .await?;
         assert_eq!(retained, auction);
     }
+    // Exercise the activation writer with a newly authored catalogue whose
+    // kinds differ while the old owner and auction still have custody.
+    sqlx::query("SELECT game_content_record_activation_with_houses(
+        encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,
+        $4::text::numeric,$5,$6,$7,$8,$9,$10)")
+        .bind(world.as_bytes().as_slice())
+        .bind(channel.as_bytes().as_slice())
+        .bind((request.activation_sequence + 1).to_string())
+        .bind(request.activation_sequence.to_string())
+        .bind([45u8; 32].as_slice())
+        .bind(request.client_artifact_digest.as_slice())
+        .bind(request.frame_binding_digest.as_slice())
+        .bind([PRIVATE, HALL])
+        .bind(["guildhall", "private_house"])
+        .bind([100_i64, 200])
+        .execute(&h.pool).await?;
+    let kinds: Vec<(String, String, i16)> = sqlx::query_as(
+        "SELECT house_key,kind,state FROM game_house_properties
+         WHERE world_id=encode($1,'hex')::uuid AND house_key=ANY($2) ORDER BY house_key"
+    ).bind(world.as_bytes().as_slice()).bind([PRIVATE, HALL]).fetch_all(&h.pool).await?;
+    assert_eq!(kinds, [
+        (PRIVATE.into(), "private_house".into(), 3),
+        (HALL.into(), "guildhall".into(), 2),
+    ]);
     Ok(())
 }

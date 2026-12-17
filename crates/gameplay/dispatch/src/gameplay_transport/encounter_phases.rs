@@ -495,28 +495,13 @@ impl Registry {
         let Ok(active) = self.active.lock() else {
             return false;
         };
-        let Some(phase) = active
-            .iter()
-            .find(|p| matches!(&p.fight, Fight::Cradle(fight) if fight.contains_terminal(target)))
-        else {
+        let Some(fight) = active.iter().find_map(|phase| match &phase.fight {
+            Fight::Cradle(fight) if fight.contains_terminal(target) => Some(fight),
+            _ => None,
+        }) else {
             return runtime.encounter_damage_rule(target).is_none();
         };
-        phase
-            .fight
-            .victors(runtime, &phase.participants)
-            .ok()
-            .flatten()
-            .is_some_and(|roster| {
-                roster.iter().any(|&(member, session)| {
-                    session == actor.session
-                        && runtime
-                            .bound_attacker_lease(member, session)
-                            .is_ok_and(|lease| {
-                                lease.character_id() == actor.character
-                                    && lease.generation() == actor.lease_generation
-                            })
-                })
-            })
+        fight.rewards_character(runtime, actor.character)
     }
 
     pub(super) fn has_terminal(&self, runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> bool {

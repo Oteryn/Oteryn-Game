@@ -26,6 +26,7 @@ impl PaleCountAccess {
 pub(in crate::gameplay_transport) struct PaleCountBlocker<'a> {
     pub inner: &'a dyn CellBlocker,
     pub closed_lair: Option<PaleCountLair>,
+    pub origin: Option<MovementLocalPosition>,
 }
 
 impl PaleCountBlocker<'_> {
@@ -56,8 +57,18 @@ impl CellBlocker for PaleCountBlocker<'_> {
     fn blocks(&self, cell: LogicalCell) -> bool {
         self.inner.blocks(cell)
             || self.closed_lair.is_some_and(|lair| {
+                let area = lair.area();
+                if self.origin.is_some_and(|from| {
+                    area.contains(RaidPosition {
+                        x: from.x,
+                        y: from.y,
+                        floor: from.floor,
+                    })
+                }) {
+                    return false;
+                }
                 i16::try_from(cell.z).is_ok_and(|floor| {
-                    lair.area().contains(RaidPosition {
+                    area.contains(RaidPosition {
                         x: cell.x,
                         y: cell.y,
                         floor,
@@ -91,7 +102,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         now_ms: i64,
     ) -> Result<(), ()> {
         let map = self.bundle_map().ok_or(())?;
-        let deadline = self
+        let Ok(deadline) = self
             .root
             .pale_count_deadline(
                 self.holder,
@@ -101,7 +112,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 map.overlay.base().digest(),
             )
             .await
-            .map_err(|_| ())?;
+        else {
+            return Ok(());
+        };
         let runtime = self.runtime.lock().await;
         if runtime.binding().scope_generation() != identity.generation
             || runtime.owner_fence().is_err()
@@ -172,7 +185,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }) {
                 continue;
             }
-            let proof = prepare_quest_encounter_ejection(
+            let Ok(proof) = prepare_quest_encounter_ejection(
                 &runtime,
                 self.movement_cells(),
                 actor,
@@ -180,12 +193,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 before,
                 destination,
                 &doors,
-            )
-            .map_err(|_| ())?;
-            let after = runtime
-                .commit_source_step(proof)
-                .map_err(|_| ())?
-                .position();
+            ) else {
+                continue;
+            };
+            let Ok(after) = runtime.commit_source_step(proof) else {
+                continue;
+            };
+            let after = after.position();
             states.stage_special_movement_step(
                 &runtime,
                 map,
@@ -206,6 +220,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, after),
             );
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closed_lair_allows_an_inside_player_to_walk_to_the_exit() -> Result<(), serde_json::Error> {
+        let lair = serde_json::from_value(serde_json::json!({
+            "from": {"x": 32965, "y": 32414, "floor": 15},
+            "to": {"x": 32970, "y": 32420, "floor": 15},
+            "exit": {"x": 32964, "y": 32414, "floor": 15}
+        }))?;
+        let exit = LogicalCell {
+            x: 32964,
+            y: 32414,
+            z: 15,
+        };
+        let edge = LogicalCell {
+            x: 32965,
+            y: 32414,
+            z: 15,
+        };
+        let immovable = LogicalCell {
+            x: 32966,
+            y: 32414,
+            z: 15,
+        };
+        let walls = std::collections::BTreeSet::from([immovable]);
+        let mut blocker = PaleCountBlocker {
+            inner: &walls,
+            closed_lair: Some(lair),
+            origin: Some(MovementLocalPosition {
+                x: exit.x,
+                y: exit.y,
+                floor: 15,
+            }),
+        };
+        assert!(blocker.blocks(edge));
+        blocker.origin = Some(MovementLocalPosition {
+            x: 32966,
+            y: 32415,
+            floor: 15,
+        });
+        assert!(!blocker.blocks(edge));
+        assert!(!blocker.blocks(exit));
+        assert!(blocker.blocks(immovable));
         Ok(())
     }
 }

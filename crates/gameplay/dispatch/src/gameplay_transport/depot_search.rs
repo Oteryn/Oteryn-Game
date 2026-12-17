@@ -217,9 +217,7 @@ pub(super) async fn execute(
                 return match retrieval.await {
                     Ok(Ok(retrieval)) => Ok(custody_retrieval(retrieval)),
                     Err(error @ (DurabilityError::CommitOutcomeUnknown
-                        | DurabilityError::CommitTransactionTimeout
-                        | DurabilityError::RootTaskFailed
-                        | DurabilityError::InvalidStoredState)) => Err(error),
+                        | DurabilityError::CommitTransactionTimeout)) => Err(error),
                     _ => Ok(rejected()),
                 };
             }
@@ -258,9 +256,7 @@ pub(super) async fn execute(
         return match receipt {
             Ok(receipt) => Ok(stash_retrieval(receipt.outcome, amount)),
             Err(error @ (DurabilityError::CommitOutcomeUnknown
-                        | DurabilityError::CommitTransactionTimeout
-                        | DurabilityError::RootTaskFailed
-                        | DurabilityError::InvalidStoredState)) => Err(error),
+                        | DurabilityError::CommitTransactionTimeout)) => Err(error),
             Err(_) => Ok(rejected()),
         };
     }

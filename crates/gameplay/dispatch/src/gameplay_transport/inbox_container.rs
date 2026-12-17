@@ -95,6 +95,7 @@ pub(super) async fn observe(
         MailInboxView::Letter(..) => return Some(ContainerObservation::Gone),
     };
     Some(ContainerObservation::Container {
+        carried: false,
         parent,
         capacity,
         entries,

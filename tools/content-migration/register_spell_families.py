@@ -2538,28 +2538,58 @@ def register_outputs(root, generated, descriptors):
 
 
 def w4_rootthing_outputs(root):
-    """Refresh just the two W4 bodies while keeping the active World package."""
+    """Refresh the W4 and Cradle bodies and their dependent native pins."""
+    import cradle_item_profiles
+    import srx1_profile_updates
     import w4_content
+    from native_profile_composition import read_starting_loadout_profiles, require_item_record_bound
 
     manifest = json.loads((root / NATIVE_MANIFEST).read_bytes())
     registry = json.loads((root / "content/manifest.json").read_bytes())
     descriptors = registry["spell_import"]["collections"]
     generated = {}
-    for key, family in (("item_profiles", "Item"), ("creature_profiles", "Creature")):
-        path = spell_import.PROVIDER_DESTINATIONS[key]
-        document = json.loads((root / path).read_bytes())
-        if family == "Item":
-            w4_content.admit_rootthings(root, document, provider_order)
-        else:
-            w4_content.bind_native(root, document, rootthings_only=True)
-        generated[path] = spell_import.canonical_bytes(document)
+    item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
+    creature_path = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
+    items = json.loads((root / item_path).read_bytes())
+    creatures = json.loads((root / creature_path).read_bytes())
+    w4_content.admit_rootthings(root, items, provider_order)
+    w4_content.bind_native(root, creatures, rootthings_only=True)
+    generated[item_path] = spell_import.canonical_bytes(items)
+    generated[creature_path] = spell_import.canonical_bytes(creatures)
+    generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
+    cradle_item_profiles.admit(
+        root, generated, item_path, NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes
+    )
+    manifest = json.loads(generated[NATIVE_MANIFEST])
+
+    updates_path = srx1_profile_updates.PATH
+    update_bytes = (root / updates_path).read_bytes()
+    if hashlib.sha256(update_bytes).hexdigest() != manifest["item_profile_updates"]["sha256"]:
+        raise ValueError("W4 Item updates pin does not match the retained supplement")
+    updates = json.loads(update_bytes)
+    item_base = json.loads(generated[item_path])
+    base_definitions = {
+        row["production_definition"]["production_key"]: row["production_definition"]
+        for row in item_base["records"]
+    }
+    for row in updates["records"]:
+        definition = row["production_definition"]
+        if base_definitions.get(definition["production_key"], definition) != definition:
+            raise ValueError("W4 Item update changes definition identity")
+    require_item_record_bound(item_base, updates, read_starting_loadout_profiles(root, manifest))
+    updates["base_sha256"] = manifest["item_profiles"]["sha256"]
+    generated[updates_path] = srx1_profile_updates.encode_updates(updates)
+    manifest["item_profile_updates"]["sha256"] = hashlib.sha256(generated[updates_path]).hexdigest()
+    for key, family, path in (
+        ("item_profiles", "Item", item_path),
+        ("creature_profiles", "Creature", creature_path),
+    ):
         digest = hashlib.sha256(generated[path]).hexdigest()
         manifest[key]["sha256"] = digest
         (entry,) = [record for record in descriptors[family] if record["path"] == path]
-        entry.update(sha256=digest, record_count=len(document["records"]))
+        entry.update(sha256=digest, record_count=len(json.loads(generated[path])["records"]))
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
     return register_outputs(root, generated, descriptors)
-
 
 
 def main() -> int:

@@ -345,6 +345,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 #[cfg(test)]
                 native_owner_turn(room, "profile_checkout", "refused");
                 if !has_due_source
+                    && !states.primal_callbacks.has_native_due(execution_now)
+                    && !states.soul_war_callbacks.has_native_due(execution_now)
+                    && !states.native_callbacks.has_native_due(execution_now)
+                    && !states.rotten_blood_callbacks.has_native_due(execution_now)
                     && native_pending.is_none()
                     && primal_pending.is_none()
                     && !runtime.has_pending_source_creature_deaths()

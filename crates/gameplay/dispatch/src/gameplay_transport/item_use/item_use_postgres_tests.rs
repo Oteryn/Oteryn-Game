@@ -97,6 +97,10 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             super::super::item_ref_admission::definition_ref(index, definition)
         })
     }
+    async fn is_projected_non_container(&self, definition: std::num::NonZeroU32) -> bool {
+        self.0.is_projected_non_container(definition).await
+    }
+
     async fn observe_container(
         &self,
         actor: ExactActorRef,

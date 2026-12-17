@@ -1009,6 +1009,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     runtime.binding().scope_generation(),
                 )
             }),
+            origin: origin.map(|origin| origin.position()),
         };
         let blocking: &dyn crate::map::floor::CellBlocker = &raid_access;
         let equipped_speed_delta = equipment

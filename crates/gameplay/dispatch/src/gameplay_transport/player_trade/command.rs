@@ -219,52 +219,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Some(ResultCode::Stale.into());
                 }
                 let lives = self.trade_lives(&record)?;
-                let check: Result<Option<Result<_, CommandOutcome>>, CheckError> = async {
+                let check: Result<_, CheckError> = async {
                     let captured = self.capture_trade_read(&runtime, &lives).await?;
                     drop(runtime);
-                    let fences = match self.trade_fences(&lives).await {
-                        Ok(fences) => fences,
-                        Err(CheckError::Unavailable) => return Err(CheckError::Unavailable),
-                        // Preserve the existing terminal failure of an unreadable fence.
-                        Err(CheckError::Refused(_) | CheckError::Caused(_)) => return Ok(None),
-                    };
-                    let side = usize::from(record.sessions[1] == admitted.game_session_id);
-                    if let Err(error) = self.read_trade_sight(&captured, &fences[side], command).await {
-                        return match error {
-                            CheckError::Unavailable => Err(error),
-                            other => Ok(Some(Err(other.into()))),
-                        };
+                    let fences = self.trade_fences(&lives).await?;
+                    self.read_trade_sight(&captured, &fences, command).await?;
+                    if let Err(error) = self.trade_unchanged(&record, fences).await {
+                        if matches!(error, CheckError::Refused(ResultCode::Stale))
+                            && let Ok(mut book) = self.states.player_trades.0.lock()
+                            && book.matches_accept_snapshot(&record, &lives)
+                        {
+                            let _ = book.close(&record, ResultCode::Stale);
+                        }
+                        return Err(error);
                     }
-                    let unchanged = self.trade_unchanged(&record, fences).await;
                     let runtime = self.runtime.lock().await;
                     self.validate_trade_read(&runtime, &lives, &captured).await?;
-                    match unchanged {
-                        Ok(()) => Ok(Some(Ok(runtime))),
-                        Err(CheckError::Unavailable) => Err(CheckError::Unavailable),
-                        Err(CheckError::Refused(_) | CheckError::Caused(_)) => {
-                            Ok(Some(Err(ResultCode::Stale.into())))
-                        }
-                    }
-                }
-                .await;
-                let (runtime, refusal) = match check {
-                    Ok(Some(Ok(runtime))) => (Some(runtime), None),
+                    Ok(runtime)
+                }.await;
+                let runtime = match check {
+                    Ok(runtime) => runtime,
                     Err(CheckError::Unavailable) => return Some(CommandOutcome::budget_exhausted()),
-                    Ok(Some(Err(reason))) => (None, Some(reason)),
-                    Err(reason) => (None, Some(reason.into())),
-                    Ok(None) => return None,
+                    Err(reason) => return Some(reason.into()),
                 };
-                if let Some(reason) = refusal {
-                    self.states
-                        .player_trades
-                        .0
-                        .lock()
-                        .ok()?
-                        .close(&record, reason.code)?;
-                    return Some(reason);
-                }
                 let side = usize::from(record.sessions[1] == admitted.game_session_id);
-                let runtime = runtime?;
                 // A held trade item is at its owner's authoritative runtime position.
                 let look_distance = if counter_offer {
                     let positions = lives.each_ref().map(|live| {
@@ -294,6 +272,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Some(ResultCode::Rejected.into());
                 };
                 let mut book = self.states.player_trades.0.lock().ok()?;
+                if !book.matches_accept_snapshot(&record, &lives) {
+                    return Some(ResultCode::Stale.into());
+                }
                 let live = book.live.get_mut(&admitted.game_session_id)?;
                 live.revision = live.revision.checked_add(1)?;
                 live.state.look = text;
@@ -359,7 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let captured = self.capture_trade_read(&runtime, &lives).await?;
         drop(runtime);
         let fences = self.trade_fences(&lives).await?;
-        self.read_trade_sight(&captured, &fences[0], command).await?;
+        self.read_trade_sight(&captured, &fences, command).await?;
         // A new offer after READY retires the old pair and both accepts. Its id can
         // never authorize a later exchange (PLAYER-TRADE0 changes-cancel rule).
         if let Some(old) = &prior {

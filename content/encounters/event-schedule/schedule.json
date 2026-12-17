@@ -31,9 +31,9 @@
     {
       "name": "Double Experience and Skill",
       "startdate": "03/06/2026",
-      "starthour": "05:00",
+      "starthour": "09:00:00",
       "enddate": "03/09/2026",
-      "endhour": "04:59:59",
+      "endhour": "08:59:59",
       "ingame": {
         "exprate": 200,
         "skillrate": 200
@@ -49,9 +49,9 @@
     {
       "name": "Double Experience and Skill",
       "startdate": "05/01/2026",
-      "starthour": "04:00",
+      "starthour": "08:00:00",
       "enddate": "05/04/2026",
-      "endhour": "03:59:59",
+      "endhour": "07:59:59",
       "ingame": {
         "exprate": 200,
         "skillrate": 200
@@ -80,9 +80,9 @@
     {
       "name": "Double Experience and Skill",
       "startdate": "07/03/2026",
-      "starthour": "04:00",
+      "starthour": "08:00:00",
       "enddate": "07/06/2026",
-      "endhour": "03:59:59",
+      "endhour": "07:59:59",
       "ingame": {
         "exprate": 200,
         "skillrate": 200
@@ -124,8 +124,8 @@
       "name": "Rapid Respawn Weekend (news 9068)",
       "startdate": "12/04/2026",
       "enddate": "12/07/2026",
-      "starthour": "05:00",
-      "endhour": "04:59:59",
+      "starthour": "09:00:00",
+      "endhour": "08:59:59",
       "ingame": {
         "spawnrate": 500
       }

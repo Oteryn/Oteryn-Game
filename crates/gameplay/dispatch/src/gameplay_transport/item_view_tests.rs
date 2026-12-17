@@ -827,6 +827,7 @@ mod connection {
                                 Ok(())
                             };
                         let container = |entry| ContainerObservation::Container {
+                            carried: true,
                             parent: None,
                             capacity: 20,
                             entries: vec![item(instance(entry))],

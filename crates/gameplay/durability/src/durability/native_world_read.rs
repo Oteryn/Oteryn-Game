@@ -528,28 +528,41 @@ impl TradeSightRead {
         recovery: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
         node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
         room: &crate::content::QualifiedNativeEntryRoom,
-        fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
+        fences: &[crate::durability::item_transfer::CurrentCharacterItemFence; 2],
         command: crate::foundation::CommandRef,
-    ) -> Result<bool, crate::durability::DurabilityError> {
+    ) -> Result<Option<bool>, crate::durability::DurabilityError> {
         use crate::durability::{DurabilityError, spell_item_transaction as storage};
-        if fence.runtime_scope != self.scope
-            || fence.scope_ownership_generation.get() != self.generation
+        if !fences
+            .iter()
+            .any(|fence| fence.game_session_id == command.game_session_id())
+            || fences.iter().any(|fence| {
+                fence.runtime_scope != self.scope
+                    || fence.scope_ownership_generation.get() != self.generation
+            })
         {
-            return Err(DurabilityError::CommitRejected);
+            return Ok(None);
         }
         let record = recovery
             .record_for(root)
             .map_err(|_| DurabilityError::CommitRejected)?;
-        let mut context = (self, node, room, fence);
+        let mut context = (self, node, room, fences);
         root.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
-                let (sight, node, room, fence) = context;
+                let (sight, node, room, fences) = context;
                 let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
                 // This detached inspection only checks the fenced tile rows and returns
                 // sight as a boolean. It issues no Item authority and writes no durable state.
-                storage::assert_current_spell_item_fence(
-                    &mut tx, &record, node, fence, command, sight.pin.server,
-                ).await.map_err(trade_sight_storage_error)?;
+                for fence in fences.iter() {
+                    let read = crate::foundation::CommandRef::new(fence.game_session_id, command.command_id());
+                    if let Err(error) = storage::assert_current_spell_item_fence(
+                        &mut tx, &record, node, fence, read, sight.pin.server,
+                    ).await {
+                        return match error {
+                            storage::SpellItemError::Rejected("current Character item fence") => Ok(None),
+                            other => Err(trade_sight_storage_error(other)),
+                        };
+                    }
+                }
                 for &(position, exempt) in &sight.probes {
                     let tile = initialized_tile_for_scope::<std::convert::Infallible>(
                         &mut tx, room, sight.scope, sight.generation, sight.pin, position,
@@ -558,7 +571,7 @@ impl TradeSightRead {
                         _ => DurabilityError::CommitRejected,
                     })?;
                     let Some(tile) = tile.filter(|tile| tile.ground_present()) else {
-                        return Ok(false);
+                        return Ok(Some(false));
                     };
                     let target = crate::durability::native_world_items::SpellGroundTarget::for_captured_tile_read(room, sight.pin, position)
                         .map_err(|_| DurabilityError::CommitRejected)?;
@@ -567,11 +580,11 @@ impl TradeSightRead {
                     let actual = storage::decode_tile_rows(rows, sight.generation, &target)
                         .map_err(trade_sight_storage_error)?;
                     if !exempt && (tile.flags().block_projectile || actual.items.iter().any(|item| item.blocks_projectile)) {
-                        return Ok(false);
+                        return Ok(Some(false));
                     }
                 }
                 super::db::commit_semantic_read(tx, deadline).await?;
-                Ok(true)
+                Ok(Some(true))
             })
         }).await
     }

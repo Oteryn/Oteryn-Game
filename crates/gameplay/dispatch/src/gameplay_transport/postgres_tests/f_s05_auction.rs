@@ -176,12 +176,21 @@ fn f_s05_offline_premium_bidder_wins_against_online_bidder() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(Case::OfflinePremium))
 }
 
+#[test]
+fn f_s05_expired_bidder_snapshot_cannot_stall_settlement() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(Case::ExpiredPremium))
+}
+
 enum Case {
     Funded,
     Refusals,
     Tie,
     HighBalances,
     OfflinePremium,
+    ExpiredPremium,
 }
 
 struct AuctionClock(crate::premium::TrustedNow);
@@ -192,7 +201,7 @@ impl crate::gameplay_transport::spell_premium_coordinator::RegisteredPremiumCloc
     }
 }
 
-async fn activated_settlement_gate(h: &Harness) -> TestResult<SpellPremiumCoordinator> {
+async fn activated_settlement_gate(h: &Harness, expire_offline: bool) -> TestResult<SpellPremiumCoordinator> {
     use crate::durability::premium_fence::{EntitlementState, PremiumEvidence};
     use crate::gameplay_transport::spell_premium_coordinator::PremiumActivation;
     use std::sync::Arc;
@@ -200,6 +209,11 @@ async fn activated_settlement_gate(h: &Harness) -> TestResult<SpellPremiumCoordi
     let now = 1_790_812_800_000_000;
     let consumer = Arc::new(crate::premium::PremiumConsumer::default());
     for account in [id(40), seed::sid(90, 2)] {
+        let issued = if expire_offline && account != id(40) {
+            now - 3_600_000_000
+        } else {
+            now
+        };
         let evidence = PremiumEvidence {
             account_id: account,
             producer_revision: "1".repeat(40),
@@ -210,11 +224,11 @@ async fn activated_settlement_gate(h: &Harness) -> TestResult<SpellPremiumCoordi
             state: EntitlementState::Active,
             lifecycle_revision: 1,
             authority_revision: 7,
-            effective_from_us: now - 60_000_000,
+            effective_from_us: issued - 60_000_000,
             effective_until_us: now + 3_600_000_000,
-            authority_issued_at_us: now,
-            authority_valid_until_us: now + 3_600_000_000,
-            refresh_after_us: now + 1_800_000_000,
+            authority_issued_at_us: issued,
+            authority_valid_until_us: issued + 3_600_000_000,
+            refresh_after_us: issued + 1_800_000_000,
         };
         h.root.accept_premium_evidence(&evidence).await?;
         if account == id(40) {
@@ -245,7 +259,7 @@ fn scenario(case: Case) -> TestResult {
                 prepare_current_session(h).await?;
                 None
             };
-            let competing = matches!(case, Case::Tie | Case::HighBalances | Case::OfflinePremium);
+            let competing = matches!(case, Case::Tie | Case::HighBalances | Case::OfflinePremium | Case::ExpiredPremium);
             let balance = if matches!(case, Case::HighBalances) {
                 i64::try_from(oteryn_gameplay_economy::guild_bank::ACCOUNT_HARD_MAX)?
             } else { 100 };
@@ -544,8 +558,8 @@ fn scenario(case: Case) -> TestResult {
                 assert_eq!(title(h).await?, expected);
                 assert_eq!(money(h).await?, (80, 0, 3));
             } else if competing {
-                let activated_gate = if matches!(case, Case::OfflinePremium) {
-                    Some(activated_settlement_gate(h).await?)
+                let activated_gate = if matches!(case, Case::OfflinePremium | Case::ExpiredPremium) {
+                    Some(activated_settlement_gate(h, matches!(case, Case::ExpiredPremium)).await?)
                 } else {
                     None
                 };
@@ -560,6 +574,11 @@ fn scenario(case: Case) -> TestResult {
                         .map_err(debug)?,
                     HouseOwnershipOutcome::Applied
                 );
+                if matches!(case, Case::ExpiredPremium) {
+                    assert_eq!(title(h).await?, (3, Some(id(41).to_vec()), Some(id(41).to_vec())));
+                    assert_eq!(money(h).await?, (balance - 20, 0, 3));
+                    return Ok(());
+                }
                 let earlier = Some(seed::sid(90, 1).to_vec());
                 assert_eq!(title(h).await?, (3, earlier.clone(), earlier));
                 assert_eq!(money(h).await?, (balance - held, held, 3));
@@ -631,6 +650,7 @@ fn scenario(case: Case) -> TestResult {
             Case::Tie => "f_s05_equal_maximum_awards_title_to_earlier_bid_and_refunds_loser",
             Case::HighBalances => "f_s05_near_hard_cap_winner_settles_and_loser_is_refunded",
             Case::OfflinePremium => "f_s05_offline_premium_bidder_wins_against_online_bidder",
+            Case::ExpiredPremium => "f_s05_expired_bidder_snapshot_cannot_stall_settlement",
         };
         println!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())

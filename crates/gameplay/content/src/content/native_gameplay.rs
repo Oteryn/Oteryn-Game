@@ -1799,6 +1799,28 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
             }
             source_reward_items.push(expected);
         }
+        #[derive(Deserialize)]
+        struct W4CorpseCapture {
+            rootthing_bodies: Vec<W4Corpse>,
+        }
+        #[derive(Deserialize)]
+        struct W4Corpse {
+            record: ItemProfileRecord,
+        }
+        let w4: W4CorpseCapture = serde_json::from_slice(include_bytes!(
+            "../../../../../imports/canary/w4-content.json"
+        ))
+        .map_err(|_| invalid("native W4 Rootthing corpse records"))?;
+        for body in w4.rootthing_bodies {
+            let binding = &body.record.production_binding;
+            if admitted
+                .insert(binding.external_id.clone(), binding.clone())
+                .is_some()
+            {
+                return Err(invalid("native W4 Rootthing corpse binding conflict"));
+            }
+            source_reward_items.push(body.record);
+        }
         let legacy_galthen_robes = galthen_loot::legacy_robes()?;
         let item_detail_weights: BTreeMap<String, u32> = serde_json::from_slice(include_bytes!(
             "../../../../../tools/content-schema/native-gameplay/item-detail-weight-facts.json"

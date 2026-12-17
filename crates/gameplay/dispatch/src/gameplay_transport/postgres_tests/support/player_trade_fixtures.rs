@@ -74,7 +74,7 @@ pub(super) enum CapacityCase {
 }
 
 #[derive(Clone, Copy)]
-enum ReadCase { Priority, AcceptDuringMovement, RecoverAfterMovement, MissingPartner }
+enum ReadCase { Priority, AcceptDuringMovement, LookDuringMovement, RecoverAfterMovement, MissingPartner }
 
 pub(super) fn run_missing_partner() -> TestResult {
     run_trade_case(false, false, Some(ReadCase::MissingPartner), false, false, None)
@@ -82,6 +82,10 @@ pub(super) fn run_missing_partner() -> TestResult {
 
 pub(super) fn run_accept_during_movement() -> TestResult {
     run_trade_case(false, false, Some(ReadCase::AcceptDuringMovement), false, false, None)
+}
+
+pub(super) fn run_look_during_movement() -> TestResult {
+    run_trade_case(false, false, Some(ReadCase::LookDuringMovement), false, false, None)
 }
 
 pub(super) fn run_recover_after_movement() -> TestResult {
@@ -1842,6 +1846,41 @@ async fn read_priority_case(
             owner.trade_observation(session).await.ok_or("closed trade state")?;
         assert_eq!((state.phase, state.reason, inventory_changed), (4, 4, false));
         assert!(!owner.states.player_trades.open(session));
+        return Ok(());
+    }
+    if matches!(case, ReadCase::LookDuringMovement) {
+        use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+            .map_err(debug)?;
+        let registered = Arc::new(Notify::new());
+        let mut look = std::pin::pin!(DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+            Arc::clone(&registered),
+            reserved_trade_command(
+                owner, admitted[0], &mut streams[0], 2,
+                Intent::Look { trade_id, counter_offer: true }, None,
+            ),
+        )));
+        tokio::time::timeout(crate::gameplay_transport::COMMAND_HOLDER_WINDOW, async {
+            tokio::select! {
+                () = registered.notified() => Ok(()),
+                result = &mut look => Err(format!("Look returned before movement: {result:?}")),
+            }
+        }).await??;
+        {
+            let mut runtime = owner.runtime.try_lock().map_err(|_| "Look held the runtime")?;
+            let partner = admitted[1].runtime_actor.ok_or("partner")?;
+            let prior = runtime.read_actor_position(partner).map_err(debug)?;
+            let at = prior.position();
+            runtime.borrow_movement_position().commit_cardinal(
+                prior, crate::foundation::MovementLocalPosition { y: at.y + 1, ..at },
+            ).map_err(debug)?;
+        }
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert_eq!(look.await?, ResultCode::Stale);
+        assert!(owner.states.player_trades.open(admitted[0].game_session_id));
         return Ok(());
     }
     if matches!(case, ReadCase::AcceptDuringMovement) {

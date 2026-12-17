@@ -93,16 +93,21 @@ def bind_corpses(root, profiles):
 
 def bind_native(root, creatures, *, rootthings_only=False):
     data = read(root)
-    profiles = {
-        r["profile"]["target"]["key"]: r["profile"]["data"]["profile"]
-        for r in creatures["records"]
-    }
+    records = {r["profile"]["target"]["key"]: r for r in creatures["records"]}
     if not rootthings_only:
         for name, xp in data["experience"].items():
-            profiles["oteryn:creature." + name]["experience"] = xp
+            records["oteryn:creature." + name]["profile"]["data"]["profile"]["experience"] = xp
     names = ROOTTHINGS if rootthings_only else data["corpses"]
     for name in names:
-        profiles["oteryn:creature." + name]["details"]["corpse_item"] = item(data["corpses"][name])
+        record = records["oteryn:creature." + name]
+        profile = record["profile"]
+        profile["data"]["profile"]["details"]["corpse_item"] = item(data["corpses"][name])
+        if closure := record.get("attack_definitions"):
+            index, = (
+                i for i, bound in enumerate(closure["profiles"])
+                if bound["target"] == profile["target"]
+            )
+            closure["profiles"][index] = profile
 
 
 def admit_rootthings(root, items, order):

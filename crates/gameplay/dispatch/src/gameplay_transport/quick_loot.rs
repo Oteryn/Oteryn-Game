@@ -329,6 +329,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(error) => return unavailable(&error),
         };
         let runtime = self.runtime.lock().await;
+        if (matches!(input, QuickLootInput::Managed { .. }) || input.is_visible_corpse_click())
+            && !super::battle_instinct_status::actor_is_current(&runtime, admitted)
+        {
+            return refused(Refusal::Stale);
+        }
         let states = self.states.spell_states.lock().await;
         let dead = states.is_dead(actor);
         let pending = states.has_pending_spell_commit(actor, command.game_session_id);
@@ -376,11 +381,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .concat()
         .try_into()
         .ok()?;
-        if matches!(input, QuickLootInput::Managed { .. })
-            && !super::battle_instinct_status::actor_is_current(&runtime, admitted)
-        {
-            return refused(Refusal::Stale);
-        }
         drop(runtime);
         let premium = if input.needs_premium_decision()
             && let Some(coordinator) = self.premium_coordinator

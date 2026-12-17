@@ -152,6 +152,15 @@ pub enum QuickLootInput<'a> {
 }
 
 impl QuickLootInput<'_> {
+    pub fn is_visible_corpse_click(&self) -> bool {
+        matches!(
+            self,
+            Self::LegacyWire(request, payload)
+                if request.action == QuickLootAction::Click
+                    && wire::decode_quick_loot_request(payload).is_err()
+        )
+    }
+
     pub fn needs_premium_decision(&self) -> bool {
         let request = match self {
             Self::Legacy(request) | Self::LegacyWire(request, _) => Some(*request),
@@ -299,6 +308,7 @@ impl DurabilityRoot {
                 ..
             }
         );
+        let visible_corpse_click = input.is_visible_corpse_click();
         let (command_type, encoded) = quick_loot_binding(&input)?;
         let request = match input {
             QuickLootInput::Legacy(request) | QuickLootInput::LegacyWire(request, _) => Some(request),
@@ -561,7 +571,7 @@ impl DurabilityRoot {
                     }
                     if result.items.len()==MAX_TRANSFERS_PER_COMMAND { break; }
                 }
-                if item_click && result.items.is_empty() {
+                if (item_click || visible_corpse_click) && result.items.is_empty() {
                     return refuse(LoopMoveRefusal::Stale);
                 }
                 wire::encode_quick_loot_result(&result)

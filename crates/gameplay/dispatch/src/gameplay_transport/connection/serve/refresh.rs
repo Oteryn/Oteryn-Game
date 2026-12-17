@@ -968,7 +968,11 @@ where
     // A return can retire the source during its map read. Release the
     // background grant before settling that handoff and let the serve loop
     // write the barrier for the exact pending successor.
-    if matches!(&result, Err(ServeEnd::Disconnected)) && step == "world_map" {
+    if matches!(
+        &result,
+        Err(ServeEnd::Disconnected | ServeEnd::CommandFailure(_))
+    ) && step == "world_map"
+    {
         let source = session.admitted;
         if Box::pin(authority.settle_activity_connection(source))
             .await

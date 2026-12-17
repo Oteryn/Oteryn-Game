@@ -267,6 +267,19 @@ impl PlayerSpellState {
     /// playable: a fresh admission, a same-GameSession reconnect or FND-04B §21 recovery. No
     /// command of a monk is accepted before it.
     pub fn make_playable(&mut self, now: SemanticTimeMicros) -> Result<(), MonkStateError> {
+        self.initialize_playable(now, false)
+    }
+
+    /// Reinitialize a retained actor without crediting missed regeneration ticks.
+    pub fn reattach(&mut self, now: SemanticTimeMicros) -> Result<(), MonkStateError> {
+        self.initialize_playable(now, true)
+    }
+
+    fn initialize_playable(
+        &mut self,
+        now: SemanticTimeMicros,
+        reattach: bool,
+    ) -> Result<(), MonkStateError> {
         let regeneration_due = now
             .get()
             .checked_add(u64::from(crate::spell::food_regeneration::FOOD_TICK_MS) * 1_000)
@@ -275,8 +288,12 @@ impl PlayerSpellState {
             Some(monk) => monk.initialize(now, &solo()),
             None => Ok(()),
         }?;
-        self.regeneration_next_tick_us
-            .get_or_insert(regeneration_due);
+        if self
+            .regeneration_next_tick_us
+            .is_none_or(|due| reattach && due < now.get())
+        {
+            self.regeneration_next_tick_us = Some(regeneration_due);
+        }
         Ok(())
     }
 

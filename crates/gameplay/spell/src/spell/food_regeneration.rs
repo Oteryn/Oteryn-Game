@@ -259,6 +259,26 @@ mod tests {
     }
 
     #[test]
+    fn reconnect_does_not_credit_regeneration_during_detachment() {
+        use oteryn_simulation_determinism::SemanticTimeMicros;
+
+        let mut state = actor(Vocation::Sorcerer);
+        state
+            .make_playable(SemanticTimeMicros::from_micros(0))
+            .expect("playable");
+        eat_food(&mut state, 600, 0).expect("fed");
+        let before = state.vitals();
+        state.detach();
+        let reconnect = 120_000_000;
+        state
+            .reattach(SemanticTimeMicros::from_micros(reconnect))
+            .expect("reattach");
+        assert!(!state.advance_native_regeneration(reconnect, false));
+        assert_eq!(state.vitals(), before);
+        assert_eq!(state.regeneration_next_tick_us, Some(reconnect + 1_000_000));
+    }
+
+    #[test]
     fn native_regeneration_keeps_phase_without_processing_conditions()
     -> Result<(), SpellCastDisposition> {
         let mut state = actor(Vocation::Sorcerer);
