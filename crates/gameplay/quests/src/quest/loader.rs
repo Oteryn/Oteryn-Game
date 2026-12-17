@@ -519,6 +519,8 @@ pub(super) fn lower_embedded_quest_state(
     // whether native bindings are imported by the caller.
     super::source_deaths::retain_overlord_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::fire_feathered_native::retain_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::source_deaths::retain_secret_library_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::liquid_black::retain_predecessor(&mut lowered.catalogue)
@@ -2012,6 +2014,23 @@ mod tests {
             "../../../../../content/quests/world-callbacks/isle-of-evil.json"
         ))? {
             assert!(expected.insert(callback.key));
+        }
+        // q115 train 5: the New Frontier prison and the Skeleton Decoration and Wedding
+        // Ring chest journey World callbacks.
+        for text in [
+            include_str!(
+                "../../../../../content/quests/world-callbacks/new-frontier-mission-eight.json"
+            ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/r4_skeleton_decoration_quest_journey.json"
+            ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/r4_wedding_ring_quest_journey.json"
+            ),
+        ] {
+            for callback in crate::quest::world_callbacks::parse(text)? {
+                assert!(expected.insert(callback.key));
+            }
         }
         assert_eq!(
             callbacks

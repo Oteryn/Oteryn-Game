@@ -149,12 +149,6 @@ const NATIVE_VARIANTS: &[(&str, &str, &str, &str)] = &[
         "5d25404e84f9afa65236390b157c1a8496613a0bcd7a21c34704a4d012b2b14f",
     ),
     (
-        "oteryn:quest.secret_service_quest",
-        "oteryn:reward-claim.quest.u8_1.secret_service.lottery_ticket",
-        "canary:reward-claim/quest/u8_1/secret_service/lottery_ticket",
-        "52903d98c9f2501edb25444c3270794f504807263650a762faf19f2928f4c237",
-    ),
-    (
         "oteryn:quest.the_hidden_city_of_beregar_quest",
         "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare",
         "canary:reward-claim/quest/u8_4/the_hidden_city_of_beregar/bpthe_undeath_stare",

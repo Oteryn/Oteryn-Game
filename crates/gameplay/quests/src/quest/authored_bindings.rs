@@ -409,15 +409,7 @@ impl Bindings {
         }
         normalized.attach_normalized(base)
     }
-    fn attach_normalized(&self, base: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
-        self.validate()?;
-        if self.quests.is_empty() {
-            // An empty addition must retain the existing immutable binding witnesses.
-            return Ok(base.clone());
-        }
-        if let Some(evidence) = &base.native_recipe_evidence {
-            evidence.verify(self)?;
-        }
+    fn lower_state(&self, base: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
         let mut tracks: Vec<_> = base.tracks.values().cloned().collect();
         let mut transitions: Vec<_> = base.transitions.values().cloned().collect();
         for quest in &self.quests {
@@ -448,9 +440,35 @@ impl Bindings {
                 }
             }
         }
-        let mut catalogue =
-            QuestStateCatalogue::new(base.content_revision.clone(), tracks, transitions)
-                .map_err(|e| format!("{e:?}"))?;
+        QuestStateCatalogue::new(base.content_revision.clone(), tracks, transitions)
+            .map_err(|error| format!("{error:?}"))
+    }
+
+    // Historical callback geometry may differ from the current route. Use the
+    // retained document only to reconstruct its save hash and absent defaults.
+    fn predecessor_state(&self, base: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
+        let mut previous = self.lower_state(base)?;
+        for quest in &self.quests {
+            let before = previous
+                .hashes
+                .get_mut(&quest.quest)
+                .ok_or("authored predecessor hash")?;
+            *before = finish_authored_hash(authored_hasher(*before, base, quest), quest)?;
+        }
+        super::published_quest_pins::retain_authored_predecessors(&mut previous);
+        Ok(previous)
+    }
+
+    fn attach_normalized(&self, base: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
+        self.validate()?;
+        if self.quests.is_empty() {
+            // An empty addition must retain the existing immutable binding witnesses.
+            return Ok(base.clone());
+        }
+        if let Some(evidence) = &base.native_recipe_evidence {
+            evidence.verify(self)?;
+        }
+        let mut catalogue = self.lower_state(base)?;
         if base.authored_bindings.is_some() {
             return Err("compose all authored bindings in one immutable set".into());
         }
@@ -470,12 +488,7 @@ impl Bindings {
                 .hashes
                 .get_mut(&quest.quest)
                 .ok_or("authored quest hash")?;
-            let mut digest = Sha256::new()
-                .chain_update(*before)
-                .chain_update(b"authored-native-bindings-v1");
-            if let Some(previous) = base.hashes.get(&quest.quest) {
-                digest.update(previous);
-            }
+            let digest = authored_hasher(*before, base, quest);
             let stampede_predecessor = stampede_pre_refresh_binding(quest)
                 .map(|previous| serde_json::to_vec(&previous))
                 .transpose()
@@ -484,8 +497,7 @@ impl Bindings {
                     hash: digest.clone().chain_update(bytes).finalize().into(),
                     defaults: Default::default(),
                 });
-            digest.update(serde_json::to_vec(quest).map_err(|e| e.to_string())?);
-            *before = digest.finalize().into();
+            *before = finish_authored_hash(digest, quest)?;
             if matches!(
                 quest.quest.as_str(),
                 "oteryn:quest.the_new_frontier_quest"
@@ -609,6 +621,72 @@ impl Bindings {
                             .collect(),
                     }],
                 );
+            }
+            let predecessor = match quest.quest.as_str() {
+                "oteryn:quest.authored.asura_palace_quest"
+                    if quest.stages.iter().any(|stage| stage.key == "orchid-kill") =>
+                {
+                    Some(
+                        serde_json::from_slice(include_bytes!(
+                            "../../../../../content/quests/authoring/asura-palace-predecessor.json"
+                        ))
+                        .map_err(|error| error.to_string())?,
+                    )
+                }
+                super::bewitched::QUEST
+                    if quest.stages.iter().any(super::bewitched::ingredient_stage) =>
+                {
+                    let mut previous = quest.clone();
+                    previous
+                        .stages
+                        .retain(|stage| !super::bewitched::ingredient_stage(stage));
+                    previous
+                        .tracks
+                        .retain(|track| !super::bewitched::ingredient_track(&track.key));
+                    Some(Self {
+                        schema: self.schema,
+                        quests: vec![previous],
+                    })
+                }
+                _ => None,
+            };
+            if let Some(predecessor) = predecessor {
+                let previous = predecessor.predecessor_state(base)?;
+                let hash = previous
+                    .definition_hash(&quest.quest)
+                    .ok_or("authored predecessor hash")?;
+                let accepted = catalogue
+                    .predecessors
+                    .entry(quest.quest.clone())
+                    .or_default();
+                for predecessor in base
+                    .predecessors
+                    .get(&quest.quest)
+                    .into_iter()
+                    .flatten()
+                    .chain(
+                        previous
+                            .predecessors
+                            .get(&quest.quest)
+                            .into_iter()
+                            .flatten(),
+                    )
+                {
+                    if !accepted.iter().any(|entry| entry.hash == predecessor.hash) {
+                        accepted.push(predecessor.clone());
+                    }
+                }
+                if !accepted.iter().any(|entry| entry.hash == hash) {
+                    accepted.push(super::NpcDefinitionPredecessor {
+                        hash,
+                        defaults: previous
+                            .tracks
+                            .values()
+                            .filter(|track| track.quest == quest.quest)
+                            .map(|track| (track.key.clone(), track.initial))
+                            .collect(),
+                    });
+                }
             }
             // Dreamer's Challenge keeps its published predecessors and the
             // published route; tracks the journey adds start at their initial values.
@@ -775,6 +853,21 @@ impl Stage {
         transition.completes = self.completes;
         Ok(transition)
     }
+}
+
+fn authored_hasher(hash: [u8; 32], base: &QuestStateCatalogue, quest: &BoundQuest) -> Sha256 {
+    let mut digest = Sha256::new()
+        .chain_update(hash)
+        .chain_update(b"authored-native-bindings-v1");
+    if let Some(previous) = base.hashes.get(&quest.quest) {
+        digest.update(previous);
+    }
+    digest
+}
+
+fn finish_authored_hash(digest: Sha256, quest: &BoundQuest) -> Result<[u8; 32], String> {
+    let bytes = serde_json::to_vec(quest).map_err(|error| error.to_string())?;
+    Ok(digest.chain_update(bytes).finalize().into())
 }
 
 fn digest(value: &str) -> bool {

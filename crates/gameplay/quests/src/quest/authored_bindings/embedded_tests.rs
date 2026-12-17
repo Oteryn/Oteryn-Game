@@ -666,7 +666,8 @@ mod main_native_contract {
         // The claims include three Devil Helmet markers and one Dragon Corpse marker;
         // the q115 train 2 Panpipe claim set adds its `kv/panpipe` marker and the
         // vintage its production track.
-        assert_eq!(additions.len(), 77);
+        // The four cave journeys add five native chest claim tracks.
+        assert_eq!(additions.len(), 77 + 5);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -717,10 +718,11 @@ mod main_native_contract {
         // Machinery of War, No Rest for the Wicked, Primal Ordeal, the Ice Islands and
         // Threatened Dreams.
         // q115 train 3 merged with origin/staging 1ba2acf1cc (2_715) measures 2_766; every
-        // origin/staging track remains. q115 train 4 merged with origin/staging 80f20ad88d
-        // measures 2_767: the Rookie Guard questline adds one track. Dreamer's
-        // Challenge adds its read-only chosen-entrance track.
-        assert_eq!(before.tracks.len(), 2_768);
+        // origin/staging track remains. q115 train 4 adds one Rookie Guard track; the Tyrsung
+        // and Hero Cave entry callbacks add six tracks in base lowering. q115 train 5 adds
+        // the New Frontier Mission 7 hidden note track. Dreamer's Challenge adds its
+        // read-only chosen-entrance track.
+        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 1);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

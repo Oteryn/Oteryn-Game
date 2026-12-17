@@ -8,7 +8,10 @@ use crate::content::channel_content_pin::ChannelContentPin;
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
-use crate::map::{overlay::TilePos, view::MapFacts};
+use crate::map::{
+    overlay::TilePos,
+    view::{EntrySource, MapFacts, compose_tile},
+};
 use oteryn_gameplay_quests::quest::authored_bindings::{BoundQuest, Trigger};
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
@@ -109,9 +112,19 @@ async fn journey(h: &Harness) -> TestResult {
             .native_gameplay()
             .ok_or("native item catalogue")?,
     )?;
-    assert!(world.boss_spawns().iter().any(|(_, species, at, _)| {
-        species == "oteryn:creature.black_knight" && *at == (32874, 31946, 11)
-    }));
+    let spawns = world.boss_spawns();
+    let (_, _, at, respawn) = spawns
+        .iter()
+        .find(|(_, species, _, _)| species == "oteryn:creature.black_knight")
+        .ok_or("scheduled Black Knight spawn")?;
+    assert_eq!(*at, (32874, 31946, 11));
+    assert_eq!(
+        *respawn,
+        crate::content::BossPolicy::Respawn {
+            min_s: 80,
+            max_s: 80
+        },
+    );
     let cells = world
         .movement_cells(active.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -317,9 +330,13 @@ async fn exercise(
                     }
                     phase += 1;
                 } else {
-                    let target = target(owner, at, 2772)?;
-                    confirmed_use(owner, admitted, encode_use_intent(&target).map_err(debug)?)
-                        .await?;
+                    let [resting, active] = callback.lever.ok_or("TBI lever appearances")?;
+                    for appearance in [resting, active] {
+                        let lever = target(owner, at, appearance)?;
+                        confirmed_use(owner, admitted, encode_use_intent(&lever).map_err(debug)?)
+                            .await?;
+                    }
+                    target(owner, at, resting)?;
                 }
             }
             Trigger::CarriedUse { callback } => {
@@ -593,11 +610,22 @@ fn adjacent(owner: &ComposedFreshAdmission<'_, '_, '_>, target: Position) -> Tes
         (target.x + 1, target.y),
         (target.x, target.y + 1),
     ] {
-        if map
-            .overlay
-            .base()
-            .tile(x, y, target.floor)
-            .is_some_and(|tile| tile.ground().is_some())
+        let cells = owner.movement_cells();
+        let cell = crate::content::LogicalCell {
+            x: i32::from(x),
+            y: i32::from(y),
+            z: i32::from(target.floor),
+        };
+        if cells.index().lookup(cells.scope(), cell) == Ok(crate::content::CollisionClass::Walkable)
+            && !map.facts.quest_callback_blocked(
+                map.overlay.base(),
+                TilePos {
+                    x,
+                    y,
+                    floor: target.floor,
+                },
+                false,
+            )
         {
             return Ok(Position { x, y, ..target });
         }
@@ -616,14 +644,19 @@ fn target(
         y: at.y,
         floor: at.floor,
     };
-    let ordinal = (0..64)
-        .find(|ordinal| {
-            map.facts
-                .base_entry(tile, *ordinal, 0)
-                .is_some_and(|entry| entry.appearance_id == appearance)
+    let entries = compose_tile(&map.overlay, &map.facts.pinned(), tile)
+        .map_err(debug)?
+        .ok_or("TBI source tile")?
+        .entries;
+    let key = entries
+        .into_iter()
+        .find_map(|entry| match entry.source {
+            EntrySource::Base { placement_key, .. } if entry.facts.appearance_id == appearance => {
+                Some(placement_key)
+            }
+            _ => None,
         })
         .ok_or("TBI source object")?;
-    let key = crate::map::view::placement_key(tile, ordinal).ok_or("TBI target")?;
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     Ok(WorldObjectTarget {

@@ -10929,7 +10929,15 @@
       ],
       "reply": [
         "Will you work for the resistance?"
-      ]
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_premium": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -11144,7 +11152,15 @@
       ],
       "reply": [
         "Find the enemy plans in the outpost beyond the mountains. Will you go?"
-      ]
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_premium": true
     },
     {
       "npc": "oteryn:npc.zalamon",

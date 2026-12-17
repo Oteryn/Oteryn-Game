@@ -3,25 +3,26 @@ a_father_s_burden_quest	Journey	fathers_burden::fathers_burden_eight_handins_cap
 adorned_uh_rune_quest	Journey	qj_reward_journeys::adorned_uh_rune_reaches_its_chosen_claim	Premium walk to the source chest, exact rune claim, claimed track and completion.
 adventures_of_galthen_quest	Slice	m25_galthen_native_death::m25_galthen_real_native_deaths_require_predecessors_and_never_complete_postgres	Staging exercises native boss deaths and predecessor gates. The ending has no linked continuous case.
 afflicted_outfits_quest	Slice	qengine_voucher_stories::qengine_l9_afflicted_complete_native_item_story	Staging covers the carried-item outfit exchange. The hunt has separate coverage.
-alawar_s_vault_quest	Journey	alawars_vault_journey::alawars_vault_full_journey	Chosen Folda approach, locks and vault rewards.
-an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_in_botany_full_journey	Native sampling and the final report.
+alawar_s_vault_quest	Journey	alawars_vault_journey::alawars_vault_full_journey	Chosen Folda route, native locks, hidden journal, and terminal vault claims and refusals after fresh admission.
+an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_in_botany_full_journey	Native sampling, hidden journal, and report and chest reward custody and receipts across fresh admission.
 an_uneasy_alliance_quest	Journey	m44_source_lifecycle::curos_journey_earns_rebel_door_tower_and_tome	Staging covers Curos’s briefing, the rebel kill, the tower’s crystal ball and one Tome at the final hand-in.
 assassin_outfit	Slice	qengine_outfit_stories::qengine_l7_assassin_complete_source_outfit_story	Staging covers the outfit exchanges with prepared materials.
-authored.20_years_a_cook_quest	Journey	cook_journey::the_draccoon_recovers_ratha_and_awards_the_herald_outfit_after_fryclops	The seven authored tasks, Bullwreck's controller, Fryclops, the Herald outfit and the return portal.
+authored.20_years_a_cook_quest	Journey	cook_journey::the_draccoon_recovers_ratha_and_awards_the_herald_outfit_after_fryclops	Cheaty’s one non-completing assignment, the seven authored tasks, Bullwreck’s controller, Fryclops, the Herald outfit and the return portal.
 authored.a_pirate_s_death_to_me	Journey	pirate_torch_journey::pirate_torch_voyage_gates_boarding_clears_the_deck_and_awards_one_crew_bag	Torch mark, Spectral Scum capture, boarding and lower-deck clearance, one crew reward and native journal.
 authored.annual_autumn_vintage	Journey	annual_vintage_journey::annual_vintage_uses_hunted_berries_and_gruffy_awards_one_daily_batch	Emilie’s assignment, hunted winterberries, cellar entry, mould and vat, Gruffy’s daily reward and native journal.
 authored.asura_palace_quest	Journey	engenc_asura_dispatch::asura_palace_runs_from_entry_to_treasure_and_presents_completion	Native entry, three Hydra deaths, Flaming Orchid and the treasure claim with native journal completion.
 authored.bank_robbery_mini_world_change	Journey	bankrob::returns::bankrob_hand_in_rewards	Staging covers the World trigger, native raid deaths, the bag pickup and the banker’s committed rewards.
-authored.bewitched	Journey	qready1_world_clocks::bewitched_donation_admits_its_own_attacker_and_awards_experience_once	Personal contribution, live cauldron defence, one experience award and native journal completion.
+authored.bewitched	Journey	qready1_world_clocks::bewitched_donation_admits_its_own_attacker_and_awards_experience_once	Personal contribution, live cauldron defence, one experience award and native journal completion. A separate cauldron visit case covers the two native ingredient collection milestones.
 authored.braindeath_quest	Journey	questpc8_authored_programmes::questpc8_braindeath_exploration_native_death_coffin_and_replay	Exploration, creature death and the chosen coffin claim.
-authored.chakoya_iceberg_mini_world_change	Slice	m01b_explore::iceberg_chamber::m01b_chakoya_chamber_native_visit_requires_first_survey_kills_and_premium	Premium iceberg entry and chamber visit steps only. The three Chakoya kills and the patrol record have no native binding.
+authored.cartography_101_quest	Journey	cartography_101::cartography_rotem_valos_requires_native_map_admission_and_accepts_full_survey	Rotem withholds the survey without a pinned Item provider, then grants one map. The carried map charts all eighteen native landmarks once and the report awards the achievement and completes the journal.
+authored.chakoya_iceberg_mini_world_change	Journey	chakoya_iceberg::chakoya_iceberg_raid_crossing_kills_chamber_and_patrol	Premium entry, the fired raid crossing, native Chakoya deaths, chamber visit, and one patrol experience award with native journal completion.
 authored.child_of_destiny_quest	Slice	engenc_ordinary_hits::engenc_postgres_framed_ordinary_spear_hit_credits_child_training	Framed spear lesson. Separate rune lesson also starts at its own predecessor.
 authored.citizen_of_issavi_outfits_quest	Slice	qengine_level_stories::qengine_l11_issavi_complete_level_story	Staging covers the level-qualified outfit and addon exchange.
 authored.demon_wars_world_change	Journey	worldchg_demon_trial::demon_wars_priestess_report_requires_ordered_native_deaths	Chosen Priestess route with ordered native deaths and report.
 authored.drift_watch	Journey	drift_watch_journey::drift_watch_native_journey_and_replay_postgres	Journal, survey briefing, live Rat observation, final report and replay over the wire.
-authored.elvenbane_quest	Journey	elvenbane_treasure::elvenbane_source_treasure_exit_and_journal_via_wire	Source exploration, defenders, four claims, exit and journal.
-authored.fire_from_the_earth_mini_world_change	Journey	engworldchg_journals::engworldchg_fire_goal_achievement_atomic_postgres	Staging covers the volcano challenge, 50 credited native deaths and the atomic achievement on the selected route.
-authored.hive_born_world_change	Slice	engworldchg_journals::hive_born_earned_scent_and_western_checkpoint_through_dispatch	Staging covers Orockle’s earned favour, permit, two checkpoints and the native journal. The rest of the World’s initial contributions are prepared.
+authored.elvenbane_quest	Journey	elvenbane_journey::elvenbane_full_journey	Source exploration, six native defenders, four exact claims and exit. A fresh lease restores the journal, position and reward custody and refuses duplicate claims.
+authored.fire_from_the_earth_mini_world_change	Journey	fire_from_the_earth_journey::fire_from_the_earth_full_journey	Hellgore admission, wire combat and location-qualified deaths, one achievement, and completed journal and replay refusal after fresh admission.
+authored.hive_born_world_change	Journey	hive_born_world_change_journey::hive_born_world_change_full_journey	Seeded World contributions, Orockle’s earned favour and scent purchase, both checkpoints, native death credit, then completion and retained access on a fresh lease.
 authored.hive_outpost_mini_world_change	Slice	engworldchg_journals::engworldchg_outpost_personal_native_journal_postgres	Staging covers the native entry, survey and single completion. Death events are prepared for the survey.
 authored.insectoid_invasion_world_change	Journey	engworldchg_journals::engworldchg_insectoid_counter_completion_postgres	Staging covers the selected personal incursion from entry through native scout waves and one completion.
 authored.kingdom_of_kormarak_quest	Slice	questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs	Native cache guardian and four outputs.
@@ -32,9 +33,11 @@ authored.make_believe_quest	Slice	phosphorus_fight_journey::phosphorus_rivals_an
 authored.mastermind_potion_quest	Slice	questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold	Premium, payment and both native caches.
 authored.measuring_tibia_quest	Journey	measuring_tibia::charos_requires_persisted_complete_areas_and_settles_each_reward_once	Charos enrolment, ten, fifteen and twenty completed areas, Discoverer outfit and both addons once each, achievements and replay refusal.
 authored.mystery_of_the_valley_quest	Slice	questpc8_mystery_geometry::questpc8_mystery_native_landmark_geometry_and_lai_receipts	Lai and native landmarks. Component assembly has a separate case.
+authored.podzilla_quest	Slice	podzilla_rathleton::podzilla_gunther_accepts_after_the_offer	Gunther’s offer, refusal and durable acceptance, followed by Captain Seahorse’s passage briefing.
 authored.radiant_expedition	Journey	radiant_expedition::radiant_expedition_talk_round_trip_gates_departure_without_achievement_credit	Founder briefing, level-gated departure and free return after a level reduction. The journey constructs its NPC table from committed placement shards.
+authored.rathleton_quest	Journey	rathleton_civic::rathleton_civic_marvin_spends_rights_and_promotes_through_squire	With prepared voting rights, Marvin’s ballots debit rights, tally the chosen option and award ranks through Squire.
 authored.shards_of_a_broken_moon_quest	Journey	shards_research_journey::shards_of_a_broken_moon_runs_from_sarakis_opening_to_amatis_echo	One character completes Saraki’s opening, laboratory research, Rakesh, four seals, Magnolia’s escape and Nilavarna’s reward.
-authored.small_ruby_quest	Slice	l6_world_pickups::l6_small_ruby_native_pickup_replay_and_shared_custody	Staging covers the physical ruby pickup, shared custody and replay. A separate case checks replenishment after reset.
+authored.small_ruby_quest	Journey	small_ruby_journey::small_ruby_fire_field_is_personal_and_survives_reload	Walk to the Mintwallin fire field, claim once, reload and refuse replay, then claim independently on a second character.
 authored.small_sapphire_quest	Slice	qh_authored_cases::qh_small_sapphire_premium_chest_mints_bag_once_postgres	Premium chest and its once claim from the island approach.
 authored.top_of_the_city_quest	Journey	top_of_the_city_journey::top_of_the_city_earns_the_final_reward_once	Opening, pursuit, door, deaths, dig, rope, crate and final exchange in one character. Travel between sites uses fixture relocation.
 authored.torch_quest	Journey	questpc8_bridge_routes::questpc8_torch_native_academy_lever_rat_and_reward_once	Native Academy lever and bridge, Rat death and the cache torch once, refused after cache reload.
@@ -45,19 +48,19 @@ authored.windward_survey	Slice	windward_survey_room::windward_survey_room_native
 barbarian_arena_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_botany_arena_beggar_children_cults_use_replay_and_refusal	Staging exercises 9 mapped reward claims through dispatch. The entry route has no continuous case.
 barbarian_axe_quest	Journey	qj_reward_journeys::barbarian_axe_reaches_its_chosen_claim	Premium walk to the chosen axe chest, exact claim, claimed track and completion. The scimitar alternative is outside the case.
 barbarian_test	Journey	qm48_mammoth::svens_three_native_trials_earn_honorary_barbarian_once	Sven’s briefing, the saved mead streak, the bear, Dankwart’s three paid mugs, the mammoth and the final report with one award and the completed native journal.
-battle_axe_quest	Journey	qj_reward_journeys::battle_axe_reaches_its_chosen_claim	Closed shaft, pick opening, descent and exact claim with claimed track and completion.
+battle_axe_quest	Journey	battle_axe_journey::battle_axe_full_journey	Pick opening and descent, exact claim, journal completion and successor replay.
 battle_mage_outfits_quest	Slice	qengine_outfit_stories::qengine_l2_battle_mage_whole_outfit_story	Staging covers the outfit programme with prepared predecessors.
 bear_room_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_01_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
 beggar_outfits_quest	Slice	qengine_outfit_stories::qengine_l6_beggar_female_complete_source_outfit_story	Staging covers the outfit exchanges with prepared ingredients. A separate case covers the male route.
 behemoth_quest	Slice	m35_claim_sets::m35_behemoth_dispatch_completes_after_four_native_chests	All four reward chests. Entry and lever are exercised separately.
-berserk_potion_quest	Slice	r4_c03_berserk_potion_quest::r4_c03_berserk_potion_quest_claim_use_refusal_and_replay	Staging covers the native claim and repeat handling from the reward area.
+berserk_potion_quest	Journey	berserk_potion_quest_journey::berserk_potion_quest_full_journey	Premium entry, Helheim descent, four defenders, exact bones claim and successor replay.
 berserker_treasure_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_02_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 between_the_lines_quest	Slice	between_the_lines::between_the_lines_phillip_accepts_the_investigation	Phillip's investigation start. Separate test checks checkpoints.
 black_knight_quest	Journey	black_knight_journey::black_knight_from_source_key_through_both_crown_rewards	Source key, villa lock, expertise gate, chamber teleport, Black Knight defeat, both Crown rewards and exit. Travel between floors uses fixture relocation.
-blood_herb_quest	Slice	qready1_reward_claims::qready1_blood_herb_quest_exact_reward_once	Exact once-only reward claim.
+blood_herb_quest	Journey	blood_herb_quest_journey::blood_herb_quest_full_journey	Cross the western ramp, walk to the dead tree and verify the exact mint, hidden journal and durable completion after relog.
 bored_mini_world_change	Slice	r4_d06_bored_mini_world_change::r4_d06_wyda_mission_refuses_other_speaker_and_survives_owner_restart	Staging covers Wyda’s native mission dialogue, wrong-speaker refusal and owner restart.
-captain_iglues_treasure_quest	Journey	qj_reward_journeys::captain_iglues_treasure_reaches_its_chosen_claim	Walk to the once-only chest, exact claim, claimed track and completion. The daily left chest is outside the case.
-children_of_the_revolution_quest	Slice	m44_children_lifecycle::m44_native_children_readset_reset_manual_close_reopen_and_stale_timer	Native timed mechanism and lifecycle only.
+captain_iglues_treasure_quest	Journey	captain_iglues_treasure_quest_journey::captain_iglues_treasure_quest_full_journey	Descend into the crypt and verify the right chest’s exact mint, hidden journal and durable completion after relog.
+children_of_the_revolution_quest	Slice	children_of_the_revolution_journey::children_of_the_revolution_earns_mission_eight_reports_map_and_investigates_temple	From the prison note and Ztiss deal through Zalamon’s trial, map handover, temple report and the open journal. Staging separately covers both Great Gate passages and the native lever lifecycle.
 circle_room_quest	Journey	qj_reward_journeys::circle_room_reaches_its_chosen_claim	Level-gated walk to both claim-set chests, exact claims, claimed tracks and completion on the last claim.
 citizen_outfits_quest_on_rook	Slice	qengine_outfit_stories::qengine_l6_citizen_rook_complete_source_outfit_story	Staging covers the Rookgaard outfit exchanges with prepared materials.
 combat_knife_quest	Journey	qj_reward_journeys::combat_knife_reaches_its_chosen_claim	Walk to the source chest and exact once-only claim.
@@ -73,7 +76,7 @@ dead_archer_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_0
 deeper_fibula_quest	Journey	questpc6_fibula_completion::questpc6_fibula_complete_native_path_level_claims_replay_and_paid_repurchase	Native portal, source key, caches, kills and completion.
 demon_helmet_quest	Slice	quest_container_chests::quest_demon_helmet_chests_demon_helmet_once_and_replay	Staging covers each of the three rewards in separate cases. Chamber access and claiming all three have no continuous case.
 demon_outfits_quest	Slice	qengine_outfit_stories::qengine_l3_demon_whole_outfit_story	Staging covers the source outfit dialogue with prepared reward predecessors.
-demona_ring_quest	Journey	demona_ring_journey::demona_ring_from_demona_gate_through_both_ring_chests	Demona level door, the ring room via the z15 stairs, both once-only ring claims and claim-set completion.
+demona_ring_quest	Journey	demona_ring_journey::demona_ring_from_demona_gate_through_both_ring_chests	Expertise door refusal below the required level, source stairs, both ring claims with durable completion, and replay after relog.
 desert_dungeon_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_05_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 devil_helmet_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_05_use_replay_and_refusal	Staging exercises 5 mapped reward claims through dispatch. The entry route has no continuous case.
 double_hero_quest	Journey	double_hero_journey::double_hero_from_hero_cave_through_both_chests	Both Hero Cave chests, once-only claims and claim-set completion.
@@ -90,9 +93,9 @@ edron_goblin_quest	Journey	edron_goblin_journey::edron_goblin_from_cave_hole_thr
 elementalist_outfits_quest	Slice	qengine_outfit_stories::qengine_l2_elementalist_whole_outfit_story	Staging covers the outfit programme with prepared predecessors.
 elephant_tusk_quest	Journey	elephant_tusk_journey::elephant_tusk_from_surface_through_tusk_chest	Surface walk to the chest and the once-only claim of both tusks.
 emperor_s_cookies_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_12_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
-explorer_brooch_quest	Journey	explorer_brooch_journey::explorer_brooch_from_sewer_through_dead_explorer	Sewer grate descent and the once-only brooch on the dead explorer.
+explorer_brooch_quest	Journey	explorer_brooch_journey::explorer_brooch_from_sewer_through_dead_explorer	Sewer grate descent, native rat combat and XP, the hidden journal, and a once-only corpse claim that survives relog.
 falconer_outfits_quest	Slice	task_board::task_board_stock_falconer_and_feral_trapper_outfits_debit_and_unlock	Staging covers the Task Board purchase, debit and unlock.
-fanfare_quest	Journey	fanfare_journey::fanfare_runs_from_the_carlin_key_through_the_crypt_to_the_reward	One character takes the Carlin key, walks through the cemetery into the crypt and claims the native chest.
+fanfare_quest	Journey	fanfare_journey::fanfare_runs_from_the_carlin_key_through_the_crypt_to_the_reward	Carlin key, cemetery doors and crypt descent, durable completion and carried rewards, with replay after relog.
 feaster_of_souls_quest	Slice	questpc7_feaster::questpc7_feaster_native_sampling_prefix	Native sampling prefix only.
 feral_trappers_quest	Slice	task_board::task_board_stock_falconer_and_feral_trapper_outfits_debit_and_unlock	Staging covers the Task Board purchase, debit and unlock.
 ferumbras_ascension_quest	Journey	questpc7_ferumbras::questpc7_ferumbras_linked_final_fight_earns_seal_and_reward_bundle	Selected seal route and atomic reward bundle.
@@ -103,7 +106,8 @@ flower_month	Slice	srvwld_dryad_garden::srvwld_dryad_garden_enter_teleports_and_
 forgotten_knowledge_quest	Journey	questpc7_forgotten_story::questpc7_forgotten_replica_gate_lloyd_and_native_learning	Selected expedition and powerful imbuement learning.
 formogar_mine_hoist	Journey	questpc7_hoist_story::questpc7_hoist_full_knowledge_control_completion_and_native_binding	Knowledge programme and position-bound transport.
 friends_and_traders	Journey	questpc7_friends::questpc7_friends_full_route_and_repeatable_unlocked_services	Selected friendships, priests and unlocked services.
-frost_dragon_quest	Slice	r4_c03_frost_dragon_quest::r4_c03_frost_dragon_quest_claim_use_refusal_and_replay	Staging covers the native claim and repeat handling from the reward area.
+frost_dragon_quest	Journey	frost_dragon_quest_journey::frost_dragon_quest_full_journey	Premium entry, Frost Dragon defeat, exact Okolnir claim and successor replay.
+fury_gates_mini_world_change	Journey	fury_gates_mini_world_change_journey::fury_gates_mini_world_change_full_journey	Source gates, level and Premium checks, native Fury deaths, one seal, then journal persistence and reusable access after fresh admission.
 geomancer_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_07_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 ghoul_room_quest	Slice	questpc6_access::ghoul_room_well_descends_to_the_key_door_landing	Native well access to the key-door landing.
 giant_smithhammer_quest	Slice	r4_d09_giant_smithhammer_quest::r4_d09_giant_smithhammer_quest_reloads_completed_cache	Staging covers the completed cache and reload. The asymmetric lever has separate coverage.
@@ -123,19 +127,19 @@ hot_cuisine_quest	Slice	m42_hot_cuisine::m42_final_menu_and_culinary_master_use_
 hunter_outfits_quest	Journey	hunter_outfits_journey::hunter_outfits_from_elane_task_through_crossbow_door	Elane's task, the storage door and the once-only crossbow chest.
 hunting_for_tokens	Slice	raid_live::questpc7_hunting_for_tokens_exchanges_native_raid_loot	Staging covers the native exchange of raid loot. A separate case checks the exact twenty-token price and repeat handling.
 inukaya_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_08_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
-iron_hammer_quest	Journey	q3_reward_journeys::iron_hammer_reward_access	Walk from the west aisle to the hammer chest. Verify refusal and durable reward after reload.
-iron_helmet_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_09_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
+iron_hammer_quest	Journey	iron_hammer_journey::iron_hammer_full_journey	Open the surface entrance with a shovel, descend to the hammer and verify the exact claim and replay refusal after relog.
+iron_helmet_quest	Journey	iron_helmet_journey::iron_helmet_full_journey	Enter the camp, read Porgol’s account, claim the helmet and verify its contents and replay refusal after relog.
 iron_ore_quest	Journey	q3_reward_journeys::iron_ore_reward_access	Follow the north passage to the ore chest. Verify refusal and durable reward after reload.
 isle_of_the_mists_quest	Journey	q3_reward_journeys::isle_of_the_mists_reward_access	Approach from the south and select the chest above the shore object. Verify refusal and durable reward after reload.
-katana_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_09_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
-killing_in_the_name_of_quest	Journey	killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once	Grizzly enlistment, all required hunt and boss credits, promotion, journal and atomic final rewards.
+katana_quest	Journey	katana_quest_journey::katana_quest_full_journey	Enter the cave, claim key 4603, open the numbered gate and use the hidden lever before claiming both corpses. Verify durable custody and replay.
+killing_in_the_name_of_quest	Journey	killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once	Grizzly enlistment, required hunt and boss credits, promotion, journal, and atomic payout with duplicate refusal after fresh admission.
 kilmaresh_quest	Slice	qcx_kilmaresh::alyxo_requires_both_item_hand_ins_before_granting_sunray_emblem	Alyxo's two item hand-ins and emblem only.
 knight_outfits_quest	Journey	q3_reward_journeys::knight_outfits_reward_access	Refuse Ramsay’s door, load Gregor’s saved fang hand-in progress and cross to the helmet. Verify refusal and durable reward after reload.
-koshei_the_deathless_quest	Journey	koshei_the_deathless_journey::koshei_the_deathless_full_journey	Native Koshei route through its terminal reward.
+koshei_the_deathless_quest	Journey	koshei_the_deathless_journey::koshei_the_deathless_full_journey	Native Koshei route through the upper gold box and terminal rewards. Verify hidden journal and exact claims after both session recovery and fresh login.
 life_ring_quest	Journey	questpc8_life_ring::questpc8_life_ring_pick_descent_exact_rewards_and_replay	Native exploration, pick, descent, cache and once reward.
 lion_trophy_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_09_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 lions_rock	Slice	m01b_explore::m01b_lions_rock_native_entry_requires_current_premium	Staging covers the native Premium gate. The offerings and challenges have separate cases.
-lone_medusa_quest	Journey	q3_reward_journeys::lone_medusa_reward_access	Walk from the eastern ledge to the four-gem cache. Verify refusal and durable reward after reload.
+lone_medusa_quest	Journey	lone_medusa_journey::lone_medusa_full_journey	Defeat the retained Medusa as a premium knight, reach the bones and verify the exact claim, hidden journal and replay refusal after relog.
 longsword_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_10_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
 mad_mage_room_quest	Journey	q4_journeys::mad_mage_room_access_to_claim_and_reload	Level 40 hall visit, carried prisoner key 3666, lower lock and separate upper hall approach to 6080.
 makeshift_warrior_outfits_quest	Slice	qengine_level_stories::qengine_l11_makeshift_uses_boss_tokens_and_earns_achievement_with_both_addons	Staging covers both addon exchanges and the achievement with prepared boss tokens.
@@ -171,7 +175,7 @@ royal_costume_outfits_quest	Slice	qengine_outfit_stories::qengine_l4_royal_costu
 sam_s_old_backpack_quest	Slice	qd_world::qd_sams_old_backpack_kroox_door_and_dwarven_armor_chest	Sam and Kroox, sealed door and final chest with the backpack supplied by the fixture.
 sanctuary_of_the_lizard_god	Slice	quest_catalogue_chests_qchk5::quest_catalogue_chests_qchk5_sanctuary_legion_helmet_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 scale_armor_quest	Slice	quest_catalogue_chests_qchk7::quest_catalogue_chests_qchk7_scale_armor_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
-secret_service_quest	Journey	secret_service_tbi_journey::secret_service_tbi_full_journey_earns_final_package	One character takes Chester's TBI route through all nine missions, solves the technomancer lever, loots the lottery ticket, poem and reports, and earns the final package once.
+secret_service_quest	Journey	secret_service_tbi_journey::secret_service_tbi_full_journey_earns_final_package	Chester’s TBI route through native chests, reconnaissance, Black Knight, Technomancer and the final package.
 serpentine_tower_quest	Journey	serpentine_tower_journey::serpentine_tower_full_journey	Chosen tower mechanisms and reward.
 shadows_of_yalahar_quest	Slice	qcx_shadows_of_yalahar::telas_entry_gate_and_all_five_research_notes	Telas entry and research notes only.
 shaman_treasure_quest	Slice	quest_catalogue_chests_qchk7::quest_catalogue_chests_qchk7_shaman_treasure_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
@@ -180,7 +184,7 @@ silver_amulet_quest	Journey	q5_reward_journeys::silver_amulet_quest_reward_journ
 silver_brooch_quest	Slice	quest_catalogue_chests_qchk7::quest_catalogue_chests_qchk7_silver_brooch_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 sinatuki_quest	Slice	sinatuki_exchange::sinatuki_exchange_postgres_dispatch	Staging covers the framed fish hand-ins and the five glimmering crystals with prepared fish and access.
 six_rubies_quest	Journey	q6_journeys::six_rubies_hole_descent_to_claim_and_reload	Thais hole descent to the ruby cave, small hole 6156 claimed once with six rubies, replay refused and reload checked.
-skeleton_decoration_quest	Slice	quest_catalogue_chests_qchk9::quest_catalogue_chests_qchk9_skeleton_decoration_quest_use_replay_and_refusal	Staging covers the native decoration claim, refusal and replay from the reward area.
+skeleton_decoration_quest	Journey	skeleton_decoration_quest_journey::skeleton_decoration_quest_full_journey	Premium entry, Tyrsung chamber, exact decoration claim and successor replay.
 small_health_potion	Slice	rookgaard_exchanges::billy_exchanges_a_pan_for_a_small_health_potion_and_refuses_without_one	Staging covers Billy’s exchange and refusal when the player lacks the pan. The pan is prepared.
 soul_war_quest	Other lane	w11_world_journeys::w11_world_soul_war_levers_victories_and_one_chest_postgres	Soul War lane.
 spike_sword_quest	Journey	q6_journeys::spike_sword_cave_access_to_claim_and_reload	Walk through the pinned cave to the slain skeleton 6171, claim once, replay refused and reload checked. The cave entry is a floor transfer outside the data.
@@ -188,10 +192,10 @@ steal_from_thieves_quest	Journey	qd_steal_from_thieves::qd_steal_from_thieves_mi
 stealth_ring_quest	Journey	q6_journeys::stealth_ring_pyramid_stairs_to_both_coffin_claims_and_reload	Pyramid stairs into the chamber, coffins 6174 and 6175 each claimed once, replay refused and reload checked.
 steel_helmet_quest	Slice	quest_catalogue_chests_qchk3::quest_catalogue_chests_qchk3_steel_helmet_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
 strong_potions_quest	Slice	quest_catalogue_chests_qchk8::quest_catalogue_chests_qchk8_strong_potions_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
-studded_legs_quest	Journey	q6_journeys::studded_legs_flower_access_to_claim_and_reload	Walk to the honey flower 6182, claim once, replay refused and reload checked.
+studded_legs_quest	Journey	q6_journeys::studded_legs_flower_access_to_claim_and_reload	Wasp tower rope ascent and descent, honey flower, Lee'Delle exchange, and successor replay.
 studded_shield_quest	Journey	q6_journeys::studded_shield_both_palms_access_to_claims_and_reload	Free palm 6016 and premium palm 6017 each claimed once, replay refused and reload checked. Neither claim carries a Premium gate.
 swamp_fever_world_change	Slice	r4_d07_swamp_fever_world_change::receipt_committed_before_3598_recovers_swamp_fever_collect_postgres	Staging covers recovery of the native collection after a previously committed receipt.
-thais_lighthouse_quest	Journey	thais_lighthouse_journey::thais_lighthouse_full_journey	Native map route and canonical once claims.
+thais_lighthouse_quest	Journey	thais_lighthouse_journey::thais_lighthouse_full_journey	Native map route, hidden journal, shield replay on resume, and exact chest mint identities and refusals after fresh admission.
 the_ancient_tombs_quest	Slice	qcx_the_ancient_tombs::morguthis_seven_flames_preserve_higher_imported_progress	Morguthis flames. Separate cases cover boss-room passes and helmet effects.
 the_annihilator	Journey	annihilator_route::annihilator_source_route_earned_reward_exit_and_reentry	Access callback key for the indexed Annihilator journey.
 the_annihilator_quest	Journey	annihilator_route::annihilator_source_route_earned_reward_exit_and_reentry	Genuine party, native room clearance, earned reward and exit.
@@ -205,25 +209,26 @@ the_first_dragon_quest	Slice	qcx_the_first_dragon::gelidrazah_quiz_requires_all_
 the_hidden_city_of_beregar_quest	Journey	beregar_journey::beregar_full_journey_earns_firewalker_boots	One character takes the lift, earns Pythius access, defeats him, claims the Firewalker Boots once and reads the journal.
 the_ice_islands_quest	Slice	quest_catalogue_chests_qchk6::quest_catalogue_chests_qchk6_the_ice_islands_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
 the_inquisition_quest	Slice	inquisition_coffin_recovery::inquisition_coffin_recovers_paid_weakened_count_after_losing_pending_state	Native coffin recovery. Unbroken introduction, trials and reward remain unproven.
-the_new_frontier_quest	Journey	new_frontier_journey::new_frontier_full_settlement_journey_earns_rewards	Chosen Farmine settlement and rewards.
+the_new_frontier_quest	Journey	new_frontier_journey::new_frontier_full_settlement_journey_earns_rewards	Chosen Farmine settlement and rewards. New Horizons reports unlock late tome deliveries and the Zao fare in new_horizons_journey::new_frontier_mission_ten_unlocks_cael_and_zao. The Children opening also exercises the prison note, secret door and Ztiss deal.
 the_outlaw_camp_quest	Journey	outlaw_camp_journey::outlaw_camp_full_journey	Chosen route on the shipped map through USE, STEP and journal.
 the_paradox_tower_quest	Journey	paradox_tower_journey::paradox_tower_full_journey	Native route including riddles and reward.
 the_pits_of_inferno_quest	Slice	qengine_m03_pits::m03_pits_native_step_enforces_live_premium_level_and_replay_postgres	Premium and level at the entrance. The seven thrones, shortcut and final rewards are outside the case.
 the_postman_missions_quest	Slice	postman_npc::crystal_kevin_postgres_requires_the_full_tour_briefing_and_takes_all_bones	Kevin's tour briefing and bone exchange.
 the_queen_of_the_banshees_quest	Slice	quest_catalogue_chests_qchk5::quest_catalogue_chests_qchk5_the_queen_of_the_banshees_use_replay_and_refusal	Staging exercises 5 mapped reward claims through dispatch. The entry route has no continuous case.
 the_rookie_guard_quest	Slice	m09_rookie_reward::m09_rookie_guard_two_rewards_once_and_replay	Staging covers both final rewards and replay from the saved predecessor.
-the_secret_library_quest	Journey	questpc8_secret_library::questpc8_secret_library_raft_research_fiddle_gail_oberon_and_access	Selected raft, research, fiddle, report, Oberon and access.
+the_secret_library_quest	Journey	questpc8_secret_library::questpc8_secret_library_raft_research_fiddle_gail_oberon_and_access	Selected raft, research, fiddle, report, Oberon and access. The Falcon key and selected reusable scythe binding also have dedicated checks.
 the_shattered_isles_quest	Journey	shattered_isles_journey::shattered_isles_full_journey_earns_four_passages	Selected route and four earned passages.
-the_spirit_will_get_you_quest	Journey	r4_d08_the_spirit_will_get_you_quest::r4_d08_the_spirit_will_get_you_quest_journey_and_reload	Staging covers the chosen confession route through native item use and dialogue, then reloads the same completed character.
+the_spirit_will_get_you_quest	Journey	r4_d08_the_spirit_will_get_you_quest::r4_d08_the_spirit_will_get_you_quest_journey_and_reload	Staging covers the chosen confession route through native item use and dialogue, then reloads the same completed character. The standalone journal is checked through the quest-log wire projection.
 the_thieves_guild_quest	Slice	quest_catalogue_chests_qchk5::quest_catalogue_chests_qchk5_the_thieves_guild_use_replay_and_refusal	Staging exercises 5 mapped reward claims through dispatch. The entry route has no continuous case.
 the_travelling_trader_quest	Journey	questpc8_remaining_routes::questpc8_remaining_trader_complete_native_journey	Native trader itinerary.
-the_white_raven_monastery_quest	Journey	qengine_rewards::questl2_passages::questl2_passage_batch_white_raven_full_journey	Brooch, paid passage, Costello, crypt and diary return.
+the_way_of_the_monk_quest	Journey	the_way_of_the_monk_journey::the_way_of_the_monk_full_journey	Pilgrimage dialogue, shrines, awakening, rewards and successor replay.
+the_white_raven_monastery_quest	Journey	the_white_raven_monastery_journey::the_white_raven_monastery_full_journey	Brooch hand-in, paid passage, Costello, crypt, diary return and successor replay.
 threatened_dreams_quest	Journey	threatened_dreams_journey::threatened_dreams_fresh_journey_earns_feyrist_access_and_claims_the_fairy_treasure	One character earns Feyrist access, recovers the fairy treasure once and reads the journal. Other Feyrist objectives have separate cases.
 throwing_star_quest	Journey	q7_journeys::throwing_star_access_to_claim_and_reload	Native pocket walk from its far end to chest 6159, ten stars once. The content binds no gate.
 tibia_tales	Slice	tibia_tales::tibia_tales_exterminator_accept_poison_and_redeem	Staging covers the Exterminator mission from acceptance to reward. Other missions have individual cases.
 time_ring_quest	Journey	q7_journeys::time_ring_access_to_three_claims_and_reload	Native pocket walk to chests 6049, 6050 and 6051, each claimed once. The content binds no gate.
 tinder_box_quest_chyllfroest	Journey	questpc8_authored_programmes::questpc8_tinder_box_summit_and_once_reward	Native summit route and once reward.
-to_blind_the_enemy_quest	Journey	to_blind_the_enemy_journey::to_blind_the_enemy_full_journey_earns_eroth_reward	Eroth, scrying ball and source chests.
+to_blind_the_enemy_quest	Journey	to_blind_the_enemy_journey::to_blind_the_enemy_full_journey_earns_eroth_reward	Eroth, scrying ball, source chests, exact protocol journal delivery, and durable claims and repeat report refusal after fresh admission.
 to_outfox_a_fox_quest	Journey	tibia_tales::tibia_tales_outfox_accept_retrieve_and_exchange	Budrik accepts the mission, the chest pays one helmet once and Budrik exchanges it.
 tomes_of_knowledge_quest	Journey	m39_tomes_journey::m39a_tomes_twelve_source_books_and_incremental_handins	Twelve native books and incremental hand-ins.
 too_hot_to_handle_quest	Slice	quest_native_journeys::too_hot_research_native_coffin_repairs_and_white_gem	Research and coffin route through the white gem.
@@ -233,12 +238,14 @@ treasure_island_quest	Journey	questpc8_remaining_routes::questpc8_remaining_trea
 triangle_tower_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_full_charge_rewards_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 troll_cave_quest	Journey	q7_journeys::troll_cave_access_to_chosen_claim_and_reload	Native pocket walk to the two boxes sharing one claim; the first box is the chosen reward. The content binds no gate.
 tutorial	Slice	tutorial_vocation::tutorial_vocation_offer_and_submit_real_dispatch	Staging covers the native tutorial vocation offer and submission.
-twenty_miles_beneath_the_sea_quest	Journey	qc_twenty_miles::qc_twenty_miles_live_chain	Native main chain through completed durable state.
+twenty_miles_beneath_the_sea_quest	Journey	qc_twenty_miles::qc_twenty_miles_live_chain	Native main chain through completed durable state. Brandon’s focused confirmation also opens the standalone journal.
 vampire_hunter_quest	Slice	source_quest_parity::vampire_hunter_storkus_requires_inquisition_and_grants_six_ranks	Storkus gate and ranks. Separate death test checks one boss token.
 vampire_shield_quest	Journey	vampire_shield_journey::vampire_shield_from_hero_cave_through_all_three_rewards	Two Hero deaths, an expertise door and all three source rewards. Transfers between guardian floors use fixture relocation.
+warmaster_outfits_quest	Journey	quest_server_journeys::q261_warmaster_exchanges_and_standalone_journal	Both Cael crest exchanges and standalone journal completion over the published New Frontier outfit tracks.
 waterfall_quest	Slice	waterfall_journey::waterfall_pool_and_pirate_cave_use_pinned_tiles	Pinned descent to the splash, then a separate cave segment through the complete pirate chest and exit. The pinned cliff and cave-entry triggers are blocked.
-wedding_ring_quest	Journey	q7_journeys::wedding_ring_access_to_both_claims_and_reload	Native room walk to chests 6043 and 6044, each claimed once. The content binds no gate.
+wayfarer_outfits_quest	Journey	quest_server_journeys::q262_wayfarer_exchanges_and_standalone_journal	Both Crone addon exchanges and standalone journal completion over the Wrath outfit and addon tracks.
+wedding_ring_quest	Journey	wedding_ring_quest_journey::wedding_ring_quest_full_journey	Premium entry, three Heroes, both exact claims including necklace charges, and successor replay.
 what_a_foolish_quest	Slice	quest_catalogue_chests_qchk7::quest_catalogue_chests_qchk7_what_a_foolish_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
 winterlight_solstice	Slice	questpc8_winterlight::questpc8_winterlight_native_disguise_four_fires_queen_and_base_outfit	Native disguise, fires, Queen and the base outfit.
-within_the_tides_quest	Slice	shards_research_journey::curing_the_beavers_leads_to_timiras_two_chests_and_one_lily	A single coastal cure leads through both Timira chests to the peaceful return and one Lily. Separate cases cover entry, the mountain, the wedding and party rewards.
+within_the_tides_quest	Slice	shards_research_journey::curing_the_beavers_leads_to_timiras_two_chests_and_one_lily	A single coastal cure leads through both Timira chests to the peaceful return and one Lily. Separate cases cover Tarun’s Lost Brother gate and receipt-free refusal, the mountain, the wedding and party rewards.
 wrath_of_the_emperor_quest	Slice	questpc8_wrath_hunt::questpc8_wrath_imperial_hunt_native_exact_quotas_and_replay	Imperial hunt slice. Separate tests prove the opening and crystals.

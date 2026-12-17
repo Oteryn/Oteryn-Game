@@ -12,8 +12,10 @@ mod r4a3_offer_entries;
 // (the q115 offers, the 31 Gravedigger of Drefia offers and the 12 Dark Trails
 // offers among them). q115 train 2 adds 32: 14 Threatened Dreams, 14 shared reward,
 // 2 Frosty and 2 Within the Tides offers. Recounted on the train merged with
-// origin/staging 06e9e18eed. q115 train 4 adds 3 Rookie Guard offers (m09-rookie).
-const MAX_OFFERS: usize = 916;
+// origin/staging 06e9e18eed.
+// Gunther adds two Podzilla offers.
+// q115 train 4 adds 3 Rookie Guard offers (m09-rookie).
+const MAX_OFFERS: usize = 918;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
@@ -39,6 +41,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/qc-programmes.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qc-twenty-miles.json"),
     include_str!("../../../../../../../content/quests/npc-offers/nomads-land.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/podzilla-rathleton.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qd-steal-from-thieves.json"),
     include_str!("../../../../../../../content/quests/npc-offers/q115-pits.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),

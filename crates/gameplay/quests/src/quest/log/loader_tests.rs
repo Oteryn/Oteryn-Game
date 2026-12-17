@@ -38,6 +38,10 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         matches!(&first.missions[0].journal, super::super::QuestJournal::PerStage(entries) if entries.len() == 2)
     );
     let source: serde_json::Value = serde_json::from_str(QUESTS).expect("source");
+    let chest_journals: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/chest-journey-journals.json"
+    ))
+    .expect("chest journey journals");
     // Source missions retain their order, except for the native Monk pilgrimage journal.
     for quest in source["quests"].as_array().expect("quests") {
         let key = quest["identity"]["key"]
@@ -80,6 +84,18 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         } else if key == super::super::super::sea_serpent::QUEST {
             // The source files both missions under Tibia Tales; the native journal owns them.
             vec!["Fish for a Serpent", "The hunt for the Sea Serpent"]
+        } else if key == "oteryn:quest.the_spirit_will_get_you_quest" {
+            assert!(admitted.shown_in_quest_log);
+            vec!["The Crone's Wills"]
+        } else if key == "oteryn:quest.twenty_miles_beneath_the_sea_quest" {
+            assert!(admitted.shown_in_quest_log);
+            vec!["Mr Brandon's Request"]
+        } else if key == "oteryn:quest.warmaster_outfits_quest" {
+            assert!(admitted.shown_in_quest_log);
+            vec!["Warmaster Outfit", "Nobori Addon", "Kabuto Addon"]
+        } else if key == "oteryn:quest.wayfarer_outfits_quest" {
+            assert!(admitted.shown_in_quest_log);
+            vec!["Wayfarer Outfit", "Cape Addon", "Sedge Hat Addon"]
         } else if key == "oteryn:quest.liquid_black_quest" {
             // q115 train 2: the native single-mission journal (log/loader.rs) shows Visitor.
             vec!["Visitor"]
@@ -118,6 +134,10 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Nightmare in the Tar Pits",
                 "Creatures of the Nightmare Isles",
             ]
+        } else if key == "oteryn:quest.hidden_threats_quest" {
+            // The native journal (log/loader.rs append_classic_journals) binds the
+            // concealed Corym chamber kill goal; the source has no missions.
+            vec!["Concealed Corym Chamber"]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
             assert!(admitted.shown_in_quest_log);
@@ -126,6 +146,21 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "oteryn:quest-progress/to-blind-the-enemy/mission"
             );
             vec!["To Blind the Enemy"]
+        } else if let Some(journal) = chest_journals
+            .as_array()
+            .expect("chest journeys")
+            .iter()
+            .find(|journal| journal["quest"] == key.as_str())
+        {
+            // q115 train 5: the chest journey journal (log/loader.rs append_chest_journals)
+            // replaces the source missions with its authored missions, in order.
+            assert!(admitted.shown_in_quest_log);
+            journal["missions"]
+                .as_array()
+                .expect("chest journey missions")
+                .iter()
+                .map(|mission| mission["name"].as_str().expect("mission name"))
+                .collect()
         } else if matches!(
             key.as_str(),
             "oteryn:quest.fury_gates_mini_world_change" | "oteryn:quest.grimvale_mini_world_change"
@@ -455,5 +490,102 @@ fn measuring_tibia_journal_uses_the_admitted_charos_report_track() -> Result<(),
     assert_eq!(journal.start.as_ref(), Some(&(mission.track.clone(), 1)));
     assert!(matches!(&mission.journal, QuestJournal::PerStage(stages)
         if stages.keys().copied().eq(1..=4)));
+    Ok(())
+}
+
+#[test]
+fn battle_axe_lists_only_after_its_claim() -> Result<(), Box<dyn std::error::Error>> {
+    let lowered = super::super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let log = load_embedded_quest_log(&lowered)?;
+    let battle_axe = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|entry| entry.key == "oteryn:quest.battle_axe_quest")
+        .ok_or("Battle Axe journal entry")?;
+    assert_eq!(
+        battle_axe
+            .start
+            .as_ref()
+            .map(|(track, value)| (track.as_str(), *value)),
+        Some(("oteryn:quest-progress/kv/battleaxe/claimed", 1)),
+    );
+    assert_eq!(battle_axe.kind, QuestLogKind::Storyline);
+    assert!(battle_axe.shown_in_quest_log);
+    assert!(!battle_axe.hide_when_completed);
+    Ok(())
+}
+
+// A single-track journal stays visible for every stage its route writes.
+#[test]
+fn single_track_journals_cover_every_written_stage() -> Result<(), Box<dyn std::error::Error>> {
+    fn written(value: &serde_json::Value, track: &str, out: &mut Vec<i64>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.get("track").and_then(|key| key.as_str()) == Some(track)
+                    && let Some(set) = map.get("set").and_then(serde_json::Value::as_i64)
+                {
+                    out.push(set);
+                }
+                map.values().for_each(|child| written(child, track, out));
+            }
+            serde_json::Value::Array(items) => {
+                items.iter().for_each(|child| written(child, track, out));
+            }
+            _ => {}
+        }
+    }
+    let lowered = super::super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let log = load_embedded_quest_log(&lowered)?;
+    for (quest, track, documents) in [
+        (
+            super::super::super::podzilla::QUEST,
+            super::super::super::podzilla::TRACK,
+            &[
+                include_str!("../../../../../../content/quests/authored-bindings/podzilla.json"),
+                include_str!(
+                    "../../../../../../content/quests/npc-callbacks/podzilla-rathleton.json"
+                ),
+            ][..],
+        ),
+        (
+            "oteryn:quest.twenty_miles_beneath_the_sea_quest",
+            "oteryn:quest-progress/qc/twenty_miles/stage",
+            &[
+                include_str!("../../../../../../content/quests/npc-callbacks/qc-twenty-miles.json"),
+                include_str!(
+                    "../../../../../../content/quests/world-callbacks/qc-twenty-miles.json"
+                ),
+            ][..],
+        ),
+    ] {
+        let journal = log
+            .content
+            .active()
+            .quests()
+            .iter()
+            .find(|entry| entry.key == quest)
+            .ok_or("single-track journal")?;
+        let mut stages = Vec::new();
+        for document in documents {
+            written(&serde_json::from_str(document)?, track, &mut stages);
+        }
+        let start = journal.start.as_ref().map_or(1, |(_, value)| *value);
+        assert!(
+            stages.iter().any(|stage| *stage > 2),
+            "{quest}: route stages"
+        );
+        for stage in stages.into_iter().filter(|stage| *stage >= start) {
+            assert!(
+                journal.missions.iter().any(|mission| mission.track == track
+                    && (mission.start_value..=mission.end_value).contains(&stage)
+                    && mission.journal.entry(stage).is_some()),
+                "{quest}: stage {stage} has no journal line"
+            );
+        }
+    }
     Ok(())
 }

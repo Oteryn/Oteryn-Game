@@ -5,6 +5,20 @@ pub const FIREWOOD: &str = "oteryn:item.tibia.i11982";
 pub const LEGACY_DAILY: &str = "oteryn:quest-callback/qready1-bewitched-contribution";
 pub const SOURCE: &str = "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123";
 
+pub(super) const SPIDER_FANGS: &str = "oteryn:quest-progress/authored/bewitched/s2";
+pub(super) const DRY_WOOD: &str = "oteryn:quest-progress/authored/bewitched/s3";
+
+pub(super) fn ingredient_track(key: &str) -> bool {
+    matches!(key, SPIDER_FANGS | DRY_WOOD)
+}
+
+pub(super) fn ingredient_stage(stage: &super::authored_bindings::Stage) -> bool {
+    matches!(&stage.trigger, super::authored_bindings::Trigger::Collect { collection }
+        if matches!(collection.key.as_str(),
+            "oteryn:quest-collection/bewitched/spider-fangs"
+                | "oteryn:quest-collection/bewitched/dry-wood"))
+}
+
 pub fn contribution(key: &str) -> bool {
     key.starts_with("oteryn:quest-callback/bewitched/offer-")
 }

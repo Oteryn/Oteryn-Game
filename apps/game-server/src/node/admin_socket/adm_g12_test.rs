@@ -13,6 +13,8 @@ pub(crate) async fn execute_adm_g12_case(
     execute(
         root,
         &Scope {
+            spawn: None,
+            raid: None,
             world: uuid_text(world.as_bytes()),
             channel: uuid_text(channel.as_bytes()),
             registration,

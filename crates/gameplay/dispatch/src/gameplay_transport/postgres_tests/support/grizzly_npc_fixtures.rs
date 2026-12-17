@@ -106,7 +106,10 @@ pub(super) fn scenario(case: u8) -> TestResult {
         // The native build formula must be activated under the same content
         // interpretation as the fixture's Character root and progression state.
         let (controller, pin) =
-            super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                world,
+                "content-1",
+            )?;
         let active = controller.active().ok_or("active content")?;
         let bundle = if case == 5 {
             super::grizzly_boss_fixtures::world::source_rooms(
@@ -187,7 +190,9 @@ pub(super) fn scenario(case: u8) -> TestResult {
             channel_pin,
             crate::content::qualify_native_entry_room(world).map_err(debug)?,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
-            if case == 5 { 5 } else { 2 },
+            // The campaign can retain seven defeated boss actors alongside the
+            // hunter, NPC and next hunt target.
+            if case == 5 { 12 } else { 2 },
         )?;
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
@@ -422,6 +427,13 @@ pub(super) fn scenario(case: u8) -> TestResult {
             admitted.continuity.selected_capabilities.as_slice(),
             capabilities
         );
+        if case == 5 {
+            assert_eq!(value(&owner, &authority, quest::JOIN_STORAGE).await?, -1);
+            assert_eq!(
+                value(&owner, &authority, quest::QUEST_LOG_STORAGE).await?,
+                -1
+            );
+        }
         wire::talk(&mut owner, &mut admitted, npc, &[(1, "hi"), (2, "yes")]).await?;
         assert_eq!(value(&owner, &authority, quest::JOIN_STORAGE).await?, 1);
         assert_eq!(
@@ -506,7 +518,12 @@ async fn value(
     use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
 
     let character = crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?;
-    let read = async || owner.root.read_character_quest_state(authority, character).await;
+    let read = async || {
+        owner
+            .root
+            .read_character_quest_state(authority, character)
+            .await
+    };
     let copy = match read().await {
         Err(CharacterProgressionError::Unavailable(
             DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded,
@@ -541,14 +558,28 @@ async fn rank_achievements(
     assert_eq!(grants().await?, (0, 0));
 
     seed(h, &[(quest::POINTS_STORAGE, 100)]).await?;
-    owner.refresh_quest_session(admitted.game_session_id, false).await;
-    assert_eq!(grants().await?, (0, 0), "points alone do not confirm a rank");
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    assert_eq!(
+        grants().await?,
+        (0, 0),
+        "points alone do not confirm a rank"
+    );
     let mut awards_by_rank = Vec::new();
     for (i, rank) in [0, 2, 4, 6, 7].into_iter().enumerate() {
         let id = 5 + 2 * u64::try_from(i)?;
-        wire::talk(owner, admitted, npc, &[(id, "hi"), (id + 1, "promotion"), (id + 1, "promotion")])
-            .await?;
-        assert_eq!(value(owner, authority, quest::PROMOTION_STORAGE).await?, rank);
+        wire::talk(
+            owner,
+            admitted,
+            npc,
+            &[(id, "hi"), (id + 1, "promotion"), (id + 1, "promotion")],
+        )
+        .await?;
+        assert_eq!(
+            value(owner, authority, quest::PROMOTION_STORAGE).await?,
+            rank
+        );
         awards_by_rank.push(grants().await?);
     }
     assert_eq!(awards_by_rank, [(1, 0), (1, 0), (1, 0), (1, 0), (1, 1)]);

@@ -2,6 +2,177 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/questpc7-corym-works-door-45974",
+      "quest": "oteryn:quest.hidden_threats_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33025,
+          "y": 32008,
+          "floor": -12
+        },
+        "appearance": 1642,
+        "action": 45974,
+        "unique": null,
+        "native": {
+          "position": {
+            "x": 33025,
+            "y": 32008,
+            "floor": -12
+          },
+          "appearance": 1642,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/storage/45974",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "activation": {
+        "track": "oteryn:quest-progress/storage/45974",
+        "minimum": -1,
+        "maximum": -1
+      },
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27269",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The forged key unlocks the door.",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=83384&oldid=849215",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua:3-19",
+        "content/world/placements/region-z12-x129-y125.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-corym-works-door-45975",
+      "quest": "oteryn:quest.hidden_threats_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33045,
+          "y": 32007,
+          "floor": -12
+        },
+        "appearance": 1642,
+        "action": 45975,
+        "unique": null,
+        "native": {
+          "position": {
+            "x": 33045,
+            "y": 32007,
+            "floor": -12
+          },
+          "appearance": 1642,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/storage/45975",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "activation": {
+        "track": "oteryn:quest-progress/storage/45975",
+        "minimum": -1,
+        "maximum": -1
+      },
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27269",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The forged key unlocks the door.",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=83384&oldid=849215",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua:3-19",
+        "content/world/placements/region-z12-x129-y125.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-corym-works-door-45976",
+      "quest": "oteryn:quest.hidden_threats_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33001,
+          "y": 32047,
+          "floor": -12
+        },
+        "appearance": 1644,
+        "action": 45976,
+        "unique": null,
+        "native": {
+          "position": {
+            "x": 33001,
+            "y": 32047,
+            "floor": -12
+          },
+          "appearance": 1644,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/storage/45976",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "activation": {
+        "track": "oteryn:quest-progress/storage/45976",
+        "minimum": -1,
+        "maximum": -1
+      },
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27269",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The forged key unlocks the door.",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=83384&oldid=849215",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua:3-19",
+        "content/world/placements/region-z12-x128-y125.b3"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/questpc7-formal-entry",
       "quest": "oteryn:quest.formal_dress_outfits_quest",
       "trigger": "step_in",
@@ -1084,7 +1255,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
-        "content/world/placements/index.json:1:sha256:9ed79206fc3478836661ba946e27c9cc37191ed032b36e74bc820a338674b754",
+        "content/world/placements/index.json:1:sha256:a40f4aafe544cbb25797f37805e729731cba00b2cde138fdb53814c1a0b4a4ca",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
       ]
     },
@@ -1160,7 +1331,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
-        "content/world/placements/index.json:1:sha256:9ed79206fc3478836661ba946e27c9cc37191ed032b36e74bc820a338674b754",
+        "content/world/placements/index.json:1:sha256:a40f4aafe544cbb25797f37805e729731cba00b2cde138fdb53814c1a0b4a4ca",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
       ]
     },
@@ -1236,7 +1407,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
-        "content/world/placements/index.json:1:sha256:9ed79206fc3478836661ba946e27c9cc37191ed032b36e74bc820a338674b754",
+        "content/world/placements/index.json:1:sha256:a40f4aafe544cbb25797f37805e729731cba00b2cde138fdb53814c1a0b4a4ca",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
       ]
     },

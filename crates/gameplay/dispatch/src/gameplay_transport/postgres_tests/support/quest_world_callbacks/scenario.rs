@@ -264,8 +264,8 @@ fn scenario_case(
     let q115_pits = name == super::super::qengine_m03_pits_fixtures::TRAP;
     let m03_pits = name == super::super::qengine_m03_pits_fixtures::NAME;
     let nomads_window = name.starts_with(super::super::qengine_m02_use_fixtures::NAME);
-    let m01b_explore = name.starts_with("m01b/")
-        || name == super::super::m01b_explore_fixtures::iceberg_raid::JOURNEY;
+    let iceberg_journey = name == super::super::m01b_explore_fixtures::iceberg_raid::JOURNEY;
+    let m01b_explore = name.starts_with("m01b/") || iceberg_journey;
     let alawars_vault = name == super::super::alawars_vault_journey_fixtures::NAME;
     let iglues = name == "captain-iglues-left-chest";
     let qready_craft = name == super::super::qready1_crafting_fixtures::NAME;
@@ -340,7 +340,10 @@ fn scenario_case(
     use super::super::lantern_standard_fixtures as lantern;
     let lantern_standard = name == lantern::NAME;
     let spike_pad = name.starts_with("spike/transform-");
-    let native_crop = lantern_standard
+    use super::super::cartography_101_fixtures as cartography_case;
+    let cartography = name == cartography_case::NAME;
+    let native_crop = cartography
+        || lantern_standard
         || make_believe
         || spike_pad
         || courtyard_sightline
@@ -435,7 +438,7 @@ fn scenario_case(
             y: trigger.y - 1,
             ..trigger
         }
-    } else if cursed_crystal_vortex {
+    } else if cartography || cursed_crystal_vortex {
         trigger
     } else if erayo {
         Position {
@@ -1638,6 +1641,8 @@ fn scenario_case(
             super::super::beregar_journey::world(
                 generation.native_gameplay().ok_or("native Beregar")?,
             )?
+        } else if cartography {
+            cartography_case::world(generation.native_gameplay().ok_or("native Cartography")?)?
         } else if inquisition_reward {
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::compiled_region(
@@ -2588,7 +2593,7 @@ fn scenario_case(
         } else {
             activated.frame_binding().digest()
         };
-        let entry_floor = if city_story {
+        let entry_floor = if cartography || city_story {
             start.floor
         } else {
             trigger.floor
@@ -2636,6 +2641,7 @@ fn scenario_case(
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
             } else if name == "qengine-rewards-qnpcfx-m10-inquisition"
+                || name == "qengine-rewards-m39-tomes-new-horizons"
                 || (native_story && name.ends_with("-riddler"))
             {
                 7 // One player and six source contacts.
@@ -2730,6 +2736,7 @@ fn scenario_case(
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if beregar_journey || foolish_basket || barbarian || koshei || cook_journey || recifar || shards_research || light || phosphorus_fight || name.starts_with("authored-")
             || name.starts_with("qengine-rewards-q115-")
+            || name == "qengine-rewards-m39-tomes-new-horizons"
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"
@@ -2805,7 +2812,8 @@ fn scenario_case(
                 Some(activation),
                 Some(h.root.clone()),
             );
-        let eligibility_premium = if nightmare_document
+        let eligibility_premium = if cartography
+            || nightmare_document
             || regional_hunt_dialogue
             || feaster
             || cyclops_amulet
@@ -2894,7 +2902,9 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if barbarian
+        if cartography
+            || iceberg_journey
+            || barbarian
             || courtyard_sightline
             || name.starts_with("threatened-dreams-npc")
             || koshei
@@ -4709,6 +4719,14 @@ fn scenario_case(
             )).await?;
         } else if calassa {
             Box::pin(calassa_comb_door::exercise(&mut owner, &mut admitted, &h, &callback, start, name)).await?;
+        } else if cartography {
+            pin_scenario_future!(cartography_case::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                start
+            ))
+            .await?;
         } else if qengine_reward || shared_rewards {
             pin_scenario_future!(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,
