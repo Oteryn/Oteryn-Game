@@ -241,10 +241,9 @@ mod tests {
         // Dragon source callbacks (chests, treasure and annual-window entries) add 20.
         // q115 train 5 adds six: the three New Frontier prison callbacks and the three
         // Skeleton Decoration and Wedding Ring chest journey entries.
-        // Train J adds three: the Corym Works doors 45974, 45975 and 45976.
         // Train Q's Dreamer colour board adds its four native controls; the duplicate
         // Beregar railway elevators yield to the authored donor-tile lifts.
-        assert_eq!(base.len(), 2_462);
+        assert_eq!(base.len(), 2_459);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -272,10 +271,10 @@ mod tests {
         // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
         // train 3's fifteen Kroazur entry callbacks moved to train 4. q115 train 4 adds
         // the 20 First Dragon source callbacks. Awash adds three. q115 train 5 adds six
-        // base and six authored callbacks. Train J adds the three Corym Works doors.
-        // Train Q adds Beregar's eight authored callbacks and Dreamer's four native and
-        // seven authored callbacks; its journey reset replaces the source death-ring reset.
-        assert_eq!(callbacks.len(), 2_895);
+        // base and six authored callbacks. Train Q adds Beregar's eight authored
+        // callbacks and Dreamer's four native and seven authored callbacks; its journey
+        // reset replaces the source death-ring reset.
+        assert_eq!(callbacks.len(), 2_892);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         let reset = crate::quest::dreamer_death_ring::RESET;

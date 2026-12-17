@@ -721,9 +721,10 @@ mod main_native_contract {
         // origin/staging track remains. q115 train 4 adds one Rookie Guard track; the Tyrsung
         // and Hero Cave entry callbacks add six tracks in base lowering. q115 train 5 adds
         // the New Frontier Mission 7 hidden note track. Dreamer's Challenge adds its
-        // read-only chosen-entrance track. Train J (efc0a3c60) loads four tracks more than it
-        // recorded; measured on train JQ merged with origin/staging 8db97453c.
-        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 4 + 1);
+        // read-only chosen-entrance track. Without its Corym Works door flags, Train J
+        // (efc0a3c60) loads one track more than it recorded; measured on train JQ
+        // merged with origin/staging 8db97453c.
+        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 1 + 1);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

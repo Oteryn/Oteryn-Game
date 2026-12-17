@@ -63,9 +63,6 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
         "tools/content-schema/quest-authoring/questpc7_encounters.py",
     )
     formal_worlds.extend(encounters.worlds(root))
-    for callback in encounters.corym_works_doors(root):
-        index = next(i for i, row in enumerate(formal_worlds) if row["key"] > callback["key"])
-        formal_worlds.insert(index, callback)
     hoist = load_module(
         "questpc7_hoist_programme",
         "tools/content-schema/quest-authoring/questpc7_hoist_programme.py",

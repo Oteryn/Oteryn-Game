@@ -70,12 +70,7 @@ def check_callback_inventory(root=ROOT):
         raise ValueError('QUESTPC7_CALLBACK_BLOOD_BROTHERS')
     # q115 train 3 (4c62c3bf) adds an exact main-owner cohort: Hidden Threats
     # (18), Forgotten Knowledge (4), Grave Danger Zelos (21), and Grimvale (12).
-    # Train J unit 3 adds the three Corym Works doors as one exact Hidden Threats cohort.
-    corym_doors = {f'oteryn:quest-callback/questpc7-corym-works-door-{action}'
-                   for action in (45974, 45975, 45976)}
-    if not corym_doors <= main:
-        raise ValueError('QUESTPC7_CALLBACK_CORYM_DOORS')
-    train3 = {key for key in main - corym_doors if key.startswith((
+    train3 = {key for key in main if key.startswith((
         'oteryn:quest-callback/hidden-threats/',
         'oteryn:quest-callback/questpc7-forgotten-lloyd-',
         'oteryn:quest-callback/questpc7-forgotten-replica-',
@@ -88,7 +83,7 @@ def check_callback_inventory(root=ROOT):
     if (len(train3) != 55 or hashlib.sha256(train3_bytes).hexdigest()
             != '65beadc774c320935c9d438de01e82d5e8ce1a66c8cba33569e8989e038a013f'):
         raise ValueError('QUESTPC7_CALLBACK_TRAIN3_KEYSET')
-    present = present - blood_brothers - train3 - corym_doors
+    present = present - blood_brothers - train3
     sign_keys = {f'oteryn:quest-callback/questpc7-goblin-sign-{i}' for i in range(1, 4)}
     pond_keys = {'oteryn:quest-callback/questpc7-goblin-pond'} & present
     trunk_keys = {f'oteryn:quest-callback/questpc7-goblin-trunk-{i}{suffix}'
@@ -103,8 +98,7 @@ def check_callback_inventory(root=ROOT):
     # Hero of Rathleton shared machines add 45 main-owner callbacks.
     expected = 151 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
     if (not sign_keys <= present or not smith_keys <= present
-            or (len(main - blood_brothers - train3 - corym_doors), len(phase), len(present))
-            != (163, 2, expected)
+            or (len(main - blood_brothers - train3), len(phase), len(present)) != (163, 2, expected)
             or expected != 165):
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_UNION')
     residual = present - sign_keys - pond_keys - trunk_keys - smith_keys
@@ -140,10 +134,10 @@ def check_callback_inventory(root=ROOT):
         'let callbacks = parse(source)?;',
         'let phase_callbacks = parse(include_str!(',
         '"../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"',
-        # The Rust counts include the 55 q115 train 3 callbacks and the 3 Corym doors.
-        'assert_eq!((callbacks.len(), phase_callbacks.len()), (240, 2));',
+        # The Rust counts include the 55 q115 train 3 callbacks.
+        'assert_eq!((callbacks.len(), phase_callbacks.len()), (237, 2));',
         'assert!(keys.is_disjoint(&phase_keys));',
-        'assert_eq!(keys.len() + phase_keys.len(), 242);',
+        'assert_eq!(keys.len() + phase_keys.len(), 239);',
     )
     if any(lines.count(guard) != 1 for guard in guards):
         raise ValueError('QUESTPC7_CALLBACK_FIXTURE_GUARD')
