@@ -106,6 +106,7 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
+use super::spell_cooldowns::CooldownCommit;
 use crate::ability::creature_bite::{CreatureBiteVitals, CreatureHit};
 use crate::ability::{AbilityOccurrence, RevisionSet};
 use crate::durability::character_death::PlayerDeathOccurrence;
@@ -1297,6 +1298,17 @@ impl ChannelSpellStates {
         game_session_id: GameSessionId,
         next: PlayerSpellState,
     ) -> bool {
+        self.commit_with_cooldown_origin(runtime, actor, game_session_id, next, None)
+    }
+
+    fn commit_with_cooldown_origin(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        next: PlayerSpellState,
+        commit: Option<CooldownCommit>,
+    ) -> bool {
         if runtime
             .player_control_facts(actor, game_session_id)
             .is_err()
@@ -1316,6 +1328,7 @@ impl ChannelSpellStates {
             game_session_id,
             &before,
             &self.actors[index].2,
+            commit,
         );
         true
     }
@@ -2215,7 +2228,16 @@ pub fn cast_in_channel(
     match next {
         Ok(next) => {
             let vitals = (next.revision(), next.vitals());
-            if states.commit(runtime, actor, game_session_id, next) {
+            if states.commit_with_cooldown_origin(
+                runtime,
+                actor,
+                game_session_id,
+                next,
+                Some(CooldownCommit {
+                    command_id,
+                    clock_us: now.get(),
+                }),
+            ) {
                 SpellCastOutcome {
                     refusal_detail: None,
                     disposition: SpellCastDisposition::Cast,
@@ -3874,7 +3896,14 @@ impl ChannelSpellStates {
                 }
             }
             let before = std::mem::replace(&mut self.actors[index].2, next);
-            self.committed_cooldowns(runtime, actor, session, &before, &self.actors[index].2);
+            self.committed_cooldowns(
+                runtime,
+                actor,
+                session,
+                &before,
+                &self.actors[index].2,
+                None,
+            );
         }
         if let Some(occurrence) = death {
             self.deaths.push((

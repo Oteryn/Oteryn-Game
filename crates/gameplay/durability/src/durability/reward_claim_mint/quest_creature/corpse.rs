@@ -1,5 +1,5 @@
 //! Fresh corpse admission participates in the same quest transaction as the
-//! selected tool debit, reward MINT and progress. No detached permission exists.
+//! selected tool debit, reward MINT and progress under the spell lane.
 use super::*;
 use crate::durability::spell_item_transaction::{
     SpellItemError, assert_spell_item_authority_with_recovery,
@@ -35,7 +35,7 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
         reason = "the runtime owner binds the exact command, source policy and resolved Ground operand"
     )]
     pub fn read_corpse(
-        runtime: &'runtime ChannelRuntimeV1,
+        runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
         command: CommandRef,
@@ -46,7 +46,13 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
     ) -> Option<Self> {
         Self::snapshot_read_corpse(
             runtime,
-            QuestCreatureRequest { actor, fence, command, callback, intent },
+            QuestCreatureRequest {
+                actor,
+                fence,
+                command,
+                callback,
+                intent,
+            },
             operand,
             permit,
         )
@@ -57,9 +63,15 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
         operand: QuestCorpseOperand,
         permit: &'runtime SpellLanePermit,
     ) -> Option<Self> {
-        let QuestCreatureRequest { actor, fence, command, callback, intent } = request;
+        let QuestCreatureRequest {
+            actor,
+            fence,
+            command,
+            callback,
+            intent,
+        } = request;
         if !callback.fresh_corpse
-                        || command.game_session_id() != fence.game_session_id
+            || command.game_session_id() != fence.game_session_id
             || operand.item == [0; 16]
             || permit.check_scope(fence.runtime_scope).is_err()
             || intent.use_with.is_some()
@@ -77,7 +89,8 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
             command,
             callback: callback.key.clone(),
             key: Some(callback.creature_target.clone()?),
-            self_target: None, target: Target::FreshCorpse,
+            self_target: None,
+            target: Target::FreshCorpse,
             intent: intent.clone(),
             corpse_outcome: Default::default(),
             corpse: Some(CorpseUse {
@@ -117,11 +130,13 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
             || callback.creature_target.as_deref() != self.key.as_deref()
             || match carried {
                 None => !callback.direct_corpse_use(),
-                Some(carried) => callback.direct_corpse_use()
-                    || decode_use_intent_target(&[4, 11, 15], &carried.intent)
-                        .ok()
-                        .as_ref()
-                        != Some(&self.intent),
+                Some(carried) => {
+                    callback.direct_corpse_use()
+                        || decode_use_intent_target(&[4, 11, 15], &carried.intent)
+                            .ok()
+                            .as_ref()
+                            != Some(&self.intent)
+                }
             }
         {
             return Ok(false);

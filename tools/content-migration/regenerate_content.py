@@ -250,6 +250,7 @@ CHECKS = (
     ["python3", "tools/content-schema/quest-authoring/targuna_arrival.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/too_hot_finale.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/cartography_101.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_rewards.py", "--check"],
     [
@@ -1195,6 +1196,7 @@ def main() -> int:
             ]
         )
         run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
+        run(["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py"])
         run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
         run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
         refresh_quest_callback_proof()

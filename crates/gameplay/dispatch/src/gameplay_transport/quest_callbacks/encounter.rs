@@ -875,6 +875,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reservation: Option<&mut personal_encounter::Reservation<'_>>,
         projection: Option<&QuestCallbackProjection>,
     ) -> UseDisposition {
+        if callback
+            .effects
+            .encounter
+            .as_ref()
+            .is_some_and(|row| row.group_lease.is_some())
+        {
+            self.expire_regional_visits(runtime, states, map);
+        }
         let admit = |runtime: &mut ChannelRuntimeV1| {
             self.quest_encounter(
                 runtime,
@@ -1469,6 +1477,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             visits
                 .live
                 .retain_mut(|visit| visit.retain_after_departure(runtime, states));
+        }
+        if preflight && cradle {
+            states.encounter_phases.retire_empty_cradle(runtime, states);
         }
         if solo_timer.is_some()
             && self

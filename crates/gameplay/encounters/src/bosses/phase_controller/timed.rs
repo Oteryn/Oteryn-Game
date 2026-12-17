@@ -56,7 +56,7 @@ pub enum CurseStage {
     Eject,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TransferableCurse {
     holder: Option<(ExactActorRef, u64)>,
     visited: Vec<ExactActorRef>,

@@ -276,7 +276,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    async fn flush_prey_under_lane_with_budget(
+    pub(in crate::gameplay_transport) async fn flush_prey_under_lane_with_budget(
         &self,
         session: GameSessionId,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,

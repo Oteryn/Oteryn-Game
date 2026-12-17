@@ -66,7 +66,7 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
 """
 
     def check_ready(self, extra_log='', setup=None, first_read=''):
-        start = '  local ready_deadline=$((SECONDS + 60))'
+        start = '  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))'
         end = '  if [[ -n "$w19a" ]]; then'
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / 'node.log'
@@ -99,7 +99,8 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                     fi
                 }
                 ready_stage() {
-                ''' + section(start, end).replace('SECONDS + 60', 'SECONDS + 2') + '}\nready_stage',
+                    local NODE_ACTIVATION_WAIT_SECONDS=2
+                ''' + section(start, end) + '}\nready_stage',
                 {'node_log': str(log), 'FIRST_READ': first_read, 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
                  'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
                  'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},
@@ -122,7 +123,7 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
             script = '\n'.join(function(name) for name in (
                 'fail', 'psql_admin', 'assert_ready_activation',
             ))
-            stage = section('  local ready_deadline=$((SECONDS + 60))', '  if [[ -n "$w19a" ]]; then')
+            stage = section('  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))', '  if [[ -n "$w19a" ]]; then')
             started = time.monotonic()
             result = bash(script + """
                 set -Eeuo pipefail
@@ -131,6 +132,7 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                 CHANNEL_ID=channel
                 await_log() { SECONDS=$((ready_deadline - 1)); }
                 ready_stage() {
+                    local NODE_ACTIVATION_WAIT_SECONDS=2
                 """ + stage + '}\nready_stage', {
                     'node_log': str(log), 'PATH': directory + os.pathsep + os.environ['PATH'],
                 })
@@ -221,11 +223,14 @@ class ClassARowWiringTests(unittest.TestCase):
             self.assertEqual(accounts[int(indices[row][0])], f'NODE_BOOT_{row}_ACCOUNT_ID')
         self.assertLess(world.index('client_row_c16c::run_packet'),
                         world.index('client_row_w10::run_packet'))
-        self.assertIn('clients.characters[C16C_CHARACTER]',
-                      (self.phases / 'client_row_c16c.rs').read_text())
+        buyer = (self.phases / 'client_row_c16c.rs').read_text()
+        self.assertIn('place_released_character(clients, C16C_CHARACTER, "C16c", at, SELLER)', buyer)
+        self.assertIn('place_released_character(clients, C16C_CHARACTER, "C16c", origin, "hunt-start")', buyer)
+        prep = (self.phases / 'character_prep.rs').read_text()
+        self.assertIn('.bind(clients.characters[index].as_slice())', prep)
         for row in ('client_row_w10.rs', 'full_row_w10.rs'):
             self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
-        self.assertIn('"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT")', RUN_TEXT)
+        self.assertIn('"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT")', RUN_TEXT)
         self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
 
 class KnobTests(unittest.TestCase):
@@ -477,7 +482,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 15), ('W11.full', 16)):
+        for w11_rows, count in (('', 16), ('W11.full', 17)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
@@ -609,7 +614,8 @@ class ReuseTests(unittest.TestCase):
     def test_every_premium_row_blocks_reuse_without_activation(self):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
         rows = dict((name, index) for index, name in re.findall(
-            r'e2e_row_selected\((\d+)\) \{\s*(?://[^\n]+\s*)?verdict::indexed\("([^"]+)"', world,
+            r'e2e_row_selected\((\d+)\) \{\s*(?://[^\n]+\s*)?'
+            r'(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_w15c::run_packet)\(\s*"([^"]+)"', world,
         ))
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(self.save_state(temp).returncode, 0)
@@ -911,6 +917,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 declare -a ORDER
                 declare -A STATUS
                 VARS="$WORK/vars"
+                node_log="$WORK/node.log"
                 NODE_BOOT_WORLD=1
                 NODE_BOOT_SPELLS=0
                 evidence() { :; }
@@ -961,6 +968,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             declare -a ORDER
             declare -A STATUS
             VARS="$WORK/vars"
+            node_log="$WORK/node.log"
             NODE_BOOT_WORLD=1
             NODE_BOOT_SPELLS=0
             NODE_BOOT_D150_LEGACY=0

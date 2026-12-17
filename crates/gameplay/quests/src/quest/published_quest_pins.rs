@@ -1813,6 +1813,28 @@ const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    // q115 train 4 merged with origin/staging 80f20ad88d: the Rookie Guard, First Dragon,
+    // Inquisition and Cradle of Monsters unit pins resolve to the train 4 successor.
+    (
+        "oteryn:quest.the_rookie_guard_quest",
+        hash(b"0373128ef770a231d36ab3adc6486b683a62cc32c0ec840414b0f8456d3d6a3b"),
+        hash(b"e5ffcd743bed8ccf830c06f6fffdadd490bd3de6b0e79c0ed6ca1498c0af8028"),
+    ),
+    (
+        "oteryn:quest.the_first_dragon_quest",
+        hash(b"3a2bed41e189d53d5eb195530401b20a51e0635e0ae35c7ce4825d3ec0403755"),
+        hash(b"560e2cb95ccf06be5cbc689445bf6f406f75da1b8ced23eb14692b496d0307fa"),
+    ),
+    (
+        "oteryn:quest.the_inquisition_quest",
+        hash(b"072963573a04f538f1746de44e9e5f812079490e7dfbaab32ada96ab9a5717d8"),
+        hash(b"32c6df2fcc6c787e5ad5ed3d81457645cb9abf0a5a2c1906eec8efe278428820"),
+    ),
+    (
+        "oteryn:quest.cradle_of_monsters",
+        hash(b"d98235dfd100caf0c3e2b6ed5f32ba0181d5e1e4240e1a05f83d245c420c2935"),
+        hash(b"4b1d176c7f4cc036a32acddc24739f3391a34823d06e14e62d223db0e6d5b7eb"),
+    ),
     // q115 train 3 merged with origin/staging 1ba2acf1cc: the origin/staging pin and the
     // train 3 pin measured on origin/staging 9a08f65d7a resolve to the merged successor.
     (
@@ -2683,8 +2705,21 @@ fn retain<'a>(
                 && tibia_tales_prior.is_some_and(|prior| is_successor(quest, current, Some(prior))))
         {
             let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
+            // A save written on an earlier train successor of the same unit pin
+            // (the staging definition before this train) stays accepted.
+            let earlier_trains = CONTENT_TRAIN_SUCCESSORS
+                .iter()
+                .filter(|&&(owner, unit, train)| {
+                    unit_pin.is_some() && owner == quest && unit == current && active != Some(train)
+                })
+                .map(|&(_, _, train)| train);
             let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
-            for hash in previous.iter().copied().chain(unit_pin) {
+            for hash in previous
+                .iter()
+                .copied()
+                .chain(unit_pin)
+                .chain(earlier_trains)
+            {
                 if !predecessors
                     .iter()
                     .any(|predecessor| predecessor.hash == hash)
@@ -3643,5 +3678,33 @@ fn troll_sabotage_accepts_staging_character_progress() -> Result<(), String> {
     )
     .ok_or("Troll Sabotage staging predecessor")?;
     assert!(defaults.is_empty());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn train_four_accepts_staging_successor_saves() -> Result<(), String> {
+    let state = super::loader::load_embedded_quest_state("train-four-staging-successor")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = state.catalogue();
+    // Unfinished saves written on staging carry the earlier train successor of the
+    // same unit pin; the writer accepts only the active hash or a listed predecessor.
+    for (quest, staging) in [
+        (
+            "oteryn:quest.the_rookie_guard_quest",
+            hash(b"c4b9cdca70ca0d3a9567c1eb5b95f151f877f15e1151d16aabb105fc0c6489c3"),
+        ),
+        (
+            "oteryn:quest.the_inquisition_quest",
+            hash(b"4a94af602928fe9581150b4d1ace34719a0f5ba5f2ec7518d98c4dcdaad7513a"),
+        ),
+    ] {
+        assert_ne!(catalogue.definition_hash(quest), Some(staging), "{quest}");
+        assert_eq!(
+            super::npc_rules::legacy_defaults(catalogue, quest, &staging),
+            Some(&Default::default()),
+            "{quest}"
+        );
+    }
     Ok(())
 }

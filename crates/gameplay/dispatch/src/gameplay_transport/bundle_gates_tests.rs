@@ -1083,6 +1083,8 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/creature_push_delay.rs",
         1,
     ),
+    // The Cradle encounter fixture seats its source room as both seam rooms.
+    ("gameplay_transport/postgres_tests/cradle_encounter.rs", 1),
     // Qualified activity content inherits the origin gate, checked below.
     ("gameplay_transport/activity_content.rs", 3),
     // Scoped activity assets explicitly withhold qualification, checked below.
