@@ -271,10 +271,16 @@ async fn hunt_entry(
             &closed,
             committed.facing(),
         ) {
-            let returned = if receipt {
+            // A receipt that expired meanwhile hands the proof back for an
+            // ordinary source step.
+            let proof = if receipt {
                 step.commit_reward(owner, &mut runtime, &states, proof)
             } else {
-                runtime.commit_source_step(proof).is_ok()
+                Err(proof)
+            };
+            let returned = match proof {
+                Ok(committed) => committed,
+                Err(proof) => runtime.commit_source_step(proof).is_ok(),
             };
             if returned {
                 owner.states.server_messages.send_current(
@@ -302,10 +308,14 @@ async fn hunt_entry(
     ) else {
         return Ok(true);
     };
-    if receipt {
-        step.commit_reward(owner, &mut runtime, &states, proof);
-        return Ok(true);
-    }
+    let proof = if receipt {
+        match step.commit_reward(owner, &mut runtime, &states, proof) {
+            Ok(_) => return Ok(true),
+            Err(proof) => proof,
+        }
+    } else {
+        proof
+    };
     if runtime.commit_source_step(proof).is_err() {
         return Ok(true);
     }
