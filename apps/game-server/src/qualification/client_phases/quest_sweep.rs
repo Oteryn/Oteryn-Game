@@ -410,6 +410,9 @@ struct Journey<'a, 'scope> {
     client: &'a mut DevClientSession,
     last_journal_query: &'a mut Option<tokio::time::Instant>,
     reconnect: bool,
+    /// Foreign-quest tracks an isolated run seeded and `run_entry` has yet to put back. `run`
+    /// owns it, so a step cancelled by its deadline or a lost session cannot drop it.
+    pending_undo: &'a mut ForeignUndo,
 }
 
 type Receipt = (bool, Vec<String>, Vec<i64>, Vec<i64>, i64);
@@ -792,10 +795,8 @@ impl Journey<'_, '_> {
                     .ok_or("no-wire-route-in-served-bundle")?;
                 let final_step = path.pop().ok_or("step-in-already-on-target")?;
                 walk(self.client, self.world, &path).await?;
-                let _ = self.client.step_retrying(final_step).await?;
-                if tile(self.client.world_spatial().actor_position)? != arrival {
-                    return Err("access-arrival-mismatch".into());
-                }
+                step_in_moved(self.client.step_retrying(final_step).await?.disposition)?;
+                wait_arrival(self.client, arrival).await?;
             } else {
                 self.approach(target, 0).await?;
             }
@@ -809,21 +810,7 @@ impl Journey<'_, '_> {
                 return Err("map-use-refused".into());
             }
             if let Some(arrival) = arrival {
-                // session_exchange.rs:437 returns at the command result, before the spatial delta.
-                let client = &mut *self.client;
-                wait_until(
-                    async || {
-                        if tile(client.world_spatial().actor_position)? == arrival {
-                            return Ok(true);
-                        }
-                        client.service_liveness(Duration::from_millis(50)).await?;
-                        client.take_events();
-                        Ok(false)
-                    },
-                    Duration::from_secs(5),
-                    "access-arrival-mismatch",
-                )
-                .await?;
+                wait_arrival(self.client, arrival).await?;
             }
             Ok(Some(Replay::Use(placement)))
         }
@@ -1085,13 +1072,13 @@ impl Journey<'_, '_> {
     // use the disposable fixture connection. Admission and all final-step and
     // reward writes run with the node's normal owners and triggers enabled.
     // `branch` adds the prerequisites of one alternative, on tracks of any quest; the foreign
-    // rows come back with their earlier value so the caller can restore them.
+    // rows join `pending_undo` with their earlier value, for `run_entry` to restore.
     async fn seed_predecessors(
         &mut self,
         quest: &str,
         stages: &[Stage],
         branch: Option<&Value>,
-    ) -> TestResult<Vec<(SeedRow, Option<i64>)>> {
+    ) -> TestResult {
         let current = self.tracks(quest).await?;
         let mut receipted = BTreeSet::new();
         for stage in stages {
@@ -1125,18 +1112,21 @@ impl Journey<'_, '_> {
             return Err("seed-logout-refused".into());
         }
         wait_character_released(self.clients, self.fixture_index).await?;
+        // Recorded before the write, so a failed commit, reconnect or deadline after it cannot
+        // lose the restore; putting back a row the write never reached leaves it as it is.
+        let foreign = undo.len();
+        record_foreign_undo(self.pending_undo, undo);
         let result = self
             .write_seed_rows(&rows.values().cloned().collect::<Vec<_>>())
             .await;
         *self.client = connect_character(self.clients, 0x72, self.fixture_index).await?;
         result?;
         evidence(&format!(
-            "quest_sweep prerequisites mode=seeded quest={} seeded_tracks={} foreign_tracks={}",
+            "quest_sweep prerequisites mode=seeded quest={} seeded_tracks={} foreign_tracks={foreign}",
             row_key(quest),
             rows.len(),
-            undo.len()
         ));
-        Ok(undo)
+        Ok(())
     }
 
     /// `seed_predecessors` for an isolated run, where nothing to seed is not an error.
@@ -1145,9 +1135,9 @@ impl Journey<'_, '_> {
         quest: &str,
         stages: &[Stage],
         branch: Option<&Value>,
-    ) -> TestResult<Vec<(SeedRow, Option<i64>)>> {
+    ) -> TestResult {
         match self.seed_predecessors(quest, stages, branch).await {
-            Err(error) if error.to_string() == "no-authored-predecessors-to-seed" => Ok(Vec::new()),
+            Err(error) if error.to_string() == "no-authored-predecessors-to-seed" => Ok(()),
             other => other,
         }
     }
@@ -1181,19 +1171,29 @@ impl Journey<'_, '_> {
     }
 
     /// Puts the tracks of other quests that an isolated run seeded back as they were, so they do
-    /// not leak into the sweep entry of the quest that owns them.
-    async fn restore_foreign_tracks(&mut self, undo: &[(SeedRow, Option<i64>)]) -> TestResult {
-        let (result, _, _, _) = logout_retrying_busy(self.client).await?;
-        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    /// not leak into the sweep entry of the quest that owns them. A session that a deadline or a
+    /// failed reconnect left logged out or unusable cannot log out: its release is awaited
+    /// instead. What is not restored stays pending.
+    async fn restore_foreign_tracks(&mut self) -> TestResult {
+        if self.pending_undo.is_empty() {
+            return Ok(());
+        }
+        let logout =
+            tokio::time::timeout(Duration::from_secs(10), logout_retrying_busy(self.client)).await;
+        if let Ok(Ok((Some(result), _, _, _))) = logout
+            && result != oteryn_protocol_oteryn::logout::LogoutResult::Accepted
+        {
             return Err("restore-logout-refused".into());
         }
         wait_character_released(self.clients, self.fixture_index).await?;
+        // Cloned, not taken: a deadline that drops this future mid-write keeps the list pending.
+        let undo = self.pending_undo.clone();
         let restored = async {
             let mut tx = self.db.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
                 .await?;
-            for (row, before) in undo {
+            for (row, before) in &undo {
                 match before {
                     Some(value) => {
                         let row = SeedRow {
@@ -1219,6 +1219,9 @@ impl Journey<'_, '_> {
             TestResult::Ok(())
         }
         .await;
+        if restored.is_ok() {
+            self.pending_undo.clear();
+        }
         *self.client = connect_character(self.clients, 0x76, self.fixture_index).await?;
         restored
     }
@@ -1373,38 +1376,28 @@ impl Journey<'_, '_> {
         };
         self.reset_quest(key, &quest.claims, &quest_outfit_keys(quest)?)
             .await?;
-        let mut undo = Vec::new();
-        let result = async {
-            for request in &grants {
-                self.grant_items(request).await?;
-            }
-            for giver in givers {
-                let stage = &quest.stages[giver];
-                let callback = stage
-                    .trigger
-                    .callback
-                    .as_ref()
-                    .ok_or("branch-item-giver-without-callback")?;
-                let (scope, own) = giver_seed_scope(&quest.stages, giver, callback);
-                undo.extend(self.seed_isolated(key, scope, own).await?);
-                self.stage(key, stage, callback).await?;
-            }
-            undo.extend(
-                self.seed_isolated(key, &quest.stages[..prefix], branch)
-                    .await?,
-            );
-            match &check.action {
-                Action::Stage(stage, callback) => self.stage(key, stage, callback).await,
-                Action::Chest(claim, chest) => self.chest(key, claim, chest).await,
-                _ => Err("isolated-check-unsupported".into()),
-            }
+        // The foreign tracks seeded below are put back by `run_entry`, outside this step's window.
+        for request in &grants {
+            self.grant_items(request).await?;
         }
-        .await;
-        if undo.is_empty() {
-            return result;
+        for giver in givers {
+            let stage = &quest.stages[giver];
+            let callback = stage
+                .trigger
+                .callback
+                .as_ref()
+                .ok_or("branch-item-giver-without-callback")?;
+            let (scope, own) = giver_seed_scope(&quest.stages, giver, callback);
+            self.seed_isolated(key, scope, own).await?;
+            self.stage(key, stage, callback).await?;
         }
-        let restored = self.restore_foreign_tracks(&undo).await;
-        result.and(restored)
+        self.seed_isolated(key, &quest.stages[..prefix], branch)
+            .await?;
+        match &check.action {
+            Action::Stage(stage, callback) => self.stage(key, stage, callback).await,
+            Action::Chest(claim, chest) => self.chest(key, claim, chest).await,
+            _ => Err("isolated-check-unsupported".into()),
+        }
     }
 
     async fn claimed(&mut self, claim: &str) -> TestResult<bool> {
@@ -1827,6 +1820,24 @@ async fn wait_until(
     }
 }
 
+/// Waits for the actor to stand on an access's arrival tile: session_exchange.rs:437 returns at
+/// the command result, before the spatial delta.
+async fn wait_arrival(client: &mut DevClientSession, arrival: TilePos) -> TestResult {
+    wait_until(
+        async || {
+            if tile(client.world_spatial().actor_position)? == arrival {
+                return Ok(true);
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+            client.take_events();
+            Ok(false)
+        },
+        Duration::from_secs(5),
+        "access-arrival-mismatch",
+    )
+    .await
+}
+
 async fn wait_inventory(
     client: &mut DevClientSession,
     before: &BTreeMap<u32, u64>,
@@ -1940,6 +1951,27 @@ fn predecessor_tracks(
 
 /// Foreign-quest rows an isolated run seeded, with the value to put back.
 type ForeignUndo = Vec<(SeedRow, Option<i64>)>;
+
+/// Adds the foreign rows one seed write is about to change to the pending restore. A track
+/// already pending keeps its first entry: a later seed reads the value an earlier one wrote, and
+/// only the value before the first seed is the one to put back.
+fn record_foreign_undo(pending: &mut ForeignUndo, seeded: ForeignUndo) {
+    for (row, before) in seeded {
+        if !pending.iter().any(|(held, _)| held.track == row.track) {
+            pending.push((row, before));
+        }
+    }
+}
+
+/// A step-in access must move the actor before its arrival is awaited.
+fn step_in_moved(disposition: StepDisposition) -> TestResult {
+    if disposition == StepDisposition::Moved {
+        return Ok(());
+    }
+    Err(format!("step-in-refused-{disposition:?}")
+        .to_lowercase()
+        .into())
+}
 
 /// The offline track rows an isolated run seeds: what the `stages` before it leave behind, then
 /// the prerequisites of `branch` on tracks of any quest. The foreign rows come back with their
@@ -2195,8 +2227,8 @@ type ReplayPlan = (Vec<usize>, Vec<(String, u64)>);
 
 /// The stages before `index`, in order, whose authored callbacks hand back the missing items,
 /// with the stages that supply their own inputs. An item no earlier stage hands out (the main
-/// journey consumed it and the quest never gives it again) comes back as a fixture grant: the
-/// total the branch needs, as the fixture mint tops the character up to it.
+/// journey consumed it and the quest never gives it again) comes back as a fixture grant of the
+/// shortfall alone, as the fixture's `items:` mint adds exactly the requested count.
 fn replay_plan(
     stages: &[Stage],
     index: usize,
@@ -2223,9 +2255,8 @@ fn replay_plan(
                 })
         });
         let Some(giver) = giver else {
-            let total = count + stock.get(&item).copied().unwrap_or(0);
             let granted = grants.entry(item).or_insert(0);
-            *granted = (*granted).max(total);
+            *granted = (*granted).max(count);
             continue;
         };
         if !plan.insert(giver) {
@@ -2487,7 +2518,18 @@ fn join_unavailable(error: &(dyn std::error::Error + 'static)) -> bool {
 }
 
 async fn bounded(work: impl Future<Output = TestResult>) -> Result<(), StepFailure> {
-    match tokio::time::timeout(Duration::from_secs(30), work).await {
+    bounded_within(Duration::from_secs(30), work).await
+}
+
+/// The window of a foreign-track restore: a session lost to a step's deadline is released only
+/// after the server's loss detection, which character_release.rs allows 160 s.
+const RESTORE_WINDOW: Duration = Duration::from_secs(200);
+
+async fn bounded_within(
+    window: Duration,
+    work: impl Future<Output = TestResult>,
+) -> Result<(), StepFailure> {
+    match tokio::time::timeout(window, work).await {
         Ok(result) => result.map_err(|error| StepFailure::from_error(error.as_ref())),
         Err(_) => Err(StepFailure {
             reason: "wire-step-deadline".into(),
@@ -2546,6 +2588,7 @@ pub(super) async fn run(
     let mut session =
         Some(provisioning::provision_fixture(client, clients, CHARACTER, SEED_LEVEL).await?);
     let mut last_journal_query = None;
+    let mut pending_undo = ForeignUndo::new();
     let mut isolate_entries = false;
     let mut fixture_index = CHARACTER;
     for (key, entry) in entries.iter().skip(start).take(selected) {
@@ -2592,6 +2635,7 @@ pub(super) async fn run(
             client: session.as_mut().ok_or("quest sweep session absent")?,
             last_journal_query: &mut last_journal_query,
             reconnect: false,
+            pending_undo: &mut pending_undo,
         };
         let scenario = Box::leak(format!("QS.{short}.full").into_boxed_str());
         verdict::indexed(
@@ -2625,6 +2669,14 @@ pub(super) async fn run(
         {
             tally.row(&short, "release", Err("logout-refused"), 0.0);
         }
+    }
+    if !pending_undo.is_empty() {
+        tally.row(
+            "session",
+            "restore",
+            Err("foreign-tracks-not-restored"),
+            0.0,
+        );
     }
     let released = if let Some(mut client) = session {
         matches!(
@@ -2663,7 +2715,10 @@ async fn run_entry(
     tally: &mut Tally,
 ) -> TestResult {
     let entered = std::time::Instant::now();
-    let mut first_failure = None;
+    // What an earlier entry could not put back is retried on this entry's fresh admission.
+    let mut first_failure = restore_row(journey, short, "restore", tally)
+        .await
+        .map(|failure| failure.reason);
     match entry {
         Entry::ClassicReply { npc, branch, reply } => {
             let result = bounded(journey.classic(npc, branch, reply)).await;
@@ -2766,6 +2821,11 @@ async fn run_entry(
                 if first_failure.is_none() {
                     first_failure = result.err().map(|failure| failure.reason);
                 }
+                let step = format!("{}.restore", check.name);
+                if let Some(failure) = restore_row(journey, short, &step, tally).await {
+                    wire_root.get_or_insert(step);
+                    first_failure.get_or_insert(failure.reason);
+                }
             }
         }
     }
@@ -2780,6 +2840,33 @@ async fn run_entry(
         ));
     }
     Ok(())
+}
+
+/// Puts back the foreign tracks still pending after a step, in a window of its own: the step's
+/// deadline drops its future, never the restore. A failed restore is a FAIL row and stays pending.
+async fn restore_row(
+    journey: &mut Journey<'_, '_>,
+    short: &str,
+    step: &str,
+    tally: &mut Tally,
+) -> Option<StepFailure> {
+    if journey.pending_undo.is_empty() {
+        return None;
+    }
+    let started = std::time::Instant::now();
+    let mut failure = bounded_within(RESTORE_WINDOW, journey.restore_foreign_tracks())
+        .await
+        .err()?;
+    // A failed restore can leave the session logged out: the next entry starts on a fresh one.
+    failure.reconnect = true;
+    journey.reconnect = true;
+    tally.row(
+        short,
+        step,
+        Err(&failure.reason),
+        started.elapsed().as_secs_f64(),
+    );
+    Some(failure)
 }
 
 #[cfg(test)]
@@ -3374,14 +3461,90 @@ mod tests {
             "completes": false,
             "trigger": {"kind": "npc_dialogue", "callback": {"key": "k"}},
         }))?;
-        // The item no stage gives is no failure: it becomes a fixture grant of the whole need.
+        // The item no stage gives is no failure: it becomes a fixture grant of the shortfall.
         let wanted = [("oteryn:item.tibia.i10009".to_owned(), 1)];
         let held = BTreeMap::from([("oteryn:item.tibia.i10009".to_owned(), 1)]);
         assert_eq!(
             replay_plan(&[stage], 1, &wanted, &held)?,
-            (Vec::new(), vec![("oteryn:item.tibia.i10009".to_owned(), 2)])
+            (Vec::new(), vec![("oteryn:item.tibia.i10009".to_owned(), 1)])
         );
         Ok(())
+    }
+
+    #[test]
+    fn foreign_undo_keeps_the_value_before_the_first_seed_of_a_track() {
+        let row = |track: &str, value| SeedRow {
+            quest: "oteryn:quest.other".to_owned(),
+            track: track.to_owned(),
+            value,
+        };
+        let mut pending = ForeignUndo::new();
+        // The first seed writes 1 over an absent track and 5 over a stored 4.
+        record_foreign_undo(
+            &mut pending,
+            vec![(row("a", 1), None), (row("b", 5), Some(4))],
+        );
+        // A later seed reads the values the first one wrote back as its originals.
+        record_foreign_undo(
+            &mut pending,
+            vec![(row("a", 2), Some(1)), (row("c", 7), Some(6))],
+        );
+        assert_eq!(
+            pending,
+            vec![
+                (row("a", 1), None),
+                (row("b", 5), Some(4)),
+                (row("c", 7), Some(6))
+            ]
+        );
+    }
+
+    #[test]
+    fn foreign_undo_is_recorded_before_the_seed_write_and_restored_outside_the_step()
+    -> Result<(), &'static str> {
+        let source = include_str!("quest_sweep.rs");
+        let seed = source
+            .split_once("async fn seed_predecessors(")
+            .and_then(|(_, body)| body.split_once("async fn seed_isolated("))
+            .map(|(body, _)| body)
+            .ok_or("missing seed_predecessors")?;
+        let recorded = seed
+            .find("record_foreign_undo(")
+            .ok_or("undo not recorded")?;
+        let written = seed.find("write_seed_rows(").ok_or("missing seed write")?;
+        let reconnected = seed.find("connect_character(").ok_or("missing reconnect")?;
+        assert!(recorded < written && written < reconnected);
+        let isolate = source
+            .split_once("async fn isolate(")
+            .and_then(|(_, body)| body.split_once("async fn claimed("))
+            .map(|(body, _)| body)
+            .ok_or("missing isolate")?;
+        assert!(!isolate.contains("restore_foreign_tracks("));
+        let entry = source
+            .split_once("async fn run_entry(")
+            .and_then(|(_, body)| body.split_once("mod tests {"))
+            .map(|(body, _)| body)
+            .ok_or("missing run_entry")?;
+        assert!(entry.contains("bounded_within(RESTORE_WINDOW, journey.restore_foreign_tracks())"));
+        Ok(())
+    }
+
+    #[test]
+    fn step_in_access_requires_a_moved_step() {
+        assert!(step_in_moved(StepDisposition::Moved).is_ok());
+        for (disposition, reason) in [
+            (StepDisposition::Blocked, "step-in-refused-blocked"),
+            (StepDisposition::Rejected, "step-in-refused-rejected"),
+            (StepDisposition::TooEarly, "step-in-refused-tooearly"),
+        ] {
+            assert_eq!(
+                step_in_moved(disposition)
+                    .err()
+                    .map(|error| error.to_string())
+                    .as_deref(),
+                Some(reason)
+            );
+        }
     }
 
     #[test]

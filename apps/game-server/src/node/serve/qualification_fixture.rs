@@ -957,6 +957,7 @@ async fn prepare_build(
             deadline,
             &items,
             FIXTURE_ITEMS_COMMAND_BASE,
+            true,
         )
         .await;
     }
@@ -977,6 +978,7 @@ async fn prepare_build(
             deadline,
             items,
             command_id_base,
+            false,
         )
         .await;
     }
@@ -1069,6 +1071,7 @@ async fn prepare_build(
         deadline,
         gear,
         u64::MAX,
+        false,
     )
     .await
 }
@@ -1143,6 +1146,8 @@ fn fixture_occurrence(character: &[u8; 16], vocation: &str, phase: &[u8]) -> [u8
 
 // Fixture claims use the ordinary fenced/audited reward owner, never SQL item
 // inserts. They are setup evidence only, not proof of player chest interaction.
+// `exact` (the `items:` request) mints every requested piece; otherwise an Item
+// the character already carries in the requested count is skipped.
 #[allow(clippy::too_many_arguments)] // The selected fixture gear uses the existing fenced claim.
 async fn prepare_items(
     root: &DurabilityRoot,
@@ -1153,6 +1158,7 @@ async fn prepare_items(
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
     command_id_base: u64,
+    exact: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::reward_claim_mint::RewardClaimMintRequest;
@@ -1220,57 +1226,100 @@ async fn prepare_items(
                 .into(),
         };
         // A gem recipe input counts only as a direct entry of the carried backpack.
-        if bag
-            .entries
-            .iter()
-            .map(|entry| &entry.item)
-            .chain(inventory.equipment.iter().filter(|_| {
-                !GEM_USE_GEAR[STANDARD_GEAR.len()..]
-                    .iter()
-                    .any(|&(input, _)| input == id)
-            }))
-            .any(|existing| existing.definition == definition && existing.quantity >= quantity)
+        if !exact
+            && bag
+                .entries
+                .iter()
+                .map(|entry| &entry.item)
+                .chain(inventory.equipment.iter().filter(|_| {
+                    !GEM_USE_GEAR[STANDARD_GEAR.len()..]
+                        .iter()
+                        .any(|&(input, _)| input == id)
+                }))
+                .any(|existing| existing.definition == definition && existing.quantity >= quantity)
         {
             continue;
         }
         let item = generation_item_facts(native, &definition)
             .map_err(|error| format!("qualification Item {key}: {error:?}"))?;
-        let request = RewardClaimMintRequest {
-            cooldown_hours: None,
-            backpack_outputs: false,
-            additional_items: Vec::new(),
-            // Reserved fixture ids cannot collide with the client's low command ids.
-            command: crate::foundation::CommandRef::new(
-                fence.game_session_id,
-                crate::foundation::CommandId::new(command_id_base - ordinal as u64)?,
-            ),
-            claim: TypedDefinitionRef {
-                family: "RewardClaim".into(),
-                production_key: fixture_gear_claim(fence.game_session_id, &format!("i{id}")),
-                revision_ref: "qualification-v1".into(),
-            },
-            source_placement: "oteryn:qualification.node-boot".into(),
-            item,
-            quantity,
-            contents: Vec::new(),
-            root_text: None,
-            root_fluid_subtype: None,
-            root_charges_remaining: None,
-            backpack: backpack.clone(),
-            content_revision: inventory.content_revision.clone(),
-            ruleset_revision: inventory.ruleset_revision.clone(),
-            sim_revision: "qualification-v1".into(),
-            achievement: None,
-            quest_transition: None,
-            key_number: None,
+        let pieces = if exact {
+            let stackable =
+                item.stack != crate::durability::item_transfer::ItemStackClass::NonStackable;
+            fixture_item_pieces(command_id_base, ordinal, id, quantity, stackable)
+                .ok_or("qualification Item request out of bounds")?
+        } else {
+            vec![(format!("i{id}"), command_id_base - ordinal as u64, quantity)]
         };
-        mint_fixture_item(root, authority, proof, fence, deadline, request).await?;
+        // Within one admission a retry replays each piece's receipt under its own command.
+        for (claim, command, quantity) in pieces {
+            let request = RewardClaimMintRequest {
+                cooldown_hours: None,
+                backpack_outputs: false,
+                additional_items: Vec::new(),
+                // Reserved fixture ids cannot collide with the client's low command ids.
+                command: crate::foundation::CommandRef::new(
+                    fence.game_session_id,
+                    crate::foundation::CommandId::new(command)?,
+                ),
+                claim: TypedDefinitionRef {
+                    family: "RewardClaim".into(),
+                    production_key: fixture_gear_claim(fence.game_session_id, &claim),
+                    revision_ref: "qualification-v1".into(),
+                },
+                source_placement: "oteryn:qualification.node-boot".into(),
+                item: item.clone(),
+                quantity,
+                contents: Vec::new(),
+                root_text: None,
+                root_fluid_subtype: None,
+                root_charges_remaining: None,
+                backpack: backpack.clone(),
+                content_revision: inventory.content_revision.clone(),
+                ruleset_revision: inventory.ruleset_revision.clone(),
+                sim_revision: "qualification-v1".into(),
+                achievement: None,
+                quest_transition: None,
+                key_number: None,
+            };
+            mint_fixture_item(root, authority, proof, fence, deadline, request).await?;
+        }
     }
     Ok(())
 }
 
+/// The mints of the `ordinal`th `items:` entry: `(claim suffix, command id, quantity)`. The mint
+/// holds a non-stackable Item to a stack of one, so its count becomes one-piece mints, each under
+/// its own claim and command. Entry `ordinal` owns the ids `base - ordinal * FIXTURE_ITEM_QUANTITY`
+/// downward, one per piece, so every piece of a request has its own id at or below `base`.
+fn fixture_item_pieces(
+    base: u64,
+    ordinal: usize,
+    id: u32,
+    quantity: u32,
+    stackable: bool,
+) -> Option<Vec<(String, u64, u32)>> {
+    if ordinal >= FIXTURE_ITEM_ENTRIES || !(1..=FIXTURE_ITEM_QUANTITY).contains(&quantity) {
+        return None;
+    }
+    let first =
+        base.checked_sub(u64::try_from(ordinal).ok()? * u64::from(FIXTURE_ITEM_QUANTITY))?;
+    if stackable {
+        return Some(vec![(format!("i{id}"), first, quantity)]);
+    }
+    (0..quantity)
+        .map(|piece| {
+            Some((
+                format!("i{id}.{piece}"),
+                first.checked_sub(u64::from(piece))?,
+                1,
+            ))
+        })
+        .collect()
+}
+
 // A successful setup reloads through a new admission. Inventory determines
-// what needs replacement; within one admission, retries use the same receipt.
+// what gear needs replacement (an `items:` request mints all it names); within
+// one admission, retries use the same receipt.
 fn fixture_gear_claim(session: crate::foundation::GameSessionId, item: &str) -> String {
     let session = u128::from_be_bytes(*session.as_bytes());
     format!("oteryn:qualification.gear.{item}:{session:032x}")
@@ -2087,6 +2136,7 @@ mod tests {
                     &STANDARD_GEAR
                 },
                 u64::MAX,
+                false,
             )
         };
         let outcome = if let Some(skip) = stall_after {
@@ -2476,6 +2526,52 @@ mod tests {
             fixture_items("items:1x1,2x1,3x1,4x1,5x1,6x1,7x1,8x100").map(|items| items.len()),
             Some(8)
         );
+    }
+
+    #[test]
+    fn items_pieces_split_a_non_stackable_count_into_distinct_bounded_mints() {
+        let base = FIXTURE_ITEMS_COMMAND_BASE;
+        assert_eq!(
+            fixture_item_pieces(base, 1, 3035, 40, true),
+            Some(vec![(
+                "i3035".to_owned(),
+                base - u64::from(FIXTURE_ITEM_QUANTITY),
+                40
+            )])
+        );
+        assert_eq!(
+            fixture_item_pieces(base, 0, 3003, 3, false),
+            Some(vec![
+                ("i3003.0".to_owned(), base, 1),
+                ("i3003.1".to_owned(), base - 1, 1),
+                ("i3003.2".to_owned(), base - 2, 1),
+            ])
+        );
+        for (ordinal, quantity) in [
+            (FIXTURE_ITEM_ENTRIES, 1),
+            (0, 0),
+            (0, FIXTURE_ITEM_QUANTITY + 1),
+        ] {
+            assert_eq!(fixture_item_pieces(base, ordinal, 1, quantity, false), None);
+        }
+        // Every piece of the largest request has its own claim and command id, all at or below
+        // the base, so apart from the `i12` (u64::MAX - ordinal) and `w19a-shop`
+        // (u64::MAX - 16 - ordinal) slots above it.
+        let mut claims = std::collections::BTreeSet::new();
+        let mut commands = std::collections::BTreeSet::new();
+        for ordinal in 0..FIXTURE_ITEM_ENTRIES {
+            let id = u32::try_from(ordinal).unwrap_or(u32::MAX) + 1;
+            for (claim, command, quantity) in
+                fixture_item_pieces(base, ordinal, id, FIXTURE_ITEM_QUANTITY, false)
+                    .unwrap_or_default()
+            {
+                assert_eq!(quantity, 1);
+                assert!(command <= base);
+                assert!(claims.insert(claim) && commands.insert(command));
+            }
+        }
+        let pieces = FIXTURE_ITEM_ENTRIES * FIXTURE_ITEM_QUANTITY as usize;
+        assert_eq!((claims.len(), commands.len()), (pieces, pieces));
     }
 
     #[test]
