@@ -426,12 +426,14 @@ impl DurabilityRoot {
             .await?
     }
 
-    pub(super) async fn read_makeshift_consume(
+    /// The first proven Makeshift consume command for each of `transitions`, read in one
+    /// semantic pass.
+    pub(super) async fn read_makeshift_consumes(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character: CharacterId,
-        transition: &'static str,
-    ) -> Result<Option<CommandRef>> {
+        transitions: [&'static str; 2],
+    ) -> Result<[Option<CommandRef>; 2]> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
@@ -439,33 +441,37 @@ impl DurabilityRoot {
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
-                let row = sqlx::query(
-                    "SELECT i.game_session_id::text AS session_id, i.command_id::text AS command_id
-                       FROM game_item_consume_transform_records i
-                      WHERE i.character_id = encode($1,'hex')::uuid
-                        AND i.consume_source AND i.effects->>'kind' = 'cosmetic'
-                        AND i.recipe IN ('oteryn:item-cosmetic.i27655.v1',
-                                         'oteryn:item-cosmetic.i27656.v1', 'oteryn:item-cosmetic.i27657.v1')
-                        AND game_makeshift_item_quest_proven(i.character_id, i.game_session_id, i.command_id, $2)
-                      ORDER BY i.occurred_at, i.game_session_id, i.command_id LIMIT 1",
-                )
-                .bind(character.as_bytes().as_slice())
-                .bind(transition)
-                .fetch_optional(&mut *tx)
-                .await?;
-                let cause = row.map(|row| {
-                    QuestCause::stored(
-                        "use",
-                        uuid_text(row.try_get("session_id")?)?,
-                        numeric_u64(&row, "command_id")?,
+                let mut commands = [None, None];
+                for (slot, transition) in commands.iter_mut().zip(transitions) {
+                    let row = sqlx::query(
+                        "SELECT i.game_session_id::text AS session_id, i.command_id::text AS command_id
+                           FROM game_item_consume_transform_records i
+                          WHERE i.character_id = encode($1,'hex')::uuid
+                            AND i.consume_source AND i.effects->>'kind' = 'cosmetic'
+                            AND i.recipe IN ('oteryn:item-cosmetic.i27655.v1',
+                                             'oteryn:item-cosmetic.i27656.v1', 'oteryn:item-cosmetic.i27657.v1')
+                            AND game_makeshift_item_quest_proven(i.character_id, i.game_session_id, i.command_id, $2)
+                          ORDER BY i.occurred_at, i.game_session_id, i.command_id LIMIT 1",
                     )
-                }).transpose()?;
-                commit_semantic_read(tx, deadline).await?;
-                match cause {
-                    Some(QuestCause::Use(command)) => Ok(Some(command)),
-                    None => Ok(None),
-                    _ => Err(DurabilityError::InvalidStoredState),
+                    .bind(character.as_bytes().as_slice())
+                    .bind(transition)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let cause = row.map(|row| {
+                        QuestCause::stored(
+                            "use",
+                            uuid_text(row.try_get("session_id")?)?,
+                            numeric_u64(&row, "command_id")?,
+                        )
+                    }).transpose()?;
+                    *slot = match cause {
+                        Some(QuestCause::Use(command)) => Some(command),
+                        None => None,
+                        _ => return Err(DurabilityError::InvalidStoredState),
+                    };
                 }
+                commit_semantic_read(tx, deadline).await?;
+                Ok(commands)
             }))
             .await
             .map_err(Into::into)

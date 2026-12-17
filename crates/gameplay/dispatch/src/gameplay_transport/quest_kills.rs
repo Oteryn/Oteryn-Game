@@ -258,7 +258,9 @@ pub(super) async fn settle(
                     )
                     .await
                 {
-                    return Err(DurabilityError::CommitRejected);
+                    // The kill receipt is durable; a failed room transport does not
+                    // reject the settlement of the remaining recipients.
+                    super::operator_event("quest_kill_reward_transport_failed key=pythius");
                 }
             }
             Ok(QuestTransitionOutcome::Refused(_) | QuestTransitionOutcome::ObligationClosed) => {}

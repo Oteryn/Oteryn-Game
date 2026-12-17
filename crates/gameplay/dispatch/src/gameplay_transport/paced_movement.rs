@@ -513,7 +513,7 @@ impl PendingStepPublication {
         runtime: &mut ChannelRuntimeV1,
         states: &ChannelSpellStates,
         proof: impl crate::foundation::SourceStepCommitProof,
-    ) {
+    ) -> bool {
         if let Some(at) = self.with_current_reward(owner, states, |queued, outcome| {
             let at = runtime.commit_source_step(proof).ok()?;
             queued.at = at;
@@ -523,7 +523,9 @@ impl PendingStepPublication {
         }) {
             self.at = at;
             self.phase = StepCallback::Primal;
+            return true;
         }
+        false
     }
 
     fn apply_local(

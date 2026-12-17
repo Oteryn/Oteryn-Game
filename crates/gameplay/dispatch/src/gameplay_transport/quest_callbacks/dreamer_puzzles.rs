@@ -2,23 +2,14 @@
 use super::*;
 use oteryn_gameplay_quests::quest::dreamer_puzzles as puzzle;
 
-pub(super) fn walls_open(map: &BundleMap) -> bool {
-    let Some(callbacks) = WALLS
-        .get_or_init(|| {
-            world_callbacks::load().ok().map(|registered| {
-                registered
-                    .into_iter()
-                    .filter(|c| {
-                        c.key
-                            .starts_with("oteryn:quest-callback/m07/dreamer-lever-")
-                    })
-                    .collect()
-            })
+pub(super) fn walls_open(map: &BundleMap, content: &[Callback]) -> bool {
+    let callbacks: Vec<&Callback> = content
+        .iter()
+        .filter(|c| {
+            c.key
+                .starts_with("oteryn:quest-callback/m07/dreamer-lever-")
         })
-        .as_ref()
-    else {
-        return false;
-    };
+        .collect();
     puzzle::WALL_CONTROLS.iter().all(|&(x, y)| {
         let pos = TilePos { x, y, floor: -14 };
         // The walls can return a second before their levers. Require the
@@ -52,5 +43,3 @@ pub(super) fn walls_open(map: &BundleMap) -> bool {
         })
     })
 }
-
-static WALLS: std::sync::OnceLock<Option<Vec<Callback>>> = std::sync::OnceLock::new();

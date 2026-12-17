@@ -395,7 +395,11 @@ impl StepIngressRead<'_, '_> {
                 }
             }
         }
-        if first_magic_field || (player_contact.is_none() && self.destination == ATRAD_FIRE) {
+        if first_magic_field
+            || (player_contact.is_none()
+                && non_player_contact.is_none()
+                && self.destination == ATRAD_FIRE)
+        {
             non_player_contact = bundle_environment_contact(
                 room.movement_cells(),
                 runtime,

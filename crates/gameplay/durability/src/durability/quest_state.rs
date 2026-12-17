@@ -750,55 +750,60 @@ pub async fn request_pending_obligations<G: grizzly::GrizzlyPremiumGate>(
     use oteryn_gameplay_quests::quest::reward_callbacks::{
         MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE, MAKESHIFT_QUALIFICATION,
     };
-    for (key, next) in [(MAKESHIFT_BASE_USE, 2), (MAKESHIFT_FINAL_USE, 3)] {
-        if catalogue.transition(key).is_none()
-            || copy
-                .tracks()
-                .get(MAKESHIFT_QUALIFICATION)
-                .copied()
-                .unwrap_or(0)
-                >= next
-        {
-            continue;
-        }
-        let command = match root
-            .read_makeshift_consume(authority, fence.character_id, key)
+    let keys = [MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE];
+    let qualification = |copy: &QuestStateCopy| {
+        copy.tracks()
+            .get(MAKESHIFT_QUALIFICATION)
+            .copied()
+            .unwrap_or(0)
+    };
+    // One read covers both transitions, and only while one of them is still owed.
+    if keys.iter().all(|key| catalogue.transition(key).is_some()) && qualification(copy) < 3 {
+        match root
+            .read_makeshift_consumes(authority, fence.character_id, keys)
             .await
         {
-            Ok(Some(command)) => command,
-            Ok(None) => continue,
-            Err(_) => {
-                retry = true;
-                break;
+            Ok(commands) => {
+                for ((key, next), command) in keys.into_iter().zip([2, 3]).zip(commands) {
+                    let Some(command) = command else { continue };
+                    if qualification(copy) >= next {
+                        continue;
+                    }
+                    let mut slot = sequencer.acquire(fence.character_id).await;
+                    let outcome = slot
+                        .commit_quest_transition_with_admission(
+                            root,
+                            authority,
+                            node,
+                            fence,
+                            QuestTransitionRequest {
+                                transition_key: key.into(),
+                                cause: QuestCause::Use(command),
+                            },
+                            Arc::clone(catalogue),
+                            premium,
+                        )
+                        .await;
+                    drop(slot);
+                    match outcome {
+                        Ok(
+                            QuestTransitionOutcome::Committed(receipt)
+                            | QuestTransitionOutcome::AlreadyCommitted(receipt),
+                        ) => {
+                            if !copy.apply(&receipt) {
+                                return None;
+                            }
+                        }
+                        // A refusal is final (§5.4): the final use cannot follow a refused base.
+                        Ok(_) => break,
+                        Err(_) => {
+                            retry = true;
+                            break;
+                        }
+                    }
+                }
             }
-        };
-        let mut slot = sequencer.acquire(fence.character_id).await;
-        let committed = match slot
-            .commit_quest_transition_with_admission(
-                root,
-                authority,
-                node,
-                fence,
-                QuestTransitionRequest {
-                    transition_key: key.into(),
-                    cause: QuestCause::Use(command),
-                },
-                Arc::clone(catalogue),
-                premium,
-            )
-            .await
-        {
-            Ok(
-                QuestTransitionOutcome::Committed(receipt)
-                | QuestTransitionOutcome::AlreadyCommitted(receipt),
-            ) => receipt,
-            _ => {
-                retry = true;
-                break;
-            }
-        };
-        if !copy.apply(&committed) {
-            return None;
+            Err(_) => retry = true,
         }
     }
     Some(retry)

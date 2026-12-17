@@ -179,19 +179,19 @@ async fn hunt_entry(
         _ => return Ok(false),
     };
     let reward = matches!(entrance, Entrance::Reward);
-    if reward {
+    // The relocation rides on the STEP acknowledgement while its receipt is live.
+    // A later drain still applies the gate, as an ordinary source step.
+    let receipt = reward && {
         let states = owner.states.spell_states.lock().await;
-        if !step.reward_is_current(owner, &states) {
-            return Ok(true);
-        }
-    }
+        step.reward_is_current(owner, &states)
+    };
     drop(runtime);
     let fence = match owner.current_quest_fence_durable(session).await {
         Ok(Some(fence)) => fence,
         Err(error) if reward => return super::checkout_outcome(&error).map_or(Ok(true), Err),
         _ => return Ok(true),
     };
-    if reward && fence.connection_generation.get() != step.generation {
+    if receipt && fence.connection_generation.get() != step.generation {
         return Ok(true);
     }
     let state = match owner
@@ -247,6 +247,7 @@ async fn hunt_entry(
         }
     };
     let reward_return = reward && destination.is_none();
+    let reward_message = "Defeat Goshnar's Megalomania before entering the reward room.";
     let destination = if let Some(destination) = destination {
         let Some((x, y, floor)) = frame.physical_position(destination) else {
             return Ok(true);
@@ -270,7 +271,19 @@ async fn hunt_entry(
             &closed,
             committed.facing(),
         ) {
-            step.commit_reward(owner, &mut runtime, &states, proof);
+            let returned = if receipt {
+                step.commit_reward(owner, &mut runtime, &states, proof)
+            } else {
+                runtime.commit_source_step(proof).is_ok()
+            };
+            if returned {
+                owner.states.server_messages.send_current(
+                    session,
+                    oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+                        reward_message.into(),
+                    ),
+                );
+            }
         }
         return Ok(true);
     }
@@ -289,7 +302,7 @@ async fn hunt_entry(
     ) else {
         return Ok(true);
     };
-    if reward {
+    if receipt {
         step.commit_reward(owner, &mut runtime, &states, proof);
         return Ok(true);
     }
