@@ -622,7 +622,7 @@
       "path": "content/items/definitions/items-33500-33999.json"
     },
     {
-      "path": "content/items/definitions/items-34000-34142.json"
+      "path": "content/items/definitions/items-34000-34144.json"
     },
     {
       "path": "content/items/definitions/spell-native-profiles.json"
@@ -881,6 +881,9 @@
     },
     {
       "path": "tools/content-schema/native-gameplay/item-detail-weight-facts.json"
+    },
+    {
+      "path": "tools/content-schema/native-gameplay/item-keys.json"
     },
     {
       "path": "tools/content-schema/native-gameplay/loot-tables.json"

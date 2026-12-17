@@ -202,5 +202,44 @@ async fn activation_case(h: &Harness) -> TestResult {
         (PRIVATE.into(), "private_house".into(), 3),
         (HALL.into(), "guildhall".into(), 2),
     ]);
+
+    // Empty settlement step zero can vacate the property while later steps
+    // still owe refunds. Seed that successor with a held bid.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("UPDATE game_house_auctions SET settled=true WHERE auction_id=$1::text::uuid")
+        .bind(&auction).execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_house_properties SET state=1,revision=revision+1
+        WHERE world_id=encode($1,'hex')::uuid AND house_key=$2")
+        .bind(world.as_bytes().as_slice()).bind(HALL).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_house_bids(auction_id,account_id,world_id,character_id,
+        maximum,first_rent,reached_order,escrow_gold)
+        SELECT a.auction_id,c.account_id,c.world_id,c.character_id,1,a.first_rent,1,a.first_rent+1
+        FROM game_house_auctions a JOIN game_character_roots c USING(world_id)
+        WHERE a.auction_id=$1::text::uuid AND c.character_id=encode($2,'hex')::uuid")
+        .bind(&auction).bind(id(CHARACTER).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    for (offset, expected) in [(2, "guildhall"), (3, "private_house")] {
+        sqlx::query("SELECT game_content_record_activation_with_houses(
+            encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,
+            $4::text::numeric,$5,$6,$7,$8,$9,$10)")
+            .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
+            .bind((request.activation_sequence + offset).to_string())
+            .bind((request.activation_sequence + offset - 1).to_string())
+            .bind([45 + offset as u8; 32].as_slice())
+            .bind(request.client_artifact_digest.as_slice())
+            .bind(request.frame_binding_digest.as_slice())
+            .bind([HALL]).bind(["private_house"]).bind([200_i64])
+            .execute(&h.pool).await?;
+        let kind: String = sqlx::query_scalar("SELECT kind FROM game_house_properties
+            WHERE world_id=encode($1,'hex')::uuid AND house_key=$2")
+            .bind(world.as_bytes().as_slice()).bind(HALL).fetch_one(&h.pool).await?;
+        assert_eq!(kind, expected, "held bid must retain the auction's kind until refunded");
+        if offset == 2 {
+            assert_eq!(sqlx::query("UPDATE game_house_bids SET state=3,escrow_gold=0
+                WHERE auction_id=$1::text::uuid AND state=1")
+                .bind(&auction).execute(&h.pool).await?.rows_affected(), 1);
+        }
+    }
     Ok(())
 }

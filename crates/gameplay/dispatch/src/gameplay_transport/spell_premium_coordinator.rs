@@ -491,36 +491,21 @@ impl SpellPremiumCoordinator {
             }
         }
     }
-    async fn auction_premium_status(
+    async fn refresh_auction_snapshot(
         &self,
         account: [u8; 16],
         now: TrustedNow,
-    ) -> Result<PremiumStatus<'static>, DurabilityError> {
+    ) -> Result<(PremiumAccountRecord, u64), DurabilityError> {
         let root = self.latch.as_ref().ok_or(DurabilityError::Unavailable)?;
         let (record, hint) = root.load_premium_with_profile_b_hint(account).await?;
-        let current = match auction_snapshot_current(&record, hint, now) {
-            Some(current) => current,
-            None => {
-                let Some(client) = self.auction_premium_client.as_ref() else {
-                    return Ok(PremiumStatus::NotCurrent);
-                };
-                // Re-read the durable record even when this pull failed. Another
-                // writer may have refreshed it while the request was in flight.
-                let _ =
-                    crate::premium::refresh::refresh_offline_snapshot(root, client, account).await;
-                let (record, hint) = root.load_premium_with_profile_b_hint(account).await?;
-                let now = self
-                    .delivery
-                    .delivered_now(self.read_now())
-                    .ok_or(DurabilityError::Unavailable)?;
-                auction_snapshot_current(&record, hint, now).unwrap_or(false)
-            }
-        };
-        Ok(if current {
-            PremiumStatus::Current
-        } else {
-            PremiumStatus::NotCurrent
-        })
+        if auction_snapshot_current(&record, hint, now).is_none()
+            && let Some(client) = self.auction_premium_client.as_ref()
+        {
+            // Another writer may have refreshed the durable record while the pull ran.
+            let _ = crate::premium::refresh::refresh_offline_snapshot(root, client, account).await;
+            return root.load_premium_with_profile_b_hint(account).await;
+        }
+        Ok((record, hint))
     }
 
     pub(super) fn read_now(&self) -> Option<TrustedNow> {
@@ -1182,22 +1167,52 @@ impl PremiumGateOwner for SpellPremiumCoordinator {
         match self.settle(now, bypass).await? {
             Settled::Applied(applied) => Ok(applied),
             Settled::Decided { bypass, delivered } => {
-                let mut statuses = Vec::with_capacity(accounts.len());
                 let now = self.delivery.delivered_now(now).filter(|_| delivered);
                 // An activated worker with unresolved authority retries the election.
                 if self.latch.is_some() && now.is_none() {
                     return Err(DurabilityError::Unavailable);
                 }
-                for account in accounts {
-                    statuses.push(match now {
-                        Some(now) => self.auction_premium_status(*account, now).await?,
-                        None => PremiumStatus::NotCurrent,
-                    });
-                }
+                let statuses = match now {
+                    Some(now) => {
+                        auction_premium_statuses(
+                            accounts,
+                            |account| self.refresh_auction_snapshot(account, now),
+                            || self.delivery.delivered_now(self.read_now()),
+                        )
+                        .await?
+                    }
+                    None => accounts.iter().map(|_| PremiumStatus::NotCurrent).collect(),
+                };
                 Ok((bypass.operation)(statuses, None).await)
             }
         }
     }
+}
+
+async fn auction_premium_statuses<F, Fut>(
+    accounts: &[[u8; 16]],
+    mut refresh: F,
+    read_now: impl FnOnce() -> Option<TrustedNow>,
+) -> Result<Vec<PremiumStatus<'static>>, DurabilityError>
+where
+    F: FnMut([u8; 16]) -> Fut,
+    Fut: std::future::Future<Output = Result<(PremiumAccountRecord, u64), DurabilityError>>,
+{
+    let mut snapshots = Vec::with_capacity(accounts.len());
+    for account in accounts {
+        snapshots.push(refresh(*account).await?);
+    }
+    let now = read_now().ok_or(DurabilityError::Unavailable)?;
+    Ok(snapshots
+        .iter()
+        .map(|(record, hint)| {
+            if auction_snapshot_current(record, *hint, now) == Some(true) {
+                PremiumStatus::Current
+            } else {
+                PremiumStatus::NotCurrent
+            }
+        })
+        .collect())
 }
 
 /// Read only accepted World-wide authority and its Profile B high water.
@@ -1300,6 +1315,51 @@ mod tests {
             .unwrap()
             .block_on(future)
     }
+
+    #[test]
+    fn auction_bidders_with_disjoint_windows_share_the_post_refresh_clock() {
+        use crate::durability::premium_fence::PremiumFenceView;
+        use std::cell::Cell;
+
+        let later = T0 + 2 * MINUTE;
+        let clock = Cell::new(T0);
+        let reads = Cell::new(0);
+        let second = [2; 16];
+        let statuses = block_on(auction_premium_statuses(
+            &[ACCOUNT, second],
+            |account| {
+                let mut snapshot = evidence(EntitlementState::Active, T0 + MINUTE);
+                if account == second {
+                    clock.set(later);
+                    snapshot.account_id = second;
+                    snapshot.effective_from_us = later;
+                    snapshot.effective_until_us = later + MINUTE;
+                    snapshot.authority_issued_at_us = later;
+                }
+                std::future::ready(Ok((
+                    PremiumAccountRecord {
+                        fence: Some(PremiumFenceView {
+                            latest: snapshot,
+                            conflicting: false,
+                        }),
+                        conflicting: false,
+                    },
+                    1,
+                )))
+            },
+            || {
+                reads.set(reads.get() + 1);
+                TrustedNow::new(clock.get(), 0)
+            },
+        ))
+        .unwrap();
+        assert_eq!(reads.get(), 1);
+        assert!(matches!(
+            statuses.as_slice(),
+            [PremiumStatus::NotCurrent, PremiumStatus::Current]
+        ));
+    }
+
     fn activation(switch_over_us: i64) -> PremiumActivation {
         PremiumActivation {
             activation_id: "premium-activation-1".to_owned(),

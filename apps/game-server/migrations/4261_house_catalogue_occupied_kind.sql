@@ -36,7 +36,10 @@ BEGIN
      IS DISTINCT FROM (EXCLUDED.kind,EXCLUDED.rent_gold,EXCLUDED.content_digest)
     AND (property.kind=EXCLUDED.kind OR (property.state=1 AND NOT EXISTS(
      SELECT 1 FROM game_house_auctions a
-      WHERE (a.world_id,a.house_key)=(property.world_id,property.house_key) AND NOT a.settled
+      WHERE (a.world_id,a.house_key)=(property.world_id,property.house_key)
+       AND (NOT a.settled OR EXISTS(
+        SELECT 1 FROM game_house_bids b WHERE b.auction_id=a.auction_id AND b.state=1
+       ))
     )))
   RETURNING world_id,house_key
  )

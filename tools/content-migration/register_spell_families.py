@@ -2528,6 +2528,10 @@ def register_outputs(root, generated, descriptors):
     }
     manifest = json.loads((root / "content/manifest.json").read_bytes())
     managed = {row["path"] for row in manifest["managed_files"]} | set(generated)
+    # Item shards can be renamed when their record range grows.
+    item_index = json.loads(generated[FAMILY_INDEXES["Item"]])
+    managed = {path for path in managed if not path.startswith("content/items/definitions/items-")}
+    managed.update(item_index["shards"])
     manifest["managed_files"] = [{"path": path} for path in sorted(managed)]
     manifest["spell_import"] = registration
     generated["content/manifest.json"] = encoded(manifest, registry=True)
@@ -2543,6 +2547,7 @@ def w4_rootthing_outputs(root):
     import cradle_item_profiles
     import srx1_profile_updates
     import w4_content
+    from build_full_spell_artifact import LIMITS, item_keys
     from native_profile_composition import read_starting_loadout_profiles, require_item_record_bound
     from starting_loadout_profiles import FRAGMENT
 
@@ -2593,6 +2598,19 @@ def w4_rootthing_outputs(root):
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
     generated[FRAGMENT] = (root / FRAGMENT).read_bytes()
     refresh_registered_loot(root, generated)
+    keys_path = REPOSITORY_PINS["item_keys"]
+    keys = item_keys(root / "content/items/definitions")
+    if len(keys) > LIMITS["item_keys"]:
+        raise ValueError("Native input exceeds bounded provider size: item_keys")
+    canonical_revisions = dict(json.loads(keys)["records"])
+    for row in item_base["records"]:
+        definition = row["production_definition"]
+        if canonical_revisions.get(definition["production_key"]) != definition["revision_ref"]:
+            raise ValueError(f"Missing canonical Item identity: {definition}")
+    generated[keys_path] = keys
+    manifest = json.loads(generated[NATIVE_MANIFEST])
+    manifest["item_keys"]["sha256"] = hashlib.sha256(keys).hexdigest()
+    generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
     return register_outputs(root, generated, descriptors)
 
 
