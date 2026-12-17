@@ -15,13 +15,9 @@
     "shared_commands": [
       6253
     ],
-    "direction": "server_to_client",
+    "direction": "client_to_server",
     "capability": 800,
     "entry": "protocol.rs::target_version",
-    "push_messages": [
-      "QuickLootResultV1"
-    ],
-    "reducer": "protocol.rs::target_version",
     "test": "protocol.rs::v2_suffix_follows_negotiation",
     "not_applicable": {
       "state": "The Quick Loot panel holds the negotiated flag and the decoded result.",
