@@ -49,7 +49,6 @@ pub enum SourceBossAdmission {
 impl SourceBossLever {
     pub fn boss(self) -> &'static str {
         match self {
-            Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
             Self::CourtWarlock => source::BOSS,
             Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
             Self::Drume => "oteryn:boss.drume",
@@ -69,7 +68,6 @@ impl SourceBossLever {
 
     pub(super) fn creature(self) -> &'static str {
         match self {
-            Self::Cradle => "oteryn:creature.the_monster",
             Self::CourtWarlock => "oteryn:creature.court_warlock",
             Self::Cradle => "oteryn:creature.the_monster",
             Self::Drume => "oteryn:creature.drume",
@@ -261,8 +259,7 @@ impl DurabilityRoot {
                         use oteryn_gameplay_quests::quest::hero_of_bounac as lion;
                         Some((lion::QUEST, lion::MISSION, 4))
                     }
-                    SourceBossLever::Cradle
-                    | SourceBossLever::Arbaziloth
+                    SourceBossLever::Arbaziloth
                     | SourceBossLever::FacelessBane
                     | SourceBossLever::NightmareBeast
                     | SourceBossLever::DreadMaiden

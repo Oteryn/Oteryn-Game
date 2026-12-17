@@ -15,52 +15,6 @@ impl crate::map::floor::CellBlocker for BundleFacts {
 }
 
 impl BundleFacts {
-    /// Change one encounter-owned scene entry. Its matching removal never mutates
-    /// a source tile or an identical item owned by a different lever.
-    pub fn project_encounter_item(
-        &self,
-        owner: u64,
-        position: TilePos,
-        appearance: u16,
-        solid: bool,
-        remove: bool,
-    ) -> bool {
-        let Ok(mut current) = self.callbacks.lock() else {
-            return false;
-        };
-        if self.house_tile(position) || current.position_reserved(position) {
-            return false;
-        }
-        let edit = if remove {
-            QuestSceneMutation::RemoveCreated {
-                position,
-                appearance,
-                allow_missing: true,
-            }
-        } else {
-            let Some(facts) = self.movement_item_facts(appearance) else {
-                return false;
-            };
-            if !current.has_capacity(2) {
-                return false;
-            }
-            QuestSceneMutation::Create {
-                position,
-                facts,
-                passable: !solid,
-                destination: None,
-                payment: None,
-                reuse_existing: true,
-            }
-        };
-        let mut staged = Arc::clone(&current);
-        if !project_scene(Arc::make_mut(&mut staged), owner, &[edit], false) {
-            return false;
-        }
-        *current = staged;
-        true
-    }
-
     /// Player movement applies the authored level predicate even while the gate is open.
     pub fn doors_block_player(&self, cell: crate::content::LogicalCell, level: u32) -> bool {
         let (Ok(x), Ok(y), Ok(z)) = (

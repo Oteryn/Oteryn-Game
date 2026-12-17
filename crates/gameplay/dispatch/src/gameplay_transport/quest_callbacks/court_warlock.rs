@@ -1027,9 +1027,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> {
     match callback.key.as_str() {
         "oteryn:quest-callback/lion-drume-entry" => Some(SourceBossLever::Drume),
-        oteryn_gameplay_quests::quest::world_callbacks::cradle::KEY => {
-            Some(SourceBossLever::Cradle)
-        }
         source::KEY => Some(SourceBossLever::CourtWarlock),
         oteryn_gameplay_quests::quest::world_callbacks::cradle::KEY => {
             Some(SourceBossLever::Cradle)
