@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "9f1493f24d143d1b6a7418f5ee64c5b0a0138408b3e199e48e19c0821c0e1247"
+          "sha256": "07fae9675fac041cf5105dbb1ac8ad869f497d76389e7321afd00d9ee90727c4"
         },
         {
           "creates_canonical_identities": false,
