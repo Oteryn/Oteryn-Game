@@ -1419,13 +1419,15 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             hash(b"8a188b5b0b564e34830783f89b5b1a24cc00eb29a1639495bdfb8a7124b584af"),
         ],
     ),
-    // Beregar railway extends the quest without changing its existing tracks.
+    // Beregar railway extends the quest without changing its existing tracks; the
+    // authored Pythius route keeps both earlier pins.
     (
         "oteryn:quest.the_hidden_city_of_beregar_quest",
-        hash(b"70e24d0a3e8e76818595565d0d70a6240fbe5d3e289702ae81bb2150768f1397"),
-        &[hash(
-            b"13ef7e3cc56507083244f2bb908c697dedecf33824e781bc6ddf39bcfe94f74a",
-        )],
+        hash(b"2e1b1c2253aac7b8236bfcff1a28746ee8814c0b9504e49c19f0f800f3b5775f"),
+        &[
+            hash(b"13ef7e3cc56507083244f2bb908c697dedecf33824e781bc6ddf39bcfe94f74a"),
+            hash(b"70e24d0a3e8e76818595565d0d70a6240fbe5d3e289702ae81bb2150768f1397"),
+        ],
     ),
     // Keep the Eclipse and Vampire Hunt saves, including saves from before the dust shortcut was removed.
     (

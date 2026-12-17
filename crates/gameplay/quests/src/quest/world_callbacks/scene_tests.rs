@@ -337,21 +337,26 @@ fn beregar_railway_preserves_preexisting_quest_saves() -> Result<(), String> {
     let loaded = super::super::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
     let catalogue = loaded.catalogue();
-    let transitions = catalogue
-        .transitions
-        .iter()
-        .filter(|(key, transition)| {
-            transition.quest == quest
-                && !key.starts_with("oteryn:quest-callback/batch3/the_hidden_city_of_beregar/")
-        })
-        .map(|(key, transition)| (key.clone(), transition.clone()))
-        .collect();
-    let prior = super::super::definition_hash(quest, &catalogue.tracks, &transitions);
     let active = catalogue
         .definition_hash(quest)
         .ok_or("Beregar definition")?;
-    assert_ne!(prior, active);
-    assert!(super::super::npc_rules::legacy_defaults(catalogue, quest, &prior).is_some());
+    // The published pins before and after the railway stay admitted under the
+    // authored Pythius route.
+    for prior in [
+        "13ef7e3cc56507083244f2bb908c697dedecf33824e781bc6ddf39bcfe94f74a",
+        "70e24d0a3e8e76818595565d0d70a6240fbe5d3e289702ae81bb2150768f1397",
+    ] {
+        let mut hash = [0_u8; 32];
+        for (byte, pair) in hash.iter_mut().zip(prior.as_bytes().chunks(2)) {
+            *byte = u8::from_str_radix(std::str::from_utf8(pair).map_err(|e| e.to_string())?, 16)
+                .map_err(|e| e.to_string())?;
+        }
+        assert_ne!(hash, active);
+        assert!(
+            super::super::npc_rules::legacy_defaults(catalogue, quest, &hash).is_some(),
+            "{prior}"
+        );
+    }
     Ok(())
 }
 

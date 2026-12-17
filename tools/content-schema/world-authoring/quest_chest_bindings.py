@@ -75,6 +75,16 @@ SCALE_ARMOR_WELL = {
     (32354, 32131, 8): (1931, 102),
 }
 MARID_LAMP = {"position": [33048, 32630, 1], "appearance": 3263, "unique": 3024}
+BEREGAR_BOOTS = "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.firewalker_boots"
+# Pinned Crystal startup/tables/item.lua:3160-3177,5020-5028.
+BEREGAR_ACTION = {
+    (32611, 31497, 14): (1949, 50092),
+    (32611, 31497, 15): (1949, 50093),
+}
+BEREGAR_UNIQUE = {
+    (32613, 31386, 14): (8776, 50125),
+    (32598, 31402, 15): (1949, 50127),
+}
 ITEM_ACCESS = {
     "oteryn:reward-claim.kv.naginata": ((32356, 32074, 10), 1791, 40031),
 }
@@ -1018,6 +1028,17 @@ def selections(root=ROOT):
             evidence = {"path": path, "sha256": hashlib.sha256(raw).hexdigest()}
             if evidence not in sources:
                 sources.append(evidence)
+    if any(row.get("claim") == BEREGAR_BOOTS for row in bindings.values()):
+        for attribute, mapping in ((bindings, BEREGAR_UNIQUE), (doors, BEREGAR_ACTION)):
+            for position, (appearance, value) in mapping.items():
+                if position in attribute:
+                    raise ValueError("BEREGAR_SELECTOR_CONFLICT")
+                field = "unique" if attribute is bindings else "action"
+                attribute[position] = {
+                    "position": list(position),
+                    "appearance": appearance,
+                    field: value,
+                }
     # The source OTBM box is plain. Crystal registers this USE action in Lua.
     path = "content/quests/world-callbacks/qd-steal-from-thieves.json"
     raw = (root / path).read_bytes()

@@ -257,13 +257,15 @@ mod tests {
         // a Cook 18, A Pirate's Death to Me 8, Annual Autumn Vintage 6, Bewitched 2 and
         // the Small Ruby 1. Awash adds three authored pump callbacks.
         // Kissing a Pig adds three authored World callbacks.
-        assert_eq!(bindings.world_callbacks().count(), 413);
+        // The Hidden City of Beregar adds eight authored lift, Pythius and reward callbacks.
+        assert_eq!(bindings.world_callbacks().count(), 421);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
         // train 3's fifteen Kroazur entry callbacks moved to train 4. q115 train 4 adds
-        // the 20 First Dragon source callbacks.
-        assert_eq!(callbacks.len(), 2_864);
+        // the 20 First Dragon source callbacks. The Hidden City of Beregar adds its
+        // eight authored callbacks.
+        assert_eq!(callbacks.len(), 2_872);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

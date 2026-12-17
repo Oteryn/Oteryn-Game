@@ -1,5 +1,5 @@
-//! A complete native container projection can resolve a historical SOURCE Item
-//! hold for nonreward progress. It never authorizes completion or delivery.
+//! Native claim projections reconcile historical SOURCE holds against their
+//! admitted owner. Container Item holds still authorize only nonreward progress.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
@@ -13,6 +13,22 @@ struct Proof {
     owner: Value,
     key: String,
     revision: String,
+}
+
+impl Proof {
+    fn matches(&self, quest: &Value, hold: &Value) -> bool {
+        self.owner == quest["source_refs"]["quest"]
+            && hold["source_key"] == self.key
+            && quest["source_refs"]["claims"]
+                .as_array()
+                .is_some_and(|claims| {
+                    claims.iter().any(|claim| {
+                        claim["family"] == "RewardClaim"
+                            && claim["key"] == self.key
+                            && claim["revision"] == self.revision
+                    })
+                })
+    }
 }
 
 fn proof(definition: &Value, digest: &str, revision: &Value) -> Option<Proof> {
@@ -108,19 +124,78 @@ pub(super) fn resolves(quest: &Value, hold: &Value) -> bool {
         }
         proofs
     });
-    proofs.iter().any(|proof| {
-        proof.owner == quest["source_refs"]["quest"]
-            && hold["source_key"] == proof.key
-            && quest["source_refs"]["claims"]
-                .as_array()
-                .is_some_and(|claims| {
-                    claims.iter().any(|claim| {
-                        claim["family"] == "RewardClaim"
-                            && claim["key"] == proof.key
-                            && claim["revision"] == proof.revision
-                    })
-                })
-    })
+    proofs.iter().any(|proof| proof.matches(quest, hold))
+}
+
+/// Exact native claim variants whose generated lowering discharges their
+/// SOURCE claim hold: (Quest, claim, SOURCE claim, native contents SHA-256).
+const NATIVE_VARIANTS: &[(&str, &str, &str, &str)] = &[(
+    "oteryn:quest.the_hidden_city_of_beregar_quest",
+    "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare",
+    "canary:reward-claim/quest/u8_4/the_hidden_city_of_beregar/bpthe_undeath_stare",
+    "7c7249244b2f08b5218f129069664b8add5d3e319d265b2640ecfa9a42f6d7dc",
+)];
+
+/// A standalone native claim variant preserves its SOURCE core digest; only
+/// its exact generated native lowering reconciles the claim hold.
+pub(super) fn resolves_native_variant(quest: &Value, hold: &Value) -> bool {
+    if hold["code"] != "claim_native_lowering_missing" {
+        return false;
+    }
+    let Some(&(_, claim, _, _)) = NATIVE_VARIANTS.iter().find(|(owner, _, source_claim, _)| {
+        quest["identity"]["key"] == *owner && hold["source_key"] == *source_claim
+    }) else {
+        return false;
+    };
+    static PROOFS: OnceLock<Vec<(String, Proof)>> = OnceLock::new();
+    PROOFS
+        .get_or_init(|| {
+            let mut proofs = Vec::new();
+            for (_, document) in super::NATIVE_CLAIM_SHARDS {
+                let Ok(shard) = serde_json::from_str::<Value>(document) else {
+                    return Vec::new();
+                };
+                for row in shard["records"].as_array().into_iter().flatten() {
+                    proofs.extend(variant_proof(&row["definition"]));
+                }
+            }
+            proofs
+        })
+        .iter()
+        .any(|(key, proof)| key == claim && proof.matches(quest, hold))
+}
+
+fn variant_proof(claim: &Value) -> Option<(String, Proof)> {
+    let key = claim["identity"]["key"].as_str()?;
+    let &(_, _, source_claim, contents_sha256) = NATIVE_VARIANTS
+        .iter()
+        .find(|(_, variant, _, _)| *variant == key)?;
+    if claim["definition_profile"] != "authored_variant_v1"
+        || !claim["data_holds"].as_array()?.is_empty()
+        || claim["provenance"]["pilot_key"] != source_claim
+        || contents_digest(&claim["native_contents"])? != contents_sha256
+    {
+        return None;
+    }
+    let proof = Proof {
+        owner: claim["quest"].clone(),
+        key: source_claim.into(),
+        revision: claim["provenance"]["pilot_revision"].as_str()?.into(),
+    };
+    Some((key.into(), proof))
+}
+
+fn contents_digest(native: &Value) -> Option<String> {
+    let bytes = serde_json::to_vec(native).ok()?;
+    Some(
+        Sha256::new()
+            .chain_update(bytes)
+            .chain_update(b"\n")
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+    )
 }
 
 #[cfg(test)]

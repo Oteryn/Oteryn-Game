@@ -523,11 +523,13 @@ impl Bindings {
                 catalogue.predecessors.insert(quest.quest.clone(), accepted);
                 continue;
             }
-            // Ape City and Paradox retain their source NPC programs and their
-            // exact absent-value adapters alongside the authored world routes.
+            // Ape City, Beregar and Paradox retain their source NPC programs and
+            // their exact absent-value adapters alongside the authored world routes.
             if !matches!(
                 quest.quest.as_str(),
-                "oteryn:quest.the_ape_city_quest" | "oteryn:quest.the_paradox_tower_quest"
+                "oteryn:quest.the_ape_city_quest"
+                    | "oteryn:quest.the_hidden_city_of_beregar_quest"
+                    | "oteryn:quest.the_paradox_tower_quest"
             ) {
                 catalogue.npc_legacy.remove(&quest.quest);
             }
