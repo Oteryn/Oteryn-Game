@@ -391,29 +391,22 @@ async fn reconcile_on_connection(
     .fetch_one(&mut *tx)
     .await
     .map_err(read_error)?;
-    if exists {
-        // The durable placement and receipt are authoritative: publish them
-        // through the current generation. Rollback is not in question, so end
-        // the read before waiting for the Channel turn.
-        tx.commit().await.map_err(read_error)?;
-        context
-            .runtime
-            .lock()
-            .await
-            .finish_operator_spawn(id, true)
-            .map_err(|_| refused(E::AdmTargetUnavailable))?;
-        return Ok(true);
-    }
-    // Proving rollback needs the World lock held until the release.
-    let mut runtime = context
-        .runtime
-        .try_lock()
+    // Publication or release happens while this transaction still holds the
+    // Channel custody fence and the World lock. The wait for the Channel turn
+    // is bounded; the run loop retries a busy reconcile.
+    let mut runtime = tokio::time::timeout(RUNTIME_WAIT, context.runtime.lock())
+        .await
         .map_err(|_| refused(E::AdmBusy))?;
     runtime
-        .finish_operator_spawn(id, false)
+        .finish_operator_spawn(id, exists)
         .map_err(|_| refused(E::AdmTargetUnavailable))?;
-    Ok(false)
+    drop(runtime);
+    // The read-only transaction ends only after the runtime decision.
+    drop(tx);
+    Ok(exists)
 }
+
+const RUNTIME_WAIT: Duration = Duration::from_millis(500);
 
 pub(in crate::node) async fn run(context: Option<Context<'_>>, stop: &CancellationToken) {
     let Some(context) = context else {
