@@ -92,6 +92,11 @@ const INVENTORY: &[Entry] = &[
             // Preparation and the durable sight read use the same attack-target room.
             ("gameplay_transport/player_trade/observation.rs", 2),
             ("gameplay_transport/player_trade/ports.rs", 1),
+            // Trade sight fixture reads both participants' current fences.
+            (
+                "gameplay_transport/postgres_tests/support/player_trade_fixtures.rs",
+                1,
+            ),
             (
                 "gameplay_transport/postgres_tests/f_m01_cases/f_m01_parity.rs",
                 1,
