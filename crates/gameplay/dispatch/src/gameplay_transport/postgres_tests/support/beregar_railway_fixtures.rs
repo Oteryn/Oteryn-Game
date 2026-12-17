@@ -722,9 +722,45 @@ pub(super) async fn exercise(
         .step(StepDirection::West, at(32560, 31404, -15))
         .await?;
     journey.state("pythius_fight", 1, &[(9019, 0)]).await?;
+    // Crystal moviments_pythius_boss_teleport.lua closes the cave behind the
+    // challenger, so the next character can use the pick on the same target.
+    assert!(
+        !journey
+            .owner
+            .bundle_map()
+            .ok_or("Beregar map")?
+            .facts
+            .base_hidden(key),
+        "entering the fight restores the shared pick target"
+    );
     journey.defeat_pythius().await?;
     assert_eq!(journey.position().await?, local(at(32577, 31403, -15)));
     journey.state("pythius_defeated", 1, &[(9019, 0)]).await?;
+    // The restored target admits the next opening through the same pick use.
+    journey.place_at(at(32552, 31378, -15)).await?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(pick),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(journey.target(target, ordinal)?)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    assert_eq!(
+        decode_use_result(&journey.send(2, payload).await?).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    assert!(
+        journey
+            .owner
+            .bundle_map()
+            .ok_or("Beregar map")?
+            .facts
+            .base_hidden(key),
+        "a later pick use opens the cave again"
+    );
+    journey
+        .state("pythius_portal_open", 1, &[(3456, 1), (9019, 0)])
+        .await?;
     journey.place_at(at(32581, 31405, -15)).await?;
     let target = journey.target(at(32582, 31405, -15), 2)?;
     let first = journey.admitted.continuity.next_command_id;

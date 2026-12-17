@@ -49,6 +49,7 @@ mod personal_trial;
 mod phase;
 pub(super) mod phosphorus;
 mod phosphorus_selection;
+mod pythius_portal;
 mod rafzane_elevator;
 mod reward_door;
 mod rewards;

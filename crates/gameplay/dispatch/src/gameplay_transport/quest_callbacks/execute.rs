@@ -3281,6 +3281,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 return disposition;
             }
+            if callback.key == super::pythius_portal::FIGHT {
+                // Best effort under the same owner lock: the challenger is already
+                // in the boss room, and the next one opens the cave again.
+                let _ = self.close_pythius_portal(map);
+            }
             if !callback.starts_merchant_wave() {
                 if let Ok(mut pending) = self.states.quest_callbacks.records.lock() {
                     pending.remove(&session);
