@@ -1420,6 +1420,11 @@
           "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
           "minimum": 0,
           "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+          "minimum": 0,
+          "maximum": 0
         }
       ],
       "requires_premium": true,

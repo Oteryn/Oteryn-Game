@@ -3988,11 +3988,10 @@ def build():
             requirement(other, 0),
         ]
         # The report already issued the chosen route's follower document.
-        join_requirements = (
-            [*requirements, requirement(chosen_entrance, 0)]
-            if family == "nightmare"
-            else requirements
-        )
+        join_requirements = [*requirements, requirement(chosen_entrance, 0)]
+        # The Bone Master's prompts already serve both routes. The confirmation
+        # callback decides whether a character may pledge and needs a document.
+        join_offer_requirements = join_requirements if family == "nightmare" else requirements
         path = f"data-global/npc/{npc}.lua"
         donor = inputs[path].decode()
         for stage, before, after, item, count, topic, achievement in [
@@ -4049,7 +4048,7 @@ def build():
                         {"item": f"oteryn:item.tibia.i{gift}", "count": int(quantity)}
                         for gift, quantity in additional
                     ]
-            if stage == "join" and family == "nightmare":
+            if stage == "join":
                 callbacks.append(
                     {
                         **callbacks[-1],
@@ -4069,7 +4068,7 @@ def build():
                 1 if stage == "join" else topic,
                 [storage(rank, before, before, preserve=True)],
             )
-            offers[-1]["requires"] = join_requirements if stage == "join" else requirements
+            offers[-1]["requires"] = join_offer_requirements if stage == "join" else requirements
             if stage == "join" and family == "nightmare":
                 offers.append({**offers[-1], "requires": callbacks[-1]["requires"]})
         if family == "brotherhood":
@@ -4173,7 +4172,7 @@ def build():
             )
             offers[-1].update(requires=requirements, reply=[offer[1]])
         source_offer(npc, ["yes"], 1, 2, [storage(rank, 0, 0, preserve=True)])
-        offers[-1]["requires"] = join_requirements
+        offers[-1]["requires"] = join_offer_requirements
         if family == "nightmare":
             offers.append(
                 {
@@ -5245,7 +5244,10 @@ def build():
     classic_callbacks.extend(
         row
         for row in callbacks
-        if row["key"] == "oteryn:quest-reward/l10-nightmare-join-after-report"
+        if row["key"] in {
+            "oteryn:quest-reward/l10-brotherhood-join-after-report",
+            "oteryn:quest-reward/l10-nightmare-join-after-report",
+        }
     )
     classic_track_keys.add("oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7")
     classic_tracks = [

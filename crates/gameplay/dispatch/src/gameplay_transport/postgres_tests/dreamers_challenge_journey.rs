@@ -85,7 +85,23 @@ fn dreamers_challenge_full_journey() -> TestResult {
     result
 }
 
+#[test]
+fn dreamer_death_ring_exit_needs_a_current_character_fence() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
+        let harness = Harness::create_appearance(admin, "dreamer-death-ring-fence").await?;
+        scenario_thread::with_fixture(harness, async |h| exercise_journey(h, true).await).await
+    })
+}
+
 async fn exercise(h: &Harness) -> TestResult {
+    exercise_journey(h, false).await
+}
+
+async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
     prepare_current_session(h).await?;
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     assert!(
@@ -245,7 +261,10 @@ async fn exercise(h: &Harness) -> TestResult {
         inventory: inventory(h).await?,
     };
     journey.check("fresh character").await?;
-    journey.entrance().await?;
+    journey.entrance(fail_exit_fence).await?;
+    if fail_exit_fence {
+        return Ok(());
+    }
     journey.puzzles().await?;
     journey.maze().await?;
     journey.finish(npc_position).await
@@ -297,7 +316,7 @@ impl Journey<'_, '_, '_> {
         }
     }
 
-    async fn entrance(&mut self) -> TestResult {
+    async fn entrance(&mut self, fail_exit_fence: bool) -> TestResult {
         self.use_item(pos(32860, 32249, 9), 4240, Some(6195))
             .await?;
         self.update(2854, 1);
@@ -315,6 +334,17 @@ impl Journey<'_, '_, '_> {
         self.drop_item(pos(32857, 32225, 11), 6299, 1).await?;
         self.update(6299, -1);
         self.check("Death Ring MOVE offering").await?;
+        if fail_exit_fence {
+            self.owner
+                .states
+                .quest_callbacks
+                .step_fence_read_unavailable
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.walk(pos(32857, 32230, 11), 0).await?;
+            self.arrived(pos(32857, 32230, 11)).await?;
+            self.check("unavailable Death Ring exit fence").await?;
+            self.walk(pos(32857, 32231, 11), 0).await?;
+        }
         self.walk(pos(32857, 32230, 11), 0).await?;
         self.arrived(pos(32819, 32347, 9)).await?;
         self.mission = 1;

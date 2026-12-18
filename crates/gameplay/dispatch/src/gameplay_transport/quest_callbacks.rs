@@ -224,6 +224,8 @@ pub(super) struct PendingCallbacks {
     #[cfg(test)]
     pub(super) phase_read_unavailable: std::sync::atomic::AtomicBool,
     #[cfg(test)]
+    pub(super) step_fence_read_unavailable: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
     pub(super) before_commit:
         std::sync::Mutex<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>,
     #[cfg(test)]
@@ -1948,6 +1950,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         None,
                         None,
                         None,
+                        None,
                     ));
                     encounter::STEP_ORIGIN
                         .scope(pending.origin.map(|origin| origin.position()), execution)
@@ -3031,6 +3034,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
                 Some(&mut source_boss_use),
                 stations.as_ref(),
+                None,
             ));
             let result = execution.await;
             drop(guards);
@@ -3656,7 +3660,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut guarded_write_started = false;
         let operation = async {
             let step_allowed = self.step_requirements_met(callback, origin, session).await;
-            let fence = if character_fence_required(callback) || callback.step_any().is_some() {
+            #[cfg(test)]
+            let simulate_fence_failure = callback.key
+                == oteryn_gameplay_quests::quest::dreamer_death_ring::JOURNEY_RESET
+                && self
+                    .states
+                    .quest_callbacks
+                    .step_fence_read_unavailable
+                    .swap(false, std::sync::atomic::Ordering::Relaxed);
+            #[cfg(not(test))]
+            let simulate_fence_failure = false;
+            let fence = if !simulate_fence_failure
+                && (character_fence_required(callback) || callback.step_any().is_some())
+            {
                 self.current_quest_fence(session).await.ok().flatten()
             } else {
                 None
@@ -3843,6 +3859,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 true
             };
+            let mut stage_refused = false;
             let result = match observation {
                 Ok(_) if callback.effects.return_home && callback.teleport.is_none() => {
                     UseDisposition::NotPossible
@@ -3874,13 +3891,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         Some(&mut final_position),
                         None,
                         None,
+                        Some(&mut stage_refused),
                     ))
                     .await
                 }
                 Err(disposition) => disposition,
             };
-            drop(guards);
-            let result = if result != UseDisposition::Committed
+            let result = if stage_refused
                 && callback.key == oteryn_gameplay_quests::quest::dreamer_death_ring::JOURNEY_RESET
                 && self
                     .states
@@ -3890,7 +3907,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_ok_and(|records| !records.contains_key(&session))
             {
                 let reset = oteryn_gameplay_quests::quest::dreamer_death_ring::reset_callback();
-                let mut guards = Some(self.lock_callback_guards().await);
                 Box::pin(self.execute_quest_callback(
                     permit,
                     &mut guards,
@@ -3914,11 +3930,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(&mut final_position),
                     None,
                     None,
+                    None,
                 ))
                 .await
             } else {
                 result
             };
+            drop(guards);
             if matches!(
                 result,
                 UseDisposition::Rejected | UseDisposition::StaleState

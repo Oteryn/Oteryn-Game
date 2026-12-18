@@ -766,12 +766,36 @@ class QuestRewards(unittest.TestCase):
             [route_requirements(row) for row in pledge_offers],
             [legacy_route, reported_route] * 2,
         )
-        ranks = [row for row in order_callbacks if row != legacy_pledge]
+        ranks = [row for row in order_callbacks if not row["key"].endswith("-join")]
         rank_offers = [row for row in order_offers if row not in pledge_offers]
         self.assertTrue(ranks)
         self.assertTrue(rank_offers)
         for row in ranks + rank_offers:
             self.assertEqual(route_requirements(row), [])
+
+    def test_brotherhood_pledge_preserves_the_report_document(self):
+        track = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/"
+        classic = json.loads(
+            self.outputs["content/quests/npc-callbacks/classic-quest-rewards.json"]
+        )["callbacks"]
+        pledges = {
+            row["key"].rsplit("/", 1)[-1]: row
+            for row in self.callbacks["callbacks"] + classic
+            if "/l10-brotherhood-join" in row["key"]
+        }
+        legacy = pledges["l10-brotherhood-join"]
+        self.assertIn(
+            {"track": track + "s1", "minimum": 0, "maximum": 0}, legacy["requires"]
+        )
+        reported = pledges["l10-brotherhood-join-after-report"]
+        for stage in ("s1", "s7"):
+            self.assertIn(
+                {"track": track + stage, "minimum": 1, "maximum": 1},
+                reported["requires"],
+            )
+        self.assertIsNone(reported["give"])
+        for field in ("storage", "participants", "achievement", "requires_premium"):
+            self.assertEqual(reported[field], legacy[field])
 
     def test_l10_distinct_order_documents_and_exact_carried_binding(self):
         rows = {c["key"].rsplit("/", 1)[-1]: c for c in self.callbacks["callbacks"]}
@@ -1637,7 +1661,7 @@ class QuestRewards(unittest.TestCase):
         self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 109)
         # Gnomadness adds one reconciliation callback without an outfit grant.
         # The Nightmare pledge after the authored report has no outfit grant.
-        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 206)
+        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 207)
         self.assertIn(
             "oteryn:quest-reward/l10-nightmare-join-after-report",
             {callback["key"] for callback in self.classic["callbacks"]},

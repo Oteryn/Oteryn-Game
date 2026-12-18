@@ -181,6 +181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )>,
         >,
         stations: Option<&annihilator::StationAdmission>,
+        stage_refused: Option<&mut bool>,
     ) -> UseDisposition {
         let Some((runtime, states)) = guards.as_mut() else {
             return UseDisposition::Rejected;
@@ -2978,6 +2979,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 // Preserve the original reservation and receipt identity for reconciliation.
                 return UseDisposition::StaleState;
+            }
+            if let Some(stage_refused) = stage_refused {
+                *stage_refused = matches!(
+                    &outcome,
+                    Ok(QuestTransitionOutcome::Refused(
+                        oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch
+                    ))
+                );
             }
             if callback.key == oteryn_gameplay_quests::quest::dreamer_carrot::KEY
                 && matches!(&outcome,Ok(QuestTransitionOutcome::Refused(
