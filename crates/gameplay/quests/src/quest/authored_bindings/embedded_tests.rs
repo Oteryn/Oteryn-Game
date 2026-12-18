@@ -666,8 +666,9 @@ mod main_native_contract {
         // The claims include three Devil Helmet markers and one Dragon Corpse marker;
         // the q115 train 2 Panpipe claim set adds its `kv/panpipe` marker and the
         // vintage its production track.
-        // The four cave journeys add five native chest claim tracks.
-        assert_eq!(additions.len(), 85 + 5);
+        // The four cave journeys add five native chest claim tracks, and the
+        // Minotaur Leather journey its `kv/minotaurleatherquest` claim marker.
+        assert_eq!(additions.len(), 85 + 5 + 1);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;

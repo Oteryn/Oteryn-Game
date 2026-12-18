@@ -942,7 +942,8 @@ impl RewardCallback {
     fn value_only_guarded(&self) -> bool {
         // Repeatable source trades spend exact admitted inputs and produce a
         // native backpack MINT in the same fenced transaction.
-        self.recovery_item().is_some()
+        self.weighted_exchange.is_some()
+            || self.recovery_item().is_some()
             || self.corpse_transform().is_some()
             || temporal_payment::guarded(self)
             || super::world_contributions::ship_coal(self).is_some()
