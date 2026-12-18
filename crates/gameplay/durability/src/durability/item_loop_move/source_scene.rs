@@ -60,6 +60,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         content: &C,
         mut moves: Vec<SourceSceneItemMove>,
+        materialize_before_moving: bool,
     ) -> Result<Result<(), LoopMoveRefusal>, DurabilityError> {
         permit.check_scope(fence.runtime_scope)?;
         if moves.is_empty() || moves.len() > MAX_SOURCE_SCENE_ITEM_MOVES || moves.iter().any(|movement| {
@@ -90,22 +91,25 @@ impl DurabilityRoot {
                 let (permit, content, commit_started) = context;
                 let mut tx = super::super::db::begin_type2_transaction(holder, deadline).await?;
                 let attempt: LoopResult<()> = async {
-                    for SourceSceneItemMove { command, mut request, mint, exact_ground } in moves {
-                        // Each MINT must prove its initial Ground state before
-                        // the loop moves it. Each loop MOVE likewise proves its
-                        // after-state before another stack can merge into it.
-                        sqlx::query("SET CONSTRAINTS ALL DEFERRED").execute(&mut **tx).await?;
-                        if let Some(mint) = mint {
-                            request.item = match commit_reserved_map_item_mint(
-                                &mut tx, permit, &record, &node, &fence, &mint,
-                            ).await {
-                                Ok(minted) => minted.item_instance_id,
-                                Err(MapItemMintError::Unavailable(error)) => return Err(error.into()),
-                                Err(_) => return refuse(LoopMoveRefusal::Rejected),
-                            };
-                            sqlx::query("SET CONSTRAINTS ALL IMMEDIATE").execute(&mut **tx).await?;
-                            sqlx::query("SET CONSTRAINTS ALL DEFERRED").execute(&mut **tx).await?;
+                    // A board rotation can move onto the next mint's source cell.
+                    // Materialize those sources before a move puts a runtime-frame
+                    // Ground row on a cell whose mint is admitted in the bundle frame.
+                    if materialize_before_moving {
+                        for movement in &mut moves {
+                            if let Some(mint) = movement.mint.take() {
+                                movement.request.item = materialize_scene_source(
+                                    &mut tx, permit, &record, &node, &fence, &mint,
+                                ).await?;
+                            }
                         }
+                    }
+                    for SourceSceneItemMove { command, mut request, mint, exact_ground } in moves {
+                        if let Some(mint) = mint {
+                            request.item = materialize_scene_source(
+                                &mut tx, permit, &record, &node, &fence, &mint,
+                            ).await?;
+                        }
+                        sqlx::query("SET CONSTRAINTS ALL DEFERRED").execute(&mut **tx).await?;
                         let intent = intent_bytes(fence.character_id, &request)?;
                         lock_loop_command(&mut tx, command).await?;
                         if let Some(replay) = committed_loop_move(&mut tx, command, fence.character_id, &intent).await? {
@@ -189,4 +193,27 @@ impl DurabilityRoot {
             }))
             .await
     }
+}
+
+/// Validate each mint while its source is still at the original Ground location.
+async fn materialize_scene_source(
+    tx: &mut crate::durability::item_mint_audit::Type2Transaction<'_>,
+    permit: &SpellLanePermit,
+    record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    mint: &MapItemMintCandidate,
+) -> LoopResult<[u8; 16]> {
+    sqlx::query("SET CONSTRAINTS ALL DEFERRED")
+        .execute(&mut ***tx)
+        .await?;
+    let item = match commit_reserved_map_item_mint(tx, permit, record, node, fence, mint).await {
+        Ok(minted) => minted.item_instance_id,
+        Err(MapItemMintError::Unavailable(error)) => return Err(error.into()),
+        Err(_) => return refuse(LoopMoveRefusal::Rejected),
+    };
+    sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+        .execute(&mut ***tx)
+        .await?;
+    Ok(item)
 }

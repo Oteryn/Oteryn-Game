@@ -493,6 +493,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 prepared.fence,
                 &NativeItemWeights(native).with_wheel(self.premium_coordinator),
                 prepared.moves,
+                true,
             )
             .await;
         drop(cache);
