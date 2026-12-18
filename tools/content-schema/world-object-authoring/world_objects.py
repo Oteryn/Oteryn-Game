@@ -635,6 +635,7 @@ def validate_record(record):
                 ]
             )
         import crystal_delta_ground
+        import crystal_ground
         import grizzly_ground
         import sugar_room
         import summer_ground
@@ -654,6 +655,17 @@ def validate_record(record):
                 []
                 if record in expected
                 else ["Crystal spawn ground differs from its exact official source"]
+            )
+        if str(record["provenance"]["source_item_id"]) in json.loads(
+            crystal_ground.SAMPLE.read_bytes()
+        )["ground_speeds"]:
+            expected = json.loads(crystal_ground.outputs()[crystal_ground.SHARD])[
+                "records"
+            ]
+            return (
+                []
+                if record in expected
+                else ["Crystal ground differs from its exact official source"]
             )
         ground = (
             grizzly_ground
