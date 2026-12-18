@@ -150,6 +150,18 @@ def identity(row):
     return row['family'], row['key'], row['revision']
 
 
+def admit_row(by_identity, row, field, source_profile):
+    """Add one cohort row; a re-sourced Loot table of the same identity replaces the installed one."""
+    key = identity(row[field])
+    previous = by_identity.setdefault(key, row)
+    if previous == row:
+        return
+    if key[0] == 'Loot':
+        by_identity[key] = row
+    elif field != 'target' or source_profile(previous) != source_profile(row):
+        raise ValueError(f'CTGAP conflicts with an existing {field}: {key}')
+
+
 def illusion_targets(document):
     return {identity(row['creature']) for row in document['records'] if row['creature'] is not None}
 
@@ -236,12 +248,7 @@ def _write_cohort(root, world, cohort, digest):
     ):
         by_identity = {identity(row[field]): row for row in rows}
         for row in additions:
-            key = identity(row[field])
-            previous = by_identity.setdefault(key, row)
-            if previous != row and (
-                field != 'target' or source_profile(previous) != source_profile(row)
-            ):
-                raise ValueError(f'CTGAP conflicts with an existing {field}: {key}')
+            admit_row(by_identity, row, field, source_profile)
         rows[:] = sorted(by_identity.values(), key=lambda row: (
             order[row[field]['family']] if field == 'target' else row[field]['family'],
             row[field]['key'], row[field]['revision'],
