@@ -9,6 +9,11 @@ use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::collections::HashMap;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PAID_CONFIRMATION_FENCE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 type Prompt = TravelPrompt<NewhavenRoute, (EntityRef, u64, u64)>;
 
 #[derive(Clone)]

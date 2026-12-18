@@ -124,6 +124,14 @@ fn swing_candidate_targets(
     now: SemanticTimeMicros,
     constants: &AttackConstants,
 ) -> Vec<ExactActorRef> {
+    // A held swing that is not yet due selects nothing; skip the clone and preview.
+    if entry
+        .state
+        .next_due(constants.attack_interval_micros())
+        .is_some_and(|due| now < due)
+    {
+        return Vec::new();
+    }
     let mut preview = entry.clone();
     let Some(selected) = select_swing(&mut preview, runtime, states, room, digest, now, constants)
     else {

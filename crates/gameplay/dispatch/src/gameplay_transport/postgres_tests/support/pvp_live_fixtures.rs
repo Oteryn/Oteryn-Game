@@ -229,6 +229,7 @@ pub(super) async fn wait_for_login_protection_to_expire(
 enum SplashCase {
     LatePayment,
     BusyHolder,
+    ChangeImpactModes,
     FullLedger,
     FullAggression,
 }
@@ -378,6 +379,20 @@ async fn paid_splash(
     assert_eq!((count(71).await?, count(73).await?), (9, 9), "both shots committed");
     assert_eq!(health(owner, victim).await?, before, "the later payment fenced the pending splash");
     assert!(owner.spell_lane.acquire().await.is_err(), "later shot is parked");
+    if matches!(case, SplashCase::ChangeImpactModes) {
+        match owner.try_spell_lane_permit().await.checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(permit) => drop(permit),
+            crate::durability::CheckoutOutcome::Busy(_) => return Err("spell lane remained busy".into()),
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
+        }
+        assert_eq!(owner.set_fight_modes(actor, session, attack::FightModes::DEFAULT).await,
+            attack::AttackIntentDisposition::Ok);
+        owner.drain_auto_attacks_at(now).await;
+        assert_eq!(health(owner, victim).await?, before);
+        assert_eq!(protective_charges(h).await?, vec![(1, 2, true); 2]);
+        assert_eq!((count(71).await?, count(73).await?), (9, 9));
+        return Ok(());
+    }
     if matches!(case, SplashCase::BusyHolder) {
         use crate::gameplay_transport::pvp_live::faults::{Point, arm};
         for point in [Point::ImpactHolderBusy, Point::SwingHolderBusy, Point::BeforeCommit] {
@@ -649,6 +664,8 @@ async fn protective_charges(h: &Harness) -> TestResult<Vec<(i16, i32, bool)>> {
 
 pub(super) const RETRO_OPEN_CASE: i16 = 24;
 pub(super) const RETRO_HARDCORE_CASE: i16 = 25;
+// Secure mode protects unmarked targets on Open PvP. Retro Hardcore bypasses it.
+pub(super) const CHANGE_IMPACT_MODES: i16 = 29;
 
 async fn selection_with_unrelated_guild_write(
     h: &Harness,
@@ -719,6 +736,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             18 => Some(SplashCase::BusyHolder),
             20 => Some(SplashCase::FullLedger),
             21 => Some(SplashCase::FullAggression),
+            CHANGE_IMPACT_MODES => Some(SplashCase::ChangeImpactModes),
             _ => None,
         };
         if splash.is_some() || matches!(mode, 60 | 127 | 128) {
@@ -1031,7 +1049,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 observer::initialize_peer(&deps, &owner, SPLASH_SECOND_SHOOTER, SPLASH_SECOND_SESSION)
                     .await?;
             let second_session = GameSessionId::decode(&id(SPLASH_SECOND_SESSION)).map_err(debug)?;
-            if mode == 18 {
+            if matches!(case, SplashCase::BusyHolder | SplashCase::ChangeImpactModes) {
                 seed_protective_charges(&h, native).await?;
             }
             paid_splash(
