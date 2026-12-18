@@ -22,6 +22,13 @@ fn forge_postgres_dust_sliver_core_conversion_and_history_replay() -> TestResult
 }
 
 #[test]
+fn forge_postgres_underfunded_conversion_waits_for_the_holder() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("forge-busy-holder", || {
+        support::scenario(Case::BusyHolder)
+    })
+}
+
+#[test]
 fn forge_postgres_dust_limit_native_receipt_history_and_cooldown() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("forge-limit", || {
         support::scenario(Case::DustLimit)
