@@ -4185,7 +4185,10 @@ fn commit_quest_step_refusal(
     use crate::map::floor::{
         prepare_quest_callback_teleport, prepare_quest_step_refusal, prepare_quest_step_return,
     };
-    if force_return {
+    // Crystal moviments_pythius_boss_teleport.lua:19 returns a refused challenger with
+    // `teleportTo(fromPosition, true)` (FLAG_NOLIMIT): an occupied origin cannot strand
+    // it on the portal.
+    if force_return || callback.key == pythius_portal::FIGHT {
         let proof = prepare_quest_step_return(
             runtime,
             cells,

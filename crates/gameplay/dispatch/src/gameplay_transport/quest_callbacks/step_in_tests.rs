@@ -271,3 +271,87 @@ fn qstep_published_callbacks_resolve_with_the_quest_catalogue() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn qstep_pythius_fight_refusal_returns_to_occupied_origin() -> TestResult {
+    let loaded =
+        oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("pythius-refusal-test")
+            .map_err(|error| format!("{error:?}"))?;
+    let fight = world_callbacks::load_for(loaded.catalogue())?
+        .into_iter()
+        .find(|callback| callback.key == super::pythius_portal::FIGHT)
+        .ok_or("published Pythius fight callback")?;
+    assert!(
+        fight.return_on_failure
+            && fight.failure_teleport.is_none()
+            && !fight.effects.force_failure_teleport
+    );
+    // Control: any other origin return keeps its exclusive landing.
+    let mut control = fight.clone();
+    control.key = "oteryn:quest-callback/step-in-occupied-origin-control".into();
+    let (bytes, load) = fixture::floor_bundle();
+    let world_id = WorldId::decode(&id(1))?;
+    let channel = ChannelId::decode(&id(2))?;
+    let world = boot::boot(
+        &bytes,
+        &fixture::floor_pins(load),
+        world_id,
+        channel,
+        fixture::floor_items,
+    )?;
+    let room = crate::content::qualify_native_entry_room(world_id)?;
+    let cells = world.movement_cells(room.movement_cells())?;
+    let doors = BundleDoors(world.facts());
+    let origin = position(2, 0, -8);
+    let portal = position(3, 0, -8);
+    for (callback, returns) in [(&fight, true), (&control, false)] {
+        let (mut runtime, actor, session) = runtime_at(&world, world_id, channel, origin)?;
+        let before = runtime.read_actor_position(actor)?;
+        let proof = prepare_bundle_step(
+            &runtime,
+            &cells,
+            actor,
+            session,
+            before,
+            CardinalStep::East,
+            false,
+            &doors,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let entered = runtime.commit_source_step(proof)?;
+        assert_eq!(entered.position(), local(portal));
+        // Another player takes the vacated origin before the refusal commits.
+        let other_session = GameSessionId::decode(&id(5))?;
+        let reservation = runtime.reserve_fresh_session(other_session)?;
+        let other = runtime.commit_fresh_session(reservation)?;
+        runtime.initialize_pinned_test_position(other, local(origin))?;
+        let refused = commit_quest_step_refusal(
+            &mut runtime,
+            &cells,
+            actor,
+            session,
+            callback,
+            entered,
+            before,
+            false,
+            &doors,
+            false,
+        );
+        assert_eq!(
+            refused.map(|snapshot| snapshot.position()),
+            returns.then(|| local(origin)),
+            "{}",
+            callback.key
+        );
+        let expected = if returns { origin } else { portal };
+        assert_eq!(
+            runtime.read_actor_position(actor)?.position(),
+            local(expected)
+        );
+        assert_eq!(
+            runtime.read_actor_position(other)?.position(),
+            local(origin)
+        );
+    }
+    Ok(())
+}
