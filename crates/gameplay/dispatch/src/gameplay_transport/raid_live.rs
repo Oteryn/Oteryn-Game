@@ -529,7 +529,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(true));
         }
-        Ok(Some(terminal))
+        // The final wave's placement ACK is the running projection. Leave it
+        // queryable for a poll before a due completion closes the channel run.
+        Ok(Some(
+            terminal
+                || matches!(
+                    step.action,
+                    CommittedRaidAction::Wave {
+                        boss_step: true,
+                        ..
+                    }
+                ),
+        ))
     }
 
     #[cfg(test)]
