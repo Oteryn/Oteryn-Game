@@ -89,6 +89,10 @@ where
     )
     .await?;
     cooldowns::refresh(stream, authority, session).await?;
+    // An omitted join snapshot leaves no ACTOR_VITALS revision to delta from.
+    if session.admitted.continuity.vitals_revision == 0 {
+        return Ok(());
+    }
     let selected = session.death_occurrence_selected();
     let newer = |(revision, _): &(u64, ActorVitals)| {
         *revision > session.admitted.continuity.vitals_revision

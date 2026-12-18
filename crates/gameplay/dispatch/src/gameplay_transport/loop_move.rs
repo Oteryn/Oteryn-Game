@@ -3222,6 +3222,12 @@ async fn observe_container_with_house_capacity_inner(
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static CONTAINER_USE_CHECKOUT_PROBE:
+        std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
+}
+
 async fn observe_loop_container(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -3247,12 +3253,26 @@ async fn observe_loop_container(
         admission.active_generation,
     )?;
     let native = admission.active_generation?.native_gameplay()?;
+    #[cfg(test)]
+    let probe = CONTAINER_USE_CHECKOUT_PROBE
+        .try_with(std::cell::Cell::take)
+        .ok()
+        .flatten();
+    #[cfg(test)]
+    if let Some(probe) = &probe {
+        probe.pause().await;
+    }
     let carried = admission
         .root
         .read_item_loop_container(admission.character, fence.character_id, container)
-        .await
-        .map_err(super::flag_checkout)
-        .ok()?;
+        .await;
+    #[cfg(test)]
+    if matches!(&carried, Err(error) if error.is_holder_unavailable())
+        && let Some(probe) = &probe
+    {
+        probe.blocked();
+    }
+    let carried = carried.map_err(super::flag_checkout).ok()?;
     let is_carried = carried.is_some();
     let mut browse_parent = None;
     let (read, reachable) = if let Some(read) = carried {

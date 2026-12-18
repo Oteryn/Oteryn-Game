@@ -42,6 +42,11 @@ fn rune_use_bridge_ultimate_healing_heals_a_teammate() -> TestResult {
 }
 
 #[test]
+fn rune_use_bridge_ultimate_healing_reads_leave_the_channel_available() -> TestResult {
+    large_stack(|| utility_rune_with(3160, true))
+}
+
+#[test]
 fn rune_use_bridge_antidote_clears_a_teammates_poison() -> TestResult {
     large_stack(|| utility_rune(3153))
 }
@@ -52,6 +57,55 @@ fn rune_use_bridge_sudden_death_refuses_a_teammate() -> TestResult {
 }
 
 fn utility_rune(rune_id: u32) -> TestResult {
+    utility_rune_with(rune_id, false)
+}
+
+/// Hold the rune row while each of its two Item reads waits, and prove the
+/// Channel runtime stays available to other owners during both.
+async fn observe_blocked_rune_reads(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+) -> TestResult {
+    use crate::gameplay_transport::rune_use_bridge::test_faults::RUNE_READ_BARRIER;
+    let barrier = RUNE_READ_BARRIER.with(std::sync::Arc::clone);
+    let mut available = [false; 2];
+    for available in &mut available {
+        barrier.1.notified().await;
+        let mut blocker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar(
+            "SELECT pg_backend_pid() FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR UPDATE",
+        )
+        .bind(id(71).as_slice())
+        .fetch_one(&mut *blocker)
+        .await?;
+        barrier.2.notify_one();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(pid)
+                .fetch_one(&h.pool)
+                .await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
+        *available = owner.runtime.try_lock().is_ok();
+        blocker.rollback().await?;
+    }
+    assert_eq!(
+        available,
+        [true, true],
+        "Channel available during revision lookup and cast reservation"
+    );
+    Ok(())
+}
+
+fn utility_rune_with(rune_id: u32, blocked_reads: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -320,7 +374,7 @@ fn utility_rune(rune_id: u32) -> TestResult {
             .current_session_at(session)
             .await?
             .0;
-        let outcome = owner
+        let use_rune = owner
             .use_rune(
                 actor,
                 UseCommand {
@@ -341,9 +395,20 @@ fn utility_rune(rune_id: u32) -> TestResult {
                 Some(ItemKey::Instance(id(71))),
                 true,
                 false,
-            )
-            .await
-            .ok_or("terminal USE")?;
+            );
+        let outcome = if blocked_reads {
+            use crate::gameplay_transport::rune_use_bridge::test_faults::RUNE_READ_BARRIER;
+            let (outcome, reads) = RUNE_READ_BARRIER
+                .scope(Default::default(), async {
+                    tokio::join!(use_rune, observe_blocked_rune_reads(&owner, &h))
+                })
+                .await;
+            reads?;
+            outcome
+        } else {
+            use_rune.await
+        }
+        .ok_or("terminal USE")?;
         if let Some((_, target_actor, target_session)) = teammate {
             let (expected_disposition, expected_quantity) = if matches!(rune_id, 3153 | 3160) {
                 (UseDisposition::Committed, 1)

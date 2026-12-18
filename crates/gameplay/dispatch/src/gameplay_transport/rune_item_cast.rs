@@ -31,6 +31,8 @@ pub(in crate::gameplay_transport) async fn current_revision(
     content: &NativeGameplayState,
     instance: [u8; 16],
 ) -> Result<u64, SpellItemError> {
+    #[cfg(test)]
+    crate::gameplay_transport::rune_use_bridge::test_faults::pause_rune_read().await;
     items::current_rune_instance_revision(tx, authority, rune, instance, placement, &|definition| {
         qualify_parent(content, definition)
     })
@@ -59,6 +61,8 @@ pub(super) async fn reserve_at(
     rune: &QualifiedRuneDefinition,
     placement: &crate::durability::item_mint::GroundPlacement,
 ) -> Result<DurableRuneUseReservation, SpellItemError> {
+    #[cfg(test)]
+    crate::gameplay_transport::rune_use_bridge::test_faults::pause_rune_read().await;
     items::prepare_rune_instance_consumption_in_transaction(
         tx,
         authority,

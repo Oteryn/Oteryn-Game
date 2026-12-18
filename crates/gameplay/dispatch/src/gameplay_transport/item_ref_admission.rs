@@ -629,6 +629,69 @@ pub(super) async fn take_corpse_entry(
         .await?)
 }
 
+/// Retry a carried-inventory read that met a busy holder or its pass deadline.
+pub(super) async fn retry_use_read<T>(
+    budget: &super::AdmissionRetryBudget<'_>,
+    mut read: impl AsyncFnMut() -> Result<T, crate::durability::item_use::ItemUseError>,
+) -> Result<T, crate::durability::item_use::ItemUseError> {
+    loop {
+        let result = read().await;
+        if !matches!(
+            &result,
+            Err(crate::durability::item_use::ItemUseError::Unavailable(error))
+                if error.is_holder_unavailable()
+                    || matches!(error, crate::durability::DurabilityError::RootPassDeadlineExceeded)
+        ) || !budget
+            .retries_unavailable(super::AdmissionRefusal::Unavailable)
+            .await
+        {
+            return result;
+        }
+    }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static USE_INVENTORY_CHECKOUT_PROBE:
+        std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The USE inventory read retries a contended holder instead of refusing the command.
+    pub(super) async fn read_use_inventory(
+        &self,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    ) -> Result<
+        crate::durability::item_use::ItemUseInventory,
+        crate::durability::item_use::ItemUseError,
+    > {
+        #[cfg(test)]
+        let probe = USE_INVENTORY_CHECKOUT_PROBE
+            .try_with(std::cell::Cell::take)
+            .ok()
+            .flatten();
+        #[cfg(test)]
+        if let Some(probe) = &probe {
+            probe.pause().await;
+        }
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        retry_use_read(&budget, async || {
+            let result = self
+                .root
+                .read_item_use_inventory(self.character, self.holder, fence)
+                .await;
+            #[cfg(test)]
+            if matches!(&result, Err(crate::durability::item_use::ItemUseError::Unavailable(error)) if error.is_holder_unavailable())
+                && let Some(probe) = &probe
+            {
+                probe.blocked();
+            }
+            result
+        })
+        .await
+    }
+}
+
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static BEFORE_CARRIED_INVENTORY_READ: std::cell::RefCell<Option<(

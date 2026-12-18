@@ -1328,14 +1328,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .map_err(|_| {
-                super::command_write::record_read_failed();
-                UseDisposition::Rejected
-            })?;
+        let inventory = self.read_use_inventory(fence).await.map_err(|_| {
+            super::command_write::record_read_failed();
+            UseDisposition::Rejected
+        })?;
         let (source, equipped) = match source {
             UseSource::Handle(ItemKey::Instance(id)) => (id, false),
             UseSource::Handle(_) => return Err(UseDisposition::NothingToUse),
