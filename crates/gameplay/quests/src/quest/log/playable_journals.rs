@@ -10,6 +10,8 @@ const BRANDON_STAGE: &str = "oteryn:quest-progress/qc/twenty_miles/stage";
 
 const WARMASTER: &str = "oteryn:quest.warmaster_outfits_quest";
 const WARMASTER_BASE: &str = "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline";
+const WARMASTER_OUTFIT_EARNED: i64 = 27;
+const WARMASTER_LAST_STAGE: i64 = 29;
 const WARMASTER_CREST: &str =
     "oteryn:quest-progress/quest/u8_54/the_new_frontier/warmaster_addon_1";
 const WARMASTER_TRIBAL: &str =
@@ -45,6 +47,17 @@ pub(super) fn projects_existing_warmaster(state: &super::QuestStateCatalogue, qu
                     .track(key)
                     .is_some_and(|track| uses_parent_track(quest, &track.quest, key))
             })
+}
+
+// The New Frontier questline keeps advancing after the wardrobe grants the outfit
+// (Chrak writes 28 and 29), so the outfit mission stays visible through 29 and is
+// done from the stage the wardrobe writes.
+pub(super) fn done_value(quest: &str, track: &str, end_value: i64) -> i64 {
+    if quest == WARMASTER && track == WARMASTER_BASE {
+        WARMASTER_OUTFIT_EARNED
+    } else {
+        end_value
+    }
 }
 
 pub(super) fn is_outfit(quest: &str) -> bool {
@@ -116,15 +129,18 @@ pub(super) fn entries() -> [QuestLogQuest; 4] {
                     name: "Warmaster Outfit".into(),
                     track: WARMASTER_BASE.into(),
                     start_value: 26,
-                    end_value: 27,
+                    end_value: WARMASTER_LAST_STAGE,
                     journal: QuestJournal::PerStage(
-                        [
-                            (26, "Open the wardrobe to claim the Warmaster outfit."),
-                            (27, "You earned the Warmaster outfit."),
-                        ]
-                        .into_iter()
-                        .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                        .collect(),
+                        (26..=WARMASTER_LAST_STAGE)
+                            .map(|stage| {
+                                let text = if stage < WARMASTER_OUTFIT_EARNED {
+                                    "Open the wardrobe to claim the Warmaster outfit."
+                                } else {
+                                    "You earned the Warmaster outfit."
+                                };
+                                (stage, JournalText::Text(text.into()))
+                            })
+                            .collect(),
                     ),
                 },
                 milestone(

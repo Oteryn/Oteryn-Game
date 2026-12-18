@@ -10886,8 +10886,7 @@
           "minimum": 2,
           "maximum": 2
         }
-      ],
-      "requires_premium": true
+      ]
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -11109,8 +11108,7 @@
           "minimum": 2,
           "maximum": 2
         }
-      ],
-      "requires_premium": true
+      ]
     },
     {
       "npc": "oteryn:npc.zalamon",
