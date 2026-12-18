@@ -333,7 +333,6 @@ impl Journey<'_, '_, '_, '_> {
     }
 
     async fn talk(&mut self, npc: EntityRef, words: &[&str]) -> TestResult {
-        self.owner.clock_origin -= Duration::from_secs(2);
         let first_command = self.admitted.continuity.next_command_id;
         let mut commands = Vec::with_capacity(words.len());
         for (index, &word) in words.iter().enumerate() {
@@ -345,7 +344,7 @@ impl Journey<'_, '_, '_, '_> {
             commands.push((first_command + u64::try_from(index)?, 7, payload));
         }
         let results =
-            quest_world_callbacks_fixtures::wire_commands(self.owner, self.admitted, commands)
+            quest_world_callbacks_fixtures::wire_npc_commands(self.owner, self.admitted, commands)
                 .await?;
         assert_eq!(results.len(), words.len());
         for (word, result) in words.iter().zip(results) {
