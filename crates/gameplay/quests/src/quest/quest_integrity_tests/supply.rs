@@ -120,6 +120,10 @@ impl Supply {
                 supply.items.insert(format!("oteryn:item.tibia.i{source}"));
             }
         }
+        let recipes = document("content/quests/carried-recipes.json")?;
+        let recipes = recipes
+            .as_array()
+            .ok_or("carried-recipes.json is not an array")?;
         // A closed loop of hand-ins cannot bootstrap its own inputs. Discover
         // mint outputs only after the carried operands have a source.
         loop {
@@ -134,6 +138,18 @@ impl Supply {
                             .flat_map(reward_outputs)
                             .map(str::to_owned),
                     );
+                }
+            }
+            for recipe in recipes {
+                let item = |id: &Value| id.as_u64().map(|id| format!("oteryn:item.tibia.i{id}"));
+                let ingredients = array_field(recipe, "/ingredients")?;
+                if ingredients
+                    .iter()
+                    .all(|id| item(id).is_some_and(|key| supply.items.contains(&key)))
+                {
+                    for output in array_field(recipe, "/outputs")? {
+                        supply.items.extend(item(&output[0]));
+                    }
                 }
             }
             for callback in world {
