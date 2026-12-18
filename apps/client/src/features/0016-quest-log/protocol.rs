@@ -74,9 +74,15 @@ impl Outbox {
             if let Err(refusal) = panel.state.record_result(result.status, &result.payload) {
                 panel.state.refusal = Some(refusal);
             }
-            if panel.state.refusal.is_some() {
+            if let Some(refusal) = panel.state.refusal {
                 panel.pending_missions = None;
-                panel.tracker.missions_rejected();
+                // Only a plain rejection proves the candidate stale; replays and
+                // malformed replies keep the ordinary retry.
+                if refusal == QuestRefusal::Rejected {
+                    panel.tracker.missions_rejected();
+                } else {
+                    panel.tracker.command_failed();
+                }
             }
             return;
         }

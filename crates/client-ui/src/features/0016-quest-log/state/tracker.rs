@@ -20,8 +20,13 @@ pub struct QuestTracker {
     added: BTreeSet<u32>,
     /// First unfinished mission of the oldest discovered quest, from a server lookup.
     candidate: Option<TrackedMission>,
-    /// Lowest mission cap the server reported since the last resync.
+    /// Lowest mission cap the server reported since the last resync. It is lifted
+    /// only when more missions are confirmed than were held at that refusal.
     mission_cap: Option<usize>,
+    /// Confirmed missions when the cap refusal arrived.
+    cap_held: usize,
+    /// Size of the last confirmed selection.
+    confirmed_len: usize,
     auto_tracked: BTreeSet<TrackedMission>,
     next_poll: Option<Instant>,
     next_change: Option<Instant>,
@@ -75,10 +80,13 @@ impl QuestTracker {
     }
 
     fn confirm_selection(&mut self, confirmed: Vec<TrackedMission>) {
-        // More confirmed missions than the cached cap prove a higher cap (a Premium upgrade).
-        if self.mission_cap.is_some_and(|cap| confirmed.len() > cap) {
+        // More confirmed missions than were held at the cap refusal prove a higher
+        // cap (a Premium upgrade). A downgraded account that still holds more than
+        // its cap keeps the cached cap.
+        if self.mission_cap.is_some() && confirmed.len() > self.cap_held {
             self.mission_cap = None;
         }
+        self.confirmed_len = confirmed.len();
         self.added
             .retain(|id| !confirmed.iter().any(|pair| pair.quest_index == *id));
         self.auto_tracked.retain(|pair| confirmed.contains(pair));
@@ -114,9 +122,11 @@ impl QuestTracker {
         }
     }
 
-    /// The server refused a mission replacement at its cap; never ask above it again.
+    /// The server refused a mission replacement at its cap; never ask above it again
+    /// until a larger selection is confirmed or the tracker resyncs.
     pub fn mission_cap_reached(&mut self, cap: usize) {
         self.command_failed();
+        self.cap_held = self.confirmed_len;
         self.mission_cap = Some(self.mission_cap.map_or(cap, |known| known.min(cap)));
     }
 

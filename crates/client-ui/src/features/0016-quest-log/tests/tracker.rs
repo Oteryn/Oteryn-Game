@@ -363,3 +363,40 @@ fn a_cached_mission_cap_rises_when_more_missions_are_confirmed() {
         ))
     );
 }
+
+#[test]
+fn a_downgraded_account_holding_more_than_its_cap_sends_no_further_replacement() {
+    let now = Instant::now();
+    let mut p = QuestPanel::default();
+    p.state.selected = true;
+    p.state.mission_tracking = true;
+    p.tracker.auto_add = true;
+    p.state.log.tracked = (1..=10).map(|id| mission_line(id, &[(1, false)])).collect();
+    p.tracker.confirm_state(&p.state);
+    p.tracker.observe(&[]);
+    p.tracker.observe(&[entry(11, false)]);
+    p.state.list = vec![entry(11, false)];
+    assert_eq!(
+        tracker_request(&mut p, now),
+        Some(TrackerRequest::Query(
+            QuestLogQuery::FirstUnfinishedMission { quest_index: 11 }
+        ))
+    );
+    p.tracker.observe_candidate(11, Some(pair(11, 1)));
+    let now = now + Duration::from_secs(1);
+    assert!(matches!(
+        tracker_request(&mut p, now),
+        Some(TrackerRequest::Missions(pairs)) if pairs.len() == 11
+    ));
+    // The free cap refuses it; the ten held missions keep that cap cached.
+    p.tracker.mission_cap_reached(5);
+    for step in 1..=6 {
+        let at = now + Duration::from_secs(5 * step);
+        p.tracker.confirm_state(&p.state);
+        p.tracker.observe(&[entry(11, false)]);
+        assert!(!matches!(
+            tracker_request(&mut p, at),
+            Some(TrackerRequest::Missions(_))
+        ));
+    }
+}
