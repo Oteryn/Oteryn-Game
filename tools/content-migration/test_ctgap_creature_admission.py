@@ -290,14 +290,18 @@ class CTGAPCreatureAdmission(unittest.TestCase):
             cohort, _ = stage(ROOT, expected_digest=receipt['source_artifact_sha256'])
             installed = {row['identity']['key']: row for row in reference['records']
                          if row['identity']['family'] == 'Loot'}
-            # A table whose installed chances differ from the staged ones, so an overwrite or a
-            # profile insertion changes the result.
-            changed = sorted(
-                key for family, key in cohort.records
-                if family == 'Loot' and key in installed and installed[key] != cohort.records['Loot', key]
+            candidates = sorted(
+                key for family, key in cohort.records if family == 'Loot' and key in installed
             )
-            self.assertTrue(changed)
-            key = next((key for key in changed if ('Loot', key) in cohort.profiles), changed[0])
+            self.assertTrue(candidates)
+            key = next((key for key in candidates if ('Loot', key) in cohort.profiles), candidates[0])
+            if installed[key] == cohort.records['Loot', key]:
+                # Regenerated content already installs the staged chances: make this table
+                # differ, so an overwrite or a profile insertion changes the result.
+                entry = installed[key]['entries'][0]
+                entry['probability_ppm'] = entry['probability_ppm'] % 1_000_000 + 1
+                reference_path.write_text(json.dumps(reference), encoding='utf-8')
+            self.assertNotEqual(installed[key], cohort.records['Loot', key])
             # Another source carrying this batch's revision string binds the table; no profile is installed.
             canary = {
                 'source_key': 'oteryn:source.canary', 'source_revision': REVISION,
