@@ -4,17 +4,17 @@ use super::full_world_support::{
     ChannelContentPin, FreshAdmissionAuthority, MovementLocalPosition, NativeItemWeights,
     SelectedCapabilities,
 };
-use super::quest_world_callbacks_fixtures::{input_item, local, wire};
+use super::quest_world_callbacks_fixtures::{input_item, local, wire, wire_commands};
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::{CollisionClass, LogicalCell};
-use crate::map::view::MapFacts;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, LogoutReply, SessionContinuity};
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
+use crate::map::view::MapFacts;
 use oteryn_gameplay_quests::quest::{
     dreamer_fire_bug,
     loader::load_embedded_quest_state,
@@ -74,7 +74,7 @@ fn dreamers_challenge_full_journey() -> TestResult {
     let started = Instant::now();
     let result =
         scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
-            let harness = Harness::create_with_admission_seed(admin, NAME, true, false).await?;
+            let harness = Harness::create_appearance(admin, NAME).await?;
             scenario_thread::with_fixture(harness, exercise).await
         });
     eprintln!(
@@ -85,7 +85,23 @@ fn dreamers_challenge_full_journey() -> TestResult {
     result
 }
 
+#[test]
+fn dreamer_death_ring_exit_needs_a_current_character_fence() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
+        let harness = Harness::create_appearance(admin, "dreamer-death-ring-fence").await?;
+        scenario_thread::with_fixture(harness, async |h| exercise_journey(h, true).await).await
+    })
+}
+
 async fn exercise(h: &Harness) -> TestResult {
+    exercise_journey(h, false).await
+}
+
+async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
     prepare_current_session(h).await?;
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     assert!(
@@ -148,6 +164,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?
         .ok_or("journey character fence")?;
+    deps.bind_lease(fence.item_fence()).await?;
     admitted.item_fence = Some(fence.item_fence());
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -244,7 +261,10 @@ async fn exercise(h: &Harness) -> TestResult {
         inventory: inventory(h).await?,
     };
     journey.check("fresh character").await?;
-    journey.entrance().await?;
+    journey.entrance(fail_exit_fence).await?;
+    if fail_exit_fence {
+        return Ok(());
+    }
     journey.puzzles().await?;
     journey.maze().await?;
     journey.finish(npc_position).await
@@ -296,7 +316,7 @@ impl Journey<'_, '_, '_> {
         }
     }
 
-    async fn entrance(&mut self) -> TestResult {
+    async fn entrance(&mut self, fail_exit_fence: bool) -> TestResult {
         self.use_item(pos(32860, 32249, 9), 4240, Some(6195))
             .await?;
         self.update(2854, 1);
@@ -314,6 +334,17 @@ impl Journey<'_, '_, '_> {
         self.drop_item(pos(32857, 32225, 11), 6299, 1).await?;
         self.update(6299, -1);
         self.check("Death Ring MOVE offering").await?;
+        if fail_exit_fence {
+            self.owner
+                .states
+                .quest_callbacks
+                .step_fence_read_unavailable
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.walk(pos(32857, 32230, 11), 0).await?;
+            self.arrived(pos(32857, 32230, 11)).await?;
+            self.check("unavailable Death Ring exit fence").await?;
+            self.walk(pos(32857, 32231, 11), 0).await?;
+        }
         self.walk(pos(32857, 32230, 11), 0).await?;
         self.arrived(pos(32819, 32347, 9)).await?;
         self.mission = 1;
@@ -373,12 +404,20 @@ impl Journey<'_, '_, '_> {
         .bind(item_key(2821))
         .fetch_one(&self.h.pool)
         .await?;
-        assert_eq!(book, "Askuro\nMantar\nIldoni\nMaxmof\nXemodo\nOxanti");
+        assert_eq!(
+            book,
+            "Book of the Lost Heroes\nAskuro\nMantar\nIldoni\nMaxmof\nXemodo\nOxanti"
+        );
         self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
             .await?;
         self.update(3547, 8);
         self.update(3548, 12);
         self.check("token switch").await?;
+        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
+            .await?;
+        self.update(3547, 8);
+        self.update(3548, 12);
+        self.check("token switch can replenish lost pieces").await?;
         for (x, y, item) in TOKENS {
             self.drop_item(pos(x, y, 14), item, 1).await?;
             self.update(item, -1);
@@ -445,11 +484,9 @@ impl Journey<'_, '_, '_> {
             [placement],
         )
         .await?;
-        assert_eq!(self.talk(npc, "hi").await?, NpcIntentDisposition::Ok);
-        assert_eq!(
-            self.talk(npc, "nightmare knights").await?,
-            NpcIntentDisposition::Ok
-        );
+        let accepted = NpcIntentDisposition::Ok;
+        self.talk(npc, &[("hi", accepted), ("nightmare knights", accepted)])
+            .await?;
         self.mission = 5;
         self.check("Nightmare Knights chosen").await?;
 
@@ -478,30 +515,24 @@ impl Journey<'_, '_, '_> {
         self.mission = 6;
         self.check("collect 100 essences").await?;
 
-        assert_eq!(
-            self.talk(npc, "advancement").await?,
-            NpcIntentDisposition::Ok
-        );
+        let hand_in = [("hi", accepted), ("advancement", accepted)];
+        self.talk(npc, &hand_in).await?;
         self.check("hand-in prompt").await?;
         self.reconnect(npc, id(110)).await?;
-        assert_eq!(
-            self.talk(npc, "advancement").await?,
-            NpcIntentDisposition::Ok
-        );
+        self.talk(npc, &hand_in).await?;
         self.check("hand-in prompt reopened after reconnect")
             .await?;
-        let command = self.admitted.continuity.next_command_id;
         let payload = encode_npc_talk_intent(&NpcTalkIntent {
             npc_actor: npc,
             text: "yes".into(),
         })
         .map_err(debug)?;
-        self.tick(Duration::from_millis(500))?;
-        let reply = wire(&self.owner, &mut self.admitted, command, 7, payload.clone()).await?;
-        assert_eq!(
-            decode_npc_intent_result(&reply).map_err(debug)?,
-            NpcIntentDisposition::Ok
-        );
+        let reply = self
+            .talk(npc, &[hand_in[0], hand_in[1], ("yes", accepted)])
+            .await?
+            .pop()
+            .ok_or("Dreamer report response")?;
+        let command = self.admitted.continuity.next_command_id - 1;
         self.update(6499, -100);
         self.update(768, 1);
         self.mission = 7;
@@ -513,13 +544,37 @@ impl Journey<'_, '_, '_> {
         self.check("terminal command replay").await?;
         self.terminal_receipts().await?;
         self.reconnect(npc, id(111)).await?;
-        assert_eq!(
-            self.talk(npc, "advancement").await?,
-            NpcIntentDisposition::Rejected
-        );
+        self.talk(
+            npc,
+            &[
+                ("hi", accepted),
+                ("advancement", NpcIntentDisposition::Rejected),
+            ],
+        )
+        .await?;
         self.check("fresh command refused after reconnect").await?;
         self.terminal_receipts().await?;
-        self.hidden_log().await
+        self.hidden_log().await?;
+        self.talk(
+            npc,
+            &[
+                ("hi", accepted),
+                ("join", accepted),
+                ("yes", accepted),
+                ("yes", accepted),
+            ],
+        )
+        .await?;
+        let rank: i64 = sqlx::query_scalar(
+            "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+        )
+        .bind(id(41).as_slice())
+        .bind("oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits")
+        .fetch_one(&self.h.pool)
+        .await?;
+        assert_eq!(rank, 1);
+        self.check("Crystal follower rank without a second document")
+            .await
     }
 
     fn tick(&mut self, duration: Duration) -> TestResult {
@@ -584,11 +639,15 @@ impl Journey<'_, '_, '_> {
                     y: next.1,
                     z: i32::from(current.floor),
                 };
+                // Travel between the colour controls without pressing another switch.
+                let colour_switch = current.floor == 9
+                    && ((next.0 == 32816 && (32334..=32339).contains(&next.1))
+                        || (next.1 == 32332 && (32818..=32823).contains(&next.0)));
                 if !matches!(
                     cells.index().lookup(cells.scope(), cell),
                     Ok(CollisionClass::Walkable)
                 ) || (next != (destination.x, destination.y)
-                    && crate::map::floor::is_teleport(cells, cell))
+                    && (colour_switch || crate::map::floor::is_teleport(cells, cell)))
                 {
                     continue;
                 }
@@ -793,16 +852,32 @@ impl Journey<'_, '_, '_> {
         Ok(())
     }
 
-    async fn talk(&mut self, npc: EntityRef, text: &str) -> TestResult<NpcIntentDisposition> {
+    async fn talk(
+        &mut self,
+        npc: EntityRef,
+        conversation: &[(&str, NpcIntentDisposition)],
+    ) -> TestResult<Vec<Vec<u8>>> {
         self.tick(Duration::from_millis(500))?;
-        let payload = encode_npc_talk_intent(&NpcTalkIntent {
-            npc_actor: npc,
-            text: text.into(),
-        })
-        .map_err(debug)?;
-        let command = self.admitted.continuity.next_command_id;
-        let response = wire(&self.owner, &mut self.admitted, command, 7, payload).await?;
-        decode_npc_intent_result(&response).map_err(|error| format!("{text}: {error:?}").into())
+        let first = self.admitted.continuity.next_command_id;
+        let mut commands = Vec::with_capacity(conversation.len());
+        for (index, (text, _)) in conversation.iter().enumerate() {
+            let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: npc,
+                text: (*text).into(),
+            })
+            .map_err(debug)?;
+            commands.push((first + u64::try_from(index)?, 7, payload));
+        }
+        let responses = wire_commands(&self.owner, &mut self.admitted, commands).await?;
+        assert_eq!(responses.len(), conversation.len());
+        for ((text, expected), response) in conversation.iter().zip(&responses) {
+            assert_eq!(
+                decode_npc_intent_result(response).map_err(debug)?,
+                *expected,
+                "{text}"
+            );
+        }
+        Ok(responses)
     }
 
     async fn reconnect(&mut self, npc: EntityRef, successor: [u8; 16]) -> TestResult {
@@ -834,6 +909,7 @@ impl Journey<'_, '_, '_> {
                 .map_err(debug)?;
             actor
         };
+        super::bind_admitted_lease(&self.owner.runtime, actor, fence.item_fence()).await?;
         assert!(self.owner.track_restored(next, actor, &decided, fence));
         let capabilities = self.admitted.continuity.selected_capabilities;
         self.admitted = AdmittedSession {
@@ -852,7 +928,7 @@ impl Journey<'_, '_, '_> {
             .chat
             .admit(next, "Dreamer witness", self.owner.owner_now());
         self.owner.states.chat.set_npc_service(next);
-        assert_eq!(self.talk(npc, "hi").await?, NpcIntentDisposition::Ok);
+        self.talk(npc, &[("hi", NpcIntentDisposition::Ok)]).await?;
         Ok(())
     }
 

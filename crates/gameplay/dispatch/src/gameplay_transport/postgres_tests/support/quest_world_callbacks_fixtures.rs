@@ -1588,13 +1588,51 @@ pub(super) async fn wire_commands(
     admitted: &mut AdmittedSession,
     commands: Vec<(u64, u32, Vec<u8>)>,
 ) -> TestResult<Vec<Vec<u8>>> {
+    wire_commands_before_send(owner, admitted, commands, |_| {}).await
+}
+
+/// Keep the conversation on one transport while advancing the NPC limiter.
+pub(super) async fn wire_npc_commands(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: Vec<(u64, u32, Vec<u8>)>,
+) -> TestResult<Vec<Vec<u8>>> {
+    use oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS;
+    use oteryn_protocol_oteryn::npc_service::MAX_TALK_INTENTS_PER_SECOND;
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::Duration;
+
+    let capacity = MAX_TALK_INTENTS_PER_SECOND as usize;
+    let windows = u64::try_from(commands.len().div_ceil(capacity))?;
+    let elapsed = Duration::from_micros(RATE_WINDOW_MICROS * windows);
+    let next_origin = owner.clock_origin.checked_sub(elapsed).ok_or("NPC fixture clock")?;
+    let clock = owner.freeze_owner_clock_for_test();
+    let time = owner.states.test_owner_time.clone();
+    let result = wire_commands_before_send(owner, admitted, commands, move |index| {
+        if index.is_multiple_of(capacity) {
+            time.fetch_add(RATE_WINDOW_MICROS, Relaxed);
+        }
+    })
+    .await;
+    owner.clock_origin = next_origin;
+    drop(clock);
+    result
+}
+
+async fn wire_commands_before_send(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: Vec<(u64, u32, Vec<u8>)>,
+    mut before_send: impl FnMut(usize) + Send + 'static,
+) -> TestResult<Vec<Vec<u8>>> {
     use crate::gameplay_transport::connection::ConnectionEnd;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let connection_generation = admitted.continuity.connection_generation;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let receiving = async move {
         let mut results = Vec::with_capacity(commands.len());
-        for (id, kind, payload) in commands {
+        for (index, (id, kind, payload)) in commands.into_iter().enumerate() {
+            before_send(index);
             let frame = oteryn_protocol_oteryn::encode_client_command(
                 connection_generation,
                 &oteryn_protocol_oteryn::ClientCommandValue {

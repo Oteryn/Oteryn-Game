@@ -723,7 +723,19 @@ mod main_native_contract {
         // the New Frontier Mission 7 hidden note track. q115 train 6 adds eight claim tracks:
         // two Stealth Ring and four Steel Helmet markers, the Strong Potions reward and the
         // Berserker Treasure white pearls.
-        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 8);
+        // The Nightmare pledges read the authored entrance and follower-report tracks.
+        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 8 + 2);
+        let dreamer_report = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7";
+        assert_eq!(
+            before.tracks.get(dreamer_report),
+            Some(&QuestTrack {
+                key: dreamer_report.into(),
+                quest: "oteryn:quest.dreamer_s_challenge_quest".into(),
+                initial: 0,
+                min: 0,
+                max: 1,
+            })
+        );
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
