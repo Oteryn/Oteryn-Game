@@ -21,6 +21,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 .is_some()
             || callback.key == TOP_OF_THE_CITY_DIG
             || callback.key == "oteryn:quest-callback/beregar/open-pythius-portal"
+            || callback.key == "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/bridge-foundation"
             || callback.shared_encounter_offering().is_some()
             || world_contributions::pump_coal(callback).is_some()
             || oteryn_gameplay_quests::quest::bewitched::contribution(&callback.key)
@@ -328,6 +329,7 @@ mod tests {
         for (prefix, expected_count) in [
             ("authored-ape-city-", 5),
             ("beregar/open-pythius-portal", 1),
+            ("batch3/the_hidden_city_of_beregar/bridge-foundation", 1),
             ("foolish-", 9),
             ("authored-new-frontier/", 3),
             ("authored-shattered-isles-", 2),

@@ -1,4 +1,4 @@
-//! Dreamer wall and tic-tac-toe source geometry.
+//! Crystal 201189f Dreamer's Challenge physical puzzle controls.
 use super::world_callbacks::{Callback, Position, Trigger};
 
 pub const WALL_EXIT: &str = "oteryn:quest-callback/dreamers-challenge/wall-exit";
