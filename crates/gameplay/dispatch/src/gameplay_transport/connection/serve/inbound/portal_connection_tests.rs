@@ -1,6 +1,6 @@
 use super::*;
 use oteryn_protocol_oteryn::world_object::{
-    COMMAND_TYPE_USE_INTENT, WorldObjectTarget, encode_use_intent,
+    COMMAND_TYPE_USE_INTENT, UseDisposition, WorldObjectTarget, decode_use_result, encode_use_intent,
 };
 use oteryn_protocol_oteryn::world_spatial::{decode_step_result, encode_step_intent};
 use oteryn_protocol_oteryn::{decode_command_result, decode_liveness_probe, encode_liveness_ack};
@@ -62,6 +62,34 @@ fn item_use_with_an_unknown_outcome_is_never_acknowledged() -> TestResult {
         let results = command_results(&authority, COMMAND_TYPE_USE_INTENT, &payload).await?;
         assert!(results.is_empty(), "unknown USE outcome was acknowledged");
         assert_eq!(authority.event_use_calls.get(), 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn retryable_item_use_refusal_keeps_the_command_stream() -> TestResult {
+    run(async || {
+        let authority = SlowOwner::default();
+        let payload = encode_use_intent(&WorldObjectTarget {
+            placement: b"guild-portal".to_vec(),
+            expected_revision: 0,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        authority.event_use_rejected.set(true);
+        let results = command_results(&authority, COMMAND_TYPE_USE_INTENT, &payload).await?;
+        assert_eq!(results.len(), 2, "retryable USE ended the command stream");
+        for ((id, status, payload), expected_id) in results.iter().zip([1, 2]) {
+            assert_eq!(*id, expected_id);
+            assert_eq!(*status, CommandStatus::Rejected);
+            assert_eq!(decode_use_result(payload), Ok(UseDisposition::Rejected));
+        }
+        assert_eq!(authority.event_use_calls.get(), 2);
+        // An unknown outcome after the retryable refusals is still never acknowledged.
+        authority.event_use_rejected.set(false);
+        authority.event_use_unknown.set(true);
+        let results = command_results(&authority, COMMAND_TYPE_USE_INTENT, &payload).await?;
+        assert!(results.is_empty(), "unknown USE outcome was acknowledged");
+        assert_eq!(authority.event_use_calls.get(), 3);
         Ok(())
     })
 }

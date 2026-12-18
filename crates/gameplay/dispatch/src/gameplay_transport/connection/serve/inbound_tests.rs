@@ -190,6 +190,7 @@ struct SlowOwner {
     pending_successor: Cell<Option<AdmittedSession>>,
     switch_checks: Cell<usize>,
     event_use_unknown: Cell<bool>,
+    event_use_rejected: Cell<bool>,
     event_use_calls: Cell<usize>,
     move_once: Cell<bool>,
     map_failure: Cell<Option<MapViewError>>,
@@ -217,6 +218,10 @@ impl FreshAdmissionAuthority for SlowOwner {
         self.event_use_calls.set(self.event_use_calls.get() + 1);
         if self.event_use_unknown.replace(false) {
             return Err(());
+        }
+        // A busy or unreadable prewrite read is a definite, retryable refusal.
+        if self.event_use_rejected.get() {
+            return Ok(Some(UseOutcome::rejected()));
         }
         Ok(None)
     }
