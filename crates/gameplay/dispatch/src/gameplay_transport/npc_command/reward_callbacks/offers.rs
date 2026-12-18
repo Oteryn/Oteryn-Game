@@ -15,7 +15,8 @@ mod r4a3_offer_entries;
 // origin/staging 06e9e18eed.
 // Gunther adds two Podzilla offers; q115 train 6 adds the Dream Master offer.
 // q115 train 4 adds 3 Rookie Guard offers (m09-rookie).
-const MAX_OFFERS: usize = 919;
+// JQ adds two Dream Master offers for the post-report pledge.
+const MAX_OFFERS: usize = 921;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;

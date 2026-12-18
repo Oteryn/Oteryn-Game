@@ -708,8 +708,17 @@ class QuestRewards(unittest.TestCase):
         self.assertEqual(prompt["storage"], [])
         self.assertCountEqual(
             prompt["requires"],
-            [{"track": prefix + stage, "minimum": value, "maximum": value}
-             for stage, value in [("s1", 1), ("s6", 1), ("s7", 0)]],
+            [
+                {"track": prefix + stage, "minimum": value, "maximum": value}
+                for stage, value in [("s1", 1), ("s6", 1), ("s7", 0)]
+            ] + [
+                {
+                    "track": f"oteryn:quest-progress/quest/u7_9/{order}_outfits/outfits",
+                    "minimum": 0,
+                    "maximum": 0,
+                }
+                for order in ("brotherhood", "nightmare")
+            ],
         )
         order_quests = {
             "oteryn:quest.brotherhood_outfits_quest",
@@ -718,14 +727,75 @@ class QuestRewards(unittest.TestCase):
         order_callbacks = [
             row for row in self.callbacks["callbacks"] if row["quest"] in order_quests
         ]
+        classic_callbacks = json.loads(
+            self.outputs["content/quests/npc-callbacks/classic-quest-rewards.json"]
+        )["callbacks"]
+        (legacy_pledge,) = [
+            row for row in order_callbacks if row["key"].endswith("/l10-nightmare-join")
+        ]
+        (reported_pledge,) = [
+            row for row in classic_callbacks
+            if row["key"].endswith("/l10-nightmare-join-after-report")
+        ]
+        legacy_route = [{"track": prefix + "s1", "minimum": 0, "maximum": 0}]
+        reported_route = [
+            {"track": prefix + stage, "minimum": 1, "maximum": 1}
+            for stage in ("s1", "s7")
+        ]
+
+        def route_requirements(row):
+            return [
+                rule for rule in row.get("requires", [])
+                if rule["track"] in {prefix + "s1", prefix + "s7"}
+            ]
+
+        self.assertCountEqual(route_requirements(legacy_pledge), legacy_route)
+        self.assertCountEqual(route_requirements(reported_pledge), reported_route)
+        self.assertEqual(legacy_pledge["give"]["item"], "oteryn:item.tibia.i768")
+        self.assertIsNone(reported_pledge["give"])
         order_offers = [
             row for row in offers if row["npc"] in
             {"oteryn:npc.the_bone_master", "oteryn:npc.the_dream_master"} and row != prompt
         ]
-        self.assertTrue(order_callbacks)
-        self.assertTrue(order_offers)
-        for row in order_callbacks + order_offers:
-            self.assertNotIn(prefix + "s1", {rule["track"] for rule in row.get("requires", [])})
+        pledge_offers = [
+            row for row in order_offers if row["npc"] == "oteryn:npc.the_dream_master"
+            and (row["keywords"], row["topic"], row["next_topic"])
+            in [(["join"], 0, 1), (["yes"], 1, 2)]
+        ]
+        self.assertCountEqual(
+            [route_requirements(row) for row in pledge_offers],
+            [legacy_route, reported_route] * 2,
+        )
+        ranks = [row for row in order_callbacks if not row["key"].endswith("-join")]
+        rank_offers = [row for row in order_offers if row not in pledge_offers]
+        self.assertTrue(ranks)
+        self.assertTrue(rank_offers)
+        for row in ranks + rank_offers:
+            self.assertEqual(route_requirements(row), [])
+
+    def test_brotherhood_pledge_preserves_the_report_document(self):
+        track = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/"
+        classic = json.loads(
+            self.outputs["content/quests/npc-callbacks/classic-quest-rewards.json"]
+        )["callbacks"]
+        pledges = {
+            row["key"].rsplit("/", 1)[-1]: row
+            for row in self.callbacks["callbacks"] + classic
+            if "/l10-brotherhood-join" in row["key"]
+        }
+        legacy = pledges["l10-brotherhood-join"]
+        self.assertIn(
+            {"track": track + "s1", "minimum": 0, "maximum": 0}, legacy["requires"]
+        )
+        reported = pledges["l10-brotherhood-join-after-report"]
+        for stage in ("s1", "s7"):
+            self.assertIn(
+                {"track": track + stage, "minimum": 1, "maximum": 1},
+                reported["requires"],
+            )
+        self.assertIsNone(reported["give"])
+        for field in ("storage", "participants", "achievement", "requires_premium"):
+            self.assertEqual(reported[field], legacy[field])
 
     def test_l10_distinct_order_documents_and_exact_carried_binding(self):
         rows = {c["key"].rsplit("/", 1)[-1]: c for c in self.callbacks["callbacks"]}
@@ -1590,7 +1660,12 @@ class QuestRewards(unittest.TestCase):
         self.assertLessEqual(completion_variants, outfit_keys)
         self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 109)
         # Gnomadness adds one reconciliation callback without an outfit grant.
-        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 205)
+        # The Nightmare pledge after the authored report has no outfit grant.
+        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 207)
+        self.assertIn(
+            "oteryn:quest-reward/l10-nightmare-join-after-report",
+            {callback["key"] for callback in self.classic["callbacks"]},
+        )
         self.assertTrue(
             any(
                 len(c["take"]) > 1 and any(i["count"] == 100 for i in c["take"])

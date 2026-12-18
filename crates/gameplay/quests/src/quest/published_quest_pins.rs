@@ -1842,6 +1842,21 @@ const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    (
+        "oteryn:quest.dreamer_s_challenge_quest",
+        hash(b"6419507bfce77447ba549c62db2375b230d24ccb5677828e4c6eb2ce058d232f"),
+        hash(b"4e701f2f9b66ca58b590d8a09ef2ee0025b2189c8d5f905d77869d215ea78f46"),
+    ),
+    (
+        "oteryn:quest.dreamer_s_challenge_quest",
+        hash(b"6419507bfce77447ba549c62db2375b230d24ccb5677828e4c6eb2ce058d232f"),
+        hash(b"143bd41a54e12d4891dbd4ae49ec522be861f69474b6f187590303849591d4bd"),
+    ),
+    (
+        "oteryn:quest.nightmare_outfits_quest",
+        hash(b"94c713f65a98cab2f89310ad09ef462258c9c639dada43c302e423f46919fcb0"),
+        hash(b"908b0b91d555489fafeab52dda2bb65a3d39be08634cd743037511aecd429e0b"),
+    ),
     // q115 train 5 on origin/staging 5e34835c38: the New Frontier unit pins resolve to
     // the train 5 authored and native successors; the train 2 pins stay predecessors.
     (
@@ -2319,6 +2334,22 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
 
 // Exact successors and predecessors captured with quest_definition_hashes.
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
+    (
+        "oteryn:quest.dreamer_s_challenge_quest",
+        hash(b"143bd41a54e12d4891dbd4ae49ec522be861f69474b6f187590303849591d4bd"),
+        &[
+            hash(b"4e701f2f9b66ca58b590d8a09ef2ee0025b2189c8d5f905d77869d215ea78f46"),
+            hash(b"d9f7983887d6fe88e17feca78c394ba5bdbd358eb77dd00fad82c35ac9a11e93"),
+        ],
+    ),
+    (
+        "oteryn:quest.the_hidden_city_of_beregar_quest",
+        hash(b"6ba94a7185882e44da42213cd0c4ada6630f9ca4060106776cedc0065cb63094"),
+        &[
+            hash(b"ebf790dcfb1855c9d5989e05a606c6739caca2452df47e0c2a39e1f9995fbc78"),
+            hash(b"2e1b1c2253aac7b8236bfcff1a28746ee8814c0b9504e49c19f0f800f3b5775f"),
+        ],
+    ),
     (
         "oteryn:quest.authored.20_years_a_cook_quest",
         // q115 train 2 merged with origin/staging 9a08f65d7a.
