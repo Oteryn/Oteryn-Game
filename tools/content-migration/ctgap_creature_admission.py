@@ -150,13 +150,18 @@ def identity(row):
     return row['family'], row['key'], row['revision']
 
 
+def ours(binding):
+    """A source is its key plus its revision; another source may carry this batch's revision string."""
+    return (binding['source_key'], binding['source_revision']) == (SOURCE, REVISION)
+
+
 def foreign_loot_keys(reference, bindings):
     """Installed Loot tables that another source binds or that a Creature not solely bound to this batch references."""
-    other = {row['target']['key'] for row in bindings if row['source_revision'] != REVISION}
+    other = {row['target']['key'] for row in bindings if not ours(row)}
     solely = {row['target']['key'] for row in bindings
-              if row['source_revision'] == REVISION and row['target']['family'] == 'Creature'} - other
+              if ours(row) and row['target']['family'] == 'Creature'} - other
     keys = {row['target']['key'] for row in bindings
-            if row['source_revision'] != REVISION and row['target']['family'] == 'Loot'}
+            if not ours(row) and row['target']['family'] == 'Loot'}
     for row in reference:
         if row['identity']['family'] != 'Loot' and row['identity']['key'] not in solely:
             keys.update(key for family, key, _ in exact_definition_refs(row) if family == 'Loot')
@@ -282,7 +287,7 @@ def _write_cohort(root, world, cohort, digest):
         'sha256': digest, 'evidence': 'Derived',
     }], key=lambda row: (row['key'], row['revision']))
     sources['source_identity_bindings'] = sorted([
-        row for row in sources['source_identity_bindings'] if row['source_revision'] != REVISION
+        row for row in sources['source_identity_bindings'] if not ours(row)
     ] + cohort.bindings, key=lambda row: tuple(row[field] for field in (
         'source_key', 'source_revision', 'identity_namespace', 'external_id',
     )))
@@ -321,7 +326,7 @@ def apply_native(root, generated):
     sources = json.loads((root / 'content/world/provenance/sources.json').read_bytes())
     keys = {
         row['target']['key'] for row in sources['source_identity_bindings']
-        if row['source_revision'] == REVISION
+        if ours(row)
     }
     if not keys:
         return

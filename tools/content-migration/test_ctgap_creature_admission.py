@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from ctgap_creature_admission import (
-    BATCH, CHAYENNE, DIRECTORIES, REVISION, admit_row, bundles, foreign_loot_keys, identity, install,
+    BATCH, CHAYENNE, DIRECTORIES, REVISION, SOURCE, admit_row, bundles, foreign_loot_keys, identity, install,
     stage,
 )
 from native_world_canonicalization import read_documents
@@ -245,8 +245,8 @@ class CTGAPCreatureAdmission(unittest.TestCase):
         def creature(key):
             return {'identity': ref('Creature', key), 'loot': ref('Loot', 'oteryn:loot.x')}
 
-        def binding(revision, family, key):
-            return {'source_revision': revision, 'target': ref(family, key)}
+        def binding(revision, family, key, source=SOURCE):
+            return {'source_key': source, 'source_revision': revision, 'target': ref(family, key)}
 
         loot = {'identity': ref('Loot', 'oteryn:loot.x')}
         mine = binding(REVISION, 'Creature', 'oteryn:creature.mine')
@@ -254,6 +254,9 @@ class CTGAPCreatureAdmission(unittest.TestCase):
         for name, reference, bindings in (
             ('creature also bound by another batch', [loot, creature('oteryn:creature.mine')],
              [mine, binding('canary', 'Creature', 'oteryn:creature.mine')]),
+            ('creature bound by another source with this revision string',
+             [loot, creature('oteryn:creature.mine')],
+             [mine, binding(REVISION, 'Creature', 'oteryn:creature.mine', 'oteryn:source.canary')]),
             ('loot bound by another batch', [loot], [binding('other', 'Loot', 'oteryn:loot.x')]),
             ('creature of another batch', [loot, creature('oteryn:creature.other')], [mine]),
         ):
@@ -278,18 +281,24 @@ class CTGAPCreatureAdmission(unittest.TestCase):
             receipt, = (row for row in json.loads((ROOT / IMPORTS).read_bytes())['batches']
                         if row['batch_id'] == BATCH)
             cohort, _ = stage(ROOT, expected_digest=receipt['source_artifact_sha256'])
-            staged = {key for family, key in cohort.records if family == 'Loot'}
-            installed = {row['identity']['key'] for row in reference['records']
-                         if row['identity']['family'] == 'Loot'} & staged
-            self.assertTrue(installed)
-            key = sorted(installed)[0]
-            # Another batch binds this table and no authoring profile is installed for it.
-            sources['source_identity_bindings'].append({
-                'source_key': 'oteryn:source.canary', 'source_revision': 'canary-test',
+            installed = {row['identity']['key']: row for row in reference['records']
+                         if row['identity']['family'] == 'Loot'}
+            # A table whose installed chances differ from the staged ones, so an overwrite or a
+            # profile insertion changes the result.
+            changed = sorted(
+                key for family, key in cohort.records
+                if family == 'Loot' and key in installed and installed[key] != cohort.records['Loot', key]
+            )
+            self.assertTrue(changed)
+            key = next((key for key in changed if ('Loot', key) in cohort.profiles), changed[0])
+            # Another source carrying this batch's revision string binds the table; no profile is installed.
+            canary = {
+                'source_key': 'oteryn:source.canary', 'source_revision': REVISION,
                 'identity_namespace': 'test', 'external_id': 'loot-x',
                 'target': {'family': 'Loot', 'key': key, 'revision': 'definition-r1'},
                 'disposition': 'EXACT',
-            })
+            }
+            sources['source_identity_bindings'].append(canary)
             sources_path.write_text(json.dumps(sources), encoding='utf-8')
             declarations_path = world / 'definitions/declarations.json'
             declarations = json.loads(declarations_path.read_bytes())
@@ -297,8 +306,7 @@ class CTGAPCreatureAdmission(unittest.TestCase):
                 row for row in declarations['authoring_profiles']
                 if (row['target']['family'], row['target']['key']) != ('Loot', key)]
             declarations_path.write_text(json.dumps(declarations), encoding='utf-8')
-            before = next(row for row in reference['records']
-                          if (row['identity']['family'], row['identity']['key']) == ('Loot', key))
+            before = installed[key]
 
             skipped = install(ROOT, world)
 
@@ -307,6 +315,7 @@ class CTGAPCreatureAdmission(unittest.TestCase):
             profiles = json.loads(declarations_path.read_bytes())['authoring_profiles']
             self.assertFalse([row for row in profiles if row['target']['key'] == key])
             self.assertTrue(skipped)
+            self.assertIn(canary, json.loads(sources_path.read_bytes())['source_identity_bindings'])
             self.assertEqual(skipped, sorted(skipped))
 
     def test_install_refuses_changed_cohort_before_writing(self):
