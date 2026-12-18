@@ -274,12 +274,19 @@ class CTGAPCreatureAdmission(unittest.TestCase):
                 path.write_bytes(data)
             sources_path = world / 'provenance/sources.json'
             sources = json.loads(sources_path.read_bytes())
-            sources['sources'] = [row for row in sources['sources'] if row['import_batch_id'] != BATCH]
-            sources_path.write_text(json.dumps(sources), encoding='utf-8')
             reference_path = world / 'definitions/reference.json'
             reference = json.loads(reference_path.read_bytes())
             receipt, = (row for row in json.loads((ROOT / IMPORTS).read_bytes())['batches']
                         if row['batch_id'] == BATCH)
+            # Another source shares this batch's import receipt; install must keep its row.
+            canary_source = {
+                'key': 'oteryn:source.canary', 'import_batch_id': BATCH, 'revision': REVISION,
+                'sha256': receipt['source_artifact_sha256'], 'evidence': 'Derived',
+            }
+            sources['sources'] = [
+                row for row in sources['sources'] if row['import_batch_id'] != BATCH
+            ] + [canary_source]
+            sources_path.write_text(json.dumps(sources), encoding='utf-8')
             cohort, _ = stage(ROOT, expected_digest=receipt['source_artifact_sha256'])
             installed = {row['identity']['key']: row for row in reference['records']
                          if row['identity']['family'] == 'Loot'}
@@ -315,7 +322,9 @@ class CTGAPCreatureAdmission(unittest.TestCase):
             profiles = json.loads(declarations_path.read_bytes())['authoring_profiles']
             self.assertFalse([row for row in profiles if row['target']['key'] == key])
             self.assertTrue(skipped)
-            self.assertIn(canary, json.loads(sources_path.read_bytes())['source_identity_bindings'])
+            installed_sources = json.loads(sources_path.read_bytes())
+            self.assertIn(canary, installed_sources['source_identity_bindings'])
+            self.assertIn(canary_source, installed_sources['sources'])
             self.assertEqual(skipped, sorted(skipped))
 
     def test_install_refuses_changed_cohort_before_writing(self):
