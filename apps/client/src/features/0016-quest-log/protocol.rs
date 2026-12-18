@@ -66,7 +66,9 @@ impl Outbox {
             {
                 panel.state.refusal = Some(QuestRefusal::TrackingCapReached { cap });
                 panel.pending_missions = None;
-                panel.tracker.command_failed();
+                panel
+                    .tracker
+                    .mission_cap_reached(usize::try_from(cap).unwrap_or(usize::MAX));
                 return;
             }
             if let Err(refusal) = panel.state.record_result(result.status, &result.payload) {
@@ -74,6 +76,24 @@ impl Outbox {
             }
             if panel.state.refusal.is_some() {
                 panel.pending_missions = None;
+                panel.tracker.command_failed();
+            }
+            return;
+        }
+        if let Some(oteryn_client_runtime::quest_log::QuestLogQuery::FirstUnfinishedMission {
+            quest_index,
+        }) = panel.pending_query
+        {
+            panel.pending_query = None;
+            // The runtime admitted at most one pair of this quest in an accepted reply.
+            match (
+                result.status,
+                oteryn_client_runtime::quest_log::decode_quest_mission_track(&result.payload),
+            ) {
+                (oteryn_client_runtime::CommandStatus::Accepted, Ok(pairs)) => panel
+                    .tracker
+                    .observe_candidate(quest_index, pairs.first().copied()),
+                _ => panel.tracker.lookup_rejected(quest_index),
             }
             return;
         }
@@ -95,7 +115,7 @@ impl Outbox {
                         let prior = before_list(panel);
                         panel.tracker.observe(&list);
                         panel.state.list = list;
-                        panel.tracker.confirm(&panel.state.log.tracked);
+                        panel.tracker.confirm_state(&panel.state);
                         if !automatic {
                             panel.state.refusal = None;
                         }
@@ -204,7 +224,7 @@ pub(in crate::play) fn reduce(
         ) {
             panel.tracker.observe(&panel.state.list);
         }
-        panel.tracker.confirm(&panel.state.log.tracked);
+        panel.tracker.confirm_state(&panel.state);
         if panel.tracker_selection.is_some() && panel.tracker_line().is_none() {
             panel.tracker_selection = None;
         }
