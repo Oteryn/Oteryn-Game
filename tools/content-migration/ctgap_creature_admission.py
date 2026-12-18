@@ -281,7 +281,8 @@ def _write_cohort(root, world, cohort, digest):
         ))
 
     sources['sources'] = sorted([
-        row for row in sources['sources'] if row['import_batch_id'] != BATCH
+        # Another source may share this batch's import receipt; drop only this source's row.
+        row for row in sources['sources'] if (row['key'], row['revision']) != (SOURCE, REVISION)
     ] + [{
         'key': SOURCE, 'import_batch_id': BATCH, 'revision': REVISION,
         'sha256': digest, 'evidence': 'Derived',
