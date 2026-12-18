@@ -3672,6 +3672,66 @@ async fn connect_world(
     connect_character(clients, tag, 1).await
 }
 
+/// Stage the released core fixture at the starting position for its next journey.
+async fn reset_core_fixture_position(
+    clients: &SeamClients<'_>,
+    position: ActorPosition,
+) -> TestResult {
+    let index = 1;
+    wait_character_released(clients, index).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let pending_respawn = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM game_character_pending_respawns
+          WHERE character_id=encode($1,'hex')::uuid)",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if pending_respawn {
+        // A previous journey can die after losing its transport. Let ordinary
+        // admission consume that respawn before resetting the released fixture.
+        database.close().await?;
+        let mut respawned = connect_world(clients, 0x7c).await?;
+        let (result, detail, attempts, busy_timed_out) =
+            logout_retrying_busy(&mut respawned).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err(format!(
+                "core fixture respawn logout refused: {detail}; attempts={attempts}; busy_timed_out={busy_timed_out}"
+            ).into());
+        }
+        drop(respawned);
+        wait_character_released(clients, index).await?;
+        database = sqlx::PgConnection::connect(clients.url).await?;
+        evidence("world_fixture role=core phase=respawn_released");
+    }
+    // Reset the disposable fixture's ordinary saved position. A missing row
+    // follows normal first entry. A pending placement still belongs to its owner.
+    let previous: Option<(i32, i32, i16)> = sqlx::query_as(
+        "UPDATE game_character_last_positions AS p
+         SET tile_x=$3, tile_y=$4, tile_floor=$5, write_sequence=p.write_sequence+1
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
+           AND (p.tile_x,p.tile_y,p.tile_floor)<>($3,$4,$5)
+           AND p.house_key IS NULL
+           AND NOT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions s
+                WHERE s.world_id=p.world_id AND s.character_id=p.character_id AND s.session_state<>3)
+           AND NOT EXISTS (SELECT 1 FROM game_character_pending_respawns r WHERE r.character_id=p.character_id)
+           AND NOT EXISTS (SELECT 1 FROM game_character_pending_arrivals a WHERE a.character_id=p.character_id)
+         RETURNING old.tile_x, old.tile_y, old.tile_floor",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(position.x)
+    .bind(position.y)
+    .bind(position.floor)
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    evidence(&format!(
+        "world_fixture role=core phase=position_reset previous={previous:?} position={position:?}"
+    ));
+    Ok(())
+}
+
 const CAST_PLAYER_CAPABILITIES: [u32; 3] = [
     oteryn_protocol_oteryn::cast::CAPABILITY_CAST_CONTROL_V1,
     oteryn_protocol_oteryn::cast::CAPABILITY_CAST_CHAT_V1,

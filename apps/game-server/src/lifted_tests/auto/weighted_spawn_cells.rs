@@ -63,6 +63,7 @@ fn authored_spawn_table() -> Result<spawn::Table, Box<dyn Error>> {
             CreatureFacts {
                 period: "All".into(),
                 boss: false,
+                encounter_bound: false,
             },
         );
     }
@@ -158,6 +159,7 @@ fn start_runtime(table: spawn::Table) -> Result<ChannelRuntimeV1, Box<dyn Error>
             .block_on(crate::node::serve::realize_bundle_spawns(
                 &mut runtime,
                 &bundle,
+                0,
                 &oteryn_foundation::CancellationToken::new(),
             ))
             .map_err(|error| error.to_string())?,
