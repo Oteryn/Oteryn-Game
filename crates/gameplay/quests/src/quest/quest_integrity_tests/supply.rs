@@ -126,16 +126,32 @@ impl Supply {
             .ok_or("carried-recipes.json is not an array")?;
         // The runtime opens a reward bag from the generated catalogue (items
         // crate `reward_bag::reward_bags`); its rewards are sourced once the bag is.
-        let mut bag_pools = Vec::new();
+        // Mirror `reward_bag_conversion`: the first playable row of a key opens it,
+        // a weighted bag draws only `0..roll_max` so later rows are never minted,
+        // and each prize is minted as `created_reward_item_id` converts it.
+        let mut bag_pools: Vec<(String, BTreeSet<String>)> = Vec::new();
         for bag in array_field(
             &document("tools/content-schema/native-gameplay/reward-bag-catalogue.json")?,
             "/bags",
         )? {
-            if bag["playable"] == true {
-                let mut rewards = BTreeSet::new();
-                key_references(&bag["rewards"], "oteryn:item.", &mut rewards);
-                bag_pools.push((text_field(bag, "/bag")?.to_owned(), rewards));
+            let key = text_field(bag, "/bag")?;
+            if bag["playable"] != true || bag_pools.iter().any(|(seen, _)| seen == key) {
+                continue;
             }
+            let weighted = bag["selection"]
+                .as_str()
+                .is_none_or(|kind| kind == "weighted");
+            let upper = bag["roll_max"].as_u64().filter(|_| weighted);
+            let mut start = 0_u64;
+            let mut rewards = BTreeSet::new();
+            for reward in array_field(bag, "/rewards")? {
+                let weight = reward["weight"].as_u64().unwrap_or(0);
+                if !weighted || (weight > 0 && upper.is_none_or(|upper| start < upper)) {
+                    rewards.insert(minted_item_key(text_field(reward, "/item")?));
+                }
+                start = start.saturating_add(weight);
+            }
+            bag_pools.push((key.to_owned(), rewards));
         }
         // A closed loop of hand-ins cannot bootstrap its own inputs. Discover
         // mint outputs only after the carried operands have a source.
@@ -263,6 +279,16 @@ fn document(path: &str) -> TestResult<Value> {
     Ok(serde_json::from_slice(&std::fs::read(
         repository().join(path),
     )?)?)
+}
+
+/// Mirror of items `reward_bag::event_containers::created_reward_item_id` (this crate
+/// cannot depend on items): Crystal Item::CreateItem grants base soft boots 6529
+/// for the music-box prize 3549, so only 6529 is ever minted.
+fn minted_item_key(key: &str) -> String {
+    match key {
+        "oteryn:item.tibia.i3549" => "oteryn:item.tibia.i6529".to_owned(),
+        _ => key.to_owned(),
+    }
 }
 
 fn key_references(value: &Value, prefix: &str, keys: &mut BTreeSet<String>) {
