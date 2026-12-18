@@ -222,7 +222,7 @@ pub(in crate::gameplay_transport) async fn execute(
             if matches!(&result, DatabaseResult::Mutation(receipt) if !receipt.replayed) {
                 owner.states.command_ingress.remember_team_finder_notice(admitted, command_id, notice.clone());
             }
-            crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+            crate::gameplay_transport::team_finder_leader::commit(tx, deadline, command_id).await?;
             Ok((result, notice))
         })
     }).await.ok()?;

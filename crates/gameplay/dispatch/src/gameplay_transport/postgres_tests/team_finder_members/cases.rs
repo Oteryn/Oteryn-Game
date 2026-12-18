@@ -193,6 +193,62 @@ async fn replay_result(
     Ok(())
 }
 
+/// The member's request commits, its COMMIT reply is lost and the connection
+/// ends; receipt recovery then publishes the leader's notice exactly once.
+pub(super) async fn drive_lost_notice(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    characters: &[[u8; 16]],
+    [mut leader_peer, mut member_peer, mut other_peer]: [Peer; 3],
+    lost_rx: tokio::sync::oneshot::Receiver<crate::gameplay_transport::connection::AdmittedSession>,
+) -> TestResult {
+    use crate::gameplay_transport::{AdmissionRetryBudget, connection::ControlLossResult};
+    use std::time::Duration;
+
+    advertise(&mut leader_peer, LISTING).await?;
+    leader_peer
+        .expect_notice("The team listing was updated.")
+        .await?;
+    let handle = browse(&mut member_peer)
+        .await?
+        .first()
+        .ok_or("advertised listing")?
+        .leader_handle;
+    let payload =
+        wire::encode_member_action(MemberAction::Request { leader: handle }).map_err(debug)?;
+    assert!(
+        member_peer
+            .command(wire::COMMAND_TYPE_TEAM_FINDER_MEMBER_ACTION, &payload)
+            .await
+            .is_err(),
+        "the stalled COMMIT reply must end the member connection"
+    );
+    let lost = lost_rx.await?;
+    assert_eq!(
+        member_status(h, &characters[0], &characters[1]).await?,
+        Some(1)
+    );
+    assert_eq!(
+        owner.lose_control(lost, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+    for _ in 0..2 {
+        let retry = AdmissionRetryBudget::for_command(owner.root);
+        owner
+            .recover_reply_receipt(&retry, &lost, lost.continuity.server_sequence)
+            .await
+            .map_err(debug)?;
+    }
+    leader_peer
+        .expect_notice("There is a new request to join your team.")
+        .await?;
+    assert_eq!(h.count("game_team_finder_member_receipts").await?, 1);
+    leader_peer.shutdown().await?;
+    leader_peer.expect_no_more_notices().await?;
+    other_peer.shutdown().await?;
+    Ok(())
+}
+
 pub(super) async fn drive(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -253,7 +309,7 @@ pub(super) async fn drive(
     let member_handle = member.handle;
 
     match case {
-        Case::WaitForLane | Case::Lapse => {
+        Case::WaitForLane | Case::Lapse | Case::LostNotice => {
             return Err("unexpected standalone Team Finder case".into());
         }
         Case::LapsedApplicant => {
