@@ -182,7 +182,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 14.2857,
           "skip_later_same_item_after_success": false
         },
         {
@@ -193,7 +193,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 35.7143,
           "skip_later_same_item_after_success": false
         },
         {
@@ -215,7 +215,7 @@
           },
           "min_count": 0,
           "max_count": 3,
-          "probability_percent": 0,
+          "probability_percent": 28.5714,
           "skip_later_same_item_after_success": false
         },
         {
@@ -226,7 +226,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 7.1429,
           "skip_later_same_item_after_success": false
         },
         {
@@ -237,7 +237,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 7.1429,
           "skip_later_same_item_after_success": false
         },
         {
@@ -248,7 +248,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 7.1429,
           "skip_later_same_item_after_success": false
         },
         {
@@ -259,7 +259,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 7.1429,
           "skip_later_same_item_after_success": false
         }
       ],
@@ -604,7 +604,7 @@
       {"source_index": 2, "source_file": "content/items/definitions/items-01000-01499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 11466 exists in content/items."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 10, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 50, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Gauze Bandage."},
@@ -613,7 +613,7 @@
       {"source_index": 2, "source_file": "content/items/definitions/items-33500-33999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 9649 exists in content/items."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 8, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 51, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Magic Light Wand."},
@@ -628,7 +628,7 @@
       {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 9, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Worm."},
       {"source_index": 10, "source_file": "Worm", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3492 for Worm."},
       {"source_index": 2, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3492 exists in content/items."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 9, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 53, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Strange Talisman."},
@@ -637,7 +637,7 @@
       {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3045 exists in content/items."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 14, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 54, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Silver Brooch."},
@@ -646,7 +646,7 @@
       {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3017 exists in content/items."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 13, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 55, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Crystal Ring."},
@@ -655,7 +655,7 @@
       {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3007 exists in content/items."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 11, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Mahatheb", "source_line": 55, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 12, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Poison Dagger."},
@@ -663,7 +663,7 @@
       {"source_index": 2, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3299 exists in content/items."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 12, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Authoring fallback. Use the standard base loot table authoring algorithm."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},

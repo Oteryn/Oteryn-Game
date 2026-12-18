@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from ctgap_creature_admission import (
-    BATCH, CHAYENNE, DIRECTORIES, REVISION, bundles, install, stage,
+    BATCH, CHAYENNE, DIRECTORIES, REVISION, admit_row, bundles, identity, install, stage,
 )
 from native_world_canonicalization import read_documents
 
@@ -21,7 +21,7 @@ IMPORTS = 'content/world/provenance/imports.json'
 RESIDUALS = 'docs/agents/evidence/CTRAIN2-2026-12-03-residuals.json'
 # Canonical (creature, reason, page, page ID, revision, line) rows from the
 # reviewed CTRAIN2 evidence at 33d4f95edfd634a466fc2c983dbdd7aa3cb3685d.
-RESIDUAL_PROVENANCE_SHA256 = '7eb12086cf339529456f0fa25fa173605be231d2fa982b2dc72d68f0d6ece7c6'
+RESIDUAL_PROVENANCE_SHA256 = '31a48d1d462b1e349b354726329b760ff71a41234972e6d8127963339090090b'
 RARITY_FIELDS = {
     'lootsemiraro': 'semi-rare',
     'lootraro': 'rare',
@@ -202,6 +202,30 @@ class CTGAPCreatureAdmission(unittest.TestCase):
             self.assertEqual(sum(
                 row['source_revision'] == REVISION for row in sources['source_identity_bindings']
             ), 246)
+
+    def test_changed_loot_replaces_installed_identity_and_other_conflicts_refuse(self):
+        def row(family, chance):
+            return {'identity': {'family': family, 'key': 'oteryn:x', 'revision': 'r'}, 'chance': chance}
+
+        def profile(family, chance):
+            return {'target': {'family': family, 'key': 'oteryn:x', 'revision': 'r'}, 'chance': chance}
+
+        installed = {identity(row('Loot', 0)['identity']): row('Loot', 0)}
+        admit_row(installed, row('Loot', 1), 'identity', lambda _: None)
+        self.assertEqual(list(installed.values()), [row('Loot', 1)])
+        admit_row(installed, row('Loot', 1), 'identity', lambda _: None)
+        self.assertEqual(list(installed.values()), [row('Loot', 1)])
+
+        loot_profiles = {identity(profile('Loot', 0)['target']): profile('Loot', 0)}
+        admit_row(loot_profiles, profile('Loot', 2), 'target', lambda _: 'same source')
+        self.assertEqual(list(loot_profiles.values()), [profile('Loot', 2)])
+
+        for field, make in (('identity', row), ('target', profile)):
+            with self.subTest(field=field):
+                other = {identity(make('Creature', 0)[field]): make('Creature', 0)}
+                with self.assertRaisesRegex(ValueError, 'conflicts with an existing'):
+                    admit_row(other, make('Creature', 1), field, lambda value: value['chance'])
+                self.assertEqual(list(other.values()), [make('Creature', 0)])
 
     def test_install_refuses_changed_cohort_before_writing(self):
         with tempfile.TemporaryDirectory() as directory:

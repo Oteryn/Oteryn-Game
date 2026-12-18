@@ -132,7 +132,7 @@
           },
           "min_count": 1,
           "max_count": 106,
-          "probability_percent": 0,
+          "probability_percent": 85,
           "skip_later_same_item_after_success": false
         },
         {
@@ -143,7 +143,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 55,
           "skip_later_same_item_after_success": false
         },
         {
@@ -165,7 +165,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 95,
           "skip_later_same_item_after_success": false
         },
         {
@@ -176,7 +176,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 30,
           "skip_later_same_item_after_success": false
         },
         {
@@ -198,7 +198,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 5,
           "skip_later_same_item_after_success": false
         }
       ],
@@ -344,11 +344,11 @@
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1175, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Oteryn authoring fallback (Global unverified). Registered per-entry loot algorithm."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 4, "source_file": "Loot Statistics:The Old Whopper", "source_line": 8, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 4, "source_file": "Loot Statistics:The Old Whopper", "source_line": 9, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
@@ -356,11 +356,11 @@
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 4, "source_file": "Loot Statistics:The Old Whopper", "source_line": 7, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 4, "source_file": "Loot Statistics:The Old Whopper", "source_line": 10, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
@@ -368,7 +368,7 @@
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 4, "source_file": "Loot Statistics:The Old Whopper", "source_line": 12, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."}
     ]
   },

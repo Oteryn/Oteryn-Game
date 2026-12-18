@@ -1255,14 +1255,14 @@
       "destination": "/monster/loot/entries/5/max_count"
     },
     {
-      "source_index": 3,
-      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
-      "source_line": 890,
-      "source_field": "probability_percent",
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 10,
+      "source_field": "times/kills",
       "kind": "field",
       "status": "mapped",
-      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
-      "destination": "/monster/loot/entries/5/probability_percent"
+      "destination": "/monster/loot/entries/5/probability_percent",
+      "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."
     },
     {
       "source_index": 3,
@@ -1334,14 +1334,14 @@
       "destination": "/monster/loot/entries/6/max_count"
     },
     {
-      "source_index": 3,
-      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
-      "source_line": 890,
-      "source_field": "probability_percent",
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 11,
+      "source_field": "times/kills",
       "kind": "field",
       "status": "mapped",
-      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
-      "destination": "/monster/loot/entries/6/probability_percent"
+      "destination": "/monster/loot/entries/6/probability_percent",
+      "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."
     },
     {
       "source_index": 3,
@@ -1413,14 +1413,14 @@
       "destination": "/monster/loot/entries/7/max_count"
     },
     {
-      "source_index": 3,
-      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
-      "source_line": 890,
-      "source_field": "probability_percent",
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 8,
+      "source_field": "times/kills",
       "kind": "field",
       "status": "mapped",
-      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
-      "destination": "/monster/loot/entries/7/probability_percent"
+      "destination": "/monster/loot/entries/7/probability_percent",
+      "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."
     },
     {
       "source_index": 3,
@@ -1492,14 +1492,14 @@
       "destination": "/monster/loot/entries/8/max_count"
     },
     {
-      "source_index": 3,
-      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
-      "source_line": 890,
-      "source_field": "probability_percent",
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 19,
+      "source_field": "times/kills",
       "kind": "field",
       "status": "mapped",
-      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
-      "destination": "/monster/loot/entries/8/probability_percent"
+      "destination": "/monster/loot/entries/8/probability_percent",
+      "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."
     },
     {
       "source_index": 3,
@@ -1711,14 +1711,14 @@
       "destination": "/monster/loot/entries/11/max_count"
     },
     {
-      "source_index": 3,
-      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
-      "source_line": 890,
-      "source_field": "probability_percent",
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 20,
+      "source_field": "times/kills",
       "kind": "field",
       "status": "mapped",
-      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
-      "destination": "/monster/loot/entries/11/probability_percent"
+      "destination": "/monster/loot/entries/11/probability_percent",
+      "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."
     },
     {
       "source_index": 3,
@@ -1790,14 +1790,14 @@
       "destination": "/monster/loot/entries/12/max_count"
     },
     {
-      "source_index": 3,
-      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
-      "source_line": 890,
-      "source_field": "probability_percent",
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 21,
+      "source_field": "times/kills",
       "kind": "field",
       "status": "mapped",
-      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
-      "destination": "/monster/loot/entries/12/probability_percent"
+      "destination": "/monster/loot/entries/12/probability_percent",
+      "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."
     },
     {
       "source_index": 3,
