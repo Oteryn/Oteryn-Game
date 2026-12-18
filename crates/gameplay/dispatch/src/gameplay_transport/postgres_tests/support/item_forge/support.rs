@@ -138,6 +138,7 @@ pub(in super::super) enum Case {
     DustProgression(u16),
     DustCap,
     Refusals,
+    BusyHolder,
     Fences,
     Concurrent,
     NoRoom,
@@ -241,7 +242,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             | Case::CoreRefusal
             | Case::MixedFee(_)
             | Case::TransferFee { .. } => (1000, 1000),
-            Case::Refusals => (59, 100),
+            Case::Refusals | Case::BusyHolder => (59, 100),
             Case::DustProgression(limit) => (i64::from(limit), limit),
             Case::DustCap => {
                 let max = crate::domain::forge_dust::DustLimit::from_upgrade_count(
@@ -318,6 +319,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             }
             Case::DustCap => super::dust_cap(&h, &owner, &mut admitted).await?,
             Case::Refusals => super::refusals(&h, &owner, &mut admitted).await?,
+            Case::BusyHolder => super::busy_holder(&h, &owner, &mut admitted).await?,
             Case::Fences => super::fences(&h, &owner, &mut admitted).await?,
             Case::Concurrent => super::concurrent(&h, &owner, &mut admitted).await?,
             Case::NoRoom => super::no_room(&h, &owner, &mut admitted).await?,
