@@ -196,21 +196,6 @@ pub enum QuestCallbackProjection {
     },
 }
 
-fn dreamer_board_reset(entries: &[(u64, u64, Option<EntryFacts>)]) -> bool {
-    use oteryn_gameplay_quests::quest::dreamer_puzzles as puzzle;
-    entries.len() == 36
-        && entries.iter().all(|(key, _, facts)| {
-            view::placement_of(*key).is_some_and(|(at, ordinal)| {
-                ordinal == 1
-                    && at.floor == -9
-                    && (32818..=32823).contains(&at.x)
-                    && (32334..=32339).contains(&at.y)
-            }) && facts.is_none_or(|facts| {
-                !facts.pickupable && facts.bound && puzzle::PILLOWS.contains(&facts.appearance_id)
-            })
-        })
-}
-
 #[derive(Clone, Debug)]
 struct NaginataPick {
     session: [u8; 16],
@@ -466,10 +451,10 @@ impl CallbackStates {
         });
     }
 
-    fn readset_matches(&self, entries: impl IntoIterator<Item = (u64, u64)>, limit: usize) -> bool {
+    fn readset_matches(&self, entries: impl IntoIterator<Item = (u64, u64)>) -> bool {
         let mut keys = BTreeSet::new();
         for (key, revision) in entries {
-            if keys.len() == limit
+            if keys.len() == 8
                 || !keys.insert(key)
                 || revision == u64::MAX
                 || self.hidden.contains(&key)
@@ -596,10 +581,8 @@ impl CallbackStates {
             }
             QuestCallbackProjection::ReadsetTransforms { entries, reset } => {
                 if entries.iter().any(|(key, _, _)| *key == owner)
-                    || !self.readset_matches(
-                        entries.iter().map(|(key, revision, _)| (*key, *revision)),
-                        if dreamer_board_reset(entries) { 36 } else { 8 },
-                    )
+                    || !self
+                        .readset_matches(entries.iter().map(|(key, revision, _)| (*key, *revision)))
                 {
                     return false;
                 }
@@ -635,10 +618,8 @@ impl CallbackStates {
             } => {
                 if close
                     || others.iter().any(|(key, _, _)| *key == owner)
-                    || !self.readset_matches(
-                        others.iter().map(|(key, revision, _)| (*key, *revision)),
-                        8,
-                    )
+                    || !self
+                        .readset_matches(others.iter().map(|(key, revision, _)| (*key, *revision)))
                 {
                     return false;
                 }
@@ -1238,7 +1219,7 @@ impl BundleFacts {
         publish: impl FnOnce() -> R,
     ) -> Option<R> {
         let states = self.callbacks.lock().ok()?;
-        if !states.readset_matches(readset.iter().copied(), 8) {
+        if !states.readset_matches(readset.iter().copied()) {
             return None;
         }
         let result = publish();
@@ -1261,7 +1242,7 @@ impl BundleFacts {
             .find(|(_, (pos, id))| *pos == position && *id == entry)?;
         let revision = states.changed.get(&owner).map_or(0, |(rev, _)| *rev);
         states
-            .readset_matches([(owner, revision)], 8)
+            .readset_matches([(owner, revision)])
             .then_some((owner, revision))
     }
 
@@ -3524,9 +3505,6 @@ impl BundleFacts {
                 .len()
                 .saturating_mul(3)
                 .saturating_add(1 + usize::from(source_reset.is_some())),
-            Some(QuestCallbackProjection::ReadsetTransforms { entries, reset }) => {
-                entries.len() + usize::from(reset.is_some()) + 1
-            }
             _ => usize::from(projection.is_some()) * 8,
         };
         if states

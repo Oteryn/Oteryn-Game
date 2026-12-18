@@ -34,6 +34,14 @@ pub(super) async fn exercise_foundation(
     callback: &Callback,
     position: Position,
 ) -> TestResult {
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        harness,
+        owner,
+        admitted,
+        &[(format!("{TRACK}ore_wagon"), 0)],
+        94,
+    )
+    .await?;
     let actor = admitted.runtime_actor.ok_or("Beregar actor")?;
     owner
         .runtime
@@ -325,17 +333,22 @@ impl Journey<'_, '_, '_, '_> {
     }
 
     async fn talk(&mut self, npc: EntityRef, words: &[&str]) -> TestResult {
-        for &word in words {
-            let result = self
-                .send(
-                    7,
-                    encode_npc_talk_intent(&NpcTalkIntent {
-                        npc_actor: npc,
-                        text: word.into(),
-                    })
-                    .map_err(debug)?,
-                )
+        self.owner.clock_origin -= Duration::from_secs(2);
+        let first_command = self.admitted.continuity.next_command_id;
+        let mut commands = Vec::with_capacity(words.len());
+        for (index, &word) in words.iter().enumerate() {
+            let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: npc,
+                text: word.into(),
+            })
+            .map_err(debug)?;
+            commands.push((first_command + u64::try_from(index)?, 7, payload));
+        }
+        let results =
+            quest_world_callbacks_fixtures::wire_commands(self.owner, self.admitted, commands)
                 .await?;
+        assert_eq!(results.len(), words.len());
+        for (word, result) in words.iter().zip(results) {
             assert_eq!(
                 decode_npc_intent_result(&result).map_err(debug)?,
                 NpcIntentDisposition::Ok,
@@ -532,6 +545,10 @@ pub(super) async fn exercise(
         "oteryn:npc.bolfona",
         "oteryn:npc.pythius_the_rotten",
     ];
+    assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
+    let catalogue = owner.quest_catalogue.as_ref().ok_or("Beregar quest catalogue")?;
+    let rules = oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()?;
+    assert!(rules.admitted_for_npc(keys[0], catalogue)?.is_some(), "Xorlosh's source programme");
     let [xorlosh, nokmir, rehal, grombur, frafnar, bolfona, pythius] =
         super::classic_quests_fixtures::install_positions(
             owner,
@@ -594,7 +611,7 @@ pub(super) async fn exercise(
         .await?;
     journey.talk(xorlosh, &["hi", "mission", "yes"]).await?;
     journey.state("going_down", 1, &[(8775, 3)]).await?;
-    journey.talk(xorlosh, &["mission", "bye"]).await?;
+    journey.talk(xorlosh, &["hi", "mission", "bye"]).await?;
     journey.state("going_down", 2, &[(8775, 0)]).await?;
     journey.log(false).await?;
     journey.place_at(at(32613, 31499, -14)).await?;
@@ -662,7 +679,7 @@ pub(super) async fn exercise(
     journey.place_at(at(32609, 31514, -14)).await?;
     journey.talk(grombur, &["hi", "mission", "yes"]).await?;
     journey.state("the_good_guard", 1, &[(8774, 1)]).await?;
-    journey.talk(grombur, &["mission", "bye"]).await?;
+    journey.talk(grombur, &["hi", "mission", "bye"]).await?;
     journey.state("the_good_guard", 2, &[(8774, 0)]).await?;
     journey.place_at(at(32590, 31407, -15)).await?;
     journey

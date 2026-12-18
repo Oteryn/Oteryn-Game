@@ -2040,14 +2040,6 @@ mod tests {
                 assert!(expected.insert(callback.key));
             }
         }
-        for suffix in [
-            "colour-column",
-            "colour-column-release",
-            "colour-row",
-            "colour-row-release",
-        ] {
-            assert!(expected.insert(format!("oteryn:quest-callback/dreamers-challenge/{suffix}")));
-        }
         assert_eq!(
             callbacks
                 .into_iter()

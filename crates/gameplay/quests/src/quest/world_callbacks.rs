@@ -1502,7 +1502,6 @@ fn load_callback_documents(
         super::rotten_blood::altar_callback(),
         super::schrodinger_island::callback(),
     ];
-    native_callbacks.extend(super::dreamer_puzzles::colour_controls());
     native_callbacks.extend(super::elvenbane::callbacks());
     native_callbacks.extend(super::last_creep_native::callbacks()?);
     native_callbacks.extend(super::nimmersatt::callbacks()?);

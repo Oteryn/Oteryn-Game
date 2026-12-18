@@ -693,7 +693,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && (!world_requirements_match(map, callback)
                 || !self.ground_requirements_match(runtime, map, callback)
                 || !super::clear_area::area_is_clear(runtime, callback)
-                || !super::dreamer_puzzles::matches(map, callback)
                 || (callback.key == oteryn_gameplay_quests::quest::dreamer_puzzles::WALL_EXIT
                     && !super::dreamer_puzzles::walls_open(map, self.callback_content())))
         {
@@ -1265,10 +1264,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &mut passages,
             &mut replacements,
         ) {
-            Ok(projection) => projection,
-            Err(result) => return result,
-        };
-        projection = match super::dreamer_puzzles::prepare(map, callback, key, projection) {
             Ok(projection) => projection,
             Err(result) => return result,
         };

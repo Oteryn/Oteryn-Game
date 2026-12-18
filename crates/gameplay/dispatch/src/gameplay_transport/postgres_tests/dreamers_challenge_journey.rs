@@ -4,17 +4,17 @@ use super::full_world_support::{
     ChannelContentPin, FreshAdmissionAuthority, MovementLocalPosition, NativeItemWeights,
     SelectedCapabilities,
 };
-use super::quest_world_callbacks_fixtures::{input_item, local, wire};
+use super::quest_world_callbacks_fixtures::{input_item, local, wire, wire_commands};
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::{CollisionClass, LogicalCell};
-use crate::map::view::MapFacts;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, LogoutReply, SessionContinuity};
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
+use crate::map::view::MapFacts;
 use oteryn_gameplay_quests::quest::{
     dreamer_fire_bug,
     loader::load_embedded_quest_state,
@@ -74,7 +74,7 @@ fn dreamers_challenge_full_journey() -> TestResult {
     let started = Instant::now();
     let result =
         scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
-            let harness = Harness::create_with_admission_seed(admin, NAME, true, false).await?;
+            let harness = Harness::create_appearance(admin, NAME).await?;
             scenario_thread::with_fixture(harness, exercise).await
         });
     eprintln!(
@@ -374,7 +374,10 @@ impl Journey<'_, '_, '_> {
         .bind(item_key(2821))
         .fetch_one(&self.h.pool)
         .await?;
-        assert_eq!(book, "Askuro\nMantar\nIldoni\nMaxmof\nXemodo\nOxanti");
+        assert_eq!(
+            book,
+            "Book of the Lost Heroes\nAskuro\nMantar\nIldoni\nMaxmof\nXemodo\nOxanti"
+        );
         self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
             .await?;
         self.update(3547, 8);
@@ -451,11 +454,9 @@ impl Journey<'_, '_, '_> {
             [placement],
         )
         .await?;
-        assert_eq!(self.talk(npc, "hi").await?, NpcIntentDisposition::Ok);
-        assert_eq!(
-            self.talk(npc, "nightmare knights").await?,
-            NpcIntentDisposition::Ok
-        );
+        let accepted = NpcIntentDisposition::Ok;
+        self.talk(npc, &[("hi", accepted), ("nightmare knights", accepted)])
+            .await?;
         self.mission = 5;
         self.check("Nightmare Knights chosen").await?;
 
@@ -484,30 +485,24 @@ impl Journey<'_, '_, '_> {
         self.mission = 6;
         self.check("collect 100 essences").await?;
 
-        assert_eq!(
-            self.talk(npc, "advancement").await?,
-            NpcIntentDisposition::Ok
-        );
+        let hand_in = [("hi", accepted), ("advancement", accepted)];
+        self.talk(npc, &hand_in).await?;
         self.check("hand-in prompt").await?;
         self.reconnect(npc, id(110)).await?;
-        assert_eq!(
-            self.talk(npc, "advancement").await?,
-            NpcIntentDisposition::Ok
-        );
+        self.talk(npc, &hand_in).await?;
         self.check("hand-in prompt reopened after reconnect")
             .await?;
-        let command = self.admitted.continuity.next_command_id;
         let payload = encode_npc_talk_intent(&NpcTalkIntent {
             npc_actor: npc,
             text: "yes".into(),
         })
         .map_err(debug)?;
-        self.tick(Duration::from_millis(500))?;
-        let reply = wire(&self.owner, &mut self.admitted, command, 7, payload.clone()).await?;
-        assert_eq!(
-            decode_npc_intent_result(&reply).map_err(debug)?,
-            NpcIntentDisposition::Ok
-        );
+        let reply = self
+            .talk(npc, &[hand_in[0], hand_in[1], ("yes", accepted)])
+            .await?
+            .pop()
+            .ok_or("Dreamer report response")?;
+        let command = self.admitted.continuity.next_command_id - 1;
         self.update(6499, -100);
         self.update(768, 1);
         self.mission = 7;
@@ -519,16 +514,27 @@ impl Journey<'_, '_, '_> {
         self.check("terminal command replay").await?;
         self.terminal_receipts().await?;
         self.reconnect(npc, id(111)).await?;
-        assert_eq!(
-            self.talk(npc, "advancement").await?,
-            NpcIntentDisposition::Rejected
-        );
+        self.talk(
+            npc,
+            &[
+                ("hi", accepted),
+                ("advancement", NpcIntentDisposition::Rejected),
+            ],
+        )
+        .await?;
         self.check("fresh command refused after reconnect").await?;
         self.terminal_receipts().await?;
         self.hidden_log().await?;
-        assert_eq!(self.talk(npc, "join").await?, NpcIntentDisposition::Ok);
-        assert_eq!(self.talk(npc, "yes").await?, NpcIntentDisposition::Ok);
-        assert_eq!(self.talk(npc, "yes").await?, NpcIntentDisposition::Ok);
+        self.talk(
+            npc,
+            &[
+                ("hi", accepted),
+                ("join", accepted),
+                ("yes", accepted),
+                ("yes", accepted),
+            ],
+        )
+        .await?;
         let rank: i64 = sqlx::query_scalar(
             "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
         )
@@ -603,11 +609,15 @@ impl Journey<'_, '_, '_> {
                     y: next.1,
                     z: i32::from(current.floor),
                 };
+                // Travel between the colour controls without pressing another switch.
+                let colour_switch = current.floor == 9
+                    && ((next.0 == 32816 && (32334..=32339).contains(&next.1))
+                        || (next.1 == 32332 && (32818..=32823).contains(&next.0)));
                 if !matches!(
                     cells.index().lookup(cells.scope(), cell),
                     Ok(CollisionClass::Walkable)
                 ) || (next != (destination.x, destination.y)
-                    && crate::map::floor::is_teleport(cells, cell))
+                    && (colour_switch || crate::map::floor::is_teleport(cells, cell)))
                 {
                     continue;
                 }
@@ -812,16 +822,32 @@ impl Journey<'_, '_, '_> {
         Ok(())
     }
 
-    async fn talk(&mut self, npc: EntityRef, text: &str) -> TestResult<NpcIntentDisposition> {
+    async fn talk(
+        &mut self,
+        npc: EntityRef,
+        conversation: &[(&str, NpcIntentDisposition)],
+    ) -> TestResult<Vec<Vec<u8>>> {
         self.tick(Duration::from_millis(500))?;
-        let payload = encode_npc_talk_intent(&NpcTalkIntent {
-            npc_actor: npc,
-            text: text.into(),
-        })
-        .map_err(debug)?;
-        let command = self.admitted.continuity.next_command_id;
-        let response = wire(&self.owner, &mut self.admitted, command, 7, payload).await?;
-        decode_npc_intent_result(&response).map_err(|error| format!("{text}: {error:?}").into())
+        let first = self.admitted.continuity.next_command_id;
+        let mut commands = Vec::with_capacity(conversation.len());
+        for (index, (text, _)) in conversation.iter().enumerate() {
+            let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: npc,
+                text: (*text).into(),
+            })
+            .map_err(debug)?;
+            commands.push((first + u64::try_from(index)?, 7, payload));
+        }
+        let responses = wire_commands(&self.owner, &mut self.admitted, commands).await?;
+        assert_eq!(responses.len(), conversation.len());
+        for ((text, expected), response) in conversation.iter().zip(&responses) {
+            assert_eq!(
+                decode_npc_intent_result(response).map_err(debug)?,
+                *expected,
+                "{text}"
+            );
+        }
+        Ok(responses)
     }
 
     async fn reconnect(&mut self, npc: EntityRef, successor: [u8; 16]) -> TestResult {
@@ -872,7 +898,7 @@ impl Journey<'_, '_, '_> {
             .chat
             .admit(next, "Dreamer witness", self.owner.owner_now());
         self.owner.states.chat.set_npc_service(next);
-        assert_eq!(self.talk(npc, "hi").await?, NpcIntentDisposition::Ok);
+        self.talk(npc, &[("hi", NpcIntentDisposition::Ok)]).await?;
         Ok(())
     }
 

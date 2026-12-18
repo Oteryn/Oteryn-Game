@@ -923,6 +923,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                     {
                         return false;
                     }
+                    if dreamer_puzzles::matches_source(map, callback, key, binding.appearance) {
+                        return true;
+                    }
                     use world_callbacks::StepInTransition;
                     match callback.effects.step_in_transition {
                         Some(StepInTransition::FloorChange) => {
