@@ -184,17 +184,27 @@ static PLATFORM_OFFERS: LazyLock<Option<serde_json::Value>> =
     LazyLock::new(|| serde_json::from_slice(PLATFORM_CATALOGUE_JSON).ok());
 
 pub(super) fn platform_unit_kind(revision: &str, offer_key: &str) -> Option<&'static str> {
-    let document = if revision == PLATFORM_REVISION.as_str() {
-        PLATFORM_OFFERS.as_ref()?
-    } else if let Some((_, document)) = PLATFORM_PREDECESSORS
-        .iter()
-        .find(|(old, _)| old == revision)
+    if revision != PLATFORM_REVISION.as_str()
+        && !PLATFORM_PREDECESSORS.iter().any(|(old, _)| old == revision)
     {
-        document
-    } else {
         // Pre-Platform runtime catalogue revisions used ITEM for all grants,
         // including native outfit and mount unlocks.
         return Some("ITEM");
+    }
+    platform_unit(revision, offer_key)?["unit_kind"]
+        .as_str()
+        .filter(|kind| matches!(*kind, "ITEM" | "COSMETIC"))
+}
+
+/// The one unit the Platform catalogue of `revision` lists for `offer_key`.
+pub(super) fn platform_unit(revision: &str, offer_key: &str) -> Option<&'static serde_json::Value> {
+    let document = if revision == PLATFORM_REVISION.as_str() {
+        PLATFORM_OFFERS.as_ref()?
+    } else {
+        &PLATFORM_PREDECESSORS
+            .iter()
+            .find(|(old, _)| old == revision)?
+            .1
     };
     let offers = document.get("offers")?.as_array()?;
     let offer = offers
@@ -203,9 +213,7 @@ pub(super) fn platform_unit_kind(revision: &str, offer_key: &str) -> Option<&'st
     let [unit] = offer["units"].as_array()?.as_slice() else {
         return None;
     };
-    unit["unit_kind"]
-        .as_str()
-        .filter(|kind| matches!(*kind, "ITEM" | "COSMETIC"))
+    Some(unit)
 }
 
 fn load_active_catalogue(bytes: &[u8]) -> Option<RuntimeCatalogue> {
@@ -1066,7 +1074,10 @@ async fn purchase_retained_or_new(
     let purchase_world = pending.as_ref().map_or(*admitted.world_id.as_bytes(), |pending| pending.world_id);
     let character_id = *binding.character_id.as_bytes();
     let service=catalogue.service(&binding.offer_key);
-    let unit_kind = service.map(catalogue::StoreService::platform_kind).or_else(||platform_unit_kind(catalogue.rules.revision(), &binding.offer_key))?;
+    let unit_kind = match service {
+        Some(service) => services::platform_unit(service, &binding)?.0,
+        None => platform_unit_kind(catalogue.rules.revision(), &binding.offer_key)?,
+    };
     let mut journal = PurchaseRequest {
         purchase_request_id: *binding.purchase_request_id.as_bytes(),
         account_id: account,

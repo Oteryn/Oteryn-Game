@@ -139,7 +139,15 @@ impl StoreTransport for FakePlatform {
                         intent["quantity"] = days.into();
                         answer["units"][0]["unit_kind"] = "PREMIUM_TIME".into();
                     } else if ledger.service_grants {
-                        intent["grant_key"] = request["offer_key"].clone();
+                        // Platform issues the unit its catalogue of the bound revision lists.
+                        let revision = request["catalog_revision"].as_str().expect("revision");
+                        let key = request["offer_key"].as_str().expect("offer key");
+                        match crate::gameplay_transport::store::platform_unit(revision, key) {
+                            Some(unit) => for field in ["product_id", "grant_key", "grant_revision"] {
+                                intent[field] = unit[field].clone();
+                            },
+                            None => intent["grant_key"] = request["offer_key"].clone(),
+                        }
                     }
                     if let Some(unit) = &imported_unit {
                         for field in ["product_id", "product_version", "grant_key", "grant_revision"] {
