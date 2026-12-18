@@ -1,0 +1,10 @@
+(triage group 1) | Rune validation and progression migration proof | `b46-cmb-030` targeting and blocked-read cases, `b46-cmb-069` positional refusal and Ink Sword replay test | ~340 |
+(triage group 1) | Ranged admission and PvP payment | `b46-itm-034` ammo selection and detached reads, `b46-cmb-044` payment-time revalidation and contention tests, `b46-wld-005` detached taint/peer recovery | ~1,430 |
+(triage group 1) | PvP impact, splash and recoil | Remaining `b46-cmb-044` impact/splash/leech and contention cases, `b46-itm-048` PvP commit interleaving, `b46-wld-005` live recoil proofs. Follow the ranged admission train. | ~1,270 |
+(triage group 1) | Field movement and spell cadence | `b46-cmb-047` delayed/periodic work, parked field recovery and collision retries, `b46-itm-048` Ruse contact and tick cases | ~1,380 |
+(triage group 3) | Delayed spell qualification | Divine Grenade moving-target detonation test. | ~80 |
+(triage group 4) | Combat, equipment and movement | `knightspells` framed spell checks, `m1` ring cases, `mmelee` profile contention, and `p11srv` movement cases. | ~1,310 |
+(triage group 5) | Durable command recovery | `quest_sweep` holder-pressure cases, `rcsrv` rune/Animate Dead, Forge and Quick Loot cases, `resumeack` Team Finder notice, `s2d15` E1200 close phases | ~1,120 |
+(triage group 5) | Combat and paid confirmation | `s2c04` held swings, Soul War clocks, queued PvP impact and paid-confirmation pressure | ~710 |
+(triage group 6) | Item use and equipment | `w3pkgc` Rust Remover targets and wire cases, `w1p2a` Stealth Ring lifecycle | ~615 |
+(triage group 6) | Combat and equipment qualification | `trainw` auto-attack and Malice recoil, `w13bsrv` one-handed hunter | ~345 |

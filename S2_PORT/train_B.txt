@@ -1,0 +1,14 @@
+(triage group 1) | Quest tracker and loot alerts | `b46-prg-048` mixed-version tracker and FIFO proof, `b46-prg-019` closed-analyser alert proof | ~1,390 |
+(triage group 1) | Quest commits and recovery | `b46-qst-001` per-death notices and travel recovery, `b46-soc-068` Mission 02 dispatch/revision proofs. Run the reflected and ranged multi-kill cases after the PvP impact train. | ~1,095 |
+(triage group 2) | 7. Boss and reward-bag qualification | `cgap-q03` W21 runtime-role and native replay proof, plus `b5x-int3` I08 live container capture. | ~630–750 |
+(triage group 2) | 9. Classic chest journeys | `cqj-056-059`, `cqj-060-063` and `cqj-076-079`. Share fresh admission, hidden-journal and exact reward receipt checks. | ~505–690 |
+(triage group 3) | Classic chest and summit journeys | Silver Amulet, Silver Brooch and Spike Sword source routes and successor checks. Tinder Box fresh summit admission and once-only reward proof. | ~700 |
+(triage group 3) | Quest claims and chamber progression | Historical mint-marker recovery, Sam’s earned backpack journey, and Braindeath guardian, journal and fresh-lease journey. Land the guardian and journal before the Braindeath test. | ~1,075 |
+(triage group 3) | NPC outfit and hunting journeys | Dedoras refusal routing and Battle Mage journey, Irmana successor verification, and Grizzly repeat rounds with live counters. | ~760 |
+(triage group 3) | Paid travel receipts | Ghostship and shipwreck outcome retention and receipt replay. Reuse staging’s route settlement and random source. | ~425 |
+(triage group 3) | Fishing settlement and recovery | Baitless weighted fishing and projected-river miss recovery. | ~275 |
+(triage group 4) | Progression and quest checks | `n02` Atelier tests, `p11srv` sibling achievement pages, and `pt-w16` Pocaro briefing. | ~280 |
+(triage group 5) | Quest and task qualification | `s2d01m` Scale Armor and Minotaur Leather, `s2d02m` Battle Mage and Studded Legs, `s2d04m` Tarun/Cheaty and Frontier cases, `s2c04` Global delivery pool | ~1,040 |
+(triage group 5) | Quest journals and hand-ins | `s2d03m` Braindeath, Sam, Nobleman and Tinder Box, `s2d05m` Chester ticket migration and refusal case | ~1,045 |
+(triage group 5) | Item conversion and NPC rewards | `s2e03sm` Rust Remover conversion, taking the shared `s2c03` parity checks in the same train, plus `s2e02sm` Wyda authored exchange. Both use owners already on staging. | ~520 |
+(triage group 6) | Quest and raid receipts | `s9w` Skjaar acknowledgement recovery, `w3pkgc` Orc Sam scheduled raid and loot replay | ~255 |

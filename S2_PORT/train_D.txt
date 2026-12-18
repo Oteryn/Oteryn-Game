@@ -1,0 +1,11 @@
+(triage group 1) | Serve and qualification | `b17serve` owner failure and respawn proof, `b39-s19w` live G32 completion, `b40-c18m` busy-lane regeneration proof | ~790 |
+(triage group 1) | Raids and respawn scheduling | `b38-w04r` slot preservation, running wave visibility and typed refusal, `b46-prg-038` rates and eligibility | ~710 |
+(triage group 2) | 1. USE and STEP wire outcomes | `b50-c16d`, `b51-c12portal`, and the consumable, enchant and corpse-open cases from `bs10b`. Share the same-stream fixture and distinguish preflight refusal from unresolved commit. | ~600 |
+(triage group 2) | 4. Chat and social presence | `b52-s18speech`, `bs13` VIP ordering, and the `b5x-int3` S04c capture, timing checks and native replay. | ~800–950 |
+(triage group 4) | Maps and NPCs | `interaction_sweep` compiled bundle and donor-ground regressions, `npc_sweep` source import and placement checks, and the `m2` wooden-bar delta shared by `pkgmA`. | ~1,210 |
+(triage group 4) | Node boot qualification | `mrgcore-mp` route and timing witnesses and `p04srv5` qualification spawn and training changes. | ~1,290 |
+(triage group 4) | Platform stream observability | `pstore` Loyalty stream telemetry regressions. | ~170 |
+(triage group 5) | Crystal terrain qualification | `quest_sweep` provisional ground admission, Dawnport and compiled-bundle boot coverage | ~240 |
+(triage group 5) | Analyser, depot and client qualification | `s2c04` delayed platinum alerts, `s2d05m` depot picker and W21 cases, `s2d04m` G30/S15a/replan qualification | ~865 |
+(triage group 5) | World and account qualification | `s2d12` auction cases, `s2e05sm` raid under contention, `s2c07` staff handoff case, `s2c03` bed-rest and Formal Dress cases | ~965 |
+(triage group 6) | World and encounter cadence | `stg-s9e` occupied weighted spawn draw, `spkg6fx` field progression and Soulpit holder return, `w10` Primal refusal replay | ~515 |

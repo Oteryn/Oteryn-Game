@@ -1,0 +1,13 @@
+(triage group 1) | Store qualification and carried weight | `b44-g22f` funded G22 browse/purchase proof, `b48-coinw` carried-weight assertion | ~335 |
+(triage group 1) | Trade, containers and House custody | `b46-soc-050` trade and container work, `b46-prg-019` House capacity/stash qualification | ~1,190 |
+(triage group 1) | Activity recovery | `b46-cmb-047` Bank/Forge resume, `b46-cmb-062` readback proof, `b46-prg-048` deferred exercise Stop | ~525 |
+(triage group 2) | 2. Foreground holder and House qualification | `b54-holderwait`, the House transfer and sale cases from `bs10b`, and the first-entry and hotkey cases from `bstime`. Keep the two PvP scenarios independently reachable when adapting their fixtures. | ~590 |
+(triage group 2) | 3. Corpse settlement and regeneration | `b50-p01`, the atomic stale-fence case from `bh-creatures`, the Rat settlement case from `bs10b`, and the `b53-regen` lifecycle cases. | ~750 |
+(triage group 2) | 5. PvE death custody qualification | `b5x-int3` C20b, including protected and unprotected deaths, corpse contents and client inventory replay. Reuse staging custody and admission helpers. | ~1,150–1,450 |
+(triage group 2) | 6. PvP death custody qualification | `b5x-int3` C20c, including independent account setup, nested custody, relog and replay. Reuse the capture and custody helpers from Train 5 and holder coverage from Train 2. | ~1,150–1,450 |
+(triage group 2) | 8. Depot and Supply Stash | `cgp2-stash` town selection, fallback and client eligibility checks using staging’s negotiated request path. | ~370–470 |
+(triage group 4) | Command recovery and readmission | `fup1` fault coverage and `p04srv` first USE, Grizzly and logout coverage. Count the inherited `p04srv5` cases here once. | ~800 |
+(triage group 4) | Runtime database grants | `fxg` runtime-role tests using staging’s existing grants and deletion function. Count the inherited `npc_sweep` tests here once. | ~340 |
+(triage group 4) | Guild and House | `gmotd` framed coverage, `gwar` settlement coverage, and `hauction` first-bid and settlement coverage. | ~1,225 |
+(triage group 6) | NPC trade and Store settlement | `stg-s9e` mismatched currency quotes, `store3` paid-hold recovery and restart cases | ~350 |
+(triage group 6) | Session and command recovery | `w09srv` Cube and logout, `w13srv` consecutive Daily Boost queries, `w13bsrv`/`w15csrv` shared potion case, `w15csrv` paid travel | ~640 |
