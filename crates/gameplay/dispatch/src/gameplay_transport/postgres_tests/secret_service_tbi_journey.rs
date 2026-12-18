@@ -353,6 +353,7 @@ async fn exercise(
             Trigger::Collect { .. } => {
                 chest(owner, admitted, LOOT[0]).await?;
                 change(&mut held, &item_key(5956), 1)?;
+                green_claw_ticket_text_guard(h).await?;
                 phase += 1;
             }
             Trigger::StepIn { callback } => {
@@ -442,6 +443,44 @@ async fn exercise(
             .iter()
             .any(|entry| entry.quest_index == quest_index && entry.completed)
     );
+    Ok(())
+}
+
+/// Chester accepts only the exact Green Claw ticket the chest minted: the
+/// unchanged text, for his own hand-in. A rewritten text or another transition
+/// is refused by the carried-text guard (4329).
+async fn green_claw_ticket_text_guard(h: &Harness) -> TestResult {
+    const REPORT: &str = "oteryn:quest-reward/secret-service-tbi-green-claw-report";
+    let mut tx = h.pool.begin().await?;
+    let ticket: sqlx::types::Uuid = sqlx::query_scalar(
+        "SELECT item_instance_id FROM game_reward_claim_mint_receipts
+         WHERE claim_production_key=$1 AND root_text IS NOT NULL",
+    )
+    .bind("oteryn:reward-claim.quest.u8_1.secret_service.lottery_ticket")
+    .fetch_one(&mut *tx)
+    .await?;
+    let accepts = async |tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, transition: &str| {
+        sqlx::query_scalar::<_, bool>("SELECT game_quest_callback_accepts_authored_text($1,$2)")
+            .bind(transition)
+            .bind(ticket)
+            .fetch_one(&mut **tx)
+            .await
+    };
+    assert!(accepts(&mut tx, REPORT).await?, "the minted ticket is accepted");
+    assert!(
+        !accepts(&mut tx, "oteryn:quest-reward/an-interest-in-botany/s4").await?,
+        "the ticket text admits only Chester's hand-in"
+    );
+    // Rewrite the text without the item-text owner, then roll the probe back.
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_item_texts SET text=text||'.' WHERE item_instance_id=$1")
+        .bind(ticket)
+        .execute(&mut *tx)
+        .await?;
+    assert!(!accepts(&mut tx, REPORT).await?, "a rewritten ticket is refused");
+    tx.rollback().await?;
     Ok(())
 }
 
