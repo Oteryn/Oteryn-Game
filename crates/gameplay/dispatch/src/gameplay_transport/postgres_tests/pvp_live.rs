@@ -1,5 +1,5 @@
 //! Existing admitted-session transport -> PvP rules -> PostgreSQL -> result bytes and reload.
-use super::pvp_live_fixtures::{scenario};
+use super::pvp_live_fixtures::{CHANGE_IMPACT_MODES, scenario};
 
 use super::TestResult;
 
@@ -103,4 +103,12 @@ fn ordinary_spell_protects_party_summon_but_can_hit_unrelated_summon() -> TestRe
 #[test]
 fn pvp_live_selection_allows_unrelated_guild_write() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(60))
+}
+
+#[test]
+fn pvp_queued_impact_rechecks_modes_after_payment() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(CHANGE_IMPACT_MODES))
 }
