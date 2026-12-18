@@ -3619,30 +3619,42 @@ async fn profile_journey(
         Err(error) => Err(error),
     };
     let spells = client_spell_journey::spell_journey(&mut client, pz).await;
-    // Combat may still hold the logout/PZ lock. Settle it outside the temple
-    // before restoring the peer that main's trade/party phases use.
+    // Leave the hunt before settling logout. A fresh creature hit refreshes
+    // the fight lock even while the client is only servicing liveness.
+    let from = tile(client.world_spatial().actor_position)?;
+    let occupied = full_e2ef3::occupied_tiles(&client);
+    let shelter = route_avoiding(
+        world,
+        from,
+        |at| is_logout_rest_tile(world, at),
+        |at| !occupied.contains(&at),
+    )
+    .ok_or("profile combat has no walking route to a logout protection tile")?;
+    walk(&mut client, world, &shelter).await?;
+    if !is_logout_rest_tile(world, tile(client.world_spatial().actor_position)?) {
+        return Err("profile combat route did not reach logout protection".into());
+    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     loop {
         let logout = client.session_mut().logout().await?;
-        if logout.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            break;
-        }
-        if tokio::time::Instant::now() >= deadline {
+        let delay = match logout.result {
+            Some(LogoutResult::Accepted) => break,
+            Some(LogoutResult::InFight { retry_after_ms }) => {
+                Duration::from_millis(u64::from(retry_after_ms))
+            }
+            Some(LogoutResult::Busy) => Duration::from_millis(100),
+            _ => return Err(format!("profile fixture logout refused: {logout:?}").into()),
+        };
+        if tokio::time::Instant::now() + delay >= deadline {
             return Err(
-                format!("profile combat lock did not settle before logout: {logout:?}").into(),
+                format!("profile combat lock did not settle in protection: {logout:?}").into(),
             );
-        }
-        if !matches!(
-            logout.result,
-            Some(LogoutResult::Busy | LogoutResult::InFight { .. })
-        ) {
-            return Err(format!("profile fixture logout refused: {logout:?}").into());
         }
         evidence(&format!(
             "FIXTURE_RETRY step=profile-combat-logout reply={:?}",
             logout.result
         ));
-        client.service_liveness(Duration::from_millis(100)).await?;
+        client.service_liveness(delay).await?;
         client.take_events();
     }
     drop(client);
