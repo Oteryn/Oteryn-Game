@@ -40,6 +40,16 @@ impl<S: SessionStream> Session<S> {
     /// Sends the FND-02 `ClientCommand` type 1 `WORLD_ACTOR_STEP_INTENT` for `direction` and
     /// decodes its `CommandResult` and, when it `Moved`, the one `WORLD_SPATIAL` delta.
     pub async fn step(&mut self, direction: StepDirection) -> Result<StepOutcome, SessionError> {
+        self.step_observed(direction, |_, _, _, _| {}).await
+    }
+
+    /// Sends one step and exposes its correlated result bytes before interpreting the payload.
+    /// A malformed payload still fails the exchange after it has been observed.
+    pub async fn step_observed(
+        &mut self,
+        direction: StepDirection,
+        observe: impl FnOnce(u64, u64, CommandStatus, &[u8]),
+    ) -> Result<StepOutcome, SessionError> {
         self.ensure_usable()?;
         if direction.is_diagonal()
             && !self.is_selected(world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1)
@@ -49,7 +59,7 @@ impl<S: SessionStream> Session<S> {
             });
         }
         let payload = world_spatial::encode_step_intent(direction);
-        let outcome = self.exchange_step(&payload).await;
+        let outcome = self.exchange_step(&payload, observe).await;
         self.poison_on_error(outcome)
     }
 

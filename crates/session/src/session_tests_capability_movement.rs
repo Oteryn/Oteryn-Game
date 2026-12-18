@@ -51,6 +51,45 @@ fn a_too_early_step_is_retried_with_backoff_and_needs_capability_13() -> Result<
 }
 
 #[test]
+fn observed_step_exposes_exact_frame_and_returns_typed_wait() -> Result<(), BoxError> {
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let payload = world_spatial::encode_step_result_paced(
+            world_spatial::StepResult {
+                disposition: StepDisposition::TooEarly,
+                step_wait_ms: 321,
+            },
+            true,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let expected = payload.clone();
+        let peer = tokio::spawn(async move {
+            join_peer(&mut server, &[13], &[13], &[]).await?;
+            read_frame(&mut server).await?;
+            write_frame(
+                &mut server,
+                &encode_command_result(1, 41, 7, CommandStatus::Rejected, &payload)?,
+            )
+            .await?;
+            Ok::<(), BoxError>(())
+        });
+        let mut session = Session::admit(client, admission()?).await?;
+        let mut observed = None;
+        let outcome = session
+            .step_observed(StepDirection::East, |id, sequence, status, payload| {
+                observed = Some((id, sequence, status, payload.to_vec()));
+            })
+            .await?;
+        peer.await??;
+        assert_eq!(observed, Some((7, 41, CommandStatus::Rejected, expected)));
+        assert_eq!(outcome.disposition, StepDisposition::TooEarly);
+        assert_eq!(outcome.step_wait_ms, 321);
+        assert!(outcome.world_spatial_delta.is_none());
+        Ok(())
+    })?
+}
+
+#[test]
 fn too_early_without_capability_13_fails_closed() -> Result<(), BoxError> {
     block_on(async {
         let (client, mut server) = tokio::io::duplex(64 * 1024);

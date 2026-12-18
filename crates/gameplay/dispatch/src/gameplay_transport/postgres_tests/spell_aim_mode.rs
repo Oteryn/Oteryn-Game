@@ -28,6 +28,7 @@ use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, actor_spell, decode_command_result, encode_client_command,
 };
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
@@ -39,34 +40,49 @@ const MANA: i64 = 8;
 
 #[test]
 fn spell_aim_mode_postgres_cursor_wave_hits_the_cursor_direction_from_the_caster() -> TestResult {
-    run_case("spell_aim_mode", false, None)
+    run_case("spell_aim_mode", false, None, false)
 }
 
 /// Capability 480: field 5 `aim_mode` CURSOR is refused without the capability and casts the
 /// aimed wave with it, through the negotiated decode of the cast route.
 #[test]
 fn spell_aim_mode_postgres_capability_480_aim_mode_cursor_needs_the_capability() -> TestResult {
-    run_case("spell_aim_mode_480", true, None)
+    run_case("spell_aim_mode_480", true, None, false)
 }
 
 #[test]
 fn shield_slam_dispatch_halves_next_bite_health_damage_without_halving_reflection() -> TestResult {
-    run_case("shield_slam", false, Some(false))
+    run_case("shield_slam", false, Some(false), false)
 }
 
 #[test]
 fn shield_slam_dispatch_preserves_reflection_on_a_bite_with_conditions() -> TestResult {
-    run_case("shield_slam_conditions", false, Some(true))
+    run_case("shield_slam_conditions", false, Some(true), false)
 }
 
-fn run_case(tag: &'static str, negotiated: bool, shield_slam_bite: Option<bool>) -> TestResult {
+/// A fed Sorcerer keeps receiving three-second mana regeneration after Scorch while another
+/// spell work item holds the Channel spell lane.
+#[test]
+fn fed_sorcerer_publishes_mana_every_three_seconds_after_scorch_with_a_busy_spell_lane()
+-> TestResult {
+    run_case("mana_regen_cadence", false, None, true)
+}
+
+fn run_case(
+    tag: &'static str,
+    negotiated: bool,
+    shield_slam_bite: Option<bool>,
+    check_mana_cadence: bool,
+) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || {
-            run(async move |admin| scenario(admin, tag, negotiated, shield_slam_bite).await)
+            run(async move |admin| {
+                scenario(admin, tag, negotiated, shield_slam_bite, check_mana_cadence).await
+            })
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -74,7 +90,13 @@ fn run_case(tag: &'static str, negotiated: bool, shield_slam_bite: Option<bool>)
         .map_err(Into::into)
 }
 
-async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: Option<bool>) -> TestResult {
+async fn scenario(
+    admin: String,
+    tag: &str,
+    negotiated: bool,
+    shield_slam_bite: Option<bool>,
+    check_mana_cadence: bool,
+) -> TestResult {
     let shield_slam = shield_slam_bite.is_some();
     let h = Harness::create_with_admission_seed(admin, tag, false, false).await?;
     prepare_current_session(&h).await?;
@@ -133,6 +155,9 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
     let mut admitted = deps.admitted;
     let actor = deps.actor;
     let session = admitted.game_session_id;
+    if check_mana_cadence {
+        owner.states.test_owner_time.store(1, Ordering::Relaxed);
+    }
     owner.admit_premium(id(40), session);
     owner.admit_progression_session(&mut admitted).await;
     let progression = owner.progression_binding(session).ok_or("progression")?;
@@ -253,6 +278,10 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
             .ok_or("caster")?
             .enable_owned_training(&build, formula)
             .map_err(debug)?;
+        if check_mana_cadence {
+            let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
+            *state = state.after_food(176, 0).ok_or("feed Sorcerer")?;
+        }
     }
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
     {
@@ -379,6 +408,9 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
             "capability 480 selected"
         );
     }
+    if check_mana_cadence {
+        owner.states.test_owner_time.store(250_001, Ordering::Relaxed);
+    }
     let results = exchange(
         &owner,
         &mut admitted,
@@ -412,6 +444,14 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
     if let Some(with_conditions) = shield_slam_bite {
         assert_shield_slam_bites(&owner, actor, session, target, with_conditions).await?;
         eprintln!("SHIELD_SLAM_POSTGRES_CASE_COMPLETED");
+    }
+    if check_mana_cadence {
+        crate::gameplay_transport::connection::check_mana_publication_while_spell_lane_is_held(
+            &owner, admitted, after,
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        eprintln!("MANA_REGEN_CADENCE_POSTGRES_CASE_COMPLETED");
     }
     drop(owner);
     drop(authority);
