@@ -150,14 +150,26 @@ def identity(row):
     return row['family'], row['key'], row['revision']
 
 
-def admit_row(by_identity, row, field, source_profile):
-    """Add one cohort row; a re-sourced Loot table of the same identity replaces the installed one."""
+def foreign_loot_keys(reference, bindings, batch_creatures):
+    """Loot tables that another batch binds, or that a Creature outside this batch references."""
+    keys = {row['target']['key'] for row in bindings
+            if row['target']['family'] == 'Loot' and row['source_revision'] != REVISION}
+    for row in reference:
+        if row['identity']['family'] != 'Loot' and row['identity']['key'] not in batch_creatures:
+            keys.update(key for family, key, _ in exact_definition_refs(row) if family == 'Loot')
+    return keys
+
+
+def admit_row(by_identity, row, field, source_profile, foreign_loot=frozenset()):
+    """Add one cohort row; a re-sourced Loot table owned by this batch replaces the installed one."""
     key = identity(row[field])
     previous = by_identity.setdefault(key, row)
     if previous == row:
         return
-    if key[0] == 'Loot':
+    if key[0] == 'Loot' and key[1] not in foreign_loot:
         by_identity[key] = row
+    elif key[0] == 'Loot':
+        raise ValueError(f'CTGAP conflicts with another batch\'s Loot {field}: {key}')
     elif field != 'target' or source_profile(previous) != source_profile(row):
         raise ValueError(f'CTGAP conflicts with an existing {field}: {key}')
 
@@ -242,13 +254,19 @@ def _write_cohort(root, world, cohort, digest):
         for index, name in enumerate(re.findall(r'^    ([A-Za-z]+),$', families, re.MULTILINE))
     }
 
+    batch_creatures = {
+        row['target']['key'] for row in sources['source_identity_bindings']
+        if row['source_revision'] == REVISION and row['target']['family'] == 'Creature'
+    }
+    foreign_loot = foreign_loot_keys(
+        reference['records'], sources['source_identity_bindings'], batch_creatures)
     for rows, additions, field in (
         (reference['records'], cohort.records.values(), 'identity'),
         (declarations['authoring_profiles'], cohort.profiles.values(), 'target'),
     ):
         by_identity = {identity(row[field]): row for row in rows}
         for row in additions:
-            admit_row(by_identity, row, field, source_profile)
+            admit_row(by_identity, row, field, source_profile, foreign_loot)
         rows[:] = sorted(by_identity.values(), key=lambda row: (
             order[row[field]['family']] if field == 'target' else row[field]['family'],
             row[field]['key'], row[field]['revision'],
