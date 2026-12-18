@@ -1,9 +1,4 @@
 # finding	quest	subject	file:line	owning lane
-storage-graph-state-limit	oteryn:quest.the_explorer_society_quest	oteryn:quest.the_explorer_society_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-storage-graph-state-limit	oteryn:quest.the_new_frontier_quest	oteryn:quest.the_new_frontier_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-storage-graph-state-limit	oteryn:quest.the_paradox_tower_quest	oteryn:quest.the_paradox_tower_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-storage-graph-state-limit	oteryn:quest.the_shattered_isles_quest	oteryn:quest.the_shattered_isles_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-storage-graph-state-limit	oteryn:quest.threatened_dreams_quest	oteryn:quest.threatened_dreams_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 # The mounted statics do not establish these native encounter/placement/supply routes.
 creature-without-source	oteryn:quest.authored.child_of_destiny_quest	s2/oteryn:creature.party_skeleton	content/quests/definitions/quests-00200-00299.json:1	C6
 creature-without-source	oteryn:quest.authored.child_of_destiny_quest	s3/oteryn:creature.party_skeleton	content/quests/definitions/quests-00200-00299.json:1	C6
@@ -24,9 +19,6 @@ item-without-source	oteryn:quest.authored.make_believe_quest	forge-stellar-katar
 item-without-source	oteryn:quest.authored.make_believe_quest	forge-stellar-mace/oteryn:item.tibia.i53217	content/quests/definitions/quests-00300-00351.json:1	q115-train2
 item-without-source	oteryn:quest.authored.make_believe_quest	forge-stellar-specre/oteryn:item.tibia.i53221	content/quests/definitions/quests-00300-00351.json:1	q115-train2
 item-without-source	oteryn:quest.within_the_tides_quest	marapur-entry/oteryn:item.tibia.i38844	content/quests/definitions/quests-00200-00299.json:1	q115-train2
-storage-graph-state-limit	oteryn:quest.authored.make_believe_quest	oteryn:quest.authored.make_believe_quest	content/quests/definitions/quests-00300-00351.json:1	q115-train2
-storage-graph-state-limit	oteryn:quest.within_the_tides_quest	oteryn:quest.within_the_tides_quest	content/quests/definitions/quests-00200-00299.json:1	q115-train2
-# q115 train 5 (owner 2026-12-17): the lowered lottery ticket claim takes Secret Service past the reachability bound.
-storage-graph-state-limit	oteryn:quest.secret_service_quest	oteryn:quest.secret_service_quest	content/quests/definitions/quests-00100-00199.json:1	q115-train5
 item-without-source	oteryn:quest.within_the_tides_quest	lovers-damselfly-lure/oteryn:item.tibia.i39339	content/quests/definitions/quests-00200-00299.json:1	q115-train2
 # q115 train 2 (owner option A): the large journeys exceed the reachability bound.
+# q115 train 2 (owner option A): one report item has no mounted source.

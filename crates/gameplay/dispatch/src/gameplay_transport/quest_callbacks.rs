@@ -224,6 +224,8 @@ pub(super) struct PendingCallbacks {
     #[cfg(test)]
     pub(super) phase_read_unavailable: std::sync::atomic::AtomicBool,
     #[cfg(test)]
+    pub(super) step_fence_read_unavailable: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
     pub(super) before_commit:
         std::sync::Mutex<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>,
     #[cfg(test)]
@@ -922,6 +924,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                             .is_some_and(|facts| facts.appearance_id == appearance)
                     {
                         return false;
+                    }
+                    if dreamer_puzzles::matches_source(map, callback, key, binding.appearance) {
+                        return true;
                     }
                     use world_callbacks::StepInTransition;
                     match callback.effects.step_in_transition {
@@ -1942,6 +1947,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         None,
                         None,
                         pending.ingress_settled,
+                        None,
                         None,
                         None,
                         None,
@@ -3028,6 +3034,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
                 Some(&mut source_boss_use),
                 stations.as_ref(),
+                None,
             ));
             let result = execution.await;
             drop(guards);
@@ -3653,7 +3660,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut guarded_write_started = false;
         let operation = async {
             let step_allowed = self.step_requirements_met(callback, origin, session).await;
-            let fence = if character_fence_required(callback) || callback.step_any().is_some() {
+            #[cfg(test)]
+            let simulate_fence_failure = callback.key
+                == oteryn_gameplay_quests::quest::dreamer_death_ring::JOURNEY_RESET
+                && self
+                    .states
+                    .quest_callbacks
+                    .step_fence_read_unavailable
+                    .swap(false, std::sync::atomic::Ordering::Relaxed);
+            #[cfg(not(test))]
+            let simulate_fence_failure = false;
+            let fence = if !simulate_fence_failure
+                && (character_fence_required(callback) || callback.step_any().is_some())
+            {
                 self.current_quest_fence(session).await.ok().flatten()
             } else {
                 None
@@ -3840,6 +3859,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 true
             };
+            let mut stage_refused = false;
             let result = match observation {
                 Ok(_) if callback.effects.return_home && callback.teleport.is_none() => {
                     UseDisposition::NotPossible
@@ -3871,10 +3891,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         Some(&mut final_position),
                         None,
                         None,
+                        Some(&mut stage_refused),
                     ))
                     .await
                 }
                 Err(disposition) => disposition,
+            };
+            let result = if stage_refused
+                && callback.key == oteryn_gameplay_quests::quest::dreamer_death_ring::JOURNEY_RESET
+                && self
+                    .states
+                    .quest_callbacks
+                    .records
+                    .lock()
+                    .is_ok_and(|records| !records.contains_key(&session))
+            {
+                let reset = oteryn_gameplay_quests::quest::dreamer_death_ring::reset_callback();
+                Box::pin(self.execute_quest_callback(
+                    permit,
+                    &mut guards,
+                    Some(entered),
+                    actor,
+                    session,
+                    map,
+                    &reset,
+                    *key,
+                    revision,
+                    cause,
+                    None,
+                    None,
+                    None,
+                    optional_pvp,
+                    None,
+                    None,
+                    None,
+                    None,
+                    false,
+                    Some(&mut final_position),
+                    None,
+                    None,
+                    None,
+                ))
+                .await
+            } else {
+                result
             };
             drop(guards);
             if matches!(

@@ -450,6 +450,8 @@ fn scenario_case(
         crystal_warlord::START
     } else if beregar_journey {
         beregar_railway::START
+    } else if beregar_foundation {
+        Position { x: trigger.x + 1, ..trigger }
     } else if demon_access {
         demon_helmet::start(name)?
     } else if orcsoberfest || yakchal {
@@ -2776,6 +2778,7 @@ fn scenario_case(
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if beregar_journey
+            || beregar_foundation
             || foolish_basket
             || barbarian
             || koshei
@@ -3214,6 +3217,7 @@ fn scenario_case(
         if thieves
             || barbarian
             || beregar_journey
+            || beregar_foundation
             || explorer
             || classic_ice
             || classic_native == Some("nightmare-teddy")
