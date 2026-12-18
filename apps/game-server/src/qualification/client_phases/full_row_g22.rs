@@ -1,5 +1,7 @@
 //! G22: compare complete Store catalogue views, then spend disposable Platform
 //! coins on an exercise sword and verify its delivery receipt and popularity increment.
+//! The funded leg also reads back the exact ranked popularity order, the debited
+//! balance, and joins the purchased Inbox item to its purchase history and receipt.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -62,6 +64,61 @@ async fn finish(client: &mut DevClientSession) -> TestResult {
 }
 
 const SANDBOX_OFFER: &str = "store:exercise-sword";
+const STORE_ITEMS: &[u8] = include_bytes!("../../../../../rulesets/economy/store/catalogue.json");
+
+/// The Global public item id the pinned Store catalogue delivers for `offer_key`.
+fn delivered_item_id(offer_key: &str) -> TestResult<u16> {
+    let catalogue: serde_json::Value = serde_json::from_slice(STORE_ITEMS)?;
+    let item = catalogue["offers"]
+        .as_array()
+        .ok_or("step=inbox observed=pinned-store-catalogue-has-no-offers")?
+        .iter()
+        .find(|offer| offer["key"].as_str() == Some(offer_key))
+        .and_then(|offer| offer["item"]["key"].as_str())
+        .ok_or("step=inbox observed=pinned-offer-has-no-item")?;
+    // Pinned Crystal-derived item keys encode the Global public item id.
+    let id: u16 = item
+        .strip_prefix("oteryn:item.tibia.i")
+        .ok_or("step=inbox observed=pinned-item-has-no-global-id")?
+        .parse()?;
+    if id == 0 {
+        return Err("step=inbox observed=pinned-item-id-zero".into());
+    }
+    Ok(id)
+}
+
+/// The popularity-sorted browse (sort 0) must follow the exact PostgreSQL purchase counts.
+fn ranked_by_counts(order: &[String], counts: &std::collections::BTreeMap<String, i64>) -> bool {
+    order.windows(2).all(|pair| {
+        counts.get(&pair[0]).copied().unwrap_or(0) >= counts.get(&pair[1]).copied().unwrap_or(0)
+    })
+}
+
+async fn ranked_popularity(
+    client: &mut DevClientSession,
+    connection: &mut sqlx::PgConnection,
+) -> TestResult<std::collections::BTreeMap<String, i64>> {
+    let first = browse(client, 0, String::new()).await?;
+    let order: Vec<String> = catalogue(client, 0, first)
+        .await?
+        .into_iter()
+        .map(|product| product.offer.offer_key)
+        .collect();
+    let counts: std::collections::BTreeMap<String, i64> = sqlx::query_as(
+        "SELECT offer_key, purchases FROM game_store_offer_popularity WHERE offer_key = ANY($1)",
+    )
+    .bind(&order)
+    .fetch_all(&mut *connection)
+    .await?
+    .into_iter()
+    .collect();
+    if !ranked_by_counts(&order, &counts) {
+        return Err(
+            "step=ranked-popularity observed=browse-order-differs-from-postgresql-counts".into(),
+        );
+    }
+    Ok(counts)
+}
 
 async fn browse(client: &mut DevClientSession, sort: u8, cursor: String) -> TestResult<wire::Page> {
     let query = wire::Query {
@@ -183,23 +240,23 @@ async fn body(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestR
         .into());
     };
 
-    let delivered: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM game_store_purchase_history h
+    let receipt: Option<(String, i64, i64)> = sqlx::query_as(
+        "SELECT r.fulfilment_unit_id, h.purchased_at_ms, h.price
+            FROM game_store_purchase_history h
             JOIN store_delivery_receipts r ON r.purchase_request_id = h.purchase_request_id
                 AND r.account_id = h.account_id AND r.character_id = h.character_id
             WHERE h.purchase_request_id = encode($1, 'hex')::uuid
                 AND h.order_id = encode($2, 'hex')::uuid
                 AND r.operation_id = encode($3, 'hex')::uuid
-                AND h.offer_key = $4 AND r.item_instance_id IS NOT NULL
-        )",
+                AND h.offer_key = $4 AND r.item_instance_id IS NOT NULL",
     )
     .bind(request.purchase_request_id.as_slice())
     .bind(order.as_slice())
     .bind(operation.as_slice())
     .bind(SANDBOX_OFFER)
-    .fetch_one(&mut connection)
+    .fetch_optional(&mut connection)
     .await?;
+    let delivered = receipt.is_some();
     let after = popularity(&mut connection, SANDBOX_OFFER).await?;
     if !delivered || before.checked_add(1) != Some(after) {
         return Err(format!(
@@ -214,6 +271,64 @@ async fn body(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestR
             after_purchase.total
         )
         .into());
+    }
+    let counts = ranked_popularity(client, &mut connection).await?;
+    if counts.get(SANDBOX_OFFER).copied().unwrap_or(0) != after {
+        return Err("step=ranked-popularity observed=purchased-offer-count-changed".into());
+    }
+    let (fulfilment, purchased_at, history_price) =
+        receipt.ok_or("step=receipt observed=accepted-purchase-without-delivery-receipt")?;
+    if u64::try_from(history_price).ok() != Some(price) || purchased_at <= 0 {
+        return Err(format!(
+            "step=receipt observed=history-price:{history_price}-time:{purchased_at}"
+        )
+        .into());
+    }
+    let (status, inbox) = send(
+        client,
+        store::CAPABILITY_STORE_V1,
+        store::COMMAND_TYPE_STORE_INBOX_CLAIM,
+        store::STORE_INBOX_QUERY,
+    )
+    .await?;
+    if status != CommandStatus::Accepted {
+        return Err(format!("step=inbox observed=status:{status:?}").into());
+    }
+    let entries = store::decode_inbox_entries(&inbox)
+        .map_err(|error| format!("step=inbox observed=decode-{error:?}"))?;
+    let item_id = delivered_item_id(SANDBOX_OFFER)?;
+    if !entries
+        .iter()
+        .any(|entry| entry.item_id == item_id && entry.claim_key() == fulfilment)
+    {
+        return Err("step=inbox observed=purchased-item-not-joined-to-its-delivery-receipt".into());
+    }
+    let history = store::encode_history_request(&store::StoreHistoryRequest {
+        page_cursor: String::new(),
+    })
+    .map_err(|error| format!("step=history observed=encode-{error:?}"))?;
+    let (status, history) = send(
+        client,
+        store::CAPABILITY_STORE_PURCHASE_HISTORY_V1,
+        store::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE,
+        &history,
+    )
+    .await?;
+    if status != CommandStatus::Accepted {
+        return Err(format!("step=history observed=status:{status:?}").into());
+    }
+    let history = store::decode_history_page(&history)
+        .map_err(|error| format!("step=history observed=decode-{error:?}"))?;
+    let purchased_at = u64::try_from(purchased_at)?;
+    if !history.entries.iter().any(|entry| {
+        entry.order_id == order
+            && entry.offer_key == SANDBOX_OFFER
+            && entry.catalog_revision == request.catalog_revision
+            && entry.price == price
+            && entry.currency == request.currency
+            && entry.purchased_at_unix_ms == purchased_at
+    }) {
+        return Err("step=history observed=purchase-missing-from-player-history".into());
     }
     Ok(())
 }
@@ -238,6 +353,22 @@ mod tests {
         );
         assert!(!compact(&"x ".repeat(500)).contains(' '));
         assert!(compact(&"y".repeat(900)).len() <= 400);
+    }
+
+    #[test]
+    fn ranked_order_follows_exact_counts() {
+        let counts = std::collections::BTreeMap::from([("a".to_owned(), 3), ("b".to_owned(), 1)]);
+        let order = |keys: &[&str]| keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+        assert!(ranked_by_counts(&order(&["a", "b", "c"]), &counts));
+        assert!(ranked_by_counts(&order(&["a", "c", "d"]), &counts));
+        assert!(!ranked_by_counts(&order(&["b", "a"]), &counts));
+        assert!(!ranked_by_counts(&order(&["c", "b"]), &counts));
+    }
+
+    #[test]
+    fn pinned_sword_delivers_a_global_item() {
+        assert!(delivered_item_id(SANDBOX_OFFER).is_ok_and(|id| id > 0));
+        assert!(delivered_item_id("store:not-an-offer").is_err());
     }
 
     #[test]
