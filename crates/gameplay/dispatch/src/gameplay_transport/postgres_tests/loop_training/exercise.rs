@@ -73,6 +73,11 @@ fn loop_training_postgres_exercise_wire_turn_refuses_busy_first_batch() -> TestR
 }
 
 #[test]
+fn loop_training_postgres_exercise_rate_readback_leaves_runtime_available() -> TestResult {
+    run_exercise_regression(ExerciseCase::PeriodicBoundary)
+}
+
+#[test]
 fn loop_training_postgres_exercise_shutdown_flushes_an_exercise_only_tick() -> TestResult {
     run_exercise_regression(ExerciseCase::Shutdown)
 }
@@ -556,11 +561,79 @@ enum ExerciseCase {
     BusySplitStop,
     BusySplitTurn,
     NodeBoot,
+    PeriodicBoundary,
     SecondStart,
     Shutdown,
     SplitBoundary,
     BusyLevelStop,
     TerminalReadback,
+}
+
+/// A cadence checkpoint across the rate boundary rereads the session after its
+/// commit. While that read waits on SQL, the channel runtime and spell states
+/// stay available to other commands.
+async fn periodic_boundary_readback(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    schedule: &Schedule,
+    edge: i64,
+) -> TestResult {
+    use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let session = admitted.game_session_id;
+    let clock = &owner.states.test_owner_time;
+    let receipts = || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_exercise_receipts")
+            .fetch_one(&h.pool)
+    };
+    {
+        let _event = test_clock::set(schedule.clone(), edge - 1);
+        clock.fetch_add(2_000_000, Relaxed);
+        assert!(owner.training_before_save(actor, session, false).await);
+        assert_eq!(receipts().await?, 0, "the old-rate charge is still unbanked");
+    }
+    let _event = test_clock::set(schedule.clone(), edge + 1);
+    clock.fetch_add(2_000_000, Relaxed);
+    let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let mut saving = Box::pin(EXERCISE_READBACK_BARRIER.scope(
+        Arc::clone(&barrier),
+        owner.training_before_save(actor, session, false),
+    ));
+    tokio::select! {
+        () = barrier.0.notified() => {}
+        saved = saving.as_mut() => {
+            return Err(format!("cadence skipped the rate checkpoint: {saved}").into());
+        }
+    }
+
+    // The rate checkpoint has committed. Make only its live readback unavailable:
+    // the pass must fail without holding the Channel runtime or the spell states,
+    // and keep the committed receipt for the next pass instead of charging again.
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+    let runtime_available = owner.runtime.try_lock().is_ok();
+    let spell_states_available = owner.states.spell_states.try_lock().is_ok();
+    barrier.1.notify_one();
+    let saved = loop {
+        tokio::select! {
+            saved = saving.as_mut() => break saved,
+            () = barrier.0.notified() => barrier.1.notify_one(),
+        }
+    };
+    assert!(!saved, "a busy rate-boundary readback must retain its known receipt");
+    assert!(runtime_available, "durable exercise readback held the channel runtime");
+    assert!(spell_states_available, "durable exercise readback held the spell states");
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    let committed = receipts().await?;
+    assert!(committed > 0, "the rate checkpoint committed");
+    assert!(
+        owner.training_before_save(actor, session, false).await,
+        "cadence reconciles the retained receipt once the readback is available"
+    );
+    assert_eq!(receipts().await?, committed, "the retained receipt is not charged twice");
+    Ok(())
 }
 
 async fn assert_dummy_refuses_move(
@@ -781,6 +854,7 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
             ExerciseCase::SecondStart => "exercise_second_start",
             ExerciseCase::SplitBoundary => "exercise_split_boundary",
+            ExerciseCase::PeriodicBoundary => "exercise_periodic_boundary",
             _ => "loop_training_exercise",
         };
         let h = Harness::create_with_admission_seed(admin, tag, !node_boot, false).await?;
@@ -1280,12 +1354,19 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let exercise_event = matches!(case, ExerciseCase::AtomicStop);
         let boundary = match case {
             _ if split_boundary => Some(1_788_508_800), // September opening
-            ExerciseCase::AtomicStop => Some(1_788_508_800),
+            ExerciseCase::AtomicStop | ExerciseCase::PeriodicBoundary => Some(1_788_508_800),
             ExerciseCase::TerminalReadback => Some(1_795_424_400), // November closing
             _ => None,
         };
         let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
-        let lead = if level_boundary { 0 } else if split_boundary { 3 } else { 1 };
+        let periodic_boundary = matches!(case, ExerciseCase::PeriodicBoundary);
+        let lead = if level_boundary {
+            0
+        } else if split_boundary || periodic_boundary {
+            3
+        } else {
+            1
+        };
         let exercise_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - lead));
         let begin = boxed_training_command(&owner, admitted, command, 67, &start, Some(&items));
         let result = if second_start {
@@ -1319,6 +1400,14 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             return h.cleanup().await;
         }
         drop(exercise_clock);
+        if periodic_boundary {
+            let edge = boundary.ok_or("opening boundary")?;
+            periodic_boundary_readback(&h, &owner, deps.actor, admitted, &schedule, edge).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if split_boundary {
             let edge = boundary.ok_or("opening boundary")?;
             let _clock = test_clock::set(schedule.clone(), edge + if level_boundary { 4 } else { 1 });
