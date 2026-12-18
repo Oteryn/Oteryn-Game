@@ -120,6 +120,7 @@ fn scenario_case(
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
     let venore_journey = name == "authored-venore" && variant == "full-journey";
     let tinder_ice = name == "tinder-box/ice-3-20358-crack";
+    let rookie_pile = name == super::super::q115_rookie_mission02_fixtures::NAME;
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
         Some(case) => ("questpc7-grave", Some(case)),
         None => (name, None),
@@ -1226,6 +1227,9 @@ fn scenario_case(
     }
     let world = if thieves {
         super::super::q115_thieves_guild_fixtures::world()?
+    } else if rookie_pile {
+        let selector = callback.selector.native.as_ref().ok_or("Rookie pile selector")?;
+        world_ordinal(&callback, trigger, selector.appearance, selector.ordinal)?
     } else if orcsoberfest {
         world(&callback, trigger)?
     } else if yakchal {
@@ -2419,6 +2423,8 @@ fn scenario_case(
                 callback.effects.encounter.as_ref().map(|room| room.minimum_level)
             }
             demon_oak::NAME => Some(120),
+            // Vascalir offers mission 02 only up to level five.
+            _ if rookie_pile => Some(5),
             _ if koshei => Some(150),
             _ if magnolia || full_shards => Some(550),
             _ if phosphorus_field => Some(1_000),
@@ -3339,6 +3345,11 @@ fn scenario_case(
                 &mut admitted,
                 &h,
                 route,
+            ))
+            .await?;
+        } else if rookie_pile {
+            pin_scenario_future!(super::super::q115_rookie_mission02_fixtures::exercise(
+                &mut owner, &admitted, &h, &callback, variant,
             ))
             .await?;
         } else if koshei {
