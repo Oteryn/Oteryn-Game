@@ -333,6 +333,7 @@ pub struct QuestStateCopy {
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
     pirate_repeat_reported: bool,
+    crystal_warlord_grants: [bool; 3],
     states: BTreeMap<String, QuestStateRecord>,
     obligations: Vec<QuestObligationRecord>,
     xp_obligations: Vec<QuestXpObligation>,
@@ -740,6 +741,68 @@ pub async fn request_pending_obligations<G: grizzly::GrizzlyPremiumGate>(
                 }
             }
             Ok(outcome) => copy.settle_obligation(obligation.claim, &outcome),
+            Err(_) => retry = true,
+        }
+    }
+    // Makeshift's immutable consume receipt is the recovery evidence. The
+    // qualification track is the cursor, so recovery can replay after relog
+    // and still applies the base before the final addon when both are owed.
+    use oteryn_gameplay_quests::quest::reward_callbacks::{
+        MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE, MAKESHIFT_QUALIFICATION,
+    };
+    let keys = [MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE];
+    let qualification = |copy: &QuestStateCopy| {
+        copy.tracks()
+            .get(MAKESHIFT_QUALIFICATION)
+            .copied()
+            .unwrap_or(0)
+    };
+    // One read covers both transitions, and only while one of them is still owed.
+    if keys.iter().all(|key| catalogue.transition(key).is_some()) && qualification(copy) < 3 {
+        match root
+            .read_makeshift_consumes(authority, fence.character_id, keys)
+            .await
+        {
+            Ok(commands) => {
+                for ((key, next), command) in keys.into_iter().zip([2, 3]).zip(commands) {
+                    let Some(command) = command else { continue };
+                    if qualification(copy) >= next {
+                        continue;
+                    }
+                    let mut slot = sequencer.acquire(fence.character_id).await;
+                    let outcome = slot
+                        .commit_quest_transition_with_admission(
+                            root,
+                            authority,
+                            node,
+                            fence,
+                            QuestTransitionRequest {
+                                transition_key: key.into(),
+                                cause: QuestCause::Use(command),
+                            },
+                            Arc::clone(catalogue),
+                            premium,
+                        )
+                        .await;
+                    drop(slot);
+                    match outcome {
+                        Ok(
+                            QuestTransitionOutcome::Committed(receipt)
+                            | QuestTransitionOutcome::AlreadyCommitted(receipt),
+                        ) => {
+                            if !copy.apply(&receipt) {
+                                return None;
+                            }
+                        }
+                        // A refusal is final (§5.4): the final use cannot follow a refused base.
+                        Ok(_) => break,
+                        Err(_) => {
+                            retry = true;
+                            break;
+                        }
+                    }
+                }
+            }
             Err(_) => retry = true,
         }
     }

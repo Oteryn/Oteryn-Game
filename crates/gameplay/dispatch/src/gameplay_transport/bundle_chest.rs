@@ -166,6 +166,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             reset_epoch: self.reset_epoch,
         };
         let (claim, bound) = resolve_reward_chest(&source, target, &report)?;
+        if claim.requires_premium
+            && !self
+                .session_premium_gate(command.game_session_id)
+                .await
+                .premium_current()
+        {
+            return Some(outcome(UseDisposition::Rejected));
+        }
         // The tower's authored final USE owns this same once claim and its progress.
         if claim.key.as_str()
             == oteryn_gameplay_quests::quest::world_callbacks::SERPENTINE_PEARL_CLAIM
@@ -267,6 +275,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) else {
                     return outcome(UseDisposition::Rejected);
                 };
+                // The bag's one-time claim can settle the quest only after discovery.
+                if claim.key.as_str() == "oteryn:reward-claim.quest.u8_1.strong_potions.reward"
+                    && !self
+                        .root
+                        .read_character_quest_state(self.character, fence.character_id)
+                        .await
+                        .is_ok_and(|copy| {
+                            copy.tracks()
+                                .get("oteryn:quest-progress/authored/strong-potions/stage")
+                                .is_some_and(|stage| *stage >= 2)
+                        })
+                {
+                    return outcome(UseDisposition::Rejected);
+                }
                 let command_ref = CommandRef::new(command.game_session_id, command_id);
                 let claim_ref = TypedDefinitionRef {
                     family: "RewardClaim".into(),
@@ -385,6 +407,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let result = crate::durability::quest_state::collect_outcome::with_collect_probe(
                     collect_probe,
                     async {
+                        // Refuse under the lane before freeze can commit a reservation.
+                        if claim.requires_premium
+                            && !self
+                                .session_premium_gate(command.game_session_id)
+                                .await
+                                .premium_current()
+                        {
+                            return Err(RewardClaimMintError::AuthorityRejected);
+                        }
                         let mut candidate = self
                             .root
                             .freeze_reward_claim_mint_weighted(

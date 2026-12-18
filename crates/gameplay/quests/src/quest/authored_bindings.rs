@@ -503,6 +503,8 @@ impl Bindings {
                 "oteryn:quest.the_new_frontier_quest"
                     | "oteryn:quest.the_shattered_isles_quest"
                     | "oteryn:quest.forgotten_knowledge_quest"
+                    | "oteryn:quest.the_hidden_city_of_beregar_quest"
+                    | super::dreamer_fire_bug::QUEST
             ) {
                 // Existing NPC programs already wrote tracks in the published
                 // catalogue. Preserve explicit progress and use the new route's
@@ -535,19 +537,15 @@ impl Bindings {
                 catalogue.predecessors.insert(quest.quest.clone(), accepted);
                 continue;
             }
-            // Ape City, Beregar and Paradox retain their source NPC programs and
-            // their exact absent-value adapters alongside the authored world routes.
+            // Ape City and Paradox retain their source NPC programs and their
+            // exact absent-value adapters alongside the authored world routes.
             if !matches!(
                 quest.quest.as_str(),
-                "oteryn:quest.the_ape_city_quest"
-                    | "oteryn:quest.the_hidden_city_of_beregar_quest"
-                    | "oteryn:quest.the_paradox_tower_quest"
+                "oteryn:quest.the_ape_city_quest" | "oteryn:quest.the_paradox_tower_quest"
             ) {
                 catalogue.npc_legacy.remove(&quest.quest);
             }
-            if quest.quest != super::dreamer_fire_bug::QUEST {
-                catalogue.predecessors.remove(&quest.quest);
-            }
+            catalogue.predecessors.remove(&quest.quest);
             if quest.quest == "oteryn:quest.pilgrimage_of_ashes" {
                 // The visit-only route used the same track and stage values.
                 // Preserve completed saves and let unfinished pilgrims retain their stops.
@@ -687,25 +685,6 @@ impl Bindings {
                             .collect(),
                     });
                 }
-            }
-            // Dreamer's Challenge keeps its published predecessors and the
-            // published route; tracks the journey adds start at their initial values.
-            if quest.quest == super::dreamer_fire_bug::QUEST
-                && let Some(hash) = base.definition_hash(&quest.quest)
-            {
-                catalogue
-                    .predecessors
-                    .entry(quest.quest.clone())
-                    .or_default()
-                    .push(super::NpcDefinitionPredecessor {
-                        hash,
-                        defaults: quest
-                            .tracks
-                            .iter()
-                            .filter(|track| !base.tracks.contains_key(&track.key))
-                            .map(|track| (track.key.clone(), track.initial))
-                            .collect(),
-                    });
             }
         }
         let mut world = super::world_callbacks::load()?;

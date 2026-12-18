@@ -3908,50 +3908,6 @@ def build():
             "sources": ["owner:chosen-Dreamers-Challenge-terminal-puzzle-s4:read-only"],
         }
     )
-    chosen_entrance = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1"
-    declarations.append(
-        {
-            "key": chosen_entrance,
-            "quest": parent_quest,
-            "initial": 0,
-            "min": 0,
-            "max": 1,
-            "writable": False,
-            "sources": ["owner:chosen-Dreamers-Challenge-entrance-s1:read-only"],
-        }
-    )
-    chosen_essences = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s6"
-    chosen_report = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7"
-    declarations.append(
-        {
-            "key": chosen_report,
-            "quest": parent_quest,
-            "initial": 0,
-            "min": 0,
-            "max": 1,
-            "writable": False,
-            "sources": ["owner:chosen-Dreamers-Challenge-report-s7:read-only"],
-        }
-    )
-    # Opening a conversation must not spend a durable one-shot. The authored
-    # report owns both the debit and completion, including a resumed offer.
-    offers.append(
-        {
-            "npc": "oteryn:npc.the_dream_master",
-            "keywords": ["advancement", "demonic essence"],
-            "topic": 0,
-            "next_topic": 3,
-            "storage": [],
-            "requires": [
-                requirement(chosen_entrance, 1),
-                requirement(chosen_essences, 1),
-                requirement(chosen_report, 0),
-                requirement(prefix + "u7_9/brotherhood_outfits/outfits", 0),
-                requirement(prefix + "u7_9/nightmare_outfits/outfits", 0),
-            ],
-            "reply": ["Did you bring 100 demonic essences for your Document of the Follower?"],
-        }
-    )
     bindings = json.loads(
         (
             ROOT
@@ -3974,6 +3930,39 @@ def build():
         "sources": [],
     }
     declarations.append(tower_permit)
+    chosen_prefix = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/"
+    chosen_entrance = chosen_prefix + "s1"
+    chosen_essences = chosen_prefix + "s6"
+    chosen_report = chosen_prefix + "s7"
+    for track, source in [
+        (chosen_entrance, "owner:chosen-Dreamers-Challenge-entrance-s1:read-only"),
+        (chosen_report, "owner:chosen-Dreamers-Challenge-follower-report-s7:read-only"),
+    ]:
+        declarations.append(
+            {
+                "key": track,
+                "quest": parent_quest,
+                "initial": 0,
+                "min": 0,
+                "max": 1,
+                "writable": False,
+                "sources": [source],
+            }
+        )
+    # Conversation state is transient. The authored report owns the debit and completion.
+    source_offer(
+        "the_dream_master", ["advancement", "demonic essence"], 0, 3, [],
+    )
+    offers[-1].update(
+        requires=[
+            requirement(chosen_entrance, 1),
+            requirement(chosen_essences, 1),
+            requirement(chosen_report, 0),
+            requirement(prefix + "u7_9/nightmare_outfits/outfits", 0),
+            requirement(prefix + "u7_9/brotherhood_outfits/outfits", 0),
+        ],
+        reply=["Did you bring 100 demonic essences for your Document of the Follower?"],
+    )
     for family, npc, opposite, join_achievement, final_achievement in [
         (
             "brotherhood",
@@ -3998,8 +3987,7 @@ def build():
             requirement(parent, 1),
             requirement(other, 0),
         ]
-        # The chosen Nightmare route awards the document at report. Its join
-        # establishes the same rank and tower permit without another document.
+        # The report already issued the chosen route's follower document.
         join_requirements = (
             [*requirements, requirement(chosen_entrance, 0)]
             if family == "nightmare"
@@ -4388,7 +4376,20 @@ def build():
             callbacks[-1]["sources"].append(
                 "owner:chosen-Issavi-attire-keeper-role:Eshaya:Wanted-report-s21"
             )
-    # Makeshift Warrior grants are owned by native item actions.
+    # Reconcile the journal for players who already own both native addons.
+    add(
+        "l11-makeshift-reconcile", "makeshift_warrior_outfits_quest", "gnomadness",
+        ["document"],
+        [storage(prefix + "makeshift_warrior/qualification", 0, 3, maximum=2)],
+        source="owner:preserve-previously-earned-makeshift-addons",
+    )
+    callbacks[-1].update(
+        completes=True,
+        minimum_level=100,
+        requires_premium=True,
+        requires_addons=[{"outfit": "oteryn:outfit.makeshift_warrior", "addons": 3}],
+        reply=["Your Makeshift Warrior outfit and both addons are complete."],
+    )
     for stage, bit, item in [("first", 1, 37003), ("second", 2, 37002)]:
         add(
             f"l11-issavi-{stage}",
@@ -5239,6 +5240,14 @@ def build():
         for callback in spike_objectives["callbacks"]
         for state in callback.get("state_ops", [])
     )
+    # T6 fills the shared shard. Pack the additional Dreamer pledge with
+    # classic quest rewards while the existing rank and tower writers keep their tracks.
+    classic_callbacks.extend(
+        row
+        for row in callbacks
+        if row["key"] == "oteryn:quest-reward/l10-nightmare-join-after-report"
+    )
+    classic_track_keys.add("oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7")
     classic_tracks = [
         track for track in declarations if track["key"] in classic_track_keys
     ]

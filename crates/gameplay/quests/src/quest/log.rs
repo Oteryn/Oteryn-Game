@@ -31,6 +31,7 @@ pub mod loader;
 mod playable_journals;
 mod source_texts;
 mod travelling_trader;
+mod venore_daily;
 
 use std::collections::BTreeMap;
 
@@ -201,6 +202,14 @@ impl QuestLogCatalogue {
                     initial.insert(track.to_owned(), declared.initial);
                     Ok(())
                 }
+                // Voucher progress is a read-only projection of account grants.
+                // It has no durable QuestState writer or definition-pin change.
+                None if quest.key == super::crystal_warlord::QUEST
+                    && super::crystal_warlord::TRACKS.contains(&track) =>
+                {
+                    initial.insert(track.to_owned(), 0);
+                    Ok(())
+                }
                 _ => Err(E::UnknownTrack(track.to_owned())),
             };
             if let Some((track, _)) = &quest.start {
@@ -283,8 +292,41 @@ impl QuestLogCatalogue {
     /// for a track this revision does not declare: it never reads as an initial value.
     fn value(&self, facts: &(impl QuestLogFacts + ?Sized), track: &str) -> Option<i64> {
         let initial = *self.initial.get(track)?;
-        let value = facts.track_value(track).unwrap_or(initial);
+        let value = facts
+            .track_value(track)
+            .or_else(|| {
+                super::venore_predecessor::is_job_stage(track)
+                    .then(|| facts.track_value(super::venore_predecessor::STAGE))
+                    .flatten()
+                    .and_then(super::venore_predecessor::inherited_job_stage)
+            })
+            .unwrap_or(initial);
+        let value = magic_sword_journal_value(track, value, facts);
         Some(travelling_trader::journal_value(track, value, facts))
+    }
+}
+
+// The numbered door has its own durable owner. Crossing the corridor after
+// opening it advances the quest stage and marks the journal's passage complete.
+fn magic_sword_journal_value(
+    track: &str,
+    value: i64,
+    facts: &(impl QuestLogFacts + ?Sized),
+) -> i64 {
+    let threshold = match track {
+        "oteryn:quest-progress/chosen/magic_sword/entry" => 1,
+        "oteryn:quest-progress/chosen/magic_sword/passage" => 2,
+        "oteryn:quest-progress/authored/magic_sword_quest/s5" => 3,
+        "oteryn:quest-progress/authored/magic_sword_quest/s6" => 4,
+        _ => return value,
+    };
+    if facts
+        .track_value("oteryn:quest-progress/chosen/magic_sword/stage")
+        .is_some_and(|stage| stage >= threshold)
+    {
+        1
+    } else {
+        value
     }
 }
 
@@ -430,6 +472,14 @@ impl QuestLogContent {
     ) -> Option<(&QuestLogCatalogue, &QuestLogQuest, bool)> {
         let active = self.active.quests.get(usize::try_from(index).ok()?)?;
         let (catalogue, completed) = match facts.quest_state(&active.key) {
+            // The account owns the outfit and both addons. Individual Character
+            // exchange receipts do not complete this journal.
+            _ if active.key == super::crystal_warlord::QUEST => (
+                &self.active,
+                super::crystal_warlord::TRACKS
+                    .iter()
+                    .all(|track| facts.track_value(track) == Some(1)),
+            ),
             None => (&self.active, false),
             Some(state) if state.completed => (&self.active, true),
             Some(state) => (self.revision(state.pinned_content_revision)?, false),
@@ -451,8 +501,17 @@ impl QuestLogContent {
             return None;
         }
         let (track, at_least) = quest.start.as_ref()?;
-        let started = catalogue.value(facts, track)? >= *at_least
-            || (outfit && quest.missions.iter().any(reached));
+        let started = if quest.key == super::venore_predecessor::QUEST {
+            // Norman's three jobs can be accepted independently.
+            quest.missions.iter().any(|mission| {
+                catalogue
+                    .value(facts, &mission.track)
+                    .is_some_and(|value| value >= mission.start_value)
+            })
+        } else {
+            catalogue.value(facts, track)? >= *at_least
+                || (outfit && quest.missions.iter().any(reached))
+        };
         started.then_some((catalogue, quest, completed))
     }
 

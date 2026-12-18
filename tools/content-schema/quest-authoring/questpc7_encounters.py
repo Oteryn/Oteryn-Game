@@ -58,3 +58,81 @@ def objectives(root):
             'guardian':{'position':{'x':33080,'y':32015,'floor':-13},'respawn_ms':60000} if species=='charlatan' else None,
             'sources':sources})
     return rows
+
+
+BERSERKER = 'oteryn:quest.berserker_treasure_quest'
+BLACK_KNIGHT = 'oteryn:quest.black_knight_quest'
+BLACK_KNIGHT_CHAMBER = 'oteryn:quest-progress/black-knight/chamber'
+BLACK_KNIGHT_KILLS = 'oteryn:quest-progress/black-knight/kills'
+BLACK_KNIGHT_SOURCE = 'https://tibia.fandom.com/index.php?curid=5609&oldid=855038'
+
+
+def position(x, y, floor):
+    return {'x': x, 'y': y, 'floor': floor}
+
+
+def black_knight_entry(root):
+    shard = 'content/quests/definitions/quests-00000-00099.json'
+    raw = (root / shard).read_bytes()
+    index = next(i for i, row in enumerate(json.loads(raw)['records'])
+                 if row['definition']['identity']['key'] == BLACK_KNIGHT)
+    canonical = f'canonical:{shard}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}'
+    at = position(32874, 31948, -11)
+    return {
+        'key': 'oteryn:quest-callback/black-knight-chamber',
+        'quest': BLACK_KNIGHT,
+        'trigger': 'step_in',
+        'selector': {'position': at, 'appearance': 351, 'unique': None, 'action': None,
+                     'native': {'position': at, 'appearance': 351, 'ordinal': 0}},
+        'lever': None, 'reversible': False, 'passages': [], 'teleport': None,
+        'storage': [
+            {'track': BLACK_KNIGHT_CHAMBER, 'minimum': 0, 'maximum': 0, 'set': 1},
+            {'track': BLACK_KNIGHT_KILLS, 'minimum': 0, 'maximum': 0, 'set': 0},
+        ],
+        'track_initials': {BLACK_KNIGHT_CHAMBER: 0, BLACK_KNIGHT_KILLS: 0},
+        'minimum_level': 50, 'offerings': [], 'item_on_target': None,
+        'return_on_failure': False, 'failure_message': None,
+        'requires_world_admission': True,
+        'sources': [canonical, BLACK_KNIGHT_SOURCE,
+                    'content/world/placements/region-z11-x128-y124.b3:32874,31948,11'],
+    }
+
+
+def classic_objectives(root):
+    berserker_spawns = []
+    knight_spawns = []
+    for path in sorted((root / 'content/world/spawns').glob('spawns-*.json')):
+        for row in json.loads(path.read_bytes())['records']:
+            for point in row['declaration']['points']:
+                cell = point['cell']
+                if (point['creature'] == 'oteryn:creature.black_knight'
+                        and cell == {'x': 32874, 'y': 31946, 'floor': 11}):
+                    knight_spawns.append(path.relative_to(root).as_posix())
+                if (point['creature'] == 'oteryn:creature.orc_berserker' and cell['floor'] == 11
+                        and 33170 <= cell['x'] <= 33200 and 31910 <= cell['y'] <= 31935):
+                    berserker_spawns.append(path.relative_to(root).as_posix())
+    if len(berserker_spawns) < 6:
+        raise ValueError('Berserker Treasure downstairs spawn area changed')
+    if len(knight_spawns) != 1:
+        raise ValueError('Black Knight chamber spawn changed')
+    return [
+        {
+            'key': 'oteryn:quest-death/berserker-treasure',
+            'quest': BERSERKER, 'creature': 'oteryn:creature.orc_berserker',
+            'stage': 'oteryn:quest-progress/chosen-source/berserker_treasure_quest/s1',
+            'stage_value': 1, 'counter': 'oteryn:quest-progress/berserker-treasure/kills',
+            'required': 6,
+            'minimum': position(33170, 31910, -11), 'maximum': position(33200, 31935, -11),
+            'sources': ['https://tibia.fandom.com/index.php?curid=14794&oldid=295250',
+                        'content/quests/definitions/quests-00000-00099.json:chosen Berserker Treasure s2',
+                        *sorted(set(berserker_spawns))],
+        },
+        {
+            'key': 'oteryn:quest-death/black-knight',
+            'quest': BLACK_KNIGHT, 'creature': 'oteryn:creature.black_knight',
+            'stage': BLACK_KNIGHT_CHAMBER, 'stage_value': 1,
+            'counter': BLACK_KNIGHT_KILLS, 'required': 1,
+            'minimum': position(32868, 31944, -11), 'maximum': position(32880, 31955, -11),
+            'sources': [BLACK_KNIGHT_SOURCE, knight_spawns[0]],
+        },
+    ]

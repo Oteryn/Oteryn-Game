@@ -208,6 +208,63 @@
       "present": []
     },
     {
+      "key": "oteryn:quest-callback/thieves-guild-sarina-lock-pick-break",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32337,
+            "y": 31812,
+            "floor": -6
+          },
+          "ordinal": 1,
+          "appearance": 7892
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i7889",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1789-1792",
+        "tibiawiki:The_Thieves_Guild_Quest/Spoiler:2024-12-14:Mission 2 Burglary",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/lock_pick.lua:1-19"
+      ],
+      "effects": {
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/thieves-guild-sarina-vase",
+          "percent": 70,
+          "base_appearance": 7892
+        }
+      },
+      "present": [],
+      "success_message": "Your lock pick broke."
+    },
+    {
       "key": "oteryn:quest-callback/thieves-guild-sarina-vase",
       "quest": "oteryn:quest.the_thieves_guild_quest",
       "trigger": "use",
@@ -247,20 +304,28 @@
         "count": 1,
         "replacement": null,
         "target_replacement": null,
-        "selected_instance": true
+        "selected_instance": true,
+        "reusable": true
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1789-1792",
-        "tibiawiki:The_Thieves_Guild_Quest/Spoiler:2024-12-14:Mission 2 Burglary"
+        "tibiawiki:The_Thieves_Guild_Quest/Spoiler:2024-12-14:Mission 2 Burglary",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/lock_pick.lua:1-19"
       ],
       "effects": {
         "item_reward": {
           "item": "oteryn:item.tibia.i227",
           "count": 1,
           "contents": []
+        },
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/thieves-guild-sarina-lock-pick-break",
+          "percent": 30,
+          "base_appearance": 7892
         }
       },
-      "present": []
+      "present": [],
+      "success_message": "Your lock pick opened the chest!"
     },
     {
       "key": "oteryn:quest-callback/thieves-guild-sarina-vine-climb",

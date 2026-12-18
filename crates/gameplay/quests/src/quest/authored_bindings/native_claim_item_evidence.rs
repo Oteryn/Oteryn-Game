@@ -127,95 +127,246 @@ pub(super) fn resolves(quest: &Value, hold: &Value) -> bool {
     proofs.iter().any(|proof| proof.matches(quest, hold))
 }
 
-/// Exact native claim variants whose generated lowering discharges their
-/// SOURCE claim hold: (Quest, claim, SOURCE claim, native contents SHA-256).
-const NATIVE_VARIANTS: &[(&str, &str, &str, &str)] = &[
-    (
-        "oteryn:quest.dreamer_s_challenge_quest",
-        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.bplong_sword",
-        "canary:reward-claim/quest/u7_9/dreamers_challenge/bplong_sword",
-        "693238cc37e0c032d9c9a9c8217af8ecac634f828195a94d06e620e1b46432d7",
-    ),
-    (
-        "oteryn:quest.dreamer_s_challenge_quest",
-        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chest_book",
-        "canary:reward-claim/quest/u7_9/dreamers_challenge/chest_book",
-        "cbf4f5e13bae4eb37db3041c30d858c788e587b16adba9265a48e6a4f1a51bef",
-    ),
-    (
-        "oteryn:quest.dreamer_s_challenge_quest",
-        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests_wine",
-        "canary:reward-claim/quest/u7_9/dreamers_challenge/chests_wine",
-        "5d25404e84f9afa65236390b157c1a8496613a0bcd7a21c34704a4d012b2b14f",
-    ),
-    (
-        "oteryn:quest.the_hidden_city_of_beregar_quest",
-        "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare",
-        "canary:reward-claim/quest/u8_4/the_hidden_city_of_beregar/bpthe_undeath_stare",
-        "7c7249244b2f08b5218f129069664b8add5d3e319d265b2640ecfa9a42f6d7dc",
-    ),
-];
-
-/// A standalone native claim variant preserves its SOURCE core digest; only
-/// its exact generated native lowering reconciles the claim hold.
-pub(super) fn resolves_native_variant(quest: &Value, hold: &Value) -> bool {
-    if hold["code"] != "claim_native_lowering_missing" {
+/// The archived RewardBook is a standalone native text claim. Preserve the
+/// SOURCE core digest and reconcile only its exact generated native lowering.
+pub(super) fn resolves_thieves_book(quest: &Value, hold: &Value) -> bool {
+    const QUEST: &str = "oteryn:quest.the_thieves_guild_quest";
+    const CLAIM: &str = "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_book";
+    const SOURCE_CLAIM: &str = "canary:reward-claim/quest/u8_2/the_thieves_guild_quest/reward_book";
+    const CONTENTS_SHA256: &str =
+        "c8f3451cdd6cfc42836542ad5ec06c5650180ab60292b514294d3c5a873db7a0";
+    if quest["identity"]["key"] != QUEST
+        || hold["code"] != "claim_native_lowering_missing"
+        || hold["source_key"] != SOURCE_CLAIM
+    {
         return false;
     }
-    let Some(&(_, claim, _, _)) = NATIVE_VARIANTS.iter().find(|(owner, _, source_claim, _)| {
-        quest["identity"]["key"] == *owner && hold["source_key"] == *source_claim
-    }) else {
-        return false;
-    };
-    static PROOFS: OnceLock<Vec<(String, Proof)>> = OnceLock::new();
-    PROOFS
-        .get_or_init(|| {
-            let mut proofs = Vec::new();
-            for (_, document) in super::NATIVE_CLAIM_SHARDS {
-                let Ok(shard) = serde_json::from_str::<Value>(document) else {
-                    return Vec::new();
-                };
-                for row in shard["records"].as_array().into_iter().flatten() {
-                    proofs.extend(variant_proof(&row["definition"]));
+
+    static PROOF: OnceLock<Option<Proof>> = OnceLock::new();
+    let proof = PROOF.get_or_init(|| {
+        for (_, document) in super::NATIVE_CLAIM_SHARDS {
+            let shard: Value = serde_json::from_str(document).ok()?;
+            for row in shard["records"].as_array()? {
+                let claim = &row["definition"];
+                if claim["identity"]["key"] != CLAIM {
+                    continue;
                 }
+                let native = &claim["native_contents"];
+                let bytes = serde_json::to_vec(native).ok()?;
+                let digest: String = Sha256::new()
+                    .chain_update(bytes)
+                    .chain_update(b"\n")
+                    .finalize()
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                if claim["definition_profile"] != "authored_variant_v1"
+                    || !claim["data_holds"].as_array()?.is_empty()
+                    || claim["provenance"]["pilot_key"] != SOURCE_CLAIM
+                    || digest != CONTENTS_SHA256
+                {
+                    return None;
+                }
+                return Some(Proof {
+                    owner: claim["quest"].clone(),
+                    key: SOURCE_CLAIM.into(),
+                    revision: claim["provenance"]["pilot_revision"].as_str()?.into(),
+                });
             }
-            proofs
-        })
-        .iter()
-        .any(|(key, proof)| key == claim && proof.matches(quest, hold))
+        }
+        None
+    });
+    proof
+        .as_ref()
+        .is_some_and(|proof| proof.matches(quest, hold))
 }
 
-fn variant_proof(claim: &Value) -> Option<(String, Proof)> {
-    let key = claim["identity"]["key"].as_str()?;
-    let &(_, _, source_claim, contents_sha256) = NATIVE_VARIANTS
+/// Dreamer's Challenge uses these existing reward owners for side chests.
+/// The source definition keeps its historical holds for the source inventory.
+pub(super) fn resolves_dreamer_auxiliary(quest: &Value, hold: &Value) -> bool {
+    if quest["identity"]["key"] != "oteryn:quest.dreamer_s_challenge_quest" {
+        return false;
+    }
+    let expected = match (hold["code"].as_str(), hold["source_key"].as_str()) {
+        (
+            Some("claim_native_lowering_missing"),
+            Some("canary:reward-claim/quest/u7_9/dreamers_challenge/bplong_sword"),
+        ) => "bplong_sword",
+        (
+            Some("claim_native_lowering_missing"),
+            Some("canary:reward-claim/quest/u7_9/dreamers_challenge/chest_book"),
+        ) => "chest_book",
+        (
+            Some("claim_native_lowering_missing" | "claim_item_semantics_missing"),
+            Some("canary:reward-claim/quest/u7_9/dreamers_challenge/chests_wine"),
+        ) => "chests_wine",
+        _ => return false,
+    };
+    static ADMITTED: OnceLock<Vec<Proof>> = OnceLock::new();
+    ADMITTED
+        .get_or_init(dreamer_auxiliary_proofs)
         .iter()
-        .find(|(_, variant, _, _)| *variant == key)?;
-    if claim["definition_profile"] != "authored_variant_v1"
-        || !claim["data_holds"].as_array()?.is_empty()
-        || claim["provenance"]["pilot_key"] != source_claim
-        || contents_digest(&claim["native_contents"])? != contents_sha256
+        .any(|proof| {
+            proof.owner == quest["source_refs"]["quest"]
+                && hold["source_key"] == proof.key
+                && proof.key.ends_with(expected)
+                && quest["source_refs"]["claims"]
+                    .as_array()
+                    .is_some_and(|claims| {
+                        claims.iter().any(|claim| {
+                            claim["key"] == proof.key && claim["revision"] == proof.revision
+                        })
+                    })
+        })
+}
+
+fn dreamer_auxiliary_proofs() -> Vec<Proof> {
+    let Ok(source) = serde_json::from_str::<Value>(SOURCE) else {
+        return Vec::new();
+    };
+    let digest: String = Sha256::digest(SOURCE.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let mut proofs = Vec::new();
+    for (_, document) in super::NATIVE_CLAIM_SHARDS {
+        let Ok(shard) = serde_json::from_str::<Value>(document) else {
+            return Vec::new();
+        };
+        let Some(records) = shard["records"].as_array() else {
+            return Vec::new();
+        };
+        proofs.extend(
+            records
+                .iter()
+                .filter_map(|row| dreamer_auxiliary_proof(&row["definition"], &source, &digest)),
+        );
+    }
+    proofs
+}
+
+fn dreamer_auxiliary_proof(definition: &Value, source: &Value, digest: &str) -> Option<Proof> {
+    let (suffix, uids): (_, &[_]) = match definition["identity"]["key"].as_str()? {
+        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.bplong_sword" => {
+            ("bplong_sword", &[6195])
+        }
+        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chest_book" => ("chest_book", &[6196]),
+        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests_wine" => {
+            ("chests_wine", &[6197, 6198, 6199, 6200])
+        }
+        _ => return None,
+    };
+    let source_key = format!("canary:reward-claim/quest/u7_9/dreamers_challenge/{suffix}");
+    let native = &definition["native_contents"];
+    let source_ref = &definition["source_variant"]["source_claim"];
+    let placements = definition["placements"].as_array()?;
+    let projected = native["placements"].as_array()?;
+    if !definition["data_holds"].as_array()?.is_empty()
+        || definition["definition_profile"] != "authored_variant_v1"
+        || definition["provenance"]["pilot_key"] != source_key
+        || source_ref["identity"]["key"] != source_key
+        || source_ref["identity"]["revision"] != definition["provenance"]["pilot_revision"]
+        || definition["quest"] != source_ref["quest"]
+        || native["schema"] != "OTERYN_NATIVE_CONTAINER_REWARD/v1"
+        || native["source_sha256"] != digest
+        || native["revision"] != source["revision"]
+        || placements.len() != uids.len()
+        || projected.len() != uids.len()
     {
         return None;
     }
-    let proof = Proof {
-        owner: claim["quest"].clone(),
-        key: source_claim.into(),
-        revision: claim["provenance"]["pilot_revision"].as_str()?.into(),
-    };
-    Some((key.into(), proof))
+    for ((placement, projection), &uid) in placements.iter().zip(projected).zip(uids) {
+        let evidence = source[if uid == 6196 {
+            "leaf_entries"
+        } else {
+            "entries"
+        }]
+        .as_array()?
+        .iter()
+        .find(|entry| entry["unique_id"] == uid)?;
+        if !dreamer_placement_matches(placement, projection, evidence, source, uid) {
+            return None;
+        }
+    }
+    Some(Proof {
+        owner: definition["quest"].clone(),
+        key: source_key,
+        revision: source_ref["identity"]["revision"].as_str()?.into(),
+    })
 }
 
-fn contents_digest(native: &Value) -> Option<String> {
-    let bytes = serde_json::to_vec(native).ok()?;
-    Some(
-        Sha256::new()
-            .chain_update(bytes)
-            .chain_update(b"\n")
-            .finalize()
+fn dreamer_placement_matches(
+    placement: &Value,
+    projection: &Value,
+    evidence: &Value,
+    source: &Value,
+    uid: u64,
+) -> bool {
+    let setting = &evidence["setting"];
+    let binding = &placement["source_binding"];
+    let Some(rewards) = setting["reward"].as_array() else {
+        return false;
+    };
+    let Some(contents) = projection["contents"].as_array() else {
+        return false;
+    };
+    let item_matches = |item: &Value, number: &Value| {
+        item["family"] == "Item"
+            && item["revision"] == "definition-r1"
+            && number
+                .as_u64()
+                .is_some_and(|number| item["key"] == format!("oteryn:item.tibia.i{number}"))
+    };
+    if projection["unique_id"] != uid
+        || projection["line"] != evidence["line"]
+        || projection["completion"]["kind"] != "storage"
+        || projection["completion"]["key"] != setting["storage"]["expr"]
+        || binding["project_position"] != setting["itemPos"]
+        || placement["appearance_tibia_id"] != setting["itemId"]
+        || !binding["legacy_unique_ids"].as_array().is_some_and(|ids| {
+            ids.iter()
+                .any(|id| id["server"] == "crystalserver" && id["unique_id"] == uid)
+        })
+    {
+        return false;
+    }
+    let text = || {
+        source["text_entries"]
+            .as_array()?
             .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect(),
-    )
+            .find(|entry| entry["unique_id"] == uid)
+    };
+    if uid == 6196 {
+        let [reward] = rewards.as_slice() else {
+            return false;
+        };
+        return contents.is_empty()
+            && projection["capacity"].is_null()
+            && item_matches(&projection["root"], &reward[0])
+            && reward[1] == 1
+            // The chosen text prepends the heading to the unchanged donor names.
+            && text().is_some_and(|entry| {
+                projection["root_text"]
+                    .as_str()
+                    .and_then(|text| text.strip_prefix("Book of the Lost Heroes\n"))
+                    == entry["text"].as_str()
+                    && entry["text"].is_string()
+            });
+    }
+    item_matches(&projection["root"], &setting["container"])
+        && projection["capacity"] == if uid == 6195 { 20 } else { 8 }
+        && contents.len() == rewards.len()
+        && contents.iter().zip(rewards).all(|(item, reward)| {
+            item_matches(&item["item"], &reward[0])
+                && item["count"] == reward[1]
+                && if reward[0] == 2816 {
+                    text().is_some_and(|entry| item["text"] == entry["text"])
+                } else if reward[0] == 2874 {
+                    item["fluid_subtype"] == 2
+                } else {
+                    item.get("text").is_none() && item.get("fluid_subtype").is_none()
+                }
+        })
 }
 
 #[cfg(test)]

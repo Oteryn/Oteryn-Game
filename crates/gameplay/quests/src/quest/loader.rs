@@ -311,6 +311,12 @@ pub(crate) fn retain_quest_binding_predecessors(
             ][..],
         ),
         (
+            reward_callbacks::MAKESHIFT_QUEST,
+            None,
+            None,
+            &["l11-makeshift-reconcile"][..],
+        ),
+        (
             "oteryn:quest.no_rest_for_the_wicked_quest",
             Some(
                 "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
@@ -346,16 +352,13 @@ pub(crate) fn retain_quest_binding_predecessors(
             transitions.remove(&key);
             transitions.remove(&reward_callbacks::reward_rule_key(callback)?);
         }
-        if quest == "oteryn:quest.makeshift_warrior_outfits_quest" {
-            let track = tracks
-                .get_mut("oteryn:quest-progress/quest/makeshift_warrior/qualification")
-                .ok_or("makeshift qualification")?;
-            track.max = 2;
-            let second = transitions
-                .get_mut("oteryn:quest-reward/l11-makeshift-second")
-                .ok_or("makeshift second addon")?;
-            second.completes = false;
-            second.effects.clear();
+        if quest == reward_callbacks::MAKESHIFT_QUEST {
+            tracks
+                .get_mut(reward_callbacks::MAKESHIFT_QUALIFICATION)
+                .ok_or("Makeshift qualification")?
+                .max = 2;
+            transitions.remove(reward_callbacks::MAKESHIFT_BASE_USE);
+            transitions.remove(reward_callbacks::MAKESHIFT_FINAL_USE);
         }
         let hash = definition_hash(quest, &tracks, &transitions);
         catalogue
@@ -519,9 +522,9 @@ pub(super) fn lower_embedded_quest_state(
     // whether native bindings are imported by the caller.
     super::source_deaths::retain_overlord_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
-    super::fire_feathered_native::retain_predecessor(&mut lowered.catalogue)
-        .map_err(QuestLoadError::Json)?;
     super::source_deaths::retain_secret_library_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
+    super::fire_feathered_native::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::liquid_black::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
@@ -1745,10 +1748,6 @@ mod tests {
             "dreamers-challenge-carrot-entry",
             "dreamers-challenge-death-ring-reset",
             "dreamers-challenge-fire-bug-ignite",
-            "dreamers-challenge/colour-column",
-            "dreamers-challenge/colour-column-release",
-            "dreamers-challenge/colour-row",
-            "dreamers-challenge/colour-row-release",
             "engenc2/nomads-land-window",
             "engitem-ice-seal-0-0",
             "engitem-ice-seal-0-1",
@@ -1847,8 +1846,7 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        // The Dreamer colour board adds its four native controls.
-        assert_eq!(expected.len() - before_qmech_native, 81 + 18 + 4);
+        assert_eq!(expected.len() - before_qmech_native, 81 + 18);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",
@@ -1904,6 +1902,9 @@ mod tests {
             "age-cloth",
             "cat-basket",
             "collect-sulphur",
+            "confiscate-pies-33190",
+            "confiscate-pies-33191",
+            "confiscate-pies-33192",
             "cut-flower",
             "scare-kazzan",
             "seat-cushion",
@@ -1914,7 +1915,7 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/foolish-{suffix}")));
         }
-        assert_eq!(expected.len() - before_foolish, 10);
+        assert_eq!(expected.len() - before_foolish, 13);
         let before_roshamuul = expected.len();
         for suffix in [
             "roshamuul-cross-traverse",
@@ -2002,8 +2003,15 @@ mod tests {
         // q115 ports: the Calassa comb door, the Last Creep native winner and the
         // Down the Drain mini World change passage.
         for suffix in [
+            "black-knight-chamber",
             "calassa-comb-door",
             "last-creep-native-winner",
+            "stealth-ring-discover",
+            "stealth-ring-enter",
+            "steel-helmet-discover",
+            "steel-helmet-enter",
+            "strong-potions-discover",
+            "strong-potions-enter",
             "worldchg-m31/down_the_drain/egress",
             "worldchg-m31/down_the_drain/entry",
         ] {
@@ -2031,6 +2039,14 @@ mod tests {
             for callback in crate::quest::world_callbacks::parse(text)? {
                 assert!(expected.insert(callback.key));
             }
+        }
+        for suffix in [
+            "colour-column",
+            "colour-column-release",
+            "colour-row",
+            "colour-row-release",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/dreamers-challenge/{suffix}")));
         }
         assert_eq!(
             callbacks

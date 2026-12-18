@@ -64,7 +64,8 @@ fn thieves_guild_retains_selected_tools_claim_custody_and_final_door() -> Result
         assert_eq!(native.appearance, look);
         let use_item = row.item_on_target.as_ref().ok_or("selected item")?;
         assert_eq!(use_item.item, format!("oteryn:item.tibia.i{tool}"));
-        assert!(use_item.selected_instance && !use_item.reusable && row.requires_world_admission);
+        assert!(use_item.selected_instance && row.requires_world_admission);
+        assert_eq!(use_item.reusable, tool == 7889);
         assert_eq!(
             (
                 row.storage[0].minimum,

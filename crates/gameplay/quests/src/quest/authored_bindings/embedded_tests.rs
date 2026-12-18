@@ -667,7 +667,7 @@ mod main_native_contract {
         // the q115 train 2 Panpipe claim set adds its `kv/panpipe` marker and the
         // vintage its production track.
         // The four cave journeys add five native chest claim tracks.
-        assert_eq!(additions.len(), 77 + 5);
+        assert_eq!(additions.len(), 85 + 5);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -720,12 +720,11 @@ mod main_native_contract {
         // q115 train 3 merged with origin/staging 1ba2acf1cc (2_715) measures 2_766; every
         // origin/staging track remains. q115 train 4 adds one Rookie Guard track; the Tyrsung
         // and Hero Cave entry callbacks add six tracks in base lowering. q115 train 5 adds
-        // the New Frontier Mission 7 hidden note track. Dreamer's Challenge adds its
-        // read-only chosen-entrance track. Without its Corym Works door flags, Train J
-        // (efc0a3c60) loads one track more than it recorded; measured on train JQ
-        // merged with origin/staging 8db97453c.
-        // The post-report order join also needs the read-only follower report track.
-        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 1 + 1 + 1);
+        // the New Frontier Mission 7 hidden note track. q115 train 6 adds eight claim tracks:
+        // two Stealth Ring and four Steel Helmet markers, the Strong Potions reward and the
+        // Berserker Treasure white pearls.
+        // The Nightmare pledges read the authored entrance and follower-report tracks.
+        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 8 + 2);
         let dreamer_report = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7";
         assert_eq!(
             before.tracks.get(dreamer_report),
@@ -1032,5 +1031,64 @@ fn q115_pirate_scenario_lowers_npc_capture_and_terrain_to_native_transitions() -
         reward.give.as_ref().map(|give| give.item.as_str()),
         Some("oteryn:item.tibia.i5927")
     );
+    Ok(())
+}
+
+#[test]
+fn thieves_guild_admission_reconciles_the_exact_book_hold() -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.the_thieves_guild_quest";
+    let evidence = RecipeEvidence::embedded()?;
+    let recipe = evidence.recipes.get(QUEST).ok_or("Thieves Guild recipe")?;
+    assert!(recipe.complete);
+    assert!(
+        !recipe.data_holds,
+        "the exact native book resolves the SOURCE hold"
+    );
+
+    let shard: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/definitions/quests-00200-00299.json"
+    )))
+    .map_err(|error| error.to_string())?;
+    let quest = shard["records"]
+        .as_array()
+        .ok_or("quest records")?
+        .iter()
+        .map(|row| &row["definition"])
+        .find(|row| row["identity"]["key"] == QUEST)
+        .ok_or("Thieves Guild definition")?;
+    let hold = quest["missing_data"]
+        .as_array()
+        .ok_or("quest holds")?
+        .iter()
+        .find(|hold| hold["code"] == "claim_native_lowering_missing")
+        .ok_or("guild book SOURCE hold")?;
+    assert!(native_claim_item_evidence::resolves_thieves_book(
+        quest, hold
+    ));
+
+    let mut foreign = quest.clone();
+    foreign["source_refs"]["quest"]["revision"] = "another-revision".into();
+    assert!(!native_claim_item_evidence::resolves_thieves_book(
+        &foreign, hold
+    ));
+    let mut wrong_claim = quest.clone();
+    let claim = wrong_claim["source_refs"]["claims"]
+        .as_array_mut()
+        .ok_or("claim refs")?
+        .iter_mut()
+        .find(|claim| claim["key"] == hold["source_key"])
+        .ok_or("guild book claim ref")?;
+    claim["revision"] = "another-revision".into();
+    assert!(!native_claim_item_evidence::resolves_thieves_book(
+        &wrong_claim,
+        hold
+    ));
+    let mut wrong_hold = hold.clone();
+    wrong_hold["code"] = "claim_item_semantics_missing".into();
+    assert!(!native_claim_item_evidence::resolves_thieves_book(
+        quest,
+        &wrong_hold
+    ));
     Ok(())
 }

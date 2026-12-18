@@ -13,6 +13,17 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": false,
+      "sources": [
+        "owner:chosen-Dreamers-Challenge-follower-report-s7:read-only"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/chosen-trial/cave_explorer/phase",
       "quest": "oteryn:quest.cave_explorer_outfits_quest",
       "initial": 0,
@@ -2803,6 +2814,70 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:129-143:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95"
       ],
       "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/l10-nightmare-join-after-report",
+      "quest": "oteryn:quest.nightmare_outfits_quest",
+      "npc": "oteryn:npc.the_dream_master",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/nightmare_knight",
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "participants": [
+        {
+          "quest": "oteryn:quest.dreamer_s_challenge_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/knightwatch_tower_door",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ]
+        }
+      ]
     }
   ]
 }

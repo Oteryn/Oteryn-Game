@@ -24,13 +24,24 @@ pub(super) fn valid_pair(callback: &Callback, callbacks: &[Callback]) -> bool {
             callback.actor_kind == ActorKind::Player
                 && callback.trigger == Trigger::Use
                 && callback.requires_world_admission
-                && callback.selector.position.is_some()
-                && callback.selector.ordinal.is_some()
-                && callback.selector.appearance.is_some()
-                && callback.selector.native.is_none()
+                && ((callback.selector.position.is_some()
+                    && callback.selector.ordinal.is_some()
+                    && callback.selector.appearance.is_some()
+                    && callback.selector.native.is_none()
+                    && callback.effects.transform.is_some())
+                    || (matches!(
+                        callback.key.as_str(),
+                        "oteryn:quest-callback/thieves-guild-sarina-lock-pick-break"
+                            | "oteryn:quest-callback/thieves-guild-sarina-vase"
+                    ) && callback.quest == "oteryn:quest.the_thieves_guild_quest"
+                        && callback
+                            .selector
+                            .native
+                            .as_ref()
+                            .is_some_and(|source| source.appearance == outcome.base_appearance)
+                        && callback.effects.transform.is_none()))
                 && callback.selector.unique.is_none()
                 && callback.selector.action.is_none()
-                && callback.effects.transform.is_some()
                 && (1..100).contains(&outcome.percent)
                 && outcome.base_appearance != 0
                 && callback.item_on_target.as_ref().is_some_and(|tool| {

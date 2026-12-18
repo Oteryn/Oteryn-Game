@@ -278,6 +278,7 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
         let mut keys = BTreeSet::new();
         for source in [
             include_str!("../../../../../content/quests/authored-death-objectives.json"),
+            include_str!("../../../../../content/quests/classic-death-objectives.json"),
             include_str!("../../../../../content/quests/questpc7-death-objectives.json"),
             include_str!("../../../../../content/quests/wrath-payback-death-objectives.json"),
         ] {
@@ -319,13 +320,14 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
     .map_err(Clone::clone)
 }
 
-fn plan_key(objective: &DeathObjective) -> Result<String, String> {
+pub(super) fn plan_key(objective: &DeathObjective) -> Result<String, String> {
     // The linked fight changes how the same terminal guardian enters the
     // world. Its durable event, bounds and track contract are unchanged.
     let mut durable_plan = objective.clone();
     if let Some(guardian) = &mut durable_plan.guardian {
         guardian.phase = None;
     }
+    super::published_quest_pins::preserve_plan_citations(&mut durable_plan.sources);
     let digest: String =
         Sha256::digest(serde_json::to_vec(&durable_plan).map_err(|e| e.to_string())?)
             .iter()
@@ -345,6 +347,18 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
             || !(stage.min..=stage.max).contains(&objective.stage_value)
         {
             return Err("foreign objective stage".into());
+        }
+        // This source approach predates the authored objective and owns only its stage.
+        if objective.key == "oteryn:quest-death/berserker-treasure"
+            && !tracks.iter().any(|track| track.key == objective.counter)
+        {
+            tracks.push(super::QuestTrack {
+                key: objective.counter.clone(),
+                quest: objective.quest.clone(),
+                initial: 0,
+                min: 0,
+                max: i64::from(objective.required),
+            });
         }
         let Some(counter) = tracks
             .iter_mut()
@@ -507,7 +521,7 @@ mod tests {
             );
         }
         // Wrath of the Emperor Payback adds the Zalamon terminal objective.
-        assert_eq!(objectives.len(), 110);
+        assert_eq!(objectives.len(), 112);
         assert_eq!(
             objectives
                 .iter()

@@ -30,6 +30,7 @@ mod dreamer_puzzles;
 mod effects;
 mod encounter;
 pub(super) use encounter::room_contains;
+pub(super) mod erayo;
 mod execute;
 mod goblin_elevator;
 mod ground_stack;
@@ -48,6 +49,7 @@ mod personal_trial;
 mod phase;
 pub(super) mod phosphorus;
 mod phosphorus_selection;
+mod pythius_portal;
 mod rafzane_elevator;
 mod reward_door;
 mod rewards;
@@ -410,8 +412,6 @@ pub(super) fn held_counterspell_step_ins() -> Result<Vec<Callback>, serde_json::
 
 // A shared native station may author disjoint stages. The session copy selects
 // a candidate only; the durable Quest owner rechecks every gate before effects.
-const BEREGAR_PYTHIUS_PORTAL: &str = "oteryn:quest-callback/beregar/open-pythius-portal";
-const BEREGAR_PYTHIUS_FIGHT: &str = "oteryn:quest-callback/beregar/fight-pythius";
 const EROTH_AUTHORED_MIRROR: &str = "oteryn:quest-callback/to-blind-the-enemy/mirror";
 const EROTH_LEGACY_MIRROR: &str = "oteryn:quest-callback/elvenbane-mirror-crystal";
 const WOLF_TENT: &str = "oteryn:quest-callback/authored-threatened-dreams/wolf-tent";
@@ -861,7 +861,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if source_ordinal.is_some_and(|source| source != ordinal) {
         return false;
     }
-    if let Some(outcome) = &callback.effects.random_outcome {
+    if let Some(outcome) = &callback.effects.random_outcome
+        && callback.selector.native.is_none()
+    {
         return callback.selector.matches_position(Position {
             x: pos.x,
             y: pos.y,
@@ -2265,7 +2267,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             super::mount_taming::quest_objects::is_required_tool(tool, key)
                         })
                     })
-                    && (!direct || c.effects.direct_use_area.is_some())
+                    && (!direct
+                        || c.effects.direct_use_area.is_some()
+                        || c.direct_native_tool_anchor().is_some())
                     && (c.effects.pour_fluid.is_none() || selected_tool.is_some())
                     && (c.effects.reward_draw.is_none() || selected_tool.is_some())
                     && (selected_tool.is_some()

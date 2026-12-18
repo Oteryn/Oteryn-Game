@@ -1,6 +1,36 @@
-//! Beregar's exact gap and tunnel selectors through the normal STEP owner.
+//! Beregar railway selectors and the native Firewalker Boots journey.
+use super::beregar_railway_fixtures::{FOUNDATION, NAME, lift_callback};
 use super::{TestResult, quest_world_callbacks_fixtures};
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
+
+#[test]
+fn beregar_foundation_debits_materials_only_when_scene_can_publish() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("beregar-foundation", || {
+        let callback = quest_world_callbacks_fixtures::callback(FOUNDATION)?;
+        quest_world_callbacks_fixtures::scenario(
+            FOUNDATION,
+            callback.selector.position.ok_or("bridge placement")?,
+            false,
+        )
+    })
+}
+
+#[test]
+fn beregar_full_journey_earns_firewalker_boots() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(NAME, || {
+        let entry = lift_callback()?
+            .selector
+            .position
+            .ok_or("Beregar lift entry")?;
+        quest_world_callbacks_fixtures::scenario(NAME, entry, false)
+    })
+}
 
 #[test]
 fn beregar_gap_and_tunnel_use_native_step_selectors() -> TestResult {
@@ -21,22 +51,5 @@ fn beregar_gap_and_tunnel_use_native_step_selectors() -> TestResult {
             )?;
         }
         Ok(())
-    })
-}
-
-const FOUNDATION: &str = "the_hidden_city_of_beregar/bridge-foundation";
-
-#[test]
-fn beregar_foundation_debits_materials_only_when_scene_can_publish() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("beregar-foundation", || {
-        let callback = quest_world_callbacks_fixtures::callback(FOUNDATION)?;
-        quest_world_callbacks_fixtures::scenario(
-            FOUNDATION,
-            callback.selector.position.ok_or("bridge placement")?,
-            false,
-        )
     })
 }

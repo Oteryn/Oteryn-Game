@@ -16,6 +16,7 @@ NATIVE_JOURNEY_OWNERS = {
     "m01a-a-pirates-death-to-me.json": "oteryn:quest.authored.a_pirate_s_death_to_me",
     "m01a-starter-talk-routes.json": "oteryn:quest.authored.annual_autumn_vintage",
     "make_believe_journey.json": "oteryn:quest.authored.make_believe_quest",
+    "pick_quest_journey.json": "oteryn:quest.pick_quest",
     "podzilla.json": "oteryn:quest.authored.podzilla_quest",
     "secret-service-tbi.json": "oteryn:quest.secret_service_quest",
     "shards_of_a_broken_moon_journey.json": "oteryn:quest.authored.shards_of_a_broken_moon_quest",

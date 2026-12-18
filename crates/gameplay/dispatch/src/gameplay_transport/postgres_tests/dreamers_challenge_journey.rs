@@ -1,5 +1,5 @@
 //! The chosen Nightmare route runs on the compiled production World and catalogue.
-use super::fixture::{Harness, debug, id, run};
+use super::fixture::{Harness, debug, id};
 use super::full_world_support::{
     ChannelContentPin, FreshAdmissionAuthority, MovementLocalPosition, NativeItemWeights,
     SelectedCapabilities,
@@ -9,6 +9,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::{CollisionClass, LogicalCell};
+use crate::map::view::MapFacts;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, LogoutReply, SessionContinuity};
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{
@@ -19,7 +20,6 @@ use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state,
     world_callbacks::{Offering, Position},
 };
-use oteryn_gameplay_world::map::view::MapFacts;
 use oteryn_protocol_oteryn::{
     logout::LogoutResult,
     npc_service::{
@@ -67,18 +67,16 @@ const fn pos(x: u16, y: u16, z: i8) -> Position {
 
 #[test]
 fn dreamers_challenge_full_journey() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
-    };
+    }
+    use super::kill_reward_e2e_fixtures::scenario_thread;
     let started = Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run(NAME, move || {
-        run(async move |_| {
+    let result =
+        scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
             let harness = Harness::create_with_admission_seed(admin, NAME, true, false).await?;
-            let result = exercise(&harness).await;
-            harness.cleanup().await?;
-            result
-        })
-    });
+            scenario_thread::with_fixture(harness, exercise).await
+        });
     eprintln!(
         "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
         started.elapsed(),
@@ -346,8 +344,10 @@ impl Journey<'_, '_, '_> {
         }
         self.walk(pos(32826, 32347, 9), 0).await?;
         self.arrived(pos(32766, 32275, 14)).await?;
+        self.walk(pos(32765, 32275, 14), 0).await?;
         self.mission = 2;
-        self.check("matching-colour exit").await?;
+        self.check("matching-colour exit and wall room approach")
+            .await?;
         self.walk(pos(32762, 32280, 14), 0).await?;
         self.arrived(pos(32749, 32289, 14)).await?;
         self.walk(pos(32764, 32305, 14), 0).await?;
@@ -489,6 +489,13 @@ impl Journey<'_, '_, '_> {
             NpcIntentDisposition::Ok
         );
         self.check("hand-in prompt").await?;
+        self.reconnect(npc, id(110)).await?;
+        assert_eq!(
+            self.talk(npc, "advancement").await?,
+            NpcIntentDisposition::Ok
+        );
+        self.check("hand-in prompt reopened after reconnect")
+            .await?;
         let command = self.admitted.continuity.next_command_id;
         let payload = encode_npc_talk_intent(&NpcTalkIntent {
             npc_actor: npc,
@@ -511,7 +518,11 @@ impl Journey<'_, '_, '_> {
         assert_eq!(replay, reply);
         self.check("terminal command replay").await?;
         self.terminal_receipts().await?;
-        self.reconnect(npc).await?;
+        self.reconnect(npc, id(111)).await?;
+        assert_eq!(
+            self.talk(npc, "advancement").await?,
+            NpcIntentDisposition::Rejected
+        );
         self.check("fresh command refused after reconnect").await?;
         self.terminal_receipts().await?;
         self.hidden_log().await?;
@@ -813,13 +824,13 @@ impl Journey<'_, '_, '_> {
         decode_npc_intent_result(&response).map_err(|error| format!("{text}: {error:?}").into())
     }
 
-    async fn reconnect(&mut self, npc: EntityRef) -> TestResult {
+    async fn reconnect(&mut self, npc: EntityRef, successor: [u8; 16]) -> TestResult {
         let previous = self.admitted.game_session_id;
         assert_eq!(
             self.owner.logout_session(self.admitted).await,
             LogoutReply::Result(LogoutResult::Accepted)
         );
-        let next = super::full_world_support::relogin(self.h).await?;
+        let next = super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(next, previous);
         let fence = self
             .owner
@@ -842,7 +853,7 @@ impl Journey<'_, '_, '_> {
                 .map_err(debug)?;
             actor
         };
-        super::bind_admitted_lease(self.owner.runtime, actor, fence.item_fence()).await?;
+        super::bind_admitted_lease(&self.owner.runtime, actor, fence.item_fence()).await?;
         assert!(self.owner.track_restored(next, actor, &decided, fence));
         let capabilities = self.admitted.continuity.selected_capabilities;
         self.admitted = AdmittedSession {
@@ -862,9 +873,7 @@ impl Journey<'_, '_, '_> {
             .admit(next, "Dreamer witness", self.owner.owner_now());
         self.owner.states.chat.set_npc_service(next);
         assert_eq!(self.talk(npc, "hi").await?, NpcIntentDisposition::Ok);
-        let response = self.talk(npc, "advancement").await?;
-        assert_eq!(response, NpcIntentDisposition::Rejected);
-        self.check("completed Dreamer refuses a new offer").await
+        Ok(())
     }
 
     async fn terminal_receipts(&self) -> TestResult {

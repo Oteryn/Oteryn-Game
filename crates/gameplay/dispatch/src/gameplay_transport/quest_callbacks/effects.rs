@@ -34,11 +34,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .movement_item_facts(presence.appearance)
                 .ok_or(UseDisposition::Rejected)?;
             // Only fixed legitimate overlays may project through this owner.
-            // Crystal register_actions.lua:816 creates the Beregar entry forcefield.
-            let beregar_portal = callback.key == BEREGAR_PYTHIUS_PORTAL
+            let beregar_portal = callback.key
+                == "oteryn:quest-callback/beregar/open-pythius-portal"
                 && (pos.x, pos.y, pos.floor, facts.appearance_id) == (32551, 31376, -15, 1949);
-            let source_projection = crate::map::floor::is_ladder_appearance(facts.appearance_id)
-                || beregar_portal
+            let source_projection = beregar_portal
+                || crate::map::floor::is_ladder_appearance(facts.appearance_id)
                 || oteryn_gameplay_quests::quest::shards_laboratory::is_seal_rune(
                     callback, presence,
                 );

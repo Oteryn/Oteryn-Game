@@ -454,6 +454,10 @@ pub(in crate::gameplay_transport) struct PreparedBundlePlayerStep<'a> {
 }
 
 impl PreparedBundlePlayerStep<'_> {
+    pub(in crate::gameplay_transport) fn duration(&self) -> Duration {
+        self.duration
+    }
+
     pub(in crate::gameplay_transport) fn proof(&self) -> &crate::map::floor::BundleStepProof<'_> {
         &self.proof
     }

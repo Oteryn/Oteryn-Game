@@ -15,6 +15,8 @@ pub struct RewardCooldown {
 
 pub(super) fn admitted(callback: &Callback) -> bool {
     let effects = &callback.effects;
+    let pie_confiscation =
+        callback.trigger == Trigger::StepIn && callback.is_foolish_pie_confiscation();
     effects.item_reward_per_use
         && callback.requires_world_admission
         && (callback.selector.native.is_some()
@@ -30,12 +32,12 @@ pub(super) fn admitted(callback: &Callback) -> bool {
                     super::super::nimmersatt::CLAIM | super::super::nimmersatt::SNOW
                 )))
         && callback.actor_kind == ActorKind::Player
-        && callback.trigger == Trigger::Use
+        && (callback.trigger == Trigger::Use || pie_confiscation)
         && !callback.reversible
         && !callback.opening_only
         && callback.native_rule.is_none()
         && callback.offerings.is_empty()
-        && callback.item_on_target.is_none()
+        && (callback.item_on_target.is_none() || pie_confiscation)
         && callback.experience.is_none()
         && callback.monk_reward.is_none()
         && effects.item_reward.is_some()

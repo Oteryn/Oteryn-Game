@@ -104,6 +104,9 @@ pub(crate) fn token_requirements(callback: &Callback) -> bool {
         && TOKENS.iter().all(|&(x, y, id)| {
             callback.world_requirements.iter().any(|requirement| {
                 requirement.position == (Position { x, y, floor: -14 })
+                    && requirement.appearance == 0
+                    && !requirement.hidden
+                    && requirement.ground.is_none()
                     && requirement.ground_stack.as_deref().is_some_and(|stack| {
                         let [entry] = stack else { return false };
                         entry.count == 1 && entry.item == format!("oteryn:item.tibia.i{id}")

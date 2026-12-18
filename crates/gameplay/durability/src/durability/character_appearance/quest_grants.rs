@@ -96,7 +96,11 @@ pub(crate) async fn grant_qualified_outfit_targets(
     reward: &oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward,
     include_base: bool,
 ) -> Result<Vec<String>, DurabilityError> {
-    if occurrence.is_empty() || occurrence.len() > 4096 {
+    if occurrence.is_empty()
+        || occurrence.len() > 4096
+        || reward.addons > 3
+        || (!include_base && reward.addons == 0)
+    {
         return Err(DurabilityError::InvalidStoredState);
     }
     let account: sqlx::types::Uuid = sqlx::query_scalar(

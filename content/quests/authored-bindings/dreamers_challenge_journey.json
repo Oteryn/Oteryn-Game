@@ -159,19 +159,54 @@
               "quest": "oteryn:quest.dreamer_s_challenge_quest",
               "trigger": "step_in",
               "selector": {
-                "position": null,
-                "unique": 50147,
-                "action": null,
-                "appearance": null
+                "position": {
+                  "x": 32765,
+                  "y": 32275,
+                  "floor": -14
+                },
+                "position_aliases": [
+                  {
+                    "x": 32765,
+                    "y": 32274,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32766,
+                    "y": 32274,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32767,
+                    "y": 32274,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32767,
+                    "y": 32275,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32767,
+                    "y": 32276,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32766,
+                    "y": 32276,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32765,
+                    "y": 32276,
+                    "floor": -14
+                  }
+                ],
+                "ordinal": 0
               },
               "lever": null,
               "reversible": false,
               "passages": [],
-              "teleport": {
-                "x": 32766,
-                "y": 32275,
-                "floor": -14
-              },
+              "teleport": null,
               "storage": [
                 {
                   "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
@@ -190,15 +225,21 @@
               ],
               "offerings": [],
               "item_on_target": null,
-              "return_on_failure": true,
+              "return_on_failure": false,
               "failure_message": null,
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle_teleport.lua:16-58"
               ],
-              "effects": {
-                "teleport_effect": 11
-              },
-              "requires_world_admission": true
+              "requires_world_admission": true,
+              "step_requirements": {
+                "previous_positions": [
+                  {
+                    "x": 32766,
+                    "y": 32275,
+                    "floor": -14
+                  }
+                ]
+              }
             }
           }
         },

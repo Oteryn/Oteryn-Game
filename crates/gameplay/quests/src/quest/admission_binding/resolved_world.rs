@@ -240,10 +240,9 @@ mod tests {
         // q115 train 4 merged with origin/staging 80f20ad88d measures 2_451: the First
         // Dragon source callbacks (chests, treasure and annual-window entries) add 20.
         // q115 train 5 adds six: the three New Frontier prison callbacks and the three
-        // Skeleton Decoration and Wedding Ring chest journey entries.
-        // Train Q's Dreamer colour board adds its four native controls; the duplicate
-        // Beregar railway elevators yield to the authored donor-tile lifts.
-        assert_eq!(base.len(), 2_459);
+        // Skeleton Decoration and Wedding Ring chest journey entries. q115 train 6 adds nine.
+        // Dreamer adds four native colour-board controls.
+        assert_eq!(base.len(), 2_470);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -262,27 +261,27 @@ mod tests {
         // the Small Ruby 1. Awash adds three authored pump callbacks.
         // Kissing a Pig adds three authored World callbacks. q115 train 5 adds the six
         // Secret Service map-use and step-in stages (s2, s4, s5, s6, s7 and the
-        // Technomancer lever). The Hidden City of Beregar adds eight authored lift,
-        // Pythius and reward callbacks; Dreamer's Challenge adds seven puzzle and
-        // passage callbacks.
-        assert_eq!(bindings.world_callbacks().count(), 434);
+        // Technomancer lever). q115 train 6 adds fourteen.
+        assert_eq!(bindings.world_callbacks().count(), 433);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
         // train 3's fifteen Kroazur entry callbacks moved to train 4. q115 train 4 adds
         // the 20 First Dragon source callbacks. Awash adds three. q115 train 5 adds six
-        // base and six authored callbacks. Train Q adds Beregar's eight authored
-        // callbacks and Dreamer's four native and seven authored callbacks; its journey
-        // reset replaces the source death-ring reset.
-        assert_eq!(callbacks.len(), 2_892);
+        // base and six authored callbacks. q115 train 6 adds 22.
+        assert_eq!(callbacks.len(), 2_902);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
-        let reset = crate::quest::dreamer_death_ring::RESET;
-        assert!(base.iter().any(|callback| callback.key == reset));
-        assert!(!callbacks.iter().any(|callback| callback.key == reset));
+        // The authored ring reset replaces its base callback in the composed registry.
+        let base_reset = crate::quest::dreamer_death_ring::RESET;
+        assert!(base.iter().any(|callback| callback.key == base_reset));
+        assert!(!callbacks.iter().any(|callback| callback.key == base_reset));
         assert_eq!(
-            callbacks.len() + 1,
-            base.len() + bindings.world_callbacks().count()
+            callbacks.len(),
+            base.iter()
+                .filter(|callback| callback.key != base_reset)
+                .count()
+                + bindings.world_callbacks().count()
         );
         // The restored Twenty Miles routes remain part of the published set.
         assert_eq!(
@@ -295,9 +294,9 @@ mod tests {
         );
         let expected: BTreeSet<_> = base
             .iter()
+            .filter(|callback| callback.key != base_reset)
             .chain(bindings.world_callbacks())
             .map(|callback| &callback.key)
-            .filter(|key| key.as_str() != reset)
             .collect();
         let keys: BTreeSet<_> = callbacks.iter().map(|callback| &callback.key).collect();
         assert_eq!(keys.len(), callbacks.len());

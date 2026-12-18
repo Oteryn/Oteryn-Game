@@ -258,6 +258,33 @@ def reconcile_explorer_claims(records, claims):
                                      and hold.get('source_key') in resolved)]
 
 
+def reconcile_beregar_backpack(records, claims):
+    """Resolve UID 6283 only after verification of the frozen SOURCE recipe."""
+    key = 'oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare'
+    claim = next((row for row in claims if row['identity']['key'] == key), None)
+    if claim is None or claim['data_holds']:
+        return
+    native = claim.get('native_contents', {})
+    placements = native.get('placements', [])
+    if (native.get('schema') != 'OTERYN_NATIVE_CONTAINER_REWARD/v1'
+            or native.get('revision') != '201189f871d23597b82caf88fd611454a2ddefb8'
+            or native.get('source_sha256') != 'b073d546930a60adf511677f932e6e0d37df3a230313dc85c4b9253742325757'
+            or len(placements) != 1 or len(claim['placements']) != 1):
+        return
+    projection, = placements
+    placement, = claim['placements']
+    if (projection['unique_id'] != 6283
+            or {'server': 'crystalserver', 'unique_id': 6283} not in placement['source_binding']['legacy_unique_ids']
+            or projection['root'] != placement['reward']['container']
+            or projection['contents'] != placement['reward']['items']):
+        return
+    quest, = (row['definition'] for row in records
+              if row['definition']['identity']['key'] == 'oteryn:quest.the_hidden_city_of_beregar_quest')
+    hold = {'code': 'claim_native_lowering_missing',
+            'source_key': 'canary:reward-claim/quest/u8_4/the_hidden_city_of_beregar/bpthe_undeath_stare'}
+    quest['missing_data'].remove(hold)
+
+
 def build_records(quests, claims, readiness_reports=None, gates=None, gate_checks=None, source_data=None):
     """No guessed identity joins, missing requirements, quantities or readiness."""
     bindings = {}
@@ -811,6 +838,7 @@ def expected_files(root, include_registration=False):
     from source_fix_guard import frozen_compiler_path
     reconciliation_inputs = reconcile_data(root, records)
     witness_inputs = quest_native_witness.apply(root, records, claims)
+    reconcile_beregar_backpack(records, claims)
     # Validate the historical claim witness before clearing its live lowering hold.
     reconcile_tbi_lottery_ticket(records, claims)
     files, shards = {'content/quests/item-key-resolution.json': compact(resolution)}, []

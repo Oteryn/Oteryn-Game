@@ -1555,7 +1555,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || native_party_lever
             || callback.key == moonsnow::ENTRY
             || callback.key == PIRATE_LOWER_DECK
-            || callback.key == BEREGAR_PYTHIUS_FIGHT
+            || callback.key == super::pythius_portal::FIGHT
             || super::cook_quest::recycles_visit(&callback.key);
         if preflight && retire_abandoned_visit {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
