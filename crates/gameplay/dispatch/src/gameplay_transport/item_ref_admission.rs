@@ -629,27 +629,6 @@ pub(super) async fn take_corpse_entry(
         .await?)
 }
 
-/// Retry a carried-inventory read that met a busy holder or its pass deadline.
-pub(super) async fn retry_use_read<T>(
-    budget: &super::AdmissionRetryBudget<'_>,
-    mut read: impl AsyncFnMut() -> Result<T, crate::durability::item_use::ItemUseError>,
-) -> Result<T, crate::durability::item_use::ItemUseError> {
-    loop {
-        let result = read().await;
-        if !matches!(
-            &result,
-            Err(crate::durability::item_use::ItemUseError::Unavailable(error))
-                if error.is_holder_unavailable()
-                    || matches!(error, crate::durability::DurabilityError::RootPassDeadlineExceeded)
-        ) || !budget
-            .retries_unavailable(super::AdmissionRefusal::Unavailable)
-            .await
-        {
-            return result;
-        }
-    }
-}
-
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static USE_INVENTORY_CHECKOUT_PROBE:
@@ -657,10 +636,14 @@ tokio::task_local! {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// The USE inventory read retries a contended holder instead of refusing the command.
+    /// The USE inventory read retries a contended holder instead of refusing the
+    /// command. `outside_lane(false)` releases the caller's Channel spell lane
+    /// before each holder wait and `outside_lane(true)` retakes and requalifies
+    /// it after; a `false` answer ends the retry with the busy result.
     pub(super) async fn read_use_inventory(
         &self,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        mut outside_lane: impl AsyncFnMut(bool) -> bool,
     ) -> Result<
         crate::durability::item_use::ItemUseInventory,
         crate::durability::item_use::ItemUseError,
@@ -675,20 +658,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             probe.pause().await;
         }
         let budget = super::AdmissionRetryBudget::for_command(self.root);
-        retry_use_read(&budget, async || {
+        loop {
             let result = self
                 .root
                 .read_item_use_inventory(self.character, self.holder, fence)
                 .await;
+            if !matches!(
+                &result,
+                Err(crate::durability::item_use::ItemUseError::Unavailable(error))
+                    if error.is_holder_unavailable()
+                        || matches!(error, crate::durability::DurabilityError::RootPassDeadlineExceeded)
+            ) {
+                return result;
+            }
             #[cfg(test)]
             if matches!(&result, Err(crate::durability::item_use::ItemUseError::Unavailable(error)) if error.is_holder_unavailable())
                 && let Some(probe) = &probe
             {
                 probe.blocked();
             }
-            result
-        })
-        .await
+            if !outside_lane(false).await
+                || !budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+                || !outside_lane(true).await
+            {
+                return result;
+            }
+        }
     }
 }
 

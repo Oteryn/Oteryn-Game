@@ -1748,14 +1748,6 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return hero_of_bounac::apply(admission, actor, command, intent, step).await;
     }
-    let source_appearance = match source_appearance {
-        Ok(appearance) => appearance,
-        Err(error) => return error.reply(&intent, command, "npc_appearance"),
-    };
-    let source_inventory = match source_inventory {
-        Ok(inventory) => inventory,
-        Err(error) => return error.reply(&intent, command, "npc_inventory"),
-    };
     if let Some(step) = catalogue::prepare(
         admission,
         actor,
@@ -1764,10 +1756,20 @@ pub(super) async fn npc_bank_talk(
         &runtime,
         &ordinary,
         stag_beaks.as_ref(),
-        source_appearance.as_ref(),
-        source_inventory.as_ref(),
+        source_appearance.as_ref().ok().and_then(Option::as_ref),
+        source_inventory.as_ref().ok().and_then(Option::as_ref),
         source_discovery,
     ) {
+        // Only the catalogue step that refused for a missing snapshot reports
+        // why its read failed; other handlers never consume these reads.
+        if matches!(step, catalogue::Step::Refused) {
+            if let Err(error) = source_appearance {
+                return error.reply(&intent, command, "npc_appearance");
+            }
+            if let Err(error) = source_inventory {
+                return error.reply(&intent, command, "npc_inventory");
+            }
+        }
         drop(runtime);
         drop(_trade_permit);
         return catalogue::apply(admission, actor, command, intent, step).await;

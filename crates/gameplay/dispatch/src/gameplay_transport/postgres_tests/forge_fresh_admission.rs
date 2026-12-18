@@ -291,14 +291,13 @@ async fn hunt(admin: String, kind: ForgeCreature) -> TestResult {
 }
 
 /// Hold the physical database connection at the ordinary loot read, after
-/// the other kill owners have passed their fences.
+/// the other kill owners have passed their fences. The held lane fails fast
+/// and requeues the kill; the next drain after release settles it once.
 async fn drain_with_busy_loot_checkout(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     session: GameSessionId,
 ) -> TestResult<DrainOutcome> {
     use crate::gameplay_transport::kill_reward::FORGE_LOOT_CHECKOUT;
-    use std::future::{Future, poll_fn};
-    use std::task::Poll;
     use tokio::sync::Notify;
 
     let barrier = Arc::new((Notify::new(), Notify::new()));
@@ -310,10 +309,8 @@ async fn drain_with_busy_loot_checkout(
     }
     let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     barrier.1.notify_one();
-    let result = poll_fn(|cx| Poll::Ready(drain.as_mut().poll(cx))).await;
+    let busy = drain.await;
     held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-    match result {
-        Poll::Ready(outcome) => Ok(outcome),
-        Poll::Pending => Ok(drain.await),
-    }
+    assert_eq!(busy, DrainOutcome::Deferred, "a held loot read defers the kill");
+    Ok(owner.drain_kill_rewards(session).await)
 }

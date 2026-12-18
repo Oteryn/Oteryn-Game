@@ -528,7 +528,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     continue;
                 }
-                Some(fact)
+                Some((fact, target_lineage.1))
             } else {
                 None
             };
@@ -542,6 +542,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }) {
                 // A foreign identity change after the detached read retries
                 // without consuming the actual held attack's timer or ordinal.
+                continue;
+            }
+            // The source is installed for the held lineage before the swing is
+            // selected or paid, so a refused install consumes neither.
+            if let Some((fact, lineage)) = source_fact
+                && crate::gameplay_transport::soul_war_callbacks::player_source::publish_auto_source(
+                    active,
+                    room,
+                    &mut runtime,
+                    &states,
+                    fact,
+                    lineage,
+                    now.get(),
+                )
+                .is_none()
+            {
                 continue;
             }
             let state_before = entry.state.clone();
@@ -679,20 +695,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 ranged::ShotImpact::Ordinary
             };
-            if let Some(fact) = source_fact
-                && crate::gameplay_transport::soul_war_callbacks::player_source::publish_auto_source(
-                    active,
-                    room,
-                    &mut runtime,
-                    &states,
-                    fact,
-                    selected.swing.lineage,
-                    now.get(),
-                )
-                .is_none()
-            {
-                continue;
-            }
             if selected.weapon.ranged.is_some()
                 && content.training_formula().is_some_and(|formula| {
                     states

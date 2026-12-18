@@ -103,15 +103,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         request: AccountAchievementsRequest,
     ) -> AccountAchievementsReply {
-        let Ok(session) = GameSessionId::decode(&request.game_session_id) else {
-            return AccountAchievementsReply::Rejected;
-        };
-        // The page shows the active Character's committed grant records; the
-        // Character comes from the authenticated session, never the payload.
         let limit = self.achievements.len().saturating_add(1);
         let budget = AdmissionRetryBudget::for_command(self.root);
         match read_achievement_page(&budget, async || {
-            self.read_session_achievement_facts(session, request.account_id, limit)
+            self.root
+                .read_account_achievements(self.character, request.account_id, limit)
                 .await
         })
         .await
@@ -121,30 +117,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => AccountAchievementsReply::Rejected,
         }
-    }
-
-    async fn read_session_achievement_facts(
-        &self,
-        session: GameSessionId,
-        account: [u8; 16],
-        limit: usize,
-    ) -> Result<Vec<EarnedAchievement>, AccountAchievementReadError> {
-        let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
-            .await?;
-        if current.session_state() != GameSessionState::Active
-            || current.current_game_session_id() != session
-            || current.commit().world_id() != self.world_id
-        {
-            return Err(AccountAchievementReadError::AuthorityRejected);
-        }
-        let character = crate::domain::CharacterId::from_bytes(
-            *current.current_character_lease().character_id().as_bytes(),
-        )
-        .map_err(|_| AccountAchievementReadError::AuthorityRejected)?;
-        self.root
-            .read_character_achievements(self.character, account, character, limit)
-            .await
     }
 }
 

@@ -5317,32 +5317,16 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                         barrier.0.notify_one();
                         barrier.1.notified().await;
                     }
-                    // A classified Forge kill publishes its corpse even when the loot
-                    // roll misses; a transiently busy holder is retried, not refused.
-                    let mut retry = None;
-                    let duplex = loop {
-                        match admission
-                            .root
-                            .wealth_duplex_active(admission.character, self.fence.character_id)
-                            .await
-                        {
-                            Err(ItemUseError::Unavailable(ref error))
-                                if entry.forge.is_some()
-                                    && error.is_holder_unavailable()
-                                    && retry
-                                        .get_or_insert_with(|| {
-                                            super::AdmissionRetryBudget::for_command(admission.root)
-                                        })
-                                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
-                                        .await => {}
-                            result => break result,
-                        }
-                    };
-                    drop(retry);
-                    let active = duplex.map_err(|error| match error {
-                        ItemUseError::Unavailable(error) => error,
-                        _ => DurabilityError::CommitRejected,
-                    })?;
+                    // A busy holder fails fast here: this settle holds the Channel
+                    // spell lane, so the kill is requeued and retried by the next drain.
+                    let active = admission
+                        .root
+                        .wealth_duplex_active(admission.character, self.fence.character_id)
+                        .await
+                        .map_err(|error| match error {
+                            ItemUseError::Unavailable(error) => error,
+                            _ => DurabilityError::CommitRejected,
+                        })?;
                     if active
                         && let Ok(base) = admission.reward_table().row(&entry.creature)
                         && !self
