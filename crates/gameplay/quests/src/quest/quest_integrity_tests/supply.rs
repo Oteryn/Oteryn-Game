@@ -141,6 +141,20 @@ impl Supply {
                 }
             }
             for recipe in recipes {
+                // Credit only rows the carried runtime path accepts: the carried
+                // resolver (items `item_craft::quest_recipes`) leaves world_station
+                // rows to the station route; the craft admission trigger (migration
+                // 4102) admits a retained source only for the icicle-chisel ice
+                // flowers, so the juice squeezer craft rolls back; the rottin-wood
+                // lucky charm needs an active hunt track (durability `item_craft`).
+                let key = text_field(recipe, "/key")?;
+                if recipe["world_station"] == true
+                    || (recipe["reusable_source"] == true
+                        && key != "oteryn:quest-craft/within-the-tides/beautiful-ice-flowers")
+                    || key == "oteryn:quest-craft/rottin-wood/lucky-charm"
+                {
+                    continue;
+                }
                 let item = |id: &Value| id.as_u64().map(|id| format!("oteryn:item.tibia.i{id}"));
                 let ingredients = array_field(recipe, "/ingredients")?;
                 if ingredients

@@ -49,6 +49,7 @@ item-without-source	oteryn:quest.authored.shards_of_a_broken_moon_quest	tide-vei
 item-without-source	oteryn:quest.authored.shards_of_a_broken_moon_quest	tide-veil-sample/oteryn:item.tibia.i9594	content/quests/definitions/quests-00300-00351.json:1	q115-train2
 item-without-source	oteryn:quest.authored.shards_of_a_broken_moon_quest	whisper-reed-analysis/oteryn:item.tibia.i53693	content/quests/definitions/quests-00300-00351.json:1	q115-train2
 item-without-source	oteryn:quest.authored.shards_of_a_broken_moon_quest	whisper-reed-sample/oteryn:item.tibia.i9594	content/quests/definitions/quests-00300-00351.json:1	q115-train2
+item-without-source	oteryn:quest.within_the_tides_quest	lovers-damselfly-lure/oteryn:item.tibia.i39339	content/quests/definitions/quests-00200-00299.json:1	q115-train2
 item-without-source	oteryn:quest.within_the_tides_quest	lovers-grow-coral-flower/oteryn:item.tibia.i39240	content/quests/definitions/quests-00200-00299.json:1	q115-train2
 item-without-source	oteryn:quest.within_the_tides_quest	marapur-entry/oteryn:item.tibia.i38844	content/quests/definitions/quests-00200-00299.json:1	q115-train2
 # q115 train 2 (owner option A): the large journeys exceed the reachability bound, and one report item has no mounted source.
