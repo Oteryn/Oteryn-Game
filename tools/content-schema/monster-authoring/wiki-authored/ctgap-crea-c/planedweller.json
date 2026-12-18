@@ -183,7 +183,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 10.7071,
           "skip_later_same_item_after_success": false
         },
         {
@@ -194,7 +194,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 7.2727,
           "skip_later_same_item_after_success": false
         },
         {
@@ -205,7 +205,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 9.2929,
           "skip_later_same_item_after_success": false
         },
         {
@@ -216,7 +216,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 5.8586,
           "skip_later_same_item_after_success": false
         },
         {
@@ -227,7 +227,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 5.0505,
           "skip_later_same_item_after_success": false
         },
         {
@@ -238,7 +238,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 3.8384,
           "skip_later_same_item_after_success": false
         },
         {
@@ -249,7 +249,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 2.8283,
           "skip_later_same_item_after_success": false
         },
         {
@@ -260,7 +260,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 1.8182,
           "skip_later_same_item_after_success": false
         },
         {
@@ -271,7 +271,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 1.0101,
           "skip_later_same_item_after_success": false
         },
         {
@@ -282,7 +282,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 5.6566,
           "skip_later_same_item_after_success": false
         }
       ],
@@ -664,7 +664,7 @@
       {"source_index": 1, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 33303 exists in content/items."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "Loot Statistics:Planedweller", "source_line": 8, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 54, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Green Marble."},
@@ -673,7 +673,7 @@
       {"source_index": 1, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 33304 exists in content/items."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "Loot Statistics:Planedweller", "source_line": 10, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 55, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Red Marble."},
@@ -682,7 +682,7 @@
       {"source_index": 1, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 33305 exists in content/items."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "Loot Statistics:Planedweller", "source_line": 9, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 55, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 56, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Onyx Marble."},
@@ -691,7 +691,7 @@
       {"source_index": 1, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 33306 exists in content/items."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "Loot Statistics:Planedweller", "source_line": 11, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 56, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 57, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Versicoloured Marble."},
@@ -700,7 +700,7 @@
       {"source_index": 1, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 33307 exists in content/items."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "Loot Statistics:Planedweller", "source_line": 13, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 57, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 58, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Turquoise Marble."},
@@ -709,7 +709,7 @@
       {"source_index": 1, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 33308 exists in content/items."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "Loot Statistics:Planedweller", "source_line": 14, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 59, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Golden Marble."},
@@ -718,7 +718,7 @@
       {"source_index": 1, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 33309 exists in content/items."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "Loot Statistics:Planedweller", "source_line": 15, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 59, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 60, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Orange Marble."},
@@ -727,7 +727,7 @@
       {"source_index": 1, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 33310 exists in content/items."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "Loot Statistics:Planedweller", "source_line": 16, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 60, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 61, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Psychedelic Marble."},
@@ -736,7 +736,7 @@
       {"source_index": 1, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 33311 exists in content/items."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "Loot Statistics:Planedweller", "source_line": 17, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 61, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 62, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Withered Pauldrons."},
@@ -745,7 +745,7 @@
       {"source_index": 1, "source_file": "content/items/definitions/items-15500-15999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 27607 exists in content/items."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "Loot Statistics:Planedweller", "source_line": 12, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Planedweller", "source_line": 62, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Authoring fallback. Use the standard base loot table authoring algorithm."},

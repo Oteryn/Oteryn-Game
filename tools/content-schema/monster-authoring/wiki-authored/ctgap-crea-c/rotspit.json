@@ -285,7 +285,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 1.6393,
           "skip_later_same_item_after_success": false
         },
         {
@@ -296,7 +296,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 3.2787,
           "skip_later_same_item_after_success": false
         }
       ],
@@ -696,7 +696,7 @@
       {"source_index": 2, "source_file": "content/items/definitions/items-20500-20999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3391 exists in content/items."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 4, "source_file": "Loot Statistics:Rotspit", "source_line": 20, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Rotspit", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Rotspit", "source_line": 55, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Giant Shimmering Pearl."},
@@ -711,7 +711,7 @@
       {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3053 exists in content/items."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 4, "source_file": "Loot Statistics:Rotspit", "source_line": 19, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Rotspit", "source_line": 56, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Authoring fallback. Use the standard base loot table authoring algorithm."},

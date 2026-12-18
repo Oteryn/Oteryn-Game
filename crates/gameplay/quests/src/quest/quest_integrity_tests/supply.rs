@@ -120,10 +120,48 @@ impl Supply {
                 supply.items.insert(format!("oteryn:item.tibia.i{source}"));
             }
         }
+        let recipes = document("content/quests/carried-recipes.json")?;
+        let recipes = recipes
+            .as_array()
+            .ok_or("carried-recipes.json is not an array")?;
+        // The runtime opens a reward bag from the generated catalogue (items
+        // crate `reward_bag::reward_bags`); its rewards are sourced once the bag is.
+        // Mirror `reward_bag_conversion`: the first playable row of a key opens it,
+        // a weighted bag draws only `0..roll_max` so later rows are never minted,
+        // and each prize is minted as `created_reward_item_id` converts it.
+        let mut bag_pools: Vec<(String, BTreeSet<String>)> = Vec::new();
+        for bag in array_field(
+            &document("tools/content-schema/native-gameplay/reward-bag-catalogue.json")?,
+            "/bags",
+        )? {
+            let key = text_field(bag, "/bag")?;
+            if bag["playable"] != true || bag_pools.iter().any(|(seen, _)| seen == key) {
+                continue;
+            }
+            let weighted = bag["selection"]
+                .as_str()
+                .is_none_or(|kind| kind == "weighted");
+            let upper = bag["roll_max"].as_u64().filter(|_| weighted);
+            let mut start = 0_u64;
+            let mut rewards = BTreeSet::new();
+            for reward in array_field(bag, "/rewards")? {
+                let weight = reward["weight"].as_u64().unwrap_or(0);
+                if !weighted || (weight > 0 && upper.is_none_or(|upper| start < upper)) {
+                    rewards.insert(minted_item_key(text_field(reward, "/item")?));
+                }
+                start = start.saturating_add(weight);
+            }
+            bag_pools.push((key.to_owned(), rewards));
+        }
         // A closed loop of hand-ins cannot bootstrap its own inputs. Discover
         // mint outputs only after the carried operands have a source.
         loop {
             let before = supply.items.len();
+            for (bag, rewards) in &bag_pools {
+                if supply.items.contains(bag) {
+                    supply.items.extend(rewards.iter().cloned());
+                }
+            }
             for callback in callbacks {
                 if reward_inputs(callback).all(|key| supply.items.contains(key)) {
                     supply.items.extend(
@@ -136,8 +174,36 @@ impl Supply {
                     );
                 }
             }
+            for recipe in recipes {
+                // Credit only rows the carried runtime path accepts: the carried
+                // resolver (items `item_craft::quest_recipes`) leaves world_station
+                // rows to the station route; the craft admission trigger (migration
+                // 4102) admits a retained source only for the icicle-chisel ice
+                // flowers, so the juice squeezer craft rolls back; the rottin-wood
+                // lucky charm needs an active hunt track (durability `item_craft`).
+                let key = text_field(recipe, "/key")?;
+                if recipe["world_station"] == true
+                    || (recipe["reusable_source"] == true
+                        && key != "oteryn:quest-craft/within-the-tides/beautiful-ice-flowers")
+                    || key == "oteryn:quest-craft/rottin-wood/lucky-charm"
+                {
+                    continue;
+                }
+                let item = |id: &Value| id.as_u64().map(|id| format!("oteryn:item.tibia.i{id}"));
+                let ingredients = array_field(recipe, "/ingredients")?;
+                if ingredients
+                    .iter()
+                    .all(|id| item(id).is_some_and(|key| supply.items.contains(&key)))
+                {
+                    for output in array_field(recipe, "/outputs")? {
+                        supply.items.extend(item(&output[0]));
+                    }
+                }
+            }
             for callback in world {
-                if world_inputs(callback).all(|key| supply.items.contains(key)) {
+                if world_inputs(callback).all(|key| supply.items.contains(key))
+                    && unsourced_target_tool(callback, &supply.items).is_none()
+                {
                     supply.items.extend(
                         callback
                             .item_reward
@@ -216,6 +282,9 @@ impl Supply {
                     for item in world_inputs(callback) {
                         require("item-without-source", item, &self.items);
                     }
+                    if let Some(item) = unsourced_target_tool(callback, &self.items) {
+                        require("item-without-source", item, &self.items);
+                    }
                 }
                 Trigger::TerrainUse { .. }
                 | Trigger::TaskBoardUse { .. }
@@ -229,6 +298,16 @@ fn document(path: &str) -> TestResult<Value> {
     Ok(serde_json::from_slice(&std::fs::read(
         repository().join(path),
     )?)?)
+}
+
+/// Mirror of items `reward_bag::event_containers::created_reward_item_id` (this crate
+/// cannot depend on items): Crystal Item::CreateItem grants base soft boots 6529
+/// for the music-box prize 3549, so only 6529 is ever minted.
+fn minted_item_key(key: &str) -> String {
+    match key {
+        "oteryn:item.tibia.i3549" => "oteryn:item.tibia.i6529".to_owned(),
+        _ => key.to_owned(),
+    }
 }
 
 fn key_references(value: &Value, prefix: &str, keys: &mut BTreeSet<String>) {
@@ -273,12 +352,23 @@ fn world_inputs(callback: &crate::quest::world_callbacks::Callback) -> impl Iter
         .iter()
         .map(|item| item.item.as_str())
         .chain(callback.present.iter().map(|item| item.item.as_str()))
-        .chain(
-            callback
-                .item_on_target
-                .iter()
-                .map(|item| item.item.as_str()),
-        )
+}
+
+/// The carried tool of a world use: runtime admits the declared item or any
+/// of its exact alternatives, so one sourced definition satisfies it.
+fn unsourced_target_tool<'a>(
+    callback: &'a crate::quest::world_callbacks::Callback,
+    items: &BTreeSet<String>,
+) -> Option<&'a str> {
+    callback
+        .item_on_target
+        .as_ref()
+        .filter(|tool| {
+            !std::iter::once(&tool.item)
+                .chain(&tool.alternatives)
+                .any(|item| items.contains(item))
+        })
+        .map(|tool| tool.item.as_str())
 }
 
 fn reward_outputs(reward: &ItemReward) -> impl Iterator<Item = &str> {

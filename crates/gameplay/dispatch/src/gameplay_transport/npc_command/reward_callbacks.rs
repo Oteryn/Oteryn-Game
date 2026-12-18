@@ -1480,6 +1480,39 @@ fn regional_hunt_dialogue_earlier_offers_admit_mixed_keywords() -> Result<(), St
     Ok(())
 }
 
+// Crystal's zalamon.lua has no Premium check on the Children of the Revolution opening or on
+// the Wrath of the Emperor opening and crate, so the native rows must not add one.
+#[cfg(test)]
+#[test]
+fn zalamon_openings_have_no_premium_gate_like_the_donor() -> Result<(), String> {
+    let callbacks = reward_callbacks::load()?;
+    for key in [
+        "oteryn:quest-reward/chosen/wrath/start",
+        "oteryn:quest-reward/chosen/wrath/crate",
+    ] {
+        let row = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+        assert!(!row.requires_premium, "{key}");
+    }
+    let offers = offers::embedded().ok_or("source offers")?;
+    for (topic, next) in [(0, 1), (1, 2)] {
+        let offer = offers
+            .offers
+            .iter()
+            .find(|offer| {
+                offer.npc == "oteryn:npc.zalamon"
+                    && offer.topic == topic
+                    && offer.next_topic == next
+                    && offer
+                        .requires
+                        .iter()
+                        .any(|r| r.track.ends_with("the_new_frontier/mission08"))
+            })
+            .ok_or("Children of the Revolution opening offer")?;
+        assert_ne!(offer.requires_premium, Some(true), "topic {topic}");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[test]
 fn supplies_offers_require_premium_and_wait_for_the_daily_reset() -> Result<(), String> {

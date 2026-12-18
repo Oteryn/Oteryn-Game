@@ -574,6 +574,16 @@ fn single_track_journals_cover_every_written_stage() -> Result<(), Box<dyn std::
             ][..],
         ),
         (
+            "oteryn:quest.warmaster_outfits_quest",
+            "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+            &[
+                include_str!(
+                    "../../../../../../content/quests/authored-bindings/the-new-frontier.json"
+                ),
+                include_str!("../../../../../../content/quests/shared-outfit-callbacks.json"),
+            ][..],
+        ),
+        (
             "oteryn:quest.twenty_miles_beneath_the_sea_quest",
             "oteryn:quest-progress/qc/twenty_miles/stage",
             &[

@@ -241,7 +241,8 @@ mod tests {
         // Dragon source callbacks (chests, treasure and annual-window entries) add 20.
         // q115 train 5 adds six: the three New Frontier prison callbacks and the three
         // Skeleton Decoration and Wedding Ring chest journey entries. q115 train 6 adds nine.
-        assert_eq!(base.len(), 2_466);
+        // q116 adds the Krailos Floating Green Flask callback.
+        assert_eq!(base.len(), 2_467);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -267,8 +268,9 @@ mod tests {
         // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
         // train 3's fifteen Kroazur entry callbacks moved to train 4. q115 train 4 adds
         // the 20 First Dragon source callbacks. Awash adds three. q115 train 5 adds six
-        // base and six authored callbacks. q115 train 6 adds 22.
-        assert_eq!(callbacks.len(), 2_898);
+        // base and six authored callbacks. q115 train 6 adds 22. q116 adds the Krailos
+        // Floating Green Flask callback.
+        assert_eq!(callbacks.len(), 2_899);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         // The authored ring reset replaces its base callback in the composed registry.

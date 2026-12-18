@@ -1678,6 +1678,15 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             b"8d54b990bfdaf4e00123a18a7132517508dd920b997598f996419bbbb25ca008",
         )],
     ),
+    // q115 train 6 pie writers; measured with quest_definition_hashes on staging 831da7fd
+    // (active) and on 8c78f7e402, the staging definition before train 6.
+    (
+        "oteryn:quest.what_a_foolish_quest",
+        hash(b"f3d6ef6be52ec3bd40680814d024066fa4d9d7ac675b75fe733b82c492dadb1d"),
+        &[hash(
+            b"aac6f37be0dff0e8d60321d043d09fc82b3553b76ba6eaee94aff096f3649850",
+        )],
+    ),
 ];
 
 pub(super) const DRAGON_CORPSE_PREDECESSOR: (&str, DefinitionHash) = (
@@ -1748,8 +1757,12 @@ const REGIONAL_HUNT_PIN: DefinitionHash =
     hash(b"8258efcb98b85612008651c44718c938f2f441eaaebd30ec4ce8883ee8de0f99");
 const REGIONAL_HUNT_NPC_PIN: DefinitionHash =
     hash(b"34f99d4f5307560cceb0221e943d498ef2727242dcffbeef18fc22b5052b63f6");
-// Payback Time added three transitions over existing tracks.
+// Payback Time added three transitions over existing tracks. The Zalamon Wrath opening and
+// crate rows then dropped their Premium gate (Crystal zalamon.lua has none); measured with
+// quest_definition_hashes, the NPC rule pin is unchanged.
 const WRATH_PIN: DefinitionHash =
+    hash(b"94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab");
+const WRATH_BEFORE_ZALAMON_PREMIUM: DefinitionHash =
     hash(b"256a27adb0005f131a32656c35fe4f4fc5fb84fc24bf0480d122c6ea76edaa8d");
 const WRATH_NPC_PIN: DefinitionHash =
     hash(b"23f754285625228422afc6e6465e7d68adde04fa1c91e2ab47037586e6719b8a");
@@ -2457,9 +2470,12 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     ),
     (
         "oteryn:quest.secret_service_quest",
-        // q115 train 5 binds the TBI route over the native AVIN objectives.
-        hash(b"fe3231c35965f60f0fa11154781261e1bc1fe896a8985f1530ea3fc9563386db"),
-        &[SECRET_SERVICE_BEFORE_TBI],
+        // q116 adds the secret-service package openings; the q115 train 5 TBI route stays accepted.
+        hash(b"575a570512fd4edb2a746ff70c8571ad3edc2eb733e911684c4867244ccf5712"),
+        &[
+            hash(b"fe3231c35965f60f0fa11154781261e1bc1fe896a8985f1530ea3fc9563386db"),
+            SECRET_SERVICE_BEFORE_TBI,
+        ],
     ),
     (
         "oteryn:quest.the_new_frontier_quest",
@@ -2986,6 +3002,8 @@ pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatal
                 hash(b"58e9e5d6281350894a50b1903b1bce8e3bcc0c8f67d20407f7ef73ae8313a7cf"),
                 // Origin/staging 4acfc377b before Payback Time.
                 hash(b"35444919ad3980650d3f18523963a8e843a7fbbd89d993cf8071a95303a3f177"),
+                // Origin/staging 831da7fde1, before the Zalamon opening dropped its Premium gate.
+                WRATH_BEFORE_ZALAMON_PREMIUM,
             ],
         ),
         (
@@ -3301,6 +3319,45 @@ mod tests {
         Ok(())
     }
 
+    // Every quest whose definition q115 train 6 changes, with its pin on staging
+    // 8c78f7e402 before train 6 (measured with quest_definition_hashes). An unfinished
+    // save on that pin must stay writable.
+    #[test]
+    fn q115_train6_keeps_every_staging_save_it_changes() -> Result<(), String> {
+        let state =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = state.catalogue();
+        for (quest, staging) in [
+            (
+                "oteryn:quest.berserker_treasure_quest",
+                hash(b"1b148e12e46b0b5bfb01302b4ef4a73bfe2631efe8f2ffa94ac054a5cf1b8e43"),
+            ),
+            (
+                "oteryn:quest.black_knight_quest",
+                hash(b"41c65cd335036b76c2f350b0bd8cc0c2be8a58caf939fa71f07da1c482c9aba7"),
+            ),
+            (
+                "oteryn:quest.fire_feathered_native",
+                hash(b"2f35e50eaed05b1c97321116b1127110be0b1ac4417f644d215f042475f8bdd2"),
+            ),
+            (
+                "oteryn:quest.makeshift_warrior_outfits_quest",
+                hash(b"28b40fdb11cb356d5ff6eb2cbaa002c8e2e5297e4a612154699e1777a7be4725"),
+            ),
+            (
+                "oteryn:quest.what_a_foolish_quest",
+                hash(b"aac6f37be0dff0e8d60321d043d09fc82b3553b76ba6eaee94aff096f3649850"),
+            ),
+        ] {
+            assert_ne!(catalogue.definition_hash(quest), Some(staging), "{quest}");
+            assert!(
+                npc_rules::legacy_defaults(catalogue, quest, &staging).is_some(),
+                "{quest} refuses its staging save"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn review_batch_loads_merge_base_quest_saves() -> Result<(), String> {
         let loaded =
@@ -3466,6 +3523,10 @@ mod tests {
             (
                 "oteryn:quest.wrath_of_the_emperor_quest",
                 hash(b"58e9e5d6281350894a50b1903b1bce8e3bcc0c8f67d20407f7ef73ae8313a7cf"),
+            ),
+            (
+                "oteryn:quest.wrath_of_the_emperor_quest",
+                WRATH_BEFORE_ZALAMON_PREMIUM,
             ),
         ] {
             assert_ne!(catalogue.definition_hash(quest), Some(predecessor));

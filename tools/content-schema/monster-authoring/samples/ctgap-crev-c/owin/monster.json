@@ -225,7 +225,7 @@
           "key": "oteryn:item.tibia.i22053",
           "revision": "definition-r1"
         },
-        "probability_percent": 0,
+        "probability_percent": 100,
         "skip_later_same_item_after_success": false,
         "min_count": 1,
         "max_count": 1
@@ -236,7 +236,7 @@
           "key": "oteryn:item.tibia.i22054",
           "revision": "definition-r1"
         },
-        "probability_percent": 0,
+        "probability_percent": 100,
         "skip_later_same_item_after_success": false,
         "min_count": 1,
         "max_count": 1
@@ -247,7 +247,7 @@
           "key": "oteryn:item.tibia.i22083",
           "revision": "definition-r1"
         },
-        "probability_percent": 0,
+        "probability_percent": 100,
         "skip_later_same_item_after_success": false,
         "min_count": 1,
         "max_count": 1
@@ -258,7 +258,7 @@
           "key": "oteryn:item.tibia.i22085",
           "revision": "definition-r1"
         },
-        "probability_percent": 0,
+        "probability_percent": 4.1096,
         "skip_later_same_item_after_success": false,
         "min_count": 1,
         "max_count": 1
@@ -291,7 +291,7 @@
           "key": "oteryn:item.tibia.i22060",
           "revision": "definition-r1"
         },
-        "probability_percent": 0,
+        "probability_percent": 2.2831,
         "skip_later_same_item_after_success": false,
         "min_count": 1,
         "max_count": 1
@@ -302,7 +302,7 @@
           "key": "oteryn:item.tibia.i22102",
           "revision": "definition-r1"
         },
-        "probability_percent": 0,
+        "probability_percent": 1.8265,
         "skip_later_same_item_after_success": false,
         "min_count": 1,
         "max_count": 1
