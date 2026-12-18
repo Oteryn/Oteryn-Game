@@ -76,7 +76,7 @@ fn rat_placement(
                             .creatures
                             .get(point.creature as usize)
                             .is_some_and(|creature| creature.key == "oteryn:creature.rat")
-                            && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
+                            && adjacent_spawn(at, point.x, point.y)
                     })
             })
     })
@@ -298,4 +298,20 @@ mod tests {
         assert!(value.len() <= 240);
         assert!(value.starts_with("step=a-b-c-"));
     }
+}
+
+fn adjacent_spawn(at: TilePos, x: u16, y: u16) -> bool {
+    at.x.abs_diff(x).max(at.y.abs_diff(y)) == 1
+}
+
+#[test]
+fn login_approach_excludes_spawn_and_distant_tiles() {
+    let at = TilePos {
+        x: 10,
+        y: 10,
+        floor: -7,
+    };
+    assert!(adjacent_spawn(at, 9, 11));
+    assert!(!adjacent_spawn(at, 10, 10));
+    assert!(!adjacent_spawn(at, 12, 10));
 }
