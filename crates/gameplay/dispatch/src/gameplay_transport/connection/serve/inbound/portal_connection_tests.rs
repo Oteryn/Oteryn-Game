@@ -1,6 +1,7 @@
 use super::*;
 use oteryn_protocol_oteryn::world_object::{
-    COMMAND_TYPE_USE_INTENT, UseDisposition, WorldObjectTarget, decode_use_result, encode_use_intent,
+    COMMAND_TYPE_USE_INTENT, UseDisposition, WorldObjectTarget, decode_use_result,
+    encode_use_intent,
 };
 use oteryn_protocol_oteryn::world_spatial::{decode_step_result, encode_step_intent};
 use oteryn_protocol_oteryn::{decode_command_result, decode_liveness_probe, encode_liveness_ack};
