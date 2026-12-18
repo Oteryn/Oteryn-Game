@@ -75,6 +75,10 @@ impl QuestTracker {
     }
 
     fn confirm_selection(&mut self, confirmed: Vec<TrackedMission>) {
+        // More confirmed missions than the cached cap prove a higher cap (a Premium upgrade).
+        if self.mission_cap.is_some_and(|cap| confirmed.len() > cap) {
+            self.mission_cap = None;
+        }
         self.added
             .retain(|id| !confirmed.iter().any(|pair| pair.quest_index == *id));
         self.auto_tracked.retain(|pair| confirmed.contains(pair));
@@ -95,6 +99,19 @@ impl QuestTracker {
     }
     pub fn command_failed(&mut self) {
         self.awaiting = None;
+    }
+
+    /// The server refused a mission replacement for another reason. A candidate it
+    /// carried is stale (for example no longer visible), so that quest is left for
+    /// manual tracking instead of being retried.
+    pub fn missions_rejected(&mut self) {
+        let additions = self.awaiting.take().map(|(_, additions)| additions);
+        if let Some(candidate) = self
+            .candidate
+            .take_if(|pair| additions.as_ref().is_some_and(|added| added.contains(pair)))
+        {
+            self.added.remove(&candidate.quest_index);
+        }
     }
 
     /// The server refused a mission replacement at its cap; never ask above it again.

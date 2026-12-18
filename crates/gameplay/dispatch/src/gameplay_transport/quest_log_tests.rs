@@ -943,6 +943,18 @@ mod connection {
                             },
                         )
                     };
+                    let capped = |id: u64, cap: u8| {
+                        encode_command_result(
+                            1,
+                            id,
+                            id,
+                            CommandStatus::Rejected,
+                            &oteryn_protocol_oteryn::quest_log::QuestMissionTrackRefusal::TrackingCapReached {
+                                cap: u32::from(cap),
+                            }
+                            .encode(),
+                        )
+                    };
                     for (premium, limit) in [(false, 5), (true, 20)] {
                         authority.premium = premium;
                         let (end, frames) = serve(
@@ -951,7 +963,7 @@ mod connection {
                             &[track(1, limit + 1)?, track(2, limit)?],
                         )
                         .await?;
-                        assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
+                        assert!(frames.contains(&capped(1, limit)?));
                         assert!(frames.contains(&result(2, 2, CommandStatus::Accepted)));
                         let continuity = ended(end)?;
                         assert_eq!(continuity.quest_log.missions.len, usize::from(limit));
@@ -963,7 +975,7 @@ mod connection {
                             resumed.continuity.quest_log.missions = continuity.quest_log.missions;
                             let (end, frames) =
                                 serve(&authority, resumed, &[track(1, limit)?]).await?;
-                            assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
+                            assert!(frames.contains(&capped(1, 5)?));
                             assert_eq!(ended(end)?.quest_log.missions.len, usize::from(limit));
                             assert_eq!(serde_json::to_value(&*authority.saved.borrow())?, saved);
                         }

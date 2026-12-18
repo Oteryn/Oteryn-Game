@@ -2341,6 +2341,15 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
 // Exact successors and predecessors captured with quest_definition_hashes.
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
     (
+        "oteryn:quest.bored_mini_world_change",
+        // S2 port B adds Wyda's herb exchange stages. The previous pin is
+        // origin/staging 831da7fde1's, both measured from the embedded loader.
+        hash(b"fdd442fa935b131c13ee941c9f04b7fcf879c8a3f9c401e41e33832351a72dcf"),
+        &[hash(
+            b"466517d30eb08ef8585399bfef3090383021881d877adecb80979ea170ddf2f1",
+        )],
+    ),
+    (
         "oteryn:quest.dreamer_s_challenge_quest",
         hash(b"143bd41a54e12d4891dbd4ae49ec522be861f69474b6f187590303849591d4bd"),
         &[

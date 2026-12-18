@@ -76,7 +76,7 @@ impl Outbox {
             }
             if panel.state.refusal.is_some() {
                 panel.pending_missions = None;
-                panel.tracker.command_failed();
+                panel.tracker.missions_rejected();
             }
             return;
         }

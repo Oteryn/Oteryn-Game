@@ -167,7 +167,7 @@ async fn play(h: &Harness) -> TestResult {
         Some(h.root.clone()),
     );
     let mut owner = deps.owner(h, &authority);
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&room));
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(Arc::new(source.catalogue().clone()));

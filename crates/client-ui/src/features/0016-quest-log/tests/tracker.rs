@@ -308,3 +308,58 @@ fn mission_automation_skips_finished_unknown_and_capped_quests() {
     );
     assert_eq!(tracker_request(&mut p, now + Duration::from_secs(2)), None);
 }
+
+#[test]
+fn a_rejected_mission_candidate_is_dropped_instead_of_retried() {
+    let now = Instant::now();
+    let mut p = QuestPanel::default();
+    p.state.selected = true;
+    p.state.mission_tracking = true;
+    p.tracker.auto_add = true;
+    p.tracker.observe(&[]);
+    p.tracker.observe(&[entry(4, false), entry(5, false)]);
+    p.state.list = vec![entry(4, false), entry(5, false)];
+    assert_eq!(
+        tracker_request(&mut p, now),
+        Some(TrackerRequest::Query(
+            QuestLogQuery::FirstUnfinishedMission { quest_index: 4 }
+        ))
+    );
+    p.tracker.observe_candidate(4, Some(pair(4, 1)));
+    let now = now + Duration::from_secs(1);
+    assert_eq!(
+        tracker_request(&mut p, now),
+        Some(TrackerRequest::Missions(vec![pair(4, 1)]))
+    );
+    // The candidate became invisible and the server rejects it: never ask for it again.
+    p.tracker.missions_rejected();
+    p.tracker.observe(&[entry(4, false), entry(5, false)]);
+    assert_eq!(
+        tracker_request(&mut p, now + Duration::from_secs(1)),
+        Some(TrackerRequest::Query(
+            QuestLogQuery::FirstUnfinishedMission { quest_index: 5 }
+        ))
+    );
+}
+
+#[test]
+fn a_cached_mission_cap_rises_when_more_missions_are_confirmed() {
+    let now = Instant::now();
+    let mut p = QuestPanel::default();
+    p.state.selected = true;
+    p.state.mission_tracking = true;
+    p.tracker.auto_add = true;
+    p.tracker.observe(&[]);
+    p.tracker.mission_cap_reached(1);
+    // A Premium upgrade lets a six-mission replacement succeed in the same session.
+    p.state.log.tracked = (1..=6).map(|id| mission_line(id, &[(1, false)])).collect();
+    p.tracker.confirm_state(&p.state);
+    p.tracker.observe(&[entry(9, false)]);
+    p.state.list = vec![entry(9, false)];
+    assert_eq!(
+        tracker_request(&mut p, now),
+        Some(TrackerRequest::Query(
+            QuestLogQuery::FirstUnfinishedMission { quest_index: 9 }
+        ))
+    );
+}
