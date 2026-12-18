@@ -2386,7 +2386,13 @@ impl DurabilityRoot {
                     // A once-claim minted before its completion set existed wrote no
                     // obligation, so its claim track can never be set. Its MINT receipt
                     // without an obligation still proves the claim (PK and unique probes).
-                    let candidates = catalogue.unsatisfied_mint_claims(transition, &stored, &changes);
+                    // A completed quest never completes again through such a claim.
+                    let completed = match &stored_state {
+                        Some(row) => row.try_get::<bool, _>("completed")?,
+                        None => false,
+                    };
+                    let candidates =
+                        catalogue.unsatisfied_mint_claims(transition, &stored, &changes, completed);
                     let mut historical = Vec::new();
                     if !candidates.is_empty() {
                         let claims: Vec<&str> = candidates.iter().map(|(claim, _)| *claim).collect();

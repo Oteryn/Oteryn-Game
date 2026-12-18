@@ -50,13 +50,18 @@ impl QuestStateCatalogue {
 
     /// The once-claim MINT members of `transition`'s set that leave a group
     /// unsatisfied, as (claim, claim track). The writer asks the store which of
-    /// them were minted before the set existed.
+    /// them were minted before the set existed. None once the quest is
+    /// `completed`: such a claim completes it at most once.
     pub fn unsatisfied_mint_claims(
         &self,
         transition: &QuestTransition,
         stored: &BTreeMap<String, i64>,
         changes: &[QuestTrackChange],
+        completed: bool,
     ) -> Vec<(&'static str, &'static str)> {
+        if completed {
+            return Vec::new();
+        }
         let Some(rule) = self
             .completion_sets
             .get(&transition.quest)
@@ -893,8 +898,15 @@ mod tests {
         let interaction = other_interaction(quest)?;
         assert!(!catalogue.completes_after_claim_sets(interaction, &discovered, &[]));
         assert_eq!(
-            catalogue.unsatisfied_mint_claims(interaction, &discovered, &[]),
+            catalogue.unsatisfied_mint_claims(interaction, &discovered, &[], false),
             [("oteryn:reward-claim.quest.u8_1.strong_potions.reward", bag)]
+        );
+        // Once completed, a re-step of the discovery tile (stage 2) asks for no
+        // historical claim, so it never completes the quest again.
+        assert!(
+            catalogue
+                .unsatisfied_mint_claims(interaction, &discovered, &[], true)
+                .is_empty()
         );
         assert!(catalogue.completes_after_claim_sets_with(interaction, &discovered, &[], &[bag]));
         assert!(!catalogue.completes_after_claim_sets_with(
@@ -918,8 +930,13 @@ mod tests {
         let interaction = other_interaction(quest)?;
         assert!(!catalogue.completes_after_claim_sets(interaction, &stored, &[]));
         assert_eq!(
-            catalogue.unsatisfied_mint_claims(interaction, &stored, &[]),
+            catalogue.unsatisfied_mint_claims(interaction, &stored, &[], false),
             [("oteryn:reward-claim.kv.steelhelmet4", fourth.as_str())]
+        );
+        assert!(
+            catalogue
+                .unsatisfied_mint_claims(interaction, &stored, &[], true)
+                .is_empty()
         );
         assert!(catalogue.completes_after_claim_sets_with(interaction, &stored, &[], &[&fourth]));
         stored.remove(&chest(3));
@@ -945,7 +962,7 @@ mod tests {
         let claimed = BTreeMap::from([(pearls.to_owned(), 1)]);
         assert!(
             catalogue
-                .unsatisfied_mint_claims(death, &claimed, &[])
+                .unsatisfied_mint_claims(death, &claimed, &[], false)
                 .is_empty()
         );
         Ok(())
