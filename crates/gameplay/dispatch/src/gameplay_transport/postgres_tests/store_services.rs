@@ -102,13 +102,24 @@ fn store_service_retry_settles_a_paid_hold_left_before_operation_binding() -> Te
     };
     drop(admin);
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-unbound-hold", || {
-        scenario(Scenario::UnboundHold)
+        scenario(Scenario::UnboundHold { old_quote: false })
+    })
+}
+
+#[test]
+fn store_service_retry_after_a_catalogue_revision_change_delivers_the_paid_hold() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-unbound-old-quote", || {
+        scenario(Scenario::UnboundHold { old_quote: true })
     })
 }
 
 enum Scenario {
     Wildcards,
-    UnboundHold,
+    UnboundHold { old_quote: bool },
     XpBoost,
     Blessings,
     Rollback,
@@ -225,8 +236,8 @@ fn scenario(scenario: Scenario) -> TestResult {
                 wildcards(&h, &owner, admitted).await?;
                 vec![100, 100, 25, 25]
             }
-            Scenario::UnboundHold => {
-                unbound_hold(&h, &owner, admitted, &ledger).await?;
+            Scenario::UnboundHold { old_quote } => {
+                unbound_hold(&h, &owner, admitted, &ledger, old_quote).await?;
                 vec![25]
             }
             Scenario::XpBoost => {
@@ -394,11 +405,14 @@ async fn wildcards(
 /// Platform debits and records its answer, but the reply is lost before Game binds the
 /// operation. The paid hold stays reserved without a receipt, and the retry of the same
 /// request replays the recorded answer, binds and credits exactly once with one debit.
+/// With `old_quote` the catalogue revision has changed before the retry, so the retained
+/// quote resumes through the old-quote path and still re-requests Platform in COINS.
 async fn unbound_hold(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     ledger: &Mutex<Ledger>,
+    old_quote: bool,
 ) -> TestResult {
     let payload = wire::encode_purchase_request(&wire::StorePurchaseRequest {
         requested_name: None,
@@ -427,8 +441,11 @@ async fn unbound_hold(
     assert_eq!(hold, (true, 0, 0), "the paid hold stays unbound and uncredited");
     assert_eq!(ledger.lock().map_err(|_| "ledger poisoned")?.debits, vec![25]);
 
-    let (status, bytes) =
-        execute(owner, admitted, 2, wire::COMMAND_TYPE_STORE_PURCHASE, &payload).await;
+    let (status, bytes) = if old_quote {
+        execute_with_catalogue(owner, admitted, 2, &payload, |_| None).await
+    } else {
+        execute(owner, admitted, 2, wire::COMMAND_TYPE_STORE_PURCHASE, &payload).await
+    };
     assert_eq!(status, CommandStatus::Accepted);
     let result = wire::decode_purchase_result(&bytes).map_err(debug)?;
     assert_eq!(result.code, wire::StorePurchaseCode::Accepted);

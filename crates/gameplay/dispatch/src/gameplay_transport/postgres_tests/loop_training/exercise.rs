@@ -603,7 +603,7 @@ async fn periodic_boundary_readback(
         owner.training_before_save(actor, session, false),
     ));
     tokio::select! {
-        () = barrier.0.notified() => {}
+        result = tokio::time::timeout(Duration::from_secs(15), barrier.0.notified()) => result?,
         saved = saving.as_mut() => {
             return Err(format!("cadence skipped the rate checkpoint: {saved}").into());
         }
@@ -616,12 +616,15 @@ async fn periodic_boundary_readback(
     let runtime_available = owner.runtime.try_lock().is_ok();
     let spell_states_available = owner.states.spell_states.try_lock().is_ok();
     barrier.1.notify_one();
-    let saved = loop {
-        tokio::select! {
-            saved = saving.as_mut() => break saved,
-            () = barrier.0.notified() => barrier.1.notify_one(),
+    let saved = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            tokio::select! {
+                saved = saving.as_mut() => break saved,
+                () = barrier.0.notified() => barrier.1.notify_one(),
+            }
         }
-    };
+    })
+    .await?;
     assert!(!saved, "a busy rate-boundary readback must retain its known receipt");
     assert!(runtime_available, "durable exercise readback held the channel runtime");
     assert!(spell_states_available, "durable exercise readback held the spell states");
