@@ -35,6 +35,177 @@ use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSession
 
 pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
 
+pub(super) fn travel_failure_kind(
+    error: &crate::durability::npc_travel::TravelStoreError,
+) -> &'static str {
+    use crate::durability::npc_travel::TravelStoreError;
+    match error {
+        TravelStoreError::Storage(error) => super::logout::durability_failure_kind(error),
+        TravelStoreError::Fence(error) => progression_read_error(error)
+            .map(super::logout::durability_failure_kind)
+            .unwrap_or("authority"),
+        TravelStoreError::AuthorityRejected => "authority",
+        _ => "invalid_state",
+    }
+}
+
+pub(super) fn npc_read_attempt<T, E>(
+    result: Result<T, E>,
+    durability: impl FnOnce(&E) -> Option<&crate::durability::DurabilityError>,
+) -> Result<Result<T, E>, crate::durability::DurabilityError> {
+    use crate::durability::DurabilityError;
+    match result.as_ref().err().and_then(durability) {
+        Some(DurabilityError::HolderBusy(busy)) => Err(DurabilityError::HolderBusy(*busy)),
+        Some(DurabilityError::RootNotReady) => Err(DurabilityError::RootNotReady),
+        Some(DurabilityError::RootPassDeadlineExceeded) => {
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        }
+        _ => Ok(result),
+    }
+}
+
+pub(super) fn progression_read_error(
+    error: &crate::durability::character_progression::CharacterProgressionError,
+) -> Option<&crate::durability::DurabilityError> {
+    match error {
+        crate::durability::character_progression::CharacterProgressionError::Unavailable(error) => {
+            Some(error)
+        }
+        _ => None,
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum NpcReadRefusal {
+    Stale,
+    Unavailable,
+    Durability(crate::durability::DurabilityError),
+}
+
+impl NpcReadRefusal {
+    pub(super) fn reply(
+        self,
+        intent: &NpcTalkIntent,
+        _command: super::connection::UseCommand,
+        stage: &'static str,
+    ) -> NpcTalkOutcome {
+        use crate::durability::DurabilityError;
+        if let Self::Durability(ref error) = self {
+            super::operator_event(&format!(
+                "event=session_durability_failed stage={stage} kind={}",
+                super::logout::durability_failure_kind(error)
+            ));
+        }
+        let (disposition, line) = match self {
+            Self::Durability(ref error)
+                if error.is_holder_unavailable()
+                    || matches!(error, DurabilityError::RootPassDeadlineExceeded) =>
+            {
+                (
+                    NpcIntentDisposition::RateLimited,
+                    "I cannot check your request right now. Please try again.",
+                )
+            }
+            Self::Stale | Self::Durability(DurabilityError::CommitRejected) => (
+                NpcIntentDisposition::Stale,
+                "Your request is no longer current. Please ask again.",
+            ),
+            Self::Unavailable | Self::Durability(_) => (
+                NpcIntentDisposition::Rejected,
+                "I could not verify your request.",
+            ),
+        };
+        NpcTalkOutcome {
+            disposition,
+            ..NpcConversations::bank_reply(intent, line.into())
+        }
+    }
+}
+
+pub(super) async fn read_npc_quest_fence(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    command: super::connection::UseCommand,
+    budget: &super::AdmissionRetryBudget<'_>,
+) -> Result<crate::durability::character_progression::CurrentCharacterGameplayFence, NpcReadRefusal>
+{
+    budget
+        .retry_command_guard(async || {
+            admission
+                .current_quest_fence_durable(command.game_session_id)
+                .await
+        })
+        .await
+        .map_err(NpcReadRefusal::Durability)?
+        .ok_or(NpcReadRefusal::Stale)
+}
+
+pub(super) async fn read_npc_backpack(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    character: crate::domain::CharacterId,
+    budget: &super::AdmissionRetryBudget<'_>,
+) -> Result<Option<crate::durability::item_transfer::CharacterBackpack>, NpcReadRefusal> {
+    use crate::durability::{DurabilityError, item_transfer::ItemTransferError};
+    budget
+        .retry_command_guard(async || {
+            // This reader already waits for readiness. Keep that wait within the
+            // command window instead of inheriting the longer root recovery window.
+            let result = tokio::time::timeout_at(
+                budget.deadline,
+                admission
+                    .root
+                    .read_character_backpack(admission.character, character),
+            )
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?;
+            npc_read_attempt(result, |error| match error {
+                ItemTransferError::Unavailable(error) => Some(error),
+                _ => None,
+            })
+        })
+        .await
+        .map_err(NpcReadRefusal::Durability)?
+        .map_err(|error| match error {
+            ItemTransferError::AuthorityRejected => NpcReadRefusal::Stale,
+            ItemTransferError::Unavailable(error) => NpcReadRefusal::Durability(error),
+            _ => NpcReadRefusal::Unavailable,
+        })
+}
+
+pub(super) async fn read_npc_progression(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    character: crate::domain::CharacterId,
+    budget: &super::AdmissionRetryBudget<'_>,
+) -> Result<crate::durability::character_progression::CharacterProgressionState, NpcReadRefusal> {
+    budget.retry_command_guard(async || {
+        npc_read_attempt(admission.root.read_character_progression(admission.character, character).await,
+            progression_read_error)
+    }).await.map_err(NpcReadRefusal::Durability)?
+        .map_err(|error| match error {
+            crate::durability::character_progression::CharacterProgressionError::AuthorityRejected => NpcReadRefusal::Stale,
+            crate::durability::character_progression::CharacterProgressionError::Unavailable(error) => NpcReadRefusal::Durability(error),
+            _ => NpcReadRefusal::Unavailable,
+        })?
+        .ok_or(NpcReadRefusal::Unavailable)
+}
+
+#[test]
+fn npc_confirmation_distinguishes_busy_from_rejected() {
+    use crate::durability::DurabilityError;
+    let attempt = |error| npc_read_attempt::<(), _>(Err(error), |error| Some(error));
+    assert!(matches!(
+        attempt(DurabilityError::RootNotReady),
+        Err(DurabilityError::RootNotReady)
+    ));
+    assert!(matches!(
+        attempt(DurabilityError::RootPassDeadlineExceeded),
+        Err(DurabilityError::RootPassDeadlineExceeded)
+    ));
+    assert!(matches!(
+        attempt(DurabilityError::CommitRejected),
+        Ok(Err(DurabilityError::CommitRejected))
+    ));
+}
+
 /// The instants of the talk intents of the last second of one session.
 type RecentIntents = VecDeque<u64>;
 mod bank_balance;
@@ -1367,10 +1538,10 @@ pub(super) async fn npc_bank_talk(
             None
         };
         let inventory = if needs_inventory {
-            let Some(facts) = reward_facts::read(admission, command).await else {
-                return rejected();
-            };
-            Some(facts)
+            match reward_facts::read(admission, command).await {
+                Ok(facts) => Some(facts),
+                Err(error) => return error.reply(&intent, command, "npc_reward_facts"),
+            }
         } else {
             None
         };
@@ -1577,6 +1748,14 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return hero_of_bounac::apply(admission, actor, command, intent, step).await;
     }
+    let source_appearance = match source_appearance {
+        Ok(appearance) => appearance,
+        Err(error) => return error.reply(&intent, command, "npc_appearance"),
+    };
+    let source_inventory = match source_inventory {
+        Ok(inventory) => inventory,
+        Err(error) => return error.reply(&intent, command, "npc_inventory"),
+    };
     if let Some(step) = catalogue::prepare(
         admission,
         actor,

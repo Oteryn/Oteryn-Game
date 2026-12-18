@@ -280,8 +280,10 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(pending.fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "premium_purchase_fence"),
     };
     if fence.item_fence() != pending.fence {
         return rejected();
@@ -314,14 +316,11 @@ pub(super) async fn apply(
         revision_ref: default_backpack_revision.into(),
     };
     drop(runtime);
-    let current = match admission
-        .root
-        .read_character_backpack(admission.character, fence.character_id)
-        .await
-    {
-        Ok(current) => current,
-        Err(_) => return unknown(),
-    };
+    let current =
+        match super::read_npc_backpack(admission, fence.character_id, &holder_budget).await {
+            Ok(current) => current,
+            Err(error) => return error.reply(&intent, command, "premium_purchase_backpack"),
+        };
     let Some(native) = admission
         .active_generation
         .and_then(crate::content::ActiveGeneration::native_gameplay)
