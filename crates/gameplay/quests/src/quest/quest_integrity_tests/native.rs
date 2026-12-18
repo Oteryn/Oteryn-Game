@@ -1,8 +1,11 @@
 use super::{Finding, TestResult, array_field, finding, indexed_records, repository, text_field};
 use crate::quest::authored_bindings::BoundQuest;
-use crate::quest::{QuestComparison, QuestStateCatalogue};
+use crate::quest::{
+    QuestComparison, QuestEffectKind, QuestStateCatalogue, QuestTrackChange, QuestTransition,
+};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet, VecDeque};
 
 pub(super) struct Content {
     definitions: BTreeSet<String>,
@@ -143,48 +146,33 @@ pub(super) fn check_stage_reachability(
                     .any(|effect| tracks.contains(&effect.track))
         })
         .collect();
-    let initial = (BTreeMap::new(), 1_800_000_000_i64);
+    let targets: BTreeSet<_> = by_stage.values().flatten().collect();
+    let mut enabled = BTreeSet::new();
+    // A guided search proves reachability only: every key it enables has a
+    // concrete run. It follows each journey without the product of
+    // independent journeys, timed loops and counters that the exact search
+    // below enumerates.
+    if witness_search(&transitions, catalogue, &targets, &mut enabled) {
+        return Ok(());
+    }
+    let initial = (BTreeMap::new(), START);
     let mut pending = VecDeque::from([initial.clone()]);
     let mut seen = BTreeSet::from([initial]);
-    let mut enabled = BTreeSet::new();
     while let Some((state, now)) = pending.pop_front() {
         for &transition in &transitions {
-            let earliest = transition.effects.iter().fold(now, |earliest, effect| {
-                let value = state
-                    .get(&effect.track)
-                    .copied()
-                    .or_else(|| catalogue.track(&effect.track).map(|track| track.initial))
-                    .unwrap_or_default();
-                match effect.from {
-                    QuestComparison::ElapsedAtLeast(seconds) => {
-                        earliest.max(value.saturating_add(seconds))
-                    }
-                    QuestComparison::ElapsedLessThan(_) => earliest.max(value),
-                    _ => earliest,
-                }
-            });
+            let earliest = earliest(catalogue, transition, &state, now);
             if let Ok(changes) = catalogue.evaluate(transition, &state, earliest) {
                 enabled.insert(&transition.key);
-                let mut next = state.clone();
-                for change in changes {
-                    if catalogue
-                        .track(&change.track)
-                        .is_some_and(|track| track.initial == change.after)
-                    {
-                        next.remove(&change.track);
-                    } else {
-                        next.insert(change.track, change.after);
-                    }
-                }
+                let next = successor(catalogue, &state, changes);
                 if seen.insert((next.clone(), earliest)) {
                     pending.push_back((next, earliest));
                 }
             }
         }
-        if by_stage.values().flatten().all(|key| enabled.contains(key)) {
+        if targets.iter().all(|key| enabled.contains(key)) {
             return Ok(());
         }
-        if seen.len() > 10_000 {
+        if seen.len() > STATE_LIMIT {
             findings.push(finding("storage-graph-state-limit", &binding.quest));
             return Ok(());
         }
@@ -200,6 +188,451 @@ pub(super) fn check_stage_reachability(
         }
     }
     Ok(())
+}
+
+const START: i64 = 1_800_000_000;
+const STATE_LIMIT: usize = 10_000;
+/// Time passes between player actions; native rules may wait on it unseen.
+const WAIT_SECONDS: i64 = 86_400;
+const STALL_LIMIT: usize = 2_000;
+
+fn stored(catalogue: &QuestStateCatalogue, state: &BTreeMap<String, i64>, track: &str) -> i64 {
+    state
+        .get(track)
+        .copied()
+        .or_else(|| catalogue.track(track).map(|track| track.initial))
+        .unwrap_or_default()
+}
+
+fn earliest(
+    catalogue: &QuestStateCatalogue,
+    transition: &QuestTransition,
+    state: &BTreeMap<String, i64>,
+    now: i64,
+) -> i64 {
+    transition.effects.iter().fold(now, |earliest, effect| {
+        let value = stored(catalogue, state, &effect.track);
+        match effect.from {
+            QuestComparison::ElapsedAtLeast(seconds) => earliest.max(value.saturating_add(seconds)),
+            QuestComparison::ElapsedLessThan(_) => earliest.max(value),
+            _ => earliest,
+        }
+    })
+}
+
+fn successor(
+    catalogue: &QuestStateCatalogue,
+    state: &BTreeMap<String, i64>,
+    changes: Vec<QuestTrackChange>,
+) -> BTreeMap<String, i64> {
+    let mut next = state.clone();
+    for change in changes {
+        if catalogue
+            .track(&change.track)
+            .is_some_and(|track| track.initial == change.after)
+        {
+            next.remove(&change.track);
+        } else {
+            next.insert(change.track, change.after);
+        }
+    }
+    next
+}
+
+// How far a stored value is from satisfying a comparison. `earliest` or a wait
+// satisfies the timed comparisons, so they count as met.
+fn distance(comparison: QuestComparison, value: i64) -> i64 {
+    match comparison {
+        QuestComparison::Eq(wanted) => i64::try_from(value.abs_diff(wanted)).unwrap_or(i64::MAX),
+        QuestComparison::Ne(unwanted) => i64::from(value == unwanted),
+        QuestComparison::Lt(bound) => value.saturating_sub(bound).saturating_add(1).max(0),
+        QuestComparison::Le(bound) => value.saturating_sub(bound).max(0),
+        QuestComparison::Gt(bound) => bound.saturating_sub(value).saturating_add(1).max(0),
+        QuestComparison::Ge(bound) => bound.saturating_sub(value).max(0),
+        QuestComparison::Between(low, high) => low
+            .saturating_sub(value)
+            .max(0)
+            .saturating_add(value.saturating_sub(high).max(0)),
+        _ => 0,
+    }
+}
+
+// Whether a value that misses a comparison can still come to meet it through
+// what the transitions write to its track.
+fn can_meet(comparison: QuestComparison, value: i64, writes: Option<&Writes>) -> bool {
+    let Some(writes) = writes else {
+        return false;
+    };
+    let (above, below) = match comparison {
+        QuestComparison::Eq(wanted) => (wanted > value, wanted < value),
+        QuestComparison::Lt(_) | QuestComparison::Le(_) => (false, true),
+        QuestComparison::Gt(_) | QuestComparison::Ge(_) => (true, false),
+        QuestComparison::Between(low, high) => (high > value, low < value),
+        _ => (true, true),
+    };
+    writes.any
+        || (writes.up && above)
+        || (writes.down && below)
+        || writes
+            .values
+            .iter()
+            .any(|&written| distance(comparison, written) == 0)
+}
+
+// Fires a transition as soon as its timed comparisons allow, or after a wait.
+fn fire(
+    catalogue: &QuestStateCatalogue,
+    transition: &QuestTransition,
+    state: &BTreeMap<String, i64>,
+    now: i64,
+) -> Option<(i64, BTreeMap<String, i64>)> {
+    let earliest = earliest(catalogue, transition, state, now);
+    [earliest, earliest.saturating_add(WAIT_SECONDS)]
+        .into_iter()
+        .find_map(|at| {
+            let changes = catalogue.evaluate(transition, state, at).ok()?;
+            Some((at, successor(catalogue, state, changes)))
+        })
+}
+
+// The goal and every transition that can change a track the goal reads,
+// recursively with the tracks those transitions read. Firing only these leaves
+// the other tracks as they were, which is still a concrete run.
+fn cone_of_influence<'a>(
+    transitions: &[&'a QuestTransition],
+    goal: &'a QuestTransition,
+) -> Vec<&'a QuestTransition> {
+    let writes = |transition: &QuestTransition, tracks: &BTreeSet<&String>| {
+        transition.effects.iter().any(|effect| {
+            tracks.contains(&effect.track)
+                && !matches!(
+                    effect.effect,
+                    QuestEffectKind::Add(0) | QuestEffectKind::AddWithBinding { delta: 0, .. }
+                )
+        })
+    };
+    let mut tracks: BTreeSet<_> = goal.effects.iter().map(|effect| &effect.track).collect();
+    loop {
+        let before = tracks.len();
+        for transition in transitions {
+            if writes(transition, &tracks) {
+                tracks.extend(transition.effects.iter().map(|effect| &effect.track));
+            }
+        }
+        if tracks.len() == before {
+            break;
+        }
+    }
+    transitions
+        .iter()
+        .copied()
+        .filter(|transition| transition.key == goal.key || writes(transition, &tracks))
+        .collect()
+}
+
+// A greedy search first follows the journeys toward the closest target that
+// no run has enabled yet. Each target it misses, such as one behind the second
+// of two exclusive branches, then gets a search of its own over its cone of
+// influence that continues from every state reached so far. A target that
+// needs the ends of several journeys at once finally takes each missing end
+// from a run that reached it. Every state it keeps has a concrete run from the
+// start, so it proves reachability only.
+fn witness_search<'a>(
+    transitions: &[&'a QuestTransition],
+    catalogue: &QuestStateCatalogue,
+    targets: &BTreeSet<&String>,
+    enabled: &mut BTreeSet<&'a String>,
+) -> bool {
+    let goals: Vec<_> = transitions
+        .iter()
+        .copied()
+        .filter(|transition| targets.contains(&transition.key))
+        .collect();
+    let mut search = Witnesses::new(transitions, catalogue);
+    search.explore(transitions, &goals, enabled);
+    loop {
+        let missing: Vec<_> = goals
+            .iter()
+            .copied()
+            .filter(|goal| !enabled.contains(&goal.key))
+            .collect();
+        for &goal in &missing {
+            if !enabled.contains(&goal.key) {
+                search.explore(&cone_of_influence(transitions, goal), &[goal], enabled);
+            }
+        }
+        let left = goals
+            .iter()
+            .filter(|goal| !enabled.contains(&goal.key))
+            .count();
+        if left == 0 || left == missing.len() || search.budget == 0 {
+            break;
+        }
+    }
+    for &goal in &goals {
+        if !enabled.contains(&goal.key) {
+            search.combine(goal, enabled);
+        }
+    }
+    targets.iter().all(|key| enabled.contains(key))
+}
+
+/// What a quest's transitions can write to a track: constants, steps up or
+/// down, or any value (a clock or a native rule).
+#[derive(Default)]
+struct Writes {
+    values: BTreeSet<i64>,
+    up: bool,
+    down: bool,
+    any: bool,
+}
+
+/// A reached state: its values, the time of its last change and the step that
+/// reached it from an earlier state.
+type Reached<'a> = (
+    BTreeMap<String, i64>,
+    i64,
+    Option<(usize, &'a QuestTransition)>,
+);
+
+struct Witnesses<'c, 'a> {
+    catalogue: &'c QuestStateCatalogue,
+    writes: BTreeMap<&'a str, Writes>,
+    reached: Vec<Reached<'a>>,
+    /// Expansions left.
+    budget: usize,
+}
+
+impl<'c, 'a> Witnesses<'c, 'a> {
+    fn new(transitions: &[&'a QuestTransition], catalogue: &'c QuestStateCatalogue) -> Self {
+        let mut writes = BTreeMap::<_, Writes>::new();
+        for effect in transitions
+            .iter()
+            .flat_map(|transition| &transition.effects)
+        {
+            let track = writes.entry(effect.track.as_str()).or_default();
+            match effect.effect {
+                QuestEffectKind::Set(value)
+                | QuestEffectKind::SetIf { value, .. }
+                | QuestEffectKind::SetWithBinding { value, .. }
+                | QuestEffectKind::SetWhenAtLeast { value, .. }
+                | QuestEffectKind::RaiseTo(value)
+                | QuestEffectKind::RaiseToWithBinding { value, .. } => {
+                    track.values.insert(value);
+                }
+                QuestEffectKind::Add(delta) | QuestEffectKind::AddWithBinding { delta, .. } => {
+                    track.up |= delta > 0;
+                    track.down |= delta < 0;
+                }
+                QuestEffectKind::AddAtLeast { delta, minimum } => {
+                    track.values.insert(minimum);
+                    track.up |= delta > 0;
+                    track.down |= delta < 0;
+                }
+                _ => track.any = true,
+            }
+        }
+        Self {
+            catalogue,
+            writes,
+            reached: vec![(BTreeMap::new(), START, None)],
+            budget: STATE_LIMIT,
+        }
+    }
+
+    // How far a state is from enabling a goal; `None` when a comparison it
+    // misses can no longer be met.
+    fn gap(&self, goal: &QuestTransition, state: &BTreeMap<String, i64>) -> Option<i64> {
+        goal.effects.iter().try_fold(0, |total: i64, effect| {
+            let value = stored(self.catalogue, state, &effect.track);
+            let distance = distance(effect.from, value);
+            (distance == 0 || can_meet(effect.from, value, self.writes.get(effect.track.as_str())))
+                .then(|| total.saturating_add(distance))
+        })
+    }
+
+    // The distance to the closest goal not enabled yet that the state can
+    // still reach.
+    fn closest(
+        &self,
+        goals: &[&QuestTransition],
+        state: &BTreeMap<String, i64>,
+        enabled: &BTreeSet<&String>,
+    ) -> Option<i64> {
+        goals
+            .iter()
+            .filter(|goal| !enabled.contains(&goal.key))
+            .filter_map(|goal| self.gap(goal, state))
+            .min()
+    }
+
+    // Greedy best-first search over `transitions` from every state reached so
+    // far, toward the closest goal not enabled yet. States are told apart by
+    // the values of the tracks these transitions touch, a set clock by its
+    // elapsed time capped at the longest timed comparison, so a repeated timed
+    // loop adds no state. It stops once every goal is enabled, the budget is
+    // spent or after STALL_LIMIT expansions that enable no new goal.
+    fn explore(
+        &mut self,
+        transitions: &[&'a QuestTransition],
+        goals: &[&QuestTransition],
+        enabled: &mut BTreeSet<&'a String>,
+    ) {
+        let catalogue = self.catalogue;
+        let effects = || {
+            transitions
+                .iter()
+                .flat_map(|transition| &transition.effects)
+        };
+        let tracks: BTreeSet<_> = effects().map(|effect| effect.track.as_str()).collect();
+        let clocks: BTreeSet<_> = effects()
+            .filter(|effect| {
+                matches!(
+                    effect.from,
+                    QuestComparison::ElapsedAtLeast(_) | QuestComparison::ElapsedLessThan(_)
+                ) || matches!(
+                    effect.effect,
+                    QuestEffectKind::SetNow
+                        | QuestEffectKind::SetNowWithBinding { .. }
+                        | QuestEffectKind::AdvanceRewardClock { .. }
+                )
+            })
+            .map(|effect| effect.track.as_str())
+            .collect();
+        let horizon = effects()
+            .filter_map(|effect| match effect.from {
+                QuestComparison::ElapsedAtLeast(seconds)
+                | QuestComparison::ElapsedLessThan(seconds) => Some(seconds),
+                _ => None,
+            })
+            .max()
+            .unwrap_or_default();
+        let facts = |state: &BTreeMap<String, i64>, now: i64| -> Vec<i64> {
+            tracks
+                .iter()
+                .map(|&track| {
+                    let value = stored(catalogue, state, track);
+                    match (clocks.contains(track), value) {
+                        (true, 0) => -1,
+                        (true, _) => now.saturating_sub(value).clamp(0, horizon),
+                        (false, _) => value,
+                    }
+                })
+                .collect()
+        };
+        let mut open: BinaryHeap<_> = self
+            .reached
+            .iter()
+            .enumerate()
+            .filter_map(|(id, (state, _, _))| {
+                Some(Reverse((self.closest(goals, state, enabled)?, id)))
+            })
+            .collect();
+        let (mut seen, mut expanded) = (HashSet::new(), HashSet::new());
+        let mut stall = 0;
+        while let Some(Reverse((estimate, id))) = open.pop() {
+            if goals.iter().all(|goal| enabled.contains(&goal.key)) {
+                return;
+            }
+            // Enabled goals leave the estimate, so a queued one can only be low.
+            match self.closest(goals, &self.reached[id].0, enabled) {
+                Some(current) if current > estimate => {
+                    open.push(Reverse((current, id)));
+                    continue;
+                }
+                Some(_) => {}
+                None => continue,
+            }
+            let (state, now) = (self.reached[id].0.clone(), self.reached[id].1);
+            if !expanded.insert(facts(&state, now)) {
+                continue;
+            }
+            if self.budget == 0 || stall == STALL_LIMIT {
+                return;
+            }
+            self.budget -= 1;
+            stall += 1;
+            for &transition in transitions {
+                let Some((at, next)) = fire(catalogue, transition, &state, now) else {
+                    continue;
+                };
+                if enabled.insert(&transition.key)
+                    && goals.iter().any(|goal| goal.key == transition.key)
+                {
+                    stall = 0;
+                }
+                if seen.insert(facts(&next, at)) {
+                    if let Some(estimate) = self.closest(goals, &next, enabled) {
+                        open.push(Reverse((estimate, self.reached.len())));
+                    }
+                    self.reached.push((next, at, Some((id, transition))));
+                }
+            }
+        }
+    }
+
+    // Starts from the reached state closest to the goal and, for each comparison
+    // of the goal it misses, replays the run to the first state that meets it.
+    fn combine(&mut self, goal: &'a QuestTransition, enabled: &mut BTreeSet<&'a String>) {
+        let Some(mut id) = (0..self.reached.len())
+            .filter_map(|id| Some((self.gap(goal, &self.reached[id].0)?, id)))
+            .min()
+            .map(|(_, id)| id)
+        else {
+            return;
+        };
+        let catalogue = self.catalogue;
+        for effect in &goal.effects {
+            let meets = |state: &BTreeMap<String, i64>| {
+                distance(effect.from, stored(catalogue, state, &effect.track)) == 0
+            };
+            if !meets(&self.reached[id].0)
+                && let Some(donor) =
+                    (0..self.reached.len()).find(|&donor| meets(&self.reached[donor].0))
+            {
+                id = self.replay(id, donor, enabled);
+            }
+        }
+        let (state, now, _) = &self.reached[id];
+        if fire(self.catalogue, goal, state, *now).is_some() {
+            enabled.insert(&goal.key);
+        }
+    }
+
+    // Replays on state `base` each step of the run to `donor` whose changed
+    // tracks still hold the values that step saw, so the steps of other
+    // journeys and those `base` already took are left out. Each step is
+    // evaluated again, so the last state, which it returns, has a concrete run.
+    fn replay(&mut self, base: usize, donor: usize, enabled: &mut BTreeSet<&'a String>) -> usize {
+        let catalogue = self.catalogue;
+        let mut steps = Vec::new();
+        let mut after = donor;
+        while let Some((before, transition)) = self.reached[after].2 {
+            steps.push((before, after, transition));
+            after = before;
+        }
+        let mut id = base;
+        for (before, after, transition) in steps.into_iter().rev() {
+            let (old, new, state) = (
+                &self.reached[before].0,
+                &self.reached[after].0,
+                &self.reached[id].0,
+            );
+            let unchanged = old.keys().chain(new.keys()).all(|track| {
+                let value = stored(catalogue, old, track);
+                value == stored(catalogue, new, track) || value == stored(catalogue, state, track)
+            });
+            if !unchanged {
+                continue;
+            }
+            if let Some((at, next)) = fire(catalogue, transition, state, self.reached[id].1) {
+                enabled.insert(&transition.key);
+                self.reached.push((next, at, Some((id, transition))));
+                id = self.reached.len() - 1;
+            }
+        }
+        id
+    }
 }
 
 pub(super) fn check_admission_and_rewards(
