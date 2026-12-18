@@ -120,10 +120,28 @@ impl Supply {
                 supply.items.insert(format!("oteryn:item.tibia.i{source}"));
             }
         }
+        // The runtime opens a reward bag from the generated catalogue (items
+        // crate `reward_bag::reward_bags`); its rewards are sourced once the bag is.
+        let mut bag_pools = Vec::new();
+        for bag in array_field(
+            &document("tools/content-schema/native-gameplay/reward-bag-catalogue.json")?,
+            "/bags",
+        )? {
+            if bag["playable"] == true {
+                let mut rewards = BTreeSet::new();
+                key_references(&bag["rewards"], "oteryn:item.", &mut rewards);
+                bag_pools.push((text_field(bag, "/bag")?.to_owned(), rewards));
+            }
+        }
         // A closed loop of hand-ins cannot bootstrap its own inputs. Discover
         // mint outputs only after the carried operands have a source.
         loop {
             let before = supply.items.len();
+            for (bag, rewards) in &bag_pools {
+                if supply.items.contains(bag) {
+                    supply.items.extend(rewards.iter().cloned());
+                }
+            }
             for callback in callbacks {
                 if reward_inputs(callback).all(|key| supply.items.contains(key)) {
                     supply.items.extend(
