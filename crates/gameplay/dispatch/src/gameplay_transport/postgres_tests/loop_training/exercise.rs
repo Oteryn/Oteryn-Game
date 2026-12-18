@@ -40,6 +40,14 @@ fn exercise_paid_charge_relevels_historical_mana_postgres() -> TestResult {
 }
 
 #[test]
+fn exercise_dummy_projects_at_the_runtime_floor_before_start() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(ExerciseCase::Projection, Some(admin))
+}
+
+#[test]
 fn loop_training_postgres_exercise_real_wire_atomic_stop_replay_fence_and_reload() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -556,6 +564,7 @@ enum ExerciseCase {
     BusySplitStop,
     BusySplitTurn,
     NodeBoot,
+    Projection,
     SecondStart,
     Shutdown,
     SplitBoundary,
@@ -1167,7 +1176,7 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         };
         let weapon = ItemKey::Instance(id(72));
         let mut items = SessionItemView::resume(ItemViewContinuity::default()).with_map_view();
-        let (wh, dh) = if matches!(case, ExerciseCase::AtomicStop) {
+        let (wh, dh) = if matches!(case, ExerciseCase::AtomicStop | ExerciseCase::Projection) {
         items
             .snapshot(
                 owner
@@ -1197,6 +1206,24 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 _ => None,
             })
             .ok_or("authored dummy MapBase handle")?;
+        if matches!(case, ExerciseCase::Projection) {
+            // The authored dummy projects on the actor's runtime wire floor with
+            // its training handle before START can name it.
+            assert_eq!(snapshot.header.origin.floor, 7, "exercise actor's wire floor");
+            let definition = index
+                .definition_ref("Item", "oteryn:item.tibia.i28558", "definition-r1")
+                .ok_or("exercise dummy definition")?;
+            assert!(
+                snapshot.tiles.iter().flat_map(|tile| &tile.items).any(|item| {
+                    item.origin == MapOrigin::Handle(dh)
+                        && item.definition
+                            == oteryn_protocol_oteryn::world_map::MapDefinition::Item(definition)
+                }),
+                "authored exercise dummy must carry its training handle",
+            );
+            eprintln!("POSTGRES_CASE_COMPLETED exercise_dummy_projects_at_the_runtime_floor_before_start");
+            return Ok(());
+        }
         (items.table().handle(&weapon).ok_or("exercise weapon handle")?, dh)
         } else {
         items
