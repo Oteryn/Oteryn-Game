@@ -122,6 +122,13 @@
               },
               "storage": [
                 {
+                  "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
                   "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
                   "minimum": 0,
                   "maximum": 1,
@@ -281,9 +288,16 @@
                   "preserve": true
                 },
                 {
-                  "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/tokens",
+                  "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
                   "minimum": 0,
                   "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/tokens",
+                  "minimum": 0,
+                  "maximum": 1,
                   "set": 1
                 }
               ],
@@ -295,16 +309,19 @@
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_tic_tac.lua:1-16"
               ],
               "requires_world_admission": true,
-              "item_reward": {
-                "item": "oteryn:item.tibia.i3547",
-                "count": 8,
-                "contents": [],
-                "additional": [
-                  {
-                    "item": "oteryn:item.tibia.i3548",
-                    "count": 12
-                  }
-                ]
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i3547",
+                  "count": 8,
+                  "contents": [],
+                  "additional": [
+                    {
+                      "item": "oteryn:item.tibia.i3548",
+                      "count": 12
+                    }
+                  ]
+                },
+                "item_reward_per_use": true
               }
             }
           }
@@ -745,7 +762,19 @@
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_dream_master.lua:61-105",
                 "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler"
               ],
-              "requires_premium": true
+              "requires_premium": true,
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+                  "minimum": 0,
+                  "maximum": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+                  "minimum": 0,
+                  "maximum": 0
+                }
+              ]
             }
           }
         }

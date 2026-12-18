@@ -883,9 +883,6 @@
       "path": "tools/content-schema/native-gameplay/item-detail-weight-facts.json"
     },
     {
-      "path": "tools/content-schema/native-gameplay/item-keys.json"
-    },
-    {
       "path": "tools/content-schema/native-gameplay/loot-tables.json"
     },
     {

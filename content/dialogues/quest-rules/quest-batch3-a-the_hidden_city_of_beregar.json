@@ -1875,7 +1875,7 @@
         {
           "kind": "set_now_plus",
           "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_the_rotten",
-          "value": 0
+          "value": 180
         },
         {
           "kind": "set_topic",

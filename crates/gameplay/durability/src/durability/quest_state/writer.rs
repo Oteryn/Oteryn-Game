@@ -1954,6 +1954,13 @@ impl DurabilityRoot {
                     keys.extend(catalogue.completion_tracks(quest));
                     let tower_rank = oteryn_gameplay_quests::quest::world_callbacks::tower_nightmare_rank(&transition.key);
                     keys.extend(tower_rank);
+                    use oteryn_gameplay_quests::quest::dreamer_death_ring;
+                    let dreamer_ranks = if transition.key == dreamer_death_ring::JOURNEY_RESET {
+                        dreamer_death_ring::ORDER_RANKS.as_slice()
+                    } else {
+                        &[]
+                    };
+                    keys.extend(dreamer_ranks.iter().copied());
                     if oteryn_gameplay_quests::quest::shared_world_progress::accepted_task(&request.transition_key).is_some() {
                         for key in oteryn_gameplay_quests::quest::shared_world_progress::hive_mission_tracks() {
                             keys.push(key);
@@ -1989,7 +1996,7 @@ impl DurabilityRoot {
                     let mut stored = BTreeMap::new();
                     for row in &rows {
                         let key: String = row.try_get("track_key")?;
-                        let read_only = tower_rank == Some(key.as_str()) || reward_callback.as_ref().is_some_and(|c|
+                        let read_only = tower_rank == Some(key.as_str()) || dreamer_ranks.contains(&key.as_str()) || reward_callback.as_ref().is_some_and(|c|
                             c.prerequisite_tracks().any(|track| track == key) || c.participants.iter().any(|p| p.tracks().any(|track| track == key)));
                         let expected_owner: &str = if read_only {
                             &catalogue.track(&key).ok_or(DurabilityError::InvalidStoredState)?.quest
@@ -2003,6 +2010,10 @@ impl DurabilityRoot {
                         && transition.key == oteryn_gameplay_quests::quest::threatened_dreams::NIGHTMARE_REPORT
                         && !oteryn_gameplay_quests::quest::threatened_dreams::nightmare_report_ready(&stored)
                     {
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
+                    if dreamer_ranks.iter().any(|track| stored.get(*track).is_some_and(|rank| *rank > 0)) {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
@@ -2117,7 +2128,7 @@ impl DurabilityRoot {
                     } else if oteryn_gameplay_quests::quest::shared_world_progress::accepted_task(&request.transition_key).is_some() {
                         transition.effects.iter().map(|effect|effect.track.as_str()).collect()
                     } else { grizzly_plan.as_ref().map_or_else(
-                        || keys.iter().copied().filter(|key| tower_rank != Some(*key) && reward_callback.as_ref().is_none_or(|c|
+                        || keys.iter().copied().filter(|key| tower_rank != Some(*key) && !dreamer_ranks.contains(key) && reward_callback.as_ref().is_none_or(|c|
                             !c.prerequisite_tracks().any(|track| track == *key)))
                             .filter(|key| ![venore_predecessor::STAGE, venore_predecessor::LAST_REPORT].contains(key))
                             .filter(|key| transition.effects.iter().any(|effect| effect.track.as_str() == *key)

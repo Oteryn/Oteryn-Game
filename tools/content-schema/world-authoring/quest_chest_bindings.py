@@ -75,7 +75,9 @@ SCALE_ARMOR_WELL = {
     (32354, 32131, 8): (1931, 102),
 }
 MARID_LAMP = {"position": [33048, 32630, 1], "appearance": 3263, "unique": 3024}
-BEREGAR_BOOTS = "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.firewalker_boots"
+BEREGAR_BOOTS = (
+    "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.firewalker_boots"
+)
 # Pinned Crystal startup/tables/item.lua:3160-3177,5020-5028.
 BEREGAR_ACTION = {
     (32611, 31497, 14): (1949, 50092),

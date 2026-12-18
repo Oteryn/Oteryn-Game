@@ -18,6 +18,7 @@ pub(super) fn admitted(callback: &Callback) -> bool {
     effects.item_reward_per_use
         && callback.requires_world_admission
         && (callback.selector.native.is_some()
+            || dreamer_tokens(callback)
             || (callback.key == "oteryn:quest-callback/great-dragon-hunt-hoard"
                 && callback.quest == "oteryn:quest.adventurers_guild"
                 && callback.selector.action == Some(50808)
@@ -44,6 +45,25 @@ pub(super) fn admitted(callback: &Callback) -> bool {
         && effects.mount_reward.is_none()
         && effects.outfit_reward.is_none()
         && effects.encounter.is_none()
+}
+
+fn dreamer_tokens(callback: &Callback) -> bool {
+    callback.key == "oteryn:quest-callback/dreamers-challenge/tokens"
+        && callback.quest == super::super::dreamer_fire_bug::QUEST
+        && callback.selector.unique == Some(2272)
+        && callback.storage.iter().any(|guard| {
+            guard.track == "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4"
+                && guard.minimum == 0
+                && guard.maximum == 0
+                && guard.preserve
+        })
+        && callback.effects.item_reward.as_ref().is_some_and(|reward| {
+            reward.item == "oteryn:item.tibia.i3547"
+                && reward.count == 8
+                && reward.contents.is_empty()
+                && matches!(reward.additional.as_slice(), [crosses]
+                    if crosses.item == "oteryn:item.tibia.i3548" && crosses.count == 12)
+        })
 }
 
 pub(super) fn admitted_cooldown(callback: &Callback) -> bool {

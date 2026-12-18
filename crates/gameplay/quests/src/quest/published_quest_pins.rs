@@ -1247,11 +1247,12 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             b"9db34a9d74b69bc46f47b39bfe3665cb009826d55cc02df1c5f9fee078fd12b6",
         )],
     ),
-    // The authored Dreamer journey keeps both published puzzle-route saves.
+    // The retryable Dreamer journey keeps the published puzzle-route saves.
     (
         "oteryn:quest.dreamer_s_challenge_quest",
-        hash(b"d9f7983887d6fe88e17feca78c394ba5bdbd358eb77dd00fad82c35ac9a11e93"),
+        hash(b"900cd9363879f0fbc89b6488c833f6e0e544582ad7887fed7366b9a99871013b"),
         &[
+            hash(b"d9f7983887d6fe88e17feca78c394ba5bdbd358eb77dd00fad82c35ac9a11e93"),
             hash(b"96bb73ad6a5a0e319707484af264d9d6ac48b3d7b5abdd767e7cdae115dc8d8c"),
             hash(b"6419507bfce77447ba549c62db2375b230d24ccb5677828e4c6eb2ce058d232f"),
         ],
@@ -1297,9 +1298,10 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.nightmare_outfits_quest",
-        // Portable scene outputs succeed the staging Nightmare train definition.
-        hash(b"94c713f65a98cab2f89310ad09ef462258c9c639dada43c302e423f46919fcb0"),
+        // The post-report pledge keeps the published Nightmare rank definitions.
+        hash(b"696b2c6dd3def4ae16e109aa4fb504793481a817b5a7489fc6049a55da95bad8"),
         &[
+            hash(b"94c713f65a98cab2f89310ad09ef462258c9c639dada43c302e423f46919fcb0"),
             hash(b"34b34208aeb0321bb2a60bb20de7521a3485153d0338c1e8b71269c22e836d9d"),
             hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
             hash(b"dc94a505cae469502aacecb2886cf794f483a0a5082583c9c9fdf505f592bca2"),
@@ -1451,8 +1453,9 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     // authored Pythius route keeps both earlier pins.
     (
         "oteryn:quest.the_hidden_city_of_beregar_quest",
-        hash(b"2e1b1c2253aac7b8236bfcff1a28746ee8814c0b9504e49c19f0f800f3b5775f"),
+        hash(b"d354c6c2820509b2ba807ac76ac2ba082007d2c7cea348d149941b7ba78a266c"),
         &[
+            hash(b"2e1b1c2253aac7b8236bfcff1a28746ee8814c0b9504e49c19f0f800f3b5775f"),
             hash(b"13ef7e3cc56507083244f2bb908c697dedecf33824e781bc6ddf39bcfe94f74a"),
             hash(b"70e24d0a3e8e76818595565d0d70a6240fbe5d3e289702ae81bb2150768f1397"),
         ],

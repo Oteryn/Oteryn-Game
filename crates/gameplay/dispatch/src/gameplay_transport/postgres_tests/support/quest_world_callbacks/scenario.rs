@@ -257,7 +257,7 @@ fn scenario_case(
     );
     let bear_switch = name == "bear-room-stone-switch";
     let m03_use = name == super::super::qengine_m03_use_fixtures::NAME;
-    let beregar_journey = name == super::super::beregar_journey::NAME;
+    let beregar_journey = name == super::super::beregar_journey_fixtures::NAME;
     let qd_world = name.starts_with(super::super::qd_world_fixtures::PREFIX);
     let elemental_pin = name.starts_with("qn1-elemental-");
     let qm50 = matches!(name, "goblin-merchant-elevator-upper" | "goblin-merchant-elevator-upper-busy");
@@ -428,7 +428,7 @@ fn scenario_case(
         || demon_access;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
     let start = if beregar_journey {
-        super::super::beregar_journey::START
+        super::super::beregar_journey_fixtures::START
     } else if let Some(dive) = retained_dive {
         dive.start
     } else if demon_access {
@@ -847,7 +847,7 @@ fn scenario_case(
     let failure_landing = name.starts_with("conditional-failure-");
     let draconia_escape = name.starts_with("draconia-escape-");
     let mut callback = if beregar_journey {
-        super::super::beregar_journey::lift_callback()?
+        super::super::beregar_journey_fixtures::lift_callback()?
     } else if orcsoberfest {
         callback("orcsoberfest/ferry")?
     } else if calassa {
@@ -1638,7 +1638,7 @@ fn scenario_case(
             )?;
         let generation = controller.active().ok_or("generation")?;
         let world = if beregar_journey {
-            super::super::beregar_journey::world(
+            super::super::beregar_journey_fixtures::world(
                 generation.native_gameplay().ok_or("native Beregar")?,
             )?
         } else if cartography {
@@ -2379,7 +2379,7 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
-            super::super::beregar_journey::NAME => Some(100),
+            super::super::beregar_journey_fixtures::NAME => Some(100),
             "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
                 callback.effects.encounter.as_ref().map(|room| room.minimum_level)
             }
@@ -3174,7 +3174,7 @@ fn scenario_case(
         }
         owner.admit_quest_session(&admitted).await;
         if beregar_journey {
-            pin_scenario_future!(super::super::beregar_journey::exercise(
+            pin_scenario_future!(super::super::beregar_journey_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,

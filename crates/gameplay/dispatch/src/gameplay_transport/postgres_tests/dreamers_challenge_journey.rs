@@ -150,6 +150,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?
         .ok_or("journey character fence")?;
+    deps.bind_lease(fence.item_fence()).await?;
     admitted.item_fence = Some(fence.item_fence());
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -379,6 +380,11 @@ impl Journey<'_, '_, '_> {
         self.update(3547, 8);
         self.update(3548, 12);
         self.check("token switch").await?;
+        self.use_item(pos(32838, 32263, 14), 2772, Some(2272))
+            .await?;
+        self.update(3547, 8);
+        self.update(3548, 12);
+        self.check("token switch can replenish lost pieces").await?;
         for (x, y, item) in TOKENS {
             self.drop_item(pos(x, y, 14), item, 1).await?;
             self.update(item, -1);
@@ -508,7 +514,20 @@ impl Journey<'_, '_, '_> {
         self.reconnect(npc).await?;
         self.check("fresh command refused after reconnect").await?;
         self.terminal_receipts().await?;
-        self.hidden_log().await
+        self.hidden_log().await?;
+        assert_eq!(self.talk(npc, "join").await?, NpcIntentDisposition::Ok);
+        assert_eq!(self.talk(npc, "yes").await?, NpcIntentDisposition::Ok);
+        assert_eq!(self.talk(npc, "yes").await?, NpcIntentDisposition::Ok);
+        let rank: i64 = sqlx::query_scalar(
+            "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+        )
+        .bind(id(41).as_slice())
+        .bind("oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits")
+        .fetch_one(&self.h.pool)
+        .await?;
+        assert_eq!(rank, 1);
+        self.check("Crystal follower rank without a second document")
+            .await
     }
 
     fn tick(&mut self, duration: Duration) -> TestResult {
@@ -823,6 +842,7 @@ impl Journey<'_, '_, '_> {
                 .map_err(debug)?;
             actor
         };
+        super::bind_admitted_lease(self.owner.runtime, actor, fence.item_fence()).await?;
         assert!(self.owner.track_restored(next, actor, &decided, fence));
         let capabilities = self.admitted.continuity.selected_capabilities;
         self.admitted = AdmittedSession {

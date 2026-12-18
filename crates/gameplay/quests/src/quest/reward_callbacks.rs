@@ -5854,13 +5854,13 @@ mod tests {
         assert_eq!(added, BTreeSet::from(added_keys));
         // Q03 adds the Swamp Fever medicine donation to origin/staging 06e9e18eed's 226.
         // Dark Trails adds the Doubleday probe report.
-        assert_eq!(legacy.len(), 228);
+        // Dreamer adds a Nightmare pledge for characters who already received the document.
+        assert_eq!(legacy.len(), 229);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
             .collect();
-        // Dark Trails' Doubleday probe report is not one of the added keys.
-        assert_eq!(original.len(), 187);
+        assert_eq!(original.len(), 188);
         let programmes = parse(include_str!(
             "../../../../../content/quests/npc-callbacks/questpc7-programmes.json"
         ))?;

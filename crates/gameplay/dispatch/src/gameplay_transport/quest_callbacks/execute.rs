@@ -634,6 +634,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 optional_pvp,
             );
         }
+        if callback.key == BEREGAR_PYTHIUS_FIGHT
+            && !map.facts.movement_items(pos).iter().any(|entry| {
+                entry.facts.appearance_id == 1949
+                    && matches!(entry.source, crate::map::view::EntrySource::Added(id)
+                        if map.facts.quest_callback_presence_readset(pos, id).is_some())
+            })
+        {
+            return UseDisposition::Rejected;
+        }
         let tree_reset = oteryn_gameplay_quests::quest::dreamer_death_ring::shared_reset(callback);
         let group_lease = callback
             .effects
@@ -974,10 +983,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(projection) => projection,
             Err(result) => return result,
         };
-        projection = match super::dreamer_puzzles::prepare(map, callback, key, projection) {
-            Ok(projection) => projection,
-            Err(result) => return result,
-        };
         let projection_target = match &projection {
             Some(crate::map::facts::QuestCallbackProjection::TimedTargetTransform {
                 key, ..
@@ -993,6 +998,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        let mut passages = Vec::new();
         if callback
             .item_on_target
             .as_ref()
@@ -1000,7 +1006,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && callback.effects.reset_after_ms.is_none()
         {
             match projection {
-                Some(crate::map::facts::QuestCallbackProjection::TimedRemoval { .. }) => {}
+                Some(QuestCallbackProjection::TimedRemoval { .. }) => {}
+                Some(QuestCallbackProjection::ItemPresence { .. })
+                    if !close && callback.key == BEREGAR_PYTHIUS_PORTAL =>
+                {
+                    // Publish the steam removal with the portal and passage edits.
+                    passages.push(key);
+                }
                 None => {
                     projection = Some(crate::map::facts::QuestCallbackProjection::ItemCycle {
                         position: pos,
@@ -1107,7 +1119,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         let mut restored_trees = Vec::new();
-        let mut passages = Vec::new();
         let mut replacements = Vec::new();
         if callback.effects.startup_transform.is_some() {
             let Some(passable) = map.facts.timed_tile_replacement(after) else {

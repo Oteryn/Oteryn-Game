@@ -3922,6 +3922,17 @@ def build():
     )
     chosen_essences = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s6"
     chosen_report = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7"
+    declarations.append(
+        {
+            "key": chosen_report,
+            "quest": parent_quest,
+            "initial": 0,
+            "min": 0,
+            "max": 1,
+            "writable": False,
+            "sources": ["owner:chosen-Dreamers-Challenge-report-s7:read-only"],
+        }
+    )
     # Opening a conversation must not spend a durable one-shot. The authored
     # report owns both the debit and completion, including a resumed offer.
     offers.append(
@@ -3935,6 +3946,8 @@ def build():
                 requirement(chosen_entrance, 1),
                 requirement(chosen_essences, 1),
                 requirement(chosen_report, 0),
+                requirement(prefix + "u7_9/brotherhood_outfits/outfits", 0),
+                requirement(prefix + "u7_9/nightmare_outfits/outfits", 0),
             ],
             "reply": ["Did you bring 100 demonic essences for your Document of the Follower?"],
         }
@@ -3981,13 +3994,17 @@ def build():
         order = prefix + "u7_9/" + family + "_outfits/"
         rank = order + "outfits"
         other = prefix + "u7_9/" + opposite + "_outfits/outfits"
-        # The chosen 100-essence route owns the follower grant for characters
-        # who entered it. Preserve the independent donor routes for old saves.
         requirements = [
             requirement(parent, 1),
             requirement(other, 0),
-            requirement(chosen_entrance, 0),
         ]
+        # The chosen Nightmare route awards the document at report. Its join
+        # establishes the same rank and tower permit without another document.
+        join_requirements = (
+            [*requirements, requirement(chosen_entrance, 0)]
+            if family == "nightmare"
+            else requirements
+        )
         path = f"data-global/npc/{npc}.lua"
         donor = inputs[path].decode()
         for stage, before, after, item, count, topic, achievement in [
@@ -4005,7 +4022,7 @@ def build():
                 take=[] if count == 0 else [(6499, count)],
                 give=(item, 1),
                 topic=topic,
-                requires=requirements,
+                requires=join_requirements if stage == "join" else requirements,
                 achievement="oteryn:achievement/" + achievement
                 if achievement
                 else None,
@@ -4044,6 +4061,19 @@ def build():
                         {"item": f"oteryn:item.tibia.i{gift}", "count": int(quantity)}
                         for gift, quantity in additional
                     ]
+            if stage == "join" and family == "nightmare":
+                callbacks.append(
+                    {
+                        **callbacks[-1],
+                        "key": callbacks[-1]["key"] + "-after-report",
+                        "give": None,
+                        "requires": [
+                            *requirements,
+                            requirement(chosen_entrance, 1),
+                            requirement(chosen_report, 1),
+                        ],
+                    }
+                )
             source_offer(
                 npc,
                 ["join"] if stage == "join" else ["advancement", "demonic", "essence"],
@@ -4051,7 +4081,9 @@ def build():
                 1 if stage == "join" else topic,
                 [storage(rank, before, before, preserve=True)],
             )
-            offers[-1]["requires"] = requirements
+            offers[-1]["requires"] = join_requirements if stage == "join" else requirements
+            if stage == "join" and family == "nightmare":
+                offers.append({**offers[-1], "requires": callbacks[-1]["requires"]})
         if family == "brotherhood":
             source = (
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
@@ -4153,7 +4185,18 @@ def build():
             )
             offers[-1].update(requires=requirements, reply=[offer[1]])
         source_offer(npc, ["yes"], 1, 2, [storage(rank, 0, 0, preserve=True)])
-        offers[-1]["requires"] = requirements
+        offers[-1]["requires"] = join_requirements
+        if family == "nightmare":
+            offers.append(
+                {
+                    **offers[-1],
+                    "requires": [
+                        *requirements,
+                        requirement(chosen_entrance, 1),
+                        requirement(chosen_report, 1),
+                    ],
+                }
+            )
         for stage, item, threshold, bit in [
             ("follower", 768, 1, 0),
             ("officer", 769, 2, 1),

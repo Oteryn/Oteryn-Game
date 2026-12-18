@@ -410,6 +410,8 @@ pub(super) fn held_counterspell_step_ins() -> Result<Vec<Callback>, serde_json::
 
 // A shared native station may author disjoint stages. The session copy selects
 // a candidate only; the durable Quest owner rechecks every gate before effects.
+const BEREGAR_PYTHIUS_PORTAL: &str = "oteryn:quest-callback/beregar/open-pythius-portal";
+const BEREGAR_PYTHIUS_FIGHT: &str = "oteryn:quest-callback/beregar/fight-pythius";
 const EROTH_AUTHORED_MIRROR: &str = "oteryn:quest-callback/to-blind-the-enemy/mirror";
 const EROTH_LEGACY_MIRROR: &str = "oteryn:quest-callback/elvenbane-mirror-crystal";
 const WOLF_TENT: &str = "oteryn:quest-callback/authored-threatened-dreams/wolf-tent";
@@ -3871,6 +3873,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(disposition) => disposition,
             };
             drop(guards);
+            let result = if result != UseDisposition::Committed
+                && callback.key == oteryn_gameplay_quests::quest::dreamer_death_ring::JOURNEY_RESET
+                && self
+                    .states
+                    .quest_callbacks
+                    .records
+                    .lock()
+                    .is_ok_and(|records| !records.contains_key(&session))
+            {
+                let reset = oteryn_gameplay_quests::quest::dreamer_death_ring::reset_callback();
+                let mut guards = Some(self.lock_callback_guards().await);
+                Box::pin(self.execute_quest_callback(
+                    permit,
+                    &mut guards,
+                    Some(entered),
+                    actor,
+                    session,
+                    map,
+                    &reset,
+                    *key,
+                    revision,
+                    cause,
+                    None,
+                    None,
+                    None,
+                    optional_pvp,
+                    None,
+                    None,
+                    None,
+                    None,
+                    false,
+                    Some(&mut final_position),
+                    None,
+                    None,
+                ))
+                .await
+            } else {
+                result
+            };
             if matches!(
                 result,
                 UseDisposition::Rejected | UseDisposition::StaleState
