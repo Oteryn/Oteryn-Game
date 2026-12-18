@@ -400,3 +400,27 @@ fn a_downgraded_account_holding_more_than_its_cap_sends_no_further_replacement()
         ));
     }
 }
+
+#[test]
+fn an_accepted_replacement_above_the_cap_lifts_it_below_the_grandfathered_count() {
+    let now = Instant::now();
+    let mut p = QuestPanel::default();
+    p.state.selected = true;
+    p.state.mission_tracking = true;
+    p.tracker.auto_add = true;
+    p.state.log.tracked = (1..=10).map(|id| mission_line(id, &[(1, false)])).collect();
+    p.tracker.confirm_state(&p.state);
+    p.tracker.observe(&[]);
+    p.tracker.mission_cap_reached(5);
+    // After a Premium upgrade the player's manual change to six missions is accepted.
+    p.state.log.tracked = (1..=6).map(|id| mission_line(id, &[(1, false)])).collect();
+    p.tracker.confirm_state(&p.state);
+    p.tracker.observe(&[entry(20, false)]);
+    p.state.list = vec![entry(20, false)];
+    assert_eq!(
+        tracker_request(&mut p, now),
+        Some(TrackerRequest::Query(
+            QuestLogQuery::FirstUnfinishedMission { quest_index: 20 }
+        ))
+    );
+}
