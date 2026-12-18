@@ -640,7 +640,8 @@ pub(super) async fn exercise(
         .talk(grombur, &["hi", "nokmir", "rerun", "bye"])
         .await?;
     journey.state("justice_for_all", 3, &[(8777, 0)]).await?;
-    journey.place_at(at(32612, 31386, -14)).await?;
+    // Approach the ring chest from the east. A solid cask occupies its west tile.
+    journey.place_at(at(32614, 31386, -14)).await?;
     assert_eq!(
         journey.use_object(at(32613, 31386, -14), 2).await?,
         UseDisposition::Committed
@@ -654,7 +655,8 @@ pub(super) async fn exercise(
     journey.place_at(at(32607, 31491, -14)).await?;
     journey.talk(nokmir, &["hi", "mission", "bye"]).await?;
     journey.state("justice_for_all", 6, &[(8777, 0)]).await?;
-    journey.place_at(at(32585, 31501, -14)).await?;
+    // The tile south of Frafnar contains a solid item. Talk from the east.
+    journey.place_at(at(32586, 31500, -14)).await?;
     journey
         .talk(frafnar, &["hi", "mission", "yes", "bye"])
         .await?;
@@ -668,7 +670,7 @@ pub(super) async fn exercise(
     journey
         .state("sweet_as_chocolate_cake", 2, &[(8019, 0)])
         .await?;
-    journey.place_at(at(32585, 31501, -14)).await?;
+    journey.place_at(at(32586, 31500, -14)).await?;
     journey
         .talk(frafnar, &["hi", "mission", "yes", "bye"])
         .await?;
