@@ -72,6 +72,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// [`QUEST_OBLIGATION_RETRY`] on the owner cadence. `insert` is false for a refresh of a
     /// session that may have ended meanwhile: it then updates only a session still present.
     pub(super) async fn refresh_quest_session(&self, session: GameSessionId, insert: bool) {
+        self.refresh_quest_session_with(session, insert, insert)
+            .await;
+    }
+
+    /// [`Self::refresh_quest_session`] of a session that may have consumed a Makeshift outfit
+    /// without its quest transition (the retry cadence, a Makeshift use): it also reads the
+    /// consume receipts while a Makeshift transition is still owed.
+    pub(super) async fn recover_quest_session(&self, session: GameSessionId) {
+        self.refresh_quest_session_with(session, false, true).await;
+    }
+
+    async fn refresh_quest_session_with(
+        &self,
+        session: GameSessionId,
+        insert: bool,
+        makeshift_recovery: bool,
+    ) {
         let mut deferred = false;
         let fence = self.current_quest_fence(session).await;
         #[cfg(test)]
@@ -80,16 +97,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut map_marks_world = None;
         let (copy, retry) = match fence {
             Ok(Some(fence)) => {
-                let mut admission = crate::durability::quest_state::admit_character_quest_state(
-                    &self.revision_sequencer,
-                    self.root,
-                    self.character,
-                    self.holder,
-                    fence,
-                    self.quest_catalogue.as_ref(),
-                    &self.premium_coordinator,
-                )
-                .await;
+                let mut admission =
+                    crate::durability::quest_state::admit_character_quest_state_with(
+                        &self.revision_sequencer,
+                        self.root,
+                        self.character,
+                        self.holder,
+                        fence,
+                        self.quest_catalogue.as_ref(),
+                        &self.premium_coordinator,
+                        makeshift_recovery,
+                    )
+                    .await;
                 let mut retry = admission.retry || admission.copy.is_none();
                 if let Some(copy) = admission.copy.as_mut() {
                     if let Some(binding) = self.progression_binding(session) {
