@@ -1678,6 +1678,15 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             b"8d54b990bfdaf4e00123a18a7132517508dd920b997598f996419bbbb25ca008",
         )],
     ),
+    // q115 train 6 pie writers; measured with quest_definition_hashes on staging 831da7fd
+    // (active) and on 8c78f7e402, the staging definition before train 6.
+    (
+        "oteryn:quest.what_a_foolish_quest",
+        hash(b"f3d6ef6be52ec3bd40680814d024066fa4d9d7ac675b75fe733b82c492dadb1d"),
+        &[hash(
+            b"aac6f37be0dff0e8d60321d043d09fc82b3553b76ba6eaee94aff096f3649850",
+        )],
+    ),
 ];
 
 pub(super) const DRAGON_CORPSE_PREDECESSOR: (&str, DefinitionHash) = (
@@ -3244,6 +3253,45 @@ mod tests {
             (
                 "oteryn:quest.the_new_frontier_quest",
                 NEW_FRONTIER_TRAIN2_PIN,
+            ),
+        ] {
+            assert_ne!(catalogue.definition_hash(quest), Some(staging), "{quest}");
+            assert!(
+                npc_rules::legacy_defaults(catalogue, quest, &staging).is_some(),
+                "{quest} refuses its staging save"
+            );
+        }
+        Ok(())
+    }
+
+    // Every quest whose definition q115 train 6 changes, with its pin on staging
+    // 8c78f7e402 before train 6 (measured with quest_definition_hashes). An unfinished
+    // save on that pin must stay writable.
+    #[test]
+    fn q115_train6_keeps_every_staging_save_it_changes() -> Result<(), String> {
+        let state =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = state.catalogue();
+        for (quest, staging) in [
+            (
+                "oteryn:quest.berserker_treasure_quest",
+                hash(b"1b148e12e46b0b5bfb01302b4ef4a73bfe2631efe8f2ffa94ac054a5cf1b8e43"),
+            ),
+            (
+                "oteryn:quest.black_knight_quest",
+                hash(b"41c65cd335036b76c2f350b0bd8cc0c2be8a58caf939fa71f07da1c482c9aba7"),
+            ),
+            (
+                "oteryn:quest.fire_feathered_native",
+                hash(b"2f35e50eaed05b1c97321116b1127110be0b1ac4417f644d215f042475f8bdd2"),
+            ),
+            (
+                "oteryn:quest.makeshift_warrior_outfits_quest",
+                hash(b"28b40fdb11cb356d5ff6eb2cbaa002c8e2e5297e4a612154699e1777a7be4725"),
+            ),
+            (
+                "oteryn:quest.what_a_foolish_quest",
+                hash(b"aac6f37be0dff0e8d60321d043d09fc82b3553b76ba6eaee94aff096f3649850"),
             ),
         ] {
             assert_ne!(catalogue.definition_hash(quest), Some(staging), "{quest}");

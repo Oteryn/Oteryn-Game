@@ -2383,7 +2383,31 @@ impl DurabilityRoot {
                         changes.retain(|change| change.before != change.after
                             || change.track != oteryn_gameplay_quests::quest::make_believe::THALASSARA);
                     }
-                    let completes = catalogue.completes_after_claim_sets(transition, &stored, &changes);
+                    // A once-claim minted before its completion set existed wrote no
+                    // obligation, so its claim track can never be set. Its MINT receipt
+                    // without an obligation still proves the claim (PK and unique probes).
+                    let candidates = catalogue.unsatisfied_mint_claims(transition, &stored, &changes);
+                    let mut historical = Vec::new();
+                    if !candidates.is_empty() {
+                        let claims: Vec<&str> = candidates.iter().map(|(claim, _)| *claim).collect();
+                        let minted: Vec<String> = sqlx::query_scalar(
+                            "SELECT c.claim_production_key FROM game_reward_claims c \
+                               JOIN game_reward_claim_mint_receipts r \
+                                 ON r.transaction_id = c.claimed_transaction_id AND r.character_id = c.character_id \
+                                AND r.claim_family = c.claim_family AND r.claim_production_key = c.claim_production_key \
+                              WHERE c.character_id = encode($1,'hex')::uuid AND c.claim_family = 'RewardClaim' \
+                                AND c.claim_production_key = ANY($2::text[]) \
+                                AND NOT EXISTS (SELECT 1 FROM game_character_quest_obligations o \
+                                   WHERE o.claim_game_session_id = r.game_session_id \
+                                     AND o.claim_command_id = r.command_id)",
+                        )
+                        .bind(id)
+                        .bind(&claims)
+                        .fetch_all(&mut *tx)
+                        .await?;
+                        historical.extend(candidates.iter().filter(|(claim, _)| minted.iter().any(|key| key == claim)).map(|&(_, track)| track));
+                    }
+                    let completes = catalogue.completes_after_claim_sets_with(transition, &stored, &changes, &historical);
                     // Repeat deaths can still qualify while leaving every quest track unchanged.
                     if matches!(&native, Some(Death(..)))
                         && changes.is_empty() && !completes && reward_experience.is_none()

@@ -45,6 +45,71 @@ impl QuestStateCatalogue {
         stored: &BTreeMap<String, i64>,
         changes: &[QuestTrackChange],
     ) -> bool {
+        self.completes_after_claim_sets_with(transition, stored, changes, &[])
+    }
+
+    /// The once-claim MINT members of `transition`'s set that leave a group
+    /// unsatisfied, as (claim, claim track). The writer asks the store which of
+    /// them were minted before the set existed.
+    pub fn unsatisfied_mint_claims(
+        &self,
+        transition: &QuestTransition,
+        stored: &BTreeMap<String, i64>,
+        changes: &[QuestTrackChange],
+    ) -> Vec<(&'static str, &'static str)> {
+        let Some(rule) = self
+            .completion_sets
+            .get(&transition.quest)
+            .filter(|rule| rule.mint_only)
+        else {
+            return Vec::new();
+        };
+        // A malformed shared document admits no historical claim.
+        let Ok(members) = mint_members() else {
+            return Vec::new();
+        };
+        let value = |key: &str| {
+            changes
+                .iter()
+                .find(|change| change.track == key)
+                .map(|change| change.after)
+                .or_else(|| stored.get(key).copied())
+                .unwrap_or(0)
+        };
+        rule.groups
+            .iter()
+            .filter(|group| group.iter().all(|key| value(key) < 1))
+            .flatten()
+            .filter_map(|key| {
+                members.iter().find_map(|member| {
+                    let track = &member.transition.effects.first()?.track;
+                    (member.transition.quest == transition.quest && track == key)
+                        .then_some((member.claim.as_str(), track.as_str()))
+                })
+            })
+            .collect()
+    }
+
+    /// Like [`Self::completes_after_claim_sets`], with `historical` claim tracks
+    /// whose once-claim was minted before its set existed, without a quest
+    /// obligation. They count as claimed, and a finish bound to such a member's
+    /// chest transition, which can never run again, settles on the quest's
+    /// other interactions.
+    pub fn completes_after_claim_sets_with(
+        &self,
+        transition: &QuestTransition,
+        stored: &BTreeMap<String, i64>,
+        changes: &[QuestTrackChange],
+        historical: &[&str],
+    ) -> bool {
+        let historical_chest = |key: &str| {
+            historical.iter().any(|track| {
+                track
+                    .strip_prefix("oteryn:quest-progress/")
+                    .and_then(|marker| marker.strip_suffix("/claimed"))
+                    .is_some_and(|marker| key == format!("oteryn:quest-transition/{marker}/chest"))
+            })
+        };
         self.completion_sets.get(&transition.quest).map_or(
             self.completes_after(transition, changes),
             |rule| {
@@ -60,7 +125,7 @@ impl QuestStateCatalogue {
                     finish
                         .transition
                         .as_deref()
-                        .is_none_or(|key| key == transition.key)
+                        .is_none_or(|key| key == transition.key || historical_chest(key))
                         && finish
                             .minimum_tracks
                             .iter()
@@ -69,10 +134,11 @@ impl QuestStateCatalogue {
                     .required_progress
                     .iter()
                     .all(|(key, minimum)| value(key) >= *minimum)
-                    && rule
-                        .groups
-                        .iter()
-                        .all(|group| group.iter().any(|key| value(key) >= 1))
+                    && rule.groups.iter().all(|group| {
+                        group
+                            .iter()
+                            .any(|key| value(key) >= 1 || historical.contains(&key.as_str()))
+                    })
             },
         )
     }
@@ -799,6 +865,89 @@ mod tests {
         assert!(catalogue.completes_after_claim_sets(death, &stored, &changes));
         stored.remove("oteryn:quest-progress/kv/blackknight1/claimed");
         assert!(!catalogue.completes_after_claim_sets(death, &stored, &changes));
+        Ok(())
+    }
+
+    // A once-claim minted before its set existed carries no obligation, so its
+    // claim track stays 0 and the chest refuses a second USE.
+    #[test]
+    fn claims_minted_before_their_set_still_complete_it() -> Result<(), String> {
+        let lowered = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|e| format!("{e:?}"))?;
+        let catalogue = lowered.catalogue();
+        let other_interaction = |quest: &str| {
+            catalogue
+                .transitions
+                .values()
+                .find(|t| t.quest == quest && !t.key.ends_with("/chest"))
+                .ok_or(format!("{quest} interaction"))
+        };
+
+        // Strong Potions finishes only on the bag's chest transition.
+        let quest = "oteryn:quest.strong_potions_quest";
+        let bag = "oteryn:quest-progress/quest/u8_1/strong_potions/reward/claimed";
+        let discovered = BTreeMap::from([(
+            "oteryn:quest-progress/authored/strong-potions/stage".to_owned(),
+            2,
+        )]);
+        let interaction = other_interaction(quest)?;
+        assert!(!catalogue.completes_after_claim_sets(interaction, &discovered, &[]));
+        assert_eq!(
+            catalogue.unsatisfied_mint_claims(interaction, &discovered, &[]),
+            [("oteryn:reward-claim.quest.u8_1.strong_potions.reward", bag)]
+        );
+        assert!(catalogue.completes_after_claim_sets_with(interaction, &discovered, &[], &[bag]));
+        assert!(!catalogue.completes_after_claim_sets_with(
+            interaction,
+            &BTreeMap::new(),
+            &[],
+            &[bag]
+        ));
+
+        // Steel Helmet: one historical chest still needs the other three.
+        let quest = "oteryn:quest.steel_helmet_quest";
+        let chest = |n: u8| format!("oteryn:quest-progress/kv/steelhelmet{n}/claimed");
+        let fourth = chest(4);
+        let mut stored = BTreeMap::from([(
+            "oteryn:quest-progress/authored/steel-helmet/stage".to_owned(),
+            2,
+        )]);
+        for n in 1..=3 {
+            stored.insert(chest(n), 1);
+        }
+        let interaction = other_interaction(quest)?;
+        assert!(!catalogue.completes_after_claim_sets(interaction, &stored, &[]));
+        assert_eq!(
+            catalogue.unsatisfied_mint_claims(interaction, &stored, &[]),
+            [("oteryn:reward-claim.kv.steelhelmet4", fourth.as_str())]
+        );
+        assert!(catalogue.completes_after_claim_sets_with(interaction, &stored, &[], &[&fourth]));
+        stored.remove(&chest(3));
+        assert!(!catalogue.completes_after_claim_sets_with(interaction, &stored, &[], &[&fourth]));
+
+        // Berserker Treasure: the historical pearls still need six kills.
+        let death = catalogue
+            .transition("oteryn:quest-death/berserker-treasure")
+            .ok_or("Berserker death transition")?;
+        let pearls =
+            "oteryn:quest-progress/quest/u6_4/berserker_treasure/rewards/white_pearls/claimed";
+        let kills = "oteryn:quest-progress/berserker-treasure/kills";
+        for (count, completes) in [(6, true), (5, false)] {
+            let stored = BTreeMap::from([(kills.to_owned(), count)]);
+            assert!(!catalogue.completes_after_claim_sets(death, &stored, &[]));
+            assert_eq!(
+                catalogue.completes_after_claim_sets_with(death, &stored, &[], &[pearls]),
+                completes,
+                "{count} kills"
+            );
+        }
+        // A claimed track leaves nothing for the store to prove.
+        let claimed = BTreeMap::from([(pearls.to_owned(), 1)]);
+        assert!(
+            catalogue
+                .unsatisfied_mint_claims(death, &claimed, &[])
+                .is_empty()
+        );
         Ok(())
     }
 

@@ -137,6 +137,41 @@ fn the_quest_state_api_is_linked() {
 }
 
 #[test]
+fn only_a_refresh_that_may_follow_a_consume_reads_makeshift_receipts()
+-> std::result::Result<(), String> {
+    use oteryn_gameplay_quests::quest::loader;
+    use oteryn_gameplay_quests::quest::reward_callbacks::{
+        MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE, MAKESHIFT_QUALIFICATION,
+    };
+
+    let loaded = loader::load_embedded_quest_state("makeshift-recovery-gate")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    assert!(catalogue.transition(MAKESHIFT_BASE_USE).is_some());
+    assert!(catalogue.transition(MAKESHIFT_FINAL_USE).is_some());
+    let mut copy = QuestStateCopy::default();
+    // A refresh after any other action (the common path) never reads the consume receipts,
+    // whatever the cursor; admission, the retry cadence and a Makeshift use read them only
+    // while a transition is still owed.
+    assert!(!makeshift_recovery_due(false, catalogue, &copy));
+    assert!(makeshift_recovery_due(true, catalogue, &copy));
+    for (qualification, owed) in [(0, true), (1, true), (2, true), (3, false), (4, false)] {
+        copy.tracks
+            .insert(MAKESHIFT_QUALIFICATION.into(), qualification);
+        assert!(
+            !makeshift_recovery_due(false, catalogue, &copy),
+            "{qualification}"
+        );
+        assert_eq!(
+            makeshift_recovery_due(true, catalogue, &copy),
+            owed,
+            "{qualification}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn the_binding_covers_the_request_only() {
     let character = CharacterId::from_bytes(id(1)).expect("character");
     let base = request(QuestCause::Command(command(2, 7)), "oteryn:t/1");

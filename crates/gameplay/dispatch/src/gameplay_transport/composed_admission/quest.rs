@@ -31,7 +31,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .states
                         .command_ingress
                         .terrain_quest_controller(*session);
-                    if !(terrain.is_some() || entry.retry_at.is_some_and(|at| at <= now))
+                    let retry_due = entry.retry_at.is_some_and(|at| at <= now);
+                    if !(terrain.is_some() || retry_due)
                         || !matches!(runtime.house_player_for_session(*session), Ok(None))
                     {
                         // The generic quest owner admits Channel only. Preserve
@@ -40,19 +41,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return None;
                     }
                     entry.retry_at = None;
-                    Some((*session, terrain))
+                    Some((*session, terrain, retry_due))
                 })
                 .collect(),
             Err(_) => return,
         };
         drop(runtime);
-        due.sort_by_key(|(session, _)| *session.as_bytes());
+        due.sort_by_key(|(session, _, _)| *session.as_bytes());
         let start = self.background_start("quest-refresh", due.len());
         let count = due.len();
         for index in (start..count).chain(0..start) {
-            let (session, terrain) = due[index];
+            let (session, terrain, retry_due) = due[index];
             self.background_unit("quest-refresh", index + 1, async {
-                self.refresh_quest_session(session, false).await;
+                // A due retry may follow a Makeshift consume whose transition did not
+                // commit; a terrain-only refresh cannot, and skips the receipt read.
+                if retry_due {
+                    self.recover_quest_session(session).await;
+                } else {
+                    self.refresh_quest_session(session, false).await;
+                }
                 let _ = super::super::quest_collections::settle_owed_collects(self, session).await;
                 if let Some(controller) = terrain {
                     self.retry_recovered_terrain_use(controller).await;
