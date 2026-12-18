@@ -230,6 +230,7 @@ enum SplashCase {
     LatePayment,
     BusyHolder,
     ChangeImpactModes,
+    SoulWarPeer,
     FullLedger,
     FullAggression,
 }
@@ -350,13 +351,18 @@ async fn paid_splash(
         modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
         expert: ExpertMode::RedFist,
     }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
+    let creature = if matches!(case, SplashCase::SoulWarPeer) {
+        "oteryn:creature.bony_sea_devil"
+    } else {
+        "oteryn:creature.rat"
+    };
     let rat = {
         let mut runtime = owner.runtime.lock().await;
         runtime.install_companion_policies(content.policies().clone()).map_err(debug)?;
-        let state = runtime.companion_policy("oteryn:creature.rat").map_err(debug)?;
+        let state = runtime.companion_policy(creature).map_err(debug)?;
         let health = u64::try_from(state.maximum_health)?;
         runtime.realize_activation_spawns(vec![(
-            vec![(2, 12, -7)], 60_000, 0, "oteryn:creature.rat".into(), health,
+            vec![(2, 12, -7)], 60_000, 0, creature.into(), health,
         )]).map_err(debug)?;
         let visible = runtime.visible_entities();
         let rat = visible.creatures.first().ok_or("rat")?;
@@ -391,6 +397,31 @@ async fn paid_splash(
         assert_eq!(health(owner, victim).await?, before);
         assert_eq!(protective_charges(h).await?, vec![(1, 2, true); 2]);
         assert_eq!((count(71).await?, count(73).await?), (9, 9));
+        return Ok(());
+    }
+    if matches!(case, SplashCase::SoulWarPeer) {
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::pvp_live::faults::{Point, arm};
+        // Resolving the earlier paid shot invalidates the peer's weapon read.
+        // Refresh only after that recovery leaves the pending splash in place.
+        match owner.try_spell_lane_permit().await.checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(permit) => drop(permit),
+            crate::durability::CheckoutOutcome::Busy(_) => return Err("spell lane remained busy".into()),
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
+        }
+        assert_eq!(owner.select_attack_target(second_shooter, second_session, 3, Some(rat)).await,
+            attack::AttackIntentDisposition::Ok);
+        let next = now.checked_add(3_000_000).map_err(debug)?;
+        owner.refresh_attack_weapon_at(second_shooter, second_session, next).await;
+        let mut consumed = arm(Point::ImpactHolderBusy);
+        owner.drain_auto_attacks_at(next).await;
+        assert_eq!(consumed.try_recv(), Ok(()), "the previously paid PvP impact retried");
+        assert_eq!(health(owner, victim).await?, before);
+        let lineage = CommandRef::new(second_session, CommandId::new(3).map_err(debug)?);
+        let runtime = owner.runtime.lock().await;
+        assert!(runtime.current_soul_war_player_source(
+            second_shooter, second_session, Some(lineage), next.get(),
+        ).map_err(debug)?.is_some(), "the unrelated Soul War swing published its own source");
         return Ok(());
     }
     if matches!(case, SplashCase::BusyHolder) {
@@ -666,6 +697,8 @@ pub(super) const RETRO_OPEN_CASE: i16 = 24;
 pub(super) const RETRO_HARDCORE_CASE: i16 = 25;
 // Secure mode protects unmarked targets on Open PvP. Retro Hardcore bypasses it.
 pub(super) const CHANGE_IMPACT_MODES: i16 = 29;
+// A retried paid impact leaves an unrelated Soul War source read in place.
+pub(super) const SOUL_WAR_PEER: i16 = 30;
 
 async fn selection_with_unrelated_guild_write(
     h: &Harness,
@@ -737,6 +770,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             20 => Some(SplashCase::FullLedger),
             21 => Some(SplashCase::FullAggression),
             CHANGE_IMPACT_MODES => Some(SplashCase::ChangeImpactModes),
+            SOUL_WAR_PEER => Some(SplashCase::SoulWarPeer),
             _ => None,
         };
         if splash.is_some() || matches!(mode, 60 | 127 | 128) {

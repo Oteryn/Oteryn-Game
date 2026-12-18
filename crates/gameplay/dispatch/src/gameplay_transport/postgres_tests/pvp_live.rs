@@ -1,5 +1,5 @@
 //! Existing admitted-session transport -> PvP rules -> PostgreSQL -> result bytes and reload.
-use super::pvp_live_fixtures::{CHANGE_IMPACT_MODES, scenario};
+use super::pvp_live_fixtures::{CHANGE_IMPACT_MODES, SOUL_WAR_PEER, scenario};
 
 use super::TestResult;
 
@@ -111,4 +111,9 @@ fn pvp_queued_impact_rechecks_modes_after_payment() -> TestResult {
         return Ok(());
     }
     super::item_look_fixtures::large_stack(|| scenario(CHANGE_IMPACT_MODES))
+}
+
+#[test]
+fn retrying_pvp_impact_preserves_unrelated_soul_war_source_read() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(SOUL_WAR_PEER))
 }
