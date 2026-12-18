@@ -233,6 +233,9 @@ fn f_w22a_handoff_fences_loot_frozen_by_the_previous_runtime_generation() -> Tes
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(work_units, 0);
+        // The fenced batch creates no item and no audit work either.
+        assert_eq!(h.count("game_item_instances").await?, 0);
+        assert_eq!(h.count("game_item_audit_outbox").await?, 0);
         assert_empty(h).await
     })
 }
