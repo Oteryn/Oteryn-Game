@@ -141,12 +141,12 @@ def build(root):
 
     solo_rooms(worlds, rules, anchors)
     netherworld_clears = [hold(key, 1) for key in SOLO_CREATURES]
-    for start, appearance in ((ENTRANCE[0], 977), ([32963, 31497, 7], 976)):
+    for start, appearance, line in ((ENTRANCE[0], 977, 2), ([32963, 31497, 7], 976, 3)):
         anchors.require(pos(start), [appearance])
         worlds.append(callback(
             'zarganash-' + str(start[0]), 'step_in', start, appearance,
-            DONOR + 'actions_entrances.lua:1-41', teleport=pos(ENTRANCE[1]),
-            storage=[hold('programme', 6, 7), *netherworld_clears], minimum_level=250, return_on_failure=True,
+            DONOR + f'actions_entrances.lua:{line}', teleport=pos(ENTRANCE[1]),
+            minimum_level=250, return_on_failure=True,
         ))
     for start, appearance in (([32883, 32518, 7], 1020), ([32884, 32518, 7], 1020)):
         worlds.append(callback(

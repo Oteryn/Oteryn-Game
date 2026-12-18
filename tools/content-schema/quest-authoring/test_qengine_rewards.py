@@ -657,10 +657,24 @@ class QuestRewards(unittest.TestCase):
         conflicts = [
             row["key"]
             for row in self.callbacks["callbacks"]
-            if row["quest"] == "oteryn:quest.makeshift_warrior_outfits_quest"
-            or row.get("carried_item") in item_keys
+            if row.get("carried_item") in item_keys
+            or (
+                row["quest"] == "oteryn:quest.makeshift_warrior_outfits_quest"
+                and row["key"] != "oteryn:quest-reward/l11-makeshift-reconcile"
+            )
         ]
         self.assertEqual(conflicts, [])
+        reconcile = next(
+            row for row in self.callbacks["callbacks"]
+            if row["key"] == "oteryn:quest-reward/l11-makeshift-reconcile"
+        )
+        self.assertTrue(reconcile["completes"])
+        self.assertEqual(reconcile["take"], [])
+        self.assertIsNone(reconcile["outfit"])
+        self.assertIsNone(reconcile["achievement"])
+        self.assertEqual(reconcile["requires_addons"], [
+            {"outfit": "oteryn:outfit.makeshift_warrior", "addons": 3}
+        ])
         offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])[
             "offers"
         ]
@@ -681,6 +695,37 @@ class QuestRewards(unittest.TestCase):
         self.assertCountEqual(
             [row["item_id"] for row in item_rules if row["item_id"] in tokens], tokens
         )
+
+    def test_dreamer_prompt_can_reopen_and_legacy_orders_keep_their_route(self):
+        prefix = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/"
+        offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])["offers"]
+        (prompt,) = [
+            offer for offer in offers
+            if offer["npc"] == "oteryn:npc.the_dream_master"
+            and offer["keywords"] == ["advancement", "demonic essence"]
+        ]
+        self.assertEqual((prompt["topic"], prompt["next_topic"]), (0, 3))
+        self.assertEqual(prompt["storage"], [])
+        self.assertCountEqual(
+            prompt["requires"],
+            [{"track": prefix + stage, "minimum": value, "maximum": value}
+             for stage, value in [("s1", 1), ("s6", 1), ("s7", 0)]],
+        )
+        order_quests = {
+            "oteryn:quest.brotherhood_outfits_quest",
+            "oteryn:quest.nightmare_outfits_quest",
+        }
+        order_callbacks = [
+            row for row in self.callbacks["callbacks"] if row["quest"] in order_quests
+        ]
+        order_offers = [
+            row for row in offers if row["npc"] in
+            {"oteryn:npc.the_bone_master", "oteryn:npc.the_dream_master"} and row != prompt
+        ]
+        self.assertTrue(order_callbacks)
+        self.assertTrue(order_offers)
+        for row in order_callbacks + order_offers:
+            self.assertNotIn(prefix + "s1", {rule["track"] for rule in row.get("requires", [])})
 
     def test_l10_distinct_order_documents_and_exact_carried_binding(self):
         rows = {c["key"].rsplit("/", 1)[-1]: c for c in self.callbacks["callbacks"]}
@@ -1544,8 +1589,8 @@ class QuestRewards(unittest.TestCase):
         }
         self.assertLessEqual(completion_variants, outfit_keys)
         self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 109)
-        # q115 train 2 adds the Swamp Fever donation (202 before) and Dark Trails adds the Doubleday probe report (203 before).
-        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 204)
+        # Gnomadness adds one reconciliation callback without an outfit grant.
+        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 205)
         self.assertTrue(
             any(
                 len(c["take"]) > 1 and any(i["count"] == 100 for i in c["take"])
@@ -1553,6 +1598,7 @@ class QuestRewards(unittest.TestCase):
             )
         )
         additional_sources = {
+            "oteryn:quest-reward/l11-makeshift-reconcile": "owner:preserve-previously-earned-makeshift-addons",
             "oteryn:quest-reward/between-the-lines-phillip-accept": "tibia_fandom:108521:1206800:Pen and Sword/Inkwing",
             "oteryn:quest-reward/l10-brotherhood-dread-lord": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
             "data-global/npc/the_bone_master.lua:78-80,123-128:sha256:"

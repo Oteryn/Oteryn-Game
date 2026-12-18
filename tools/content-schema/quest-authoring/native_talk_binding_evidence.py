@@ -11,10 +11,12 @@ from jsonschema import Draft202012Validator, ValidationError
 # recipe steps. Only overlapping non-terminal TALK steps belong to this plan.
 NATIVE_JOURNEY_OWNERS = {
     "20_years_a_cook_journey.json": "oteryn:quest.authored.20_years_a_cook_quest",
+    "dreamers_challenge_journey.json": "oteryn:quest.dreamer_s_challenge_quest",
     "kissing_a_pig_journey.json": "oteryn:quest.authored.kissing_a_pig_quest",
     "m01a-a-pirates-death-to-me.json": "oteryn:quest.authored.a_pirate_s_death_to_me",
     "m01a-starter-talk-routes.json": "oteryn:quest.authored.annual_autumn_vintage",
     "make_believe_journey.json": "oteryn:quest.authored.make_believe_quest",
+    "pick_quest_journey.json": "oteryn:quest.pick_quest",
     "podzilla.json": "oteryn:quest.authored.podzilla_quest",
     "secret-service-tbi.json": "oteryn:quest.secret_service_quest",
     "shards_of_a_broken_moon_journey.json": "oteryn:quest.authored.shards_of_a_broken_moon_quest",

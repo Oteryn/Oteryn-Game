@@ -683,7 +683,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !close
             && (!world_requirements_match(map, callback)
                 || !self.ground_requirements_match(runtime, map, callback)
-                || !super::clear_area::area_is_clear(runtime, callback))
+                || !super::clear_area::area_is_clear(runtime, callback)
+                || (callback.key == oteryn_gameplay_quests::quest::dreamer_puzzles::WALL_EXIT
+                    && !super::dreamer_puzzles::walls_open(map, self.callback_content())))
         {
             if !world_requirements_match(map, callback)
                 && self.ground_requirements_match(runtime, map, callback)
@@ -802,7 +804,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if callback.effects.random_outcome.is_some()
             && (selected_tool.is_none()
-                || callback.selector.appearance != Some(after.appearance_id))
+                || callback
+                    .selector
+                    .native
+                    .as_ref()
+                    .map(|selector| selector.appearance)
+                    .or(callback.selector.appearance)
+                    != Some(after.appearance_id))
         {
             return UseDisposition::StaleState;
         }
@@ -986,6 +994,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        let mut remove_source_with_presence = false;
         if callback
             .item_on_target
             .as_ref()
@@ -994,6 +1003,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             match projection {
                 Some(crate::map::facts::QuestCallbackProjection::TimedRemoval { .. }) => {}
+                Some(QuestCallbackProjection::ItemPresence { .. })
+                    if !close
+                        && callback.key == "oteryn:quest-callback/beregar/open-pythius-portal" =>
+                {
+                    remove_source_with_presence = true;
+                }
                 None => {
                     projection = Some(crate::map::facts::QuestCallbackProjection::ItemCycle {
                         position: pos,
@@ -1102,6 +1117,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut restored_trees = Vec::new();
         let mut passages = Vec::new();
         let mut replacements = Vec::new();
+        if remove_source_with_presence {
+            // Publish the removed target with the other passages and the portal.
+            passages.push(key);
+        }
         if callback.effects.startup_transform.is_some() {
             let Some(passable) = map.facts.timed_tile_replacement(after) else {
                 return UseDisposition::Rejected;
@@ -1239,13 +1258,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(projection) => projection,
             Err(result) => return result,
         };
-        let projection_target = if matches!(
-            callback.key.as_str(),
-            super::serpentine_lever::JOURNEY | super::serpentine_lever::SOURCE
-        ) || (matches!(
-            &projection,
-            Some(QuestCallbackProjection::Scene { .. })
-        ) && callback.lever.is_some())
+        let projection_target = if remove_source_with_presence
+            || matches!(
+                callback.key.as_str(),
+                super::serpentine_lever::JOURNEY | super::serpentine_lever::SOURCE
+            )
+            || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
+                && callback.lever.is_some())
             || super::amphoras::is_strike(callback)
             || callback.effects.timed_item_placement.is_some()
             || callback.effects.source_appearance.is_some()
@@ -1707,7 +1726,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     8
                 } else {
-                    callback.passages.len()
+                    callback.passages.len() + usize::from(remove_source_with_presence)
                 },
             )
         {
@@ -3261,6 +3280,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     pending.remove(&session);
                 }
                 return disposition;
+            }
+            if callback.key == super::pythius_portal::FIGHT {
+                // Best effort under the same owner lock: the challenger is already
+                // in the boss room, and the next one opens the cave again.
+                let _ = self.close_pythius_portal(map);
             }
             if !callback.starts_merchant_wave() {
                 if let Ok(mut pending) = self.states.quest_callbacks.records.lock() {

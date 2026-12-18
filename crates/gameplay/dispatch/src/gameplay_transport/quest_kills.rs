@@ -232,9 +232,35 @@ pub(super) async fn settle(
                 if let Some(rule) =
                     oteryn_gameplay_quests::quest::source_deaths::rule(&recipient.death.transition)
                     && let Some(destination) = rule.reward_destination
-                    && !publish_reward_arrival(owner, recipient, rule, destination).await
+                    && !publish_reward_arrival(owner, recipient, destination, |from| {
+                        rule.recipient([from.x, from.y, -i32::from(from.floor)], false)
+                    })
+                    .await
                 {
                     return Err(DurabilityError::CommitRejected);
+                }
+                // Crystal's Pythius kill script moves the live top damager to the reward room.
+                if receipt.transition_key == "oteryn:quest-transition/native-kills/beregar/pythius"
+                    && recipient.character == *entry.facts.top_damage_character.as_bytes()
+                    && !publish_reward_arrival(
+                        owner,
+                        recipient,
+                        oteryn_gameplay_quests::quest::world_callbacks::Position {
+                            x: 32577,
+                            y: 31403,
+                            floor: -15,
+                        },
+                        |from| {
+                            from.floor == 15
+                                && (32559..=32573).contains(&from.x)
+                                && (31399..=31413).contains(&from.y)
+                        },
+                    )
+                    .await
+                {
+                    // The kill receipt is durable; a failed room transport does not
+                    // reject the settlement of the remaining recipients.
+                    super::operator_event("quest_kill_reward_transport_failed key=pythius");
                 }
             }
             Ok(QuestTransitionOutcome::Refused(_) | QuestTransitionOutcome::ObligationClosed) => {}
@@ -289,8 +315,8 @@ pub(super) async fn resolve_source_party(
 async fn publish_reward_arrival(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     recipient: &Recipient,
-    rule: &oteryn_gameplay_quests::quest::source_deaths::Rule,
     destination: oteryn_gameplay_quests::quest::world_callbacks::Position,
+    in_reward_source: impl FnOnce(crate::foundation::MovementLocalPosition) -> bool,
 ) -> bool {
     let Some(map) = owner.bundle_map() else {
         return false;
@@ -313,7 +339,7 @@ async fn publish_reward_arrival(
         return false;
     };
     let from = expected.position();
-    if !rule.recipient([from.x, from.y, -i32::from(from.floor)], false) {
+    if !in_reward_source(from) {
         return true;
     }
     let to = crate::foundation::MovementLocalPosition {

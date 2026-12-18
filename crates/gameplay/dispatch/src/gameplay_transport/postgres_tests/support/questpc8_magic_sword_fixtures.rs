@@ -167,7 +167,7 @@ pub(super) async fn exercise(
         UseDisposition::Committed
     );
     assert_eq!(progress(h, "stage").await?, 3);
-    for (item, count) in [(651, 1), (3388, 1), (3389, 1), (3288, 0)] {
+    for (item, count) in [(3073, 1), (3388, 1), (3389, 1), (3288, 0)] {
         assert_eq!(quantity(h, item).await?, count);
     }
     assert_eq!(
@@ -200,7 +200,7 @@ pub(super) async fn exercise(
         claim(owner, admitted, &mut command, south).await?,
         UseDisposition::Rejected
     );
-    for (item, count) in [(651, 1), (3388, 2), (3389, 2), (3288, 1)] {
+    for (item, count) in [(3073, 1), (3388, 2), (3389, 2), (3288, 1)] {
         assert_eq!(quantity(h, item).await?, count);
     }
     let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.authored.magic_sword_quest'").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
@@ -208,7 +208,7 @@ pub(super) async fn exercise(
     Ok(())
 }
 
-async fn use_numbered_key(
+pub(super) async fn use_numbered_key(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
@@ -241,7 +241,10 @@ async fn use_numbered_key(
          INSERT INTO game_item_container_entries(character_id, world_id, parent_item_instance_id,
              item_instance_id, placement_ordinal, placed_transaction_id)
          SELECT pack.character_id, pack.world_id, pack.item_instance_id, k.item_instance_id,
-             1, k.minted_transaction_id
+             COALESCE((SELECT max(e.placement_ordinal)
+                 FROM game_item_container_entries e
+                 WHERE e.parent_item_instance_id = pack.item_instance_id), 0) + 1,
+             k.minted_transaction_id
          FROM game_item_container_slots pack JOIN carried_key k USING (world_id)
          WHERE pack.character_id=encode($5,'hex')::uuid",
     )

@@ -5,7 +5,6 @@ use super::premium_test_producer::producer::{
 };
 use super::qualification_provision::provision;
 use crate::foundation::CommandStatus;
-use crate::gameplay_transport::connection::{AdmittedSession, ControllerBinding};
 use crate::gameplay_transport::spell_premium_coordinator::{
     PremiumActivation, RegisteredPremiumClock, SpellPremiumCoordinator, clock_registration,
 };

@@ -455,6 +455,7 @@ fn scenario_case(
             .and(catalogue)
             .and_then(|case| restored_classic_region(case.unique));
         let grease_shelf = unique == 6290;
+        let strong_potions = claim == super::strong_potions_quest_journey_fixtures::CLAIM;
         let start = if let Some(world) = retained {
             (world.start().x, world.start().y)
         } else if grease_shelf {
@@ -480,14 +481,19 @@ fn scenario_case(
                 chest.1,
             )
         };
-        let use_source_start =
-            committed || classic_region.is_some() || grease_shelf || retained.is_some();
+        let use_source_start = committed
+            || classic_region.is_some()
+            || grease_shelf
+            || retained.is_some()
+            || strong_potions;
         let pinned_source = pinned_completion_chest || use_source_start;
         let corrected_reward = committed && matches!(unique, 6196 | 6202 | 6310);
         // The Ornamented Shield chest needs an enterable neighbor selected after boot.
         let choose_approach_after_boot = corrected_reward || committed && unique == 6062;
         let world = if let Some(world) = retained {
             world.fresh_channel_for_test()?
+        } else if strong_potions {
+            super::strong_potions_quest_journey_fixtures::source_world(native)?
         } else if grease_shelf {
             let source = crate::map::overlay::TilePos {
                 x: chest.0,
@@ -573,7 +579,14 @@ fn scenario_case(
             };
             source_world(chest, unique, appearance, 0)?
         };
-        let start = if corrected_reward && unique == 6196 {
+        let start_floor = if strong_potions {
+            world.start().floor
+        } else {
+            chest.2
+        };
+        let start = if strong_potions {
+            (world.start().x, world.start().y)
+        } else if corrected_reward && unique == 6196 {
             // The loose book blocks boot on this approach, but its ground is walkable.
             assert!(
                 world
@@ -708,7 +721,7 @@ fn scenario_case(
         phase("quest_catalogue");
         let hunter = retained.is_some() && unique == 6191;
         let cells = world
-            .movement_cells(if hunter || matches!(case, Case::ChoiceDoor) {
+            .movement_cells(if hunter || strong_potions || matches!(case, Case::ChoiceDoor) {
                 activated_pin.qualified_room().movement_cells()
             } else {
                 deps.room.movement_cells()
@@ -733,7 +746,7 @@ fn scenario_case(
                     chest.0 - 1
                 }),
                 i32::from(start.1),
-                -i16::from(chest.2),
+                -i16::from(start_floor),
             ),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -758,7 +771,7 @@ fn scenario_case(
                 MovementLocalPosition {
                     x: i32::from(start.0),
                     y: i32::from(start.1),
-                    floor: -i16::from(chest.2),
+                    floor: -i16::from(start_floor),
                 },
             )
             .map_err(debug)?;
@@ -1055,14 +1068,47 @@ fn scenario_case(
             return cleaned;
         }
         let paradox_reward = super::source_quest_rewards_fixtures::paradox_reward(claim);
-        let paradox_premium = if paradox_reward {
+        let premium_chest = super::source_quest_rewards_fixtures::premium_chest(claim);
+        let early_premium = if paradox_reward || premium_chest || strong_potions {
             super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
         } else {
             None
         };
+        if premium_chest {
+            let free = super::source_quest_rewards_fixtures::free_account(&harness);
+            let mut owner = deps.owner(&harness, &authority);
+            owner.premium_coordinator = Some(&free);
+            owner.active_generation = Some(generation);
+            owner.movement_cells = (&cells).into();
+            owner.quest_catalogue = Some(std::sync::Arc::clone(&embedded_catalogue));
+            owner.admit_progression_session(&mut admitted).await;
+            owner.admit_quest_session(&admitted).await;
+            deps.initialize(&owner).await;
+            owner.admit_premium(id(40), admitted.game_session_id);
+            assert!(
+                !owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
+            let before =
+                super::source_quest_rewards_fixtures::premium_claim_snapshot(&harness).await?;
+            assert_eq!(
+                wire_use_targets(&owner, admitted, &[(1, &target)]).await?,
+                [(CommandStatus::Rejected, UseDisposition::Rejected)]
+            );
+            assert_eq!(
+                super::source_quest_rewards_fixtures::premium_claim_snapshot(&harness).await?,
+                before,
+                "{claim}"
+            );
+        }
         {
             let mut owner = deps.owner(&harness, &authority);
-            owner.premium_coordinator = paradox_premium.as_ref();
+            owner.premium_coordinator = early_premium.as_ref();
+            if premium_chest || strong_potions {
+                owner.admit_premium(id(40), admitted.game_session_id);
+            }
             if let Some(shard) = &authored_shard {
                 assert!(
                     owner
@@ -1110,12 +1156,23 @@ fn scenario_case(
                 )
                 .await?;
             }
+            if strong_potions {
+                use crate::gameplay_transport::capabilities::SelectedCapabilities;
+                admitted.continuity.selected_capabilities =
+                    SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 13, 15, 16])
+                        .ok_or("Strong Potions journey capabilities")?;
+                super::strong_potions_quest_journey_fixtures::discover(
+                    &mut owner, &mut admitted, &harness,
+                )
+                .await?;
+            }
             let mut stale = admitted;
             let mut stale_fence = fence;
             stale_fence.character_lease_generation += 1;
             stale.item_fence = Some(stale_fence);
             assert_eq!(
-                wire_uses(&owner, stale, &[1], &target).await?,
+                wire_uses(&owner, stale, &[stale.continuity.next_command_id], &target)
+                    .await?,
                 [UseDisposition::Rejected]
             );
             let count: i64 =
@@ -1337,16 +1394,14 @@ fn scenario_case(
                 } else {
                     target.clone()
                 };
-            let premium = if paradox_reward {
-                paradox_premium
+            let premium = if paradox_reward || premium_chest || strong_potions {
+                early_premium
             } else {
                 super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
             };
             let mut first_root = None;
-            // One live stream starts at 1. Replay its retained result before
-            // command 2 replaces the single terminal-record slot. A new owner
-            // then starts at 1 again, proving replay from the durable receipt
-            // without an in-memory command-result cache.
+            // Replay the first USE before the next USE replaces the terminal record.
+            // A new owner then starts at the same command to prove durable replay.
             for cold_replay in [false, true] {
                 let mut owner = deps.owner(&harness, &authority);
                 owner.premium_coordinator = premium.as_ref();
@@ -1445,12 +1500,13 @@ fn scenario_case(
                     && cold_replay
                     && claim == "oteryn:reward-claim.kv.ghostsilver_lantern_quest";
                 let mut connection = admitted;
+                let command = admitted.continuity.next_command_id;
                 if cold_replay {
                     assert_eq!(
                         super::quest_callbacks_fixtures::wire_use_targets_retained(
                             &owner,
                             &mut connection,
-                            &[(1, &target)],
+                            &[(command, &target)],
                         )
                         .await?,
                         [(CommandStatus::Accepted, UseDisposition::Committed),]
@@ -1460,7 +1516,7 @@ fn scenario_case(
                         wire_use_targets(
                             &owner,
                             admitted,
-                            &[(1, &target), (1, &target), (2, &alternate)]
+                            &[(command, &target), (command, &target), (command + 1, &alternate)]
                         )
                         .await?,
                         [

@@ -113,6 +113,9 @@ class CanonicalVariantTests(unittest.TestCase):
                 # documented seven-day cooldown.
                 self.assertEqual(original['claim']['repeat'], {'kind': 'once'})
                 expected_claim = {**original['claim'], 'repeat': {'kind': 'cooldown', 'hours': 168}}
+            if d['identity']['key'] == 'oteryn:reward-claim.quest.u8_1.strong_potions.reward':
+                self.assertIn('native_contents', d)
+                expected_claim = {**expected_claim, 'requires_premium': True}
             self.assertEqual(d['claim'], expected_claim)
             for p, old in zip(d['placements'], original['placements']):
                 self.assertEqual(p['reward'].keys(), old['reward'].keys())

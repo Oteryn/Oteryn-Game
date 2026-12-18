@@ -4,7 +4,6 @@ use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -15,6 +14,8 @@ mod m39_sample_tests;
 pub(super) mod published_markers;
 mod selector_partitions;
 pub mod spike_mound;
+#[cfg(test)]
+mod vengoth_tests;
 
 mod wave;
 pub use wave::Wave;
@@ -872,13 +873,32 @@ impl VampireCoffinKind {
 impl Callback {
     #[must_use]
     pub fn admits_direct_use(&self, actor: Position) -> bool {
-        self.effects
-            .direct_use_area
-            .is_some_and(|[minimum, maximum]| {
-                actor.floor == minimum.floor
-                    && (minimum.x..=maximum.x).contains(&actor.x)
-                    && (minimum.y..=maximum.y).contains(&actor.y)
-            })
+        self.direct_native_tool_anchor()
+            .is_some_and(|anchor| anchor.position == actor)
+            || self
+                .effects
+                .direct_use_area
+                .is_some_and(|[minimum, maximum]| {
+                    actor.floor == minimum.floor
+                        && (minimum.x..=maximum.x).contains(&actor.x)
+                        && (minimum.y..=maximum.y).contains(&actor.y)
+                })
+    }
+
+    /// A reusable selected tool can act directly at its exact native teleport anchor.
+    #[must_use]
+    pub fn direct_native_tool_anchor(&self) -> Option<&NativeSelector> {
+        self.selector.native.as_ref().filter(|_| {
+            self.use_range == 0
+                && self.trigger == Trigger::Use
+                && self.actor_kind == ActorKind::Player
+                && self.requires_world_admission
+                && self.teleport.is_some()
+                && self
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|tool| tool.selected_instance && tool.reusable)
+        })
     }
 
     /// A garlic offering selects the alternate encounter on the same coffin.
@@ -1079,7 +1099,7 @@ impl Callback {
                 && !self.has_personal_state()
                 && self.teleport.is_some()
                 && self.selector.position.is_some()
-                && self.selector.ordinal == Some(0)
+                && (self.selector.ordinal == Some(0) || vengoth_entrance(&self.key).is_some())
                 && self.return_on_failure
         })
     }
@@ -1186,6 +1206,9 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/bigfoot-gnomebase.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/black-knight-chamber.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/calassa-comb-door.json"
@@ -1390,7 +1413,16 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/spirithunters.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/stealth-ring.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/steel-helmet.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/step-in-transitions.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/strong-potions.json"
     ))?);
     callbacks.extend(parse_with_provenance(
         include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),
@@ -1786,6 +1818,45 @@ pub(super) fn parse(text: &str) -> Result<Vec<Callback>, String> {
     parse_with_provenance(text, false)
 }
 
+fn vengoth_entrance(key: &str) -> Option<(u16, u32, u32)> {
+    match key {
+        "oteryn:quest-callback/q115-feaster-zarganash-32962" => Some((32962, 977, 2)),
+        "oteryn:quest-callback/q115-feaster-zarganash-32963" => Some((32963, 976, 3)),
+        _ => None,
+    }
+}
+
+fn validate_feaster_vengoth(callback: &Callback) -> Result<(), String> {
+    let Some((x, appearance, line)) = vengoth_entrance(&callback.key) else {
+        return Ok(());
+    };
+    // Compare the entire typed record so added predicates, effects, and state fail closed.
+    let expected = serde_json::from_value::<Callback>(serde_json::json!({
+        "key": callback.key,
+        "quest": "oteryn:quest.feaster_of_souls_quest",
+        "trigger": "step_in",
+        "actor_kind": "player",
+        "selector": {"position": Position { x, y: 31497, floor: -7 }, "appearance": appearance},
+        "lever": null,
+        "reversible": false,
+        "passages": [],
+        "teleport": Position { x: 33647, y: 31438, floor: -10 },
+        "storage": [],
+        "minimum_level": 250,
+        "offerings": [],
+        "return_on_failure": true,
+        "sources": [
+            format!("crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:{line}"),
+            "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+        ]
+    }));
+    if expected.is_ok_and(|expected| expected == *callback) {
+        Ok(())
+    } else {
+        Err(format!("invalid callback {}", callback.key))
+    }
+}
+
 fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, String> {
     let mut document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
     if text == cradle::SOURCE {
@@ -1796,6 +1867,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
     }
     let mut keys = BTreeSet::new();
     for callback in &document.callbacks {
+        validate_feaster_vengoth(callback)?;
         let selector = &callback.selector;
         let valid_pos = |p: Position| (-15..=0).contains(&p.floor);
         let unique_offerings: BTreeSet<_> = callback.offerings.iter().map(|o| o.position).collect();
@@ -1957,7 +2029,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 "oteryn:quest-callback/questpc7-feaster-entry"
                     | "oteryn:quest-callback/questpc7-feaster-purification-entry"
             ) && !feaster_routes::admitted(callback))
-            || (callback.key == super::dreamer_death_ring::RESET
+            || (matches!(callback.key.as_str(),
+                super::dreamer_death_ring::RESET | super::dreamer_death_ring::JOURNEY_RESET)
                 && !super::dreamer_death_ring::shared_reset(callback))
             || (callback.key == super::dreamer_carrot::KEY
                 && !super::dreamer_carrot::shared_input(callback))
@@ -1986,7 +2059,10 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || !super::valid_quest_key(&callback.key)
             || !super::valid_quest_key(&callback.quest)
             || !keys.insert(&callback.key)
-            || !(1..=2).contains(&callback.use_range)
+            || callback.use_range > 2
+            || (callback.use_range == 0
+                && (callback.direct_native_tool_anchor().is_none()
+                    || callback.effects.direct_use_area.is_some()))
             || (callback.use_range > 1
                 && (callback.trigger != Trigger::Use
                     || selector.position.is_none()
@@ -2145,7 +2221,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && callback.has_personal_state()
                 && !callback.supports_ground_stack_guard())
             || (callback.world_requirements.len() > MAX_EFFECTS
-                && !dense_ground::admitted(callback))
+                && !dense_ground::admitted(callback)
+                && !super::dreamer_puzzles::token_requirements(callback))
             || callback.world_requirements.iter().any(|r| {
                 !r.valid()
                     || (r.ground.is_none()
@@ -2801,14 +2878,6 @@ fn extend_callbacks(
         .map_err(|e| format!("{e:?}"))
 }
 
-fn world_plan_key(callback: &Callback) -> Result<String, String> {
-    let digest: String = Sha256::digest(serde_json::to_vec(callback).map_err(|e| e.to_string())?)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    Ok(format!("oteryn:quest-world-plan/{digest}"))
-}
-
 /// Admit the exact summit-only definition for players already on the western approach.
 pub(super) fn retain_tinder_box_predecessor(
     catalogue: &mut QuestStateCatalogue,
@@ -2820,7 +2889,7 @@ pub(super) fn retain_tinder_box_predecessor(
     let Some(mut claim) = load()?.into_iter().find(|row| row.key == CLAIM) else {
         return Err("missing Tinder Box summit callback".into());
     };
-    let current_marker = world_plan_key(&claim)?;
+    let current_marker = published_markers::key(&claim)?;
     claim.storage[0].maximum = 1;
     claim.state_ops.clear();
     claim.effects.annual_window = None;
@@ -2834,7 +2903,7 @@ pub(super) fn retain_tinder_box_predecessor(
     let mut marker = transitions
         .remove(&current_marker)
         .ok_or("missing summit marker")?;
-    marker.key = world_plan_key(&claim)?;
+    marker.key = published_markers::key(&claim)?;
     transitions.insert(marker.key.clone(), marker);
     transitions.retain(|key, _| !key.starts_with("oteryn:quest-callback/tinder-box/"));
     transitions.insert(CLAIM.into(), primary_transition(&claim)?);

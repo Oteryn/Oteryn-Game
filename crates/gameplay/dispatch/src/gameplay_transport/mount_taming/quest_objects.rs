@@ -20,6 +20,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()
             || callback.key == TOP_OF_THE_CITY_DIG
+            || callback.key == "oteryn:quest-callback/beregar/open-pythius-portal"
             || callback.shared_encounter_offering().is_some()
             || world_contributions::pump_coal(callback).is_some()
             || oteryn_gameplay_quests::quest::bewitched::contribution(&callback.key)
@@ -31,6 +32,18 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     || callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
                     || (callback.requires_world_admission
                         && callback.quest == "oteryn:quest.the_explorer_society_quest")
+                    || matches!(
+                        callback.key.as_str(),
+                        "oteryn:quest-callback/foolish-age-cloth"
+                            | "oteryn:quest-callback/foolish-collect-sulphur"
+                            | "oteryn:quest-callback/foolish-cut-flower"
+                            | "oteryn:quest-callback/foolish-scare-kazzan"
+                            | "oteryn:quest-callback/foolish-seat-cushion"
+                            | "oteryn:quest-callback/foolish-shave-emperor"
+                            | "oteryn:quest-callback/foolish-swap-crates"
+                            | "oteryn:quest-callback/foolish-watch-to-past"
+                            | "oteryn:quest-callback/foolish-watch-to-present"
+                    )
                     || callback.effects.timed_item_placement.is_some()
                     || threatened_dreams::is_light_use(callback)
                     || timira_water::accepts_tool(callback)
@@ -314,6 +327,8 @@ mod tests {
         let callbacks = world_callbacks::load_for(lowered.catalogue())?;
         for (prefix, expected_count) in [
             ("authored-ape-city-", 5),
+            ("beregar/open-pythius-portal", 1),
+            ("foolish-", 9),
             ("authored-new-frontier/", 3),
             ("authored-shattered-isles-", 2),
             ("explorer-society/", 3),

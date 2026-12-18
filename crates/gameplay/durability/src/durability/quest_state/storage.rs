@@ -426,6 +426,57 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// The first proven Makeshift consume command for each of `transitions`, read in one
+    /// semantic pass.
+    pub(super) async fn read_makeshift_consumes(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        transitions: [&'static str; 2],
+    ) -> Result<[Option<CommandRef>; 2]> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                let mut commands = [None, None];
+                for (slot, transition) in commands.iter_mut().zip(transitions) {
+                    let row = sqlx::query(
+                        "SELECT i.game_session_id::text AS session_id, i.command_id::text AS command_id
+                           FROM game_item_consume_transform_records i
+                          WHERE i.character_id = encode($1,'hex')::uuid
+                            AND i.consume_source AND i.effects->>'kind' = 'cosmetic'
+                            AND i.recipe IN ('oteryn:item-cosmetic.i27655.v1',
+                                             'oteryn:item-cosmetic.i27656.v1', 'oteryn:item-cosmetic.i27657.v1')
+                            AND game_makeshift_item_quest_proven(i.character_id, i.game_session_id, i.command_id, $2)
+                          ORDER BY i.occurred_at, i.game_session_id, i.command_id LIMIT 1",
+                    )
+                    .bind(character.as_bytes().as_slice())
+                    .bind(transition)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let cause = row.map(|row| {
+                        QuestCause::stored(
+                            "use",
+                            uuid_text(row.try_get("session_id")?)?,
+                            numeric_u64(&row, "command_id")?,
+                        )
+                    }).transpose()?;
+                    *slot = match cause {
+                        Some(QuestCause::Use(command)) => Some(command),
+                        None => None,
+                        _ => return Err(DurabilityError::InvalidStoredState),
+                    };
+                }
+                commit_semantic_read(tx, deadline).await?;
+                Ok(commands)
+            }))
+            .await
+            .map_err(Into::into)
+    }
+
     /// The admission load (§7, §12.3): tracks, quest states and open obligations of one
     /// Character. It writes nothing. Over `QUESTSTATE0-RL-01`, `-05`, `-07` or `-08`, or with a
     /// stored value out of shape, it fails closed with `Unavailable(InvalidStoredState)`.
@@ -633,6 +684,21 @@ impl DurabilityRoot {
                         };
                         copy.observe_arena_journal(rank(paid)?, rank(completed)?);
                     }
+                    use oteryn_gameplay_quests::quest::crystal_warlord;
+                    let grants: Vec<String> = sqlx::query_scalar(
+                        "SELECT u.unlock_key FROM game_character_roots c
+                         JOIN game_account_appearance_unlocks u USING (account_id)
+                         JOIN game_account_appearance_unlock_receipts r
+                           USING (account_id, unlock_key, grant_occurrence_id)
+                         WHERE c.character_id = encode($1,'hex')::uuid
+                           AND u.unlock_key = ANY($2::text[]) AND r.source_kind = 'item_action'",
+                    )
+                    .bind(id)
+                    .bind(crystal_warlord::GRANTS.as_slice())
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    copy.crystal_warlord_grants =
+                        crystal_warlord::GRANTS.map(|grant| grants.iter().any(|earned| earned == grant));
                     for row in &tracks {
                         copy.tracks
                             .insert(row.try_get("track_key")?, row.try_get("value")?);
@@ -974,7 +1040,11 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
     }
 
     fn track_value(&self, track: &str) -> Option<i64> {
-        use oteryn_gameplay_quests::quest::arena_completion::JOURNAL_TRACKS;
+        use oteryn_gameplay_quests::quest::{arena_completion::JOURNAL_TRACKS, crystal_warlord};
+
+        if let Some(index) = crystal_warlord::TRACKS.iter().position(|key| *key == track) {
+            return Some(i64::from(self.crystal_warlord_grants[index]));
+        }
 
         if let Some(index) = JOURNAL_TRACKS.iter().position(|key| *key == track) {
             // Crystal 201189f8 halvar.lua:100–107 and movements_arena_pit.lua:44–47.

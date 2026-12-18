@@ -97,13 +97,28 @@ fn scenario_case(
     let yakchal = name == super::super::ice_islands_ritual_fixtures::NAME;
     use super::super::calassa_comb_door_fixtures as calassa_comb_door;
     let calassa = name.starts_with(calassa_comb_door::PREFIX);
+    use super::super::beregar_railway_fixtures as beregar_railway;
+    let beregar_journey = name == beregar_railway::NAME;
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
     let spirithunters = name == super::super::spirithunters_fixtures::NAME;
+    use super::super::crystal_warlord_outfits_journey_fixtures as crystal_warlord;
+    let crystal_journey = name == crystal_warlord::NAME;
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
+    let premium_classic_reward = matches!(
+        classic_native,
+        Some(
+            "q6-stealth-ring"
+                | "q6-studded-legs"
+                | "q6-studded-shield"
+                | "q7-troll-cave"
+                | "q7-wedding-ring"
+        )
+    );
     let barbarian = classic_native == Some("barbarian-test");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
+    let venore_journey = name == "authored-venore" && variant == "full-journey";
     let tinder_ice = name == "tinder-box/ice-3-20358-crack";
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
         Some(case) => ("questpc7-grave", Some(case)),
@@ -143,6 +158,7 @@ fn scenario_case(
             | new_frontier_journey_fixtures::HORIZONS
             | new_frontier_journey_fixtures::POLISHER_RETRY
     );
+    let thieves = name == super::super::q115_thieves_guild_fixtures::NAME;
     let sarina_vine = name.starts_with("thieves-guild-sarina-vine-");
     let inquisition_ward = name == "inquisition-portal-2168";
     let inquisition_reward = name == "inquisition-reward-1300";
@@ -341,7 +357,10 @@ fn scenario_case(
     let spike_pad = name.starts_with("spike/transform-");
     use super::super::cartography_101_fixtures as cartography_case;
     let cartography = name == cartography_case::NAME;
-    let native_crop = cartography
+    let native_crop = crystal_journey
+        || venore_journey
+        || beregar_journey
+        || cartography
         || lantern_standard
         || make_believe
         || spike_pad
@@ -427,6 +446,10 @@ fn scenario_case(
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
     let start = if let Some(dive) = retained_dive {
         dive.start
+    } else if crystal_journey {
+        crystal_warlord::START
+    } else if beregar_journey {
+        beregar_railway::START
     } else if demon_access {
         demon_helmet::start(name)?
     } else if orcsoberfest || yakchal {
@@ -842,7 +865,9 @@ fn scenario_case(
     let sewer = name.starts_with("devil-helmet-sewer");
     let failure_landing = name.starts_with("conditional-failure-");
     let draconia_escape = name.starts_with("draconia-escape-");
-    let mut callback = if orcsoberfest {
+    let mut callback = if beregar_journey {
+        beregar_railway::lift_callback()?
+    } else if orcsoberfest {
         callback("orcsoberfest/ferry")?
     } else if calassa {
         callback("calassa-comb-door")?
@@ -988,6 +1013,8 @@ fn scenario_case(
             name.strip_suffix("-level49").unwrap_or(name)
         } else if name == "giant-smithhammer-asymmetric" {
             "giant-smithhammer"
+        } else if thieves {
+            "thieves-guild-fish-room-key"
         } else if name.starts_with("authored-trader") {
             "authored-trader-package"
         } else if elemental_pin
@@ -1195,7 +1222,9 @@ fn scenario_case(
     if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
-    let world = if orcsoberfest {
+    let world = if thieves {
+        super::super::q115_thieves_guild_fixtures::world()?
+    } else if orcsoberfest {
         world(&callback, trigger)?
     } else if yakchal {
         let source = callback.selector.native.as_ref().ok_or("sarcophagus")?;
@@ -1753,6 +1782,20 @@ fn scenario_case(
                 generation
                     .native_gameplay()
                     .ok_or("native cookbook policies")?,
+            )?
+        } else if crystal_journey {
+            let tile = |p: Position| crate::map::overlay::TilePos {
+                x: p.x,
+                y: p.y,
+                floor: p.floor,
+            };
+            super::super::source_world_crop::world(
+                tile(crystal_warlord::NPC),
+                tile(crystal_warlord::START),
+                tile(crystal_warlord::START),
+                generation
+                    .native_gameplay()
+                    .ok_or("Crystal Warlord policies")?,
             )?
         } else if let Some(access) = classic_access {
             let native = generation
@@ -2369,6 +2412,7 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            beregar_railway::NAME => Some(100),
             "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
                 callback.effects.encounter.as_ref().map(|room| room.minimum_level)
             }
@@ -2474,7 +2518,13 @@ fn scenario_case(
             tx.commit().await?;
         }
 
-        let world = if katana_lever {
+        let world = if beregar_journey {
+            beregar_railway::world(
+                generation
+                    .native_gameplay()
+                    .ok_or("Beregar native gameplay")?,
+            )?
+        } else if katana_lever {
             super::super::classic_katana_lever_fixtures::world(
                 generation
                     .native_gameplay()
@@ -2625,6 +2675,8 @@ fn scenario_case(
             "runtime-scope-assignment:1",
             if spirithunters {
                 16
+            } else if beregar_journey {
+                9 // Player, seven contacts and Pythius.
             } else if explorer || demon_oak {
                 8 // Player and the source contacts or arena defenders.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
@@ -2656,6 +2708,8 @@ fn scenario_case(
                 6
             } else if name == "authored-magic-sword" {
                 9
+            } else if thieves {
+                12
             } else if name.starts_with("authored-trader") {
                 7
             } else if name == "authored-treasure-island" || curos {
@@ -2721,7 +2775,16 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if foolish_basket || barbarian || koshei || cook_journey || recifar || shards_research || light || phosphorus_fight || name.starts_with("authored-")
+        let premium = if beregar_journey
+            || foolish_basket
+            || barbarian
+            || koshei
+            || cook_journey
+            || recifar
+            || shards_research
+            || light
+            || phosphorus_fight
+            || name.starts_with("authored-")
             || name.starts_with("qengine-rewards-q115-")
             || name == "qengine-rewards-m39-tomes-new-horizons"
             || paradox_source_probe
@@ -2732,6 +2795,7 @@ fn scenario_case(
             || m03_pits
             || classic_ice
             || classic_native == Some("nightmare-teddy")
+            || premium_classic_reward
             || (m01b_explore && callback.admission.as_ref().is_some_and(|a| a.premium))
             // The Stampede binding carries its Premium admission on the quest.
             || name == super::super::m01c_stampede_entry_fixtures::NAME
@@ -2889,7 +2953,28 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if cartography
+        let journey_journal = if venore_journey {
+            let quest = oteryn_gameplay_quests::quest::venore_predecessor::QUEST;
+            let journal =
+                oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+            let index = journal
+                .content
+                .active()
+                .quests()
+                .iter()
+                .position(|entry| entry.key == quest && entry.shown_in_quest_log)
+                .ok_or_else(|| format!("no production quest log entry for {quest}"))?;
+            owner.quest_log_content = Some(
+                crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
+                    .ok_or("journey journal line bounds")?,
+            );
+            Some(u32::try_from(index)?)
+        } else {
+            None
+        };
+
+        if crystal_journey
+            || cartography
             || iceberg_journey
             || barbarian
             || courtyard_sightline
@@ -3126,10 +3211,13 @@ fn scenario_case(
                 "source eligibility uses the actual durable starting level"
             );
         }
-        if barbarian
+        if thieves
+            || barbarian
+            || beregar_journey
             || explorer
             || classic_ice
             || classic_native == Some("nightmare-teddy")
+            || premium_classic_reward
             || name.contains("l8-hunter-")
             || koshei
             || paradox_source_probe
@@ -3159,7 +3247,9 @@ fn scenario_case(
             );
         }
         owner.admit_quest_session(&admitted).await;
-        if orcsoberfest {
+        if beregar_journey {
+            pin_scenario_future!(beregar_railway::exercise(&mut owner, &mut admitted, &h)).await?;
+        } else if orcsoberfest {
             let in_season = !name.ends_with("-closed");
             let date = if in_season { "2026-10-09" } else { "2026-10-16" };
             // Seed the active reset pointer; the normal fenced STEP writes the score and journal.
@@ -4781,6 +4871,13 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if thieves {
+            pin_scenario_future!(super::super::q115_thieves_guild_fixtures::journey(
+                &mut owner,
+                &mut admitted,
+                &h,
+            ))
+            .await?;
         } else if name.starts_with("authored-trader") {
             pin_scenario_future!(super::super::questpc8_trader::exercise(
                 &mut owner,
@@ -5291,7 +5388,20 @@ fn scenario_case(
             super::super::questpc8_winterlight_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
         } else if name == "authored-venore" {
-            super::super::questpc8_venore_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            if let Some(index) = journey_journal {
+                pin_scenario_future!(
+                    super::super::venore_daily_tasks_quest_journey_fixtures::exercise(
+                        &mut owner,
+                        &mut admitted,
+                        &h,
+                        index,
+                    )
+                )
+                .await?;
+            } else {
+                super::super::questpc8_venore_fixtures::exercise(&mut owner, &mut admitted, &h)
+                    .await?;
+            }
         } else if name == "authored-venore-supplies" {
             super::super::questpc8_venore_supplies_fixtures::exercise_supplies(
                 &mut owner,

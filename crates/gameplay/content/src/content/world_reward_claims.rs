@@ -153,6 +153,7 @@ pub struct RewardContainerItem {
 /// A claim whose native placements are all bound.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServedClaim {
+    pub requires_premium: bool,
     pub key: ProductionKey,
     pub revision: DefinitionRevisionRef,
     pub authority_digest: [u8; 32],
@@ -330,6 +331,7 @@ fn bind_reward_claims_with_aliases(
 }
 
 struct Candidate {
+    requires_premium: bool,
     cooldown_hours: Option<NonZeroU16>,
     revision: String,
     placements: Vec<CandidatePlacement>,
@@ -391,7 +393,10 @@ fn only(value: &Value, allowed: &[&str]) -> bool {
 /// a one-time claim from a rolling, per-character cooldown.
 fn character_claim_cooldown(claim: Option<&Value>) -> Option<Option<NonZeroU16>> {
     let claim = claim?;
-    if !only(claim, &["per", "repeat"]) || claim.get("per")?.as_str()? != "character" {
+    if !only(claim, &["per", "repeat", "requires_premium"])
+        || !claim.get("requires_premium").is_none_or(Value::is_boolean)
+        || claim.get("per")?.as_str()? != "character"
+    {
         return None;
     }
     let repeat = claim.get("repeat")?;
@@ -500,6 +505,7 @@ fn candidate(
         return Ok(Err(LeftOut::ItemNotAdmitted));
     }
     Ok(Ok(Candidate {
+        requires_premium: whole["claim"]["requires_premium"] == true,
         cooldown_hours,
         revision: revision.to_owned(),
         placements: parsed,
@@ -1256,6 +1262,7 @@ fn bind_candidate(
             .all(|placement| placement.reason == UnboundReason::NoCrystalUniqueId)
     {
         report.served.push(ServedClaim {
+            requires_premium: candidate.requires_premium,
             key: ProductionKey::new(key)?,
             revision: DefinitionRevisionRef::new(&candidate.revision)?,
             authority_digest,

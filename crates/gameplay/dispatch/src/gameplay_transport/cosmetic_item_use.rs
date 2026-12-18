@@ -269,6 +269,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Source cosmetic effects remain on the player even when the acquisition
         // item lies on Ground; only its custody proof changes.
+        if matches!(rule.item_id, 27655..=27657) {
+            self.schedule_quest_refresh(command.game_session_id);
+        }
         let receipt = if let Some(ground) = ground.as_ref() {
             self.root
                 .consume_transform_on_ground_with_cosmetic_premium(
@@ -345,6 +348,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states
                 .chat
                 .push_quest_feedback(request.command.game_session_id(), feedback);
+        }
+        drop(states);
+        drop(runtime);
+        if (receipt.fresh || original_pending)
+            && receipt.disposition == UseDisposition::Committed
+            && receipt.effects["cosmetic"]["consumed"].as_bool() == Some(true)
+            && matches!(
+                receipt.effects["cosmetic"]["source_item_id"].as_u64(),
+                Some(16255..=16257)
+            )
+        {
+            self.reload_quest_copy(request.command.game_session_id())
+                .await;
+        }
+        if receipt.disposition == UseDisposition::Committed
+            && receipt.effects["cosmetic"]["consumed"].as_bool() == Some(true)
+            && matches!(
+                receipt.effects["cosmetic"]["source_item_id"].as_u64(),
+                Some(27655..=27657)
+            )
+        {
+            self.refresh_quest_session(request.command.game_session_id(), false)
+                .await;
         }
         Ok(UseOutcome {
             disposition: receipt.disposition,

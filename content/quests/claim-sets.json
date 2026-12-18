@@ -115,6 +115,17 @@
       "oteryn:quest-progress/chosen-source/berserk_potion_quest/s2": 4
     }
   },
+  "oteryn:quest.berserker_treasure_quest": {
+    "groups": [
+      [
+        "quest/u6_4/berserker_treasure/rewards/white_pearls"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/berserker-treasure/kills": 6
+    }
+  },
   "oteryn:quest.black_knight_quest": {
     "groups": [
       [
@@ -123,7 +134,10 @@
       [
         "kv/blackknight2"
       ]
-    ]
+    ],
+    "required_progress": {
+      "oteryn:quest-progress/black-knight/kills": 1
+    }
   },
   "oteryn:quest.devil_helmet_quest": {
     "groups": [
@@ -348,6 +362,58 @@
         "kv/legiondawnport"
       ]
     ]
+  },
+  "oteryn:quest.stealth_ring_quest": {
+    "groups": [
+      [
+        "kv/stealhring1"
+      ],
+      [
+        "kv/stealhring2"
+      ]
+    ],
+    "mint_only": true,
+    "finish": {
+      "minimum_tracks": {
+        "oteryn:quest-progress/authored/stealth-ring/stage": 2
+      }
+    }
+  },
+  "oteryn:quest.steel_helmet_quest": {
+    "groups": [
+      [
+        "kv/steelhelmet1"
+      ],
+      [
+        "kv/steelhelmet2"
+      ],
+      [
+        "kv/steelhelmet3"
+      ],
+      [
+        "kv/steelhelmet4"
+      ]
+    ],
+    "mint_only": true,
+    "finish": {
+      "minimum_tracks": {
+        "oteryn:quest-progress/authored/steel-helmet/stage": 2
+      }
+    }
+  },
+  "oteryn:quest.strong_potions_quest": {
+    "groups": [
+      [
+        "quest/u8_1/strong_potions/reward"
+      ]
+    ],
+    "mint_only": true,
+    "finish": {
+      "transition": "oteryn:quest-transition/quest/u8_1/strong_potions/reward/chest",
+      "minimum_tracks": {
+        "oteryn:quest-progress/authored/strong-potions/stage": 2
+      }
+    }
   },
   "oteryn:quest.thais_lighthouse_quest": {
     "groups": [

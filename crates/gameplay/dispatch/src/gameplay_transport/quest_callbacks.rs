@@ -26,9 +26,11 @@ mod daily_world_gates;
 mod definition_target;
 mod demon_helmet_plates;
 mod dreamer_carrot;
+mod dreamer_puzzles;
 mod effects;
 mod encounter;
 pub(super) use encounter::room_contains;
+pub(super) mod erayo;
 mod execute;
 mod goblin_elevator;
 mod ground_stack;
@@ -47,6 +49,7 @@ mod personal_trial;
 mod phase;
 pub(super) mod phosphorus;
 mod phosphorus_selection;
+mod pythius_portal;
 mod rafzane_elevator;
 mod reward_door;
 mod rewards;
@@ -858,7 +861,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if source_ordinal.is_some_and(|source| source != ordinal) {
         return false;
     }
-    if let Some(outcome) = &callback.effects.random_outcome {
+    if let Some(outcome) = &callback.effects.random_outcome
+        && callback.selector.native.is_none()
+    {
         return callback.selector.matches_position(Position {
             x: pos.x,
             y: pos.y,
@@ -2262,7 +2267,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             super::mount_taming::quest_objects::is_required_tool(tool, key)
                         })
                     })
-                    && (!direct || c.effects.direct_use_area.is_some())
+                    && (!direct
+                        || c.effects.direct_use_area.is_some()
+                        || c.direct_native_tool_anchor().is_some())
                     && (c.effects.pour_fluid.is_none() || selected_tool.is_some())
                     && (c.effects.reward_draw.is_none() || selected_tool.is_some())
                     && (selected_tool.is_some()

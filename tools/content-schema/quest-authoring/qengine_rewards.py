@@ -3930,6 +3930,22 @@ def build():
         "sources": [],
     }
     declarations.append(tower_permit)
+    chosen_prefix = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/"
+    chosen_entrance = chosen_prefix + "s1"
+    chosen_essences = chosen_prefix + "s6"
+    chosen_report = chosen_prefix + "s7"
+    # Conversation state is transient. The authored report owns the debit and completion.
+    source_offer(
+        "the_dream_master", ["advancement", "demonic essence"], 0, 3, [],
+    )
+    offers[-1].update(
+        requires=[
+            requirement(chosen_entrance, 1),
+            requirement(chosen_essences, 1),
+            requirement(chosen_report, 0),
+        ],
+        reply=["Did you bring 100 demonic essences for your Document of the Follower?"],
+    )
     for family, npc, opposite, join_achievement, final_achievement in [
         (
             "brotherhood",
@@ -3950,7 +3966,10 @@ def build():
         order = prefix + "u7_9/" + family + "_outfits/"
         rank = order + "outfits"
         other = prefix + "u7_9/" + opposite + "_outfits/outfits"
-        requirements = [requirement(parent, 1), requirement(other, 0)]
+        requirements = [
+            requirement(parent, 1),
+            requirement(other, 0),
+        ]
         path = f"data-global/npc/{npc}.lua"
         donor = inputs[path].decode()
         for stage, before, after, item, count, topic, achievement in [
@@ -4308,7 +4327,20 @@ def build():
             callbacks[-1]["sources"].append(
                 "owner:chosen-Issavi-attire-keeper-role:Eshaya:Wanted-report-s21"
             )
-    # Makeshift Warrior grants are owned by native item actions.
+    # Reconcile the journal for players who already own both native addons.
+    add(
+        "l11-makeshift-reconcile", "makeshift_warrior_outfits_quest", "gnomadness",
+        ["document"],
+        [storage(prefix + "makeshift_warrior/qualification", 0, 3, maximum=2)],
+        source="owner:preserve-previously-earned-makeshift-addons",
+    )
+    callbacks[-1].update(
+        completes=True,
+        minimum_level=100,
+        requires_premium=True,
+        requires_addons=[{"outfit": "oteryn:outfit.makeshift_warrior", "addons": 3}],
+        reply=["Your Makeshift Warrior outfit and both addons are complete."],
+    )
     for stage, bit, item in [("first", 1, 37003), ("second", 2, 37002)]:
         add(
             f"l11-issavi-{stage}",

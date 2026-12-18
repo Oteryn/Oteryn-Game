@@ -101,7 +101,7 @@ enum Case {
     Key3520,
     Key3800,
     Koshei,
-    BlackKnight,
+    BlackKnight { kill: bool },
     Behemoth,
     FireAxeBag,
     FireAxeAll,
@@ -401,8 +401,9 @@ fn m35_black_knight_dispatch_requires_both_rewards_in_either_order() -> TestResu
         .stack_size(256 << 20)
         .spawn(|| -> Result<(), String> {
             for reverse in [false, true] {
-                scenario(reverse, Case::BlackKnight).map_err(|e| e.to_string())?;
+                scenario(reverse, Case::BlackKnight { kill: true }).map_err(|e| e.to_string())?;
             }
+            scenario(false, Case::BlackKnight { kill: false }).map_err(|e| e.to_string())?;
             Ok(())
         })?
         .join()
@@ -548,7 +549,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
             "oteryn:quest.behemoth_quest",
             &[(33294, 6075), (33295, 6052), (33297, 6053), (33298, 6054)],
         ),
-        Case::BlackKnight => (
+        Case::BlackKnight { .. } => (
             (32868, 31955, -11),
             3634,
             "oteryn:quest.black_knight_quest",
@@ -573,7 +574,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
             &[(32376, 5018)],
         ),
     };
-    if matches!(case, Case::Behemoth | Case::BlackKnight) {
+    if matches!(case, Case::Behemoth | Case::BlackKnight { .. }) {
         for &(x, unique) in choices {
             let attrs = super::classic_quest_source_fixtures::committed_attrs(
                 (x, chest.1, chest.2),
@@ -614,10 +615,25 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
             }
         }
         let fire_axe = matches!(case, Case::FireAxeAll | Case::FireAxeBag);
+        let black_knight = matches!(case, Case::BlackKnight { .. });
+        let knight_entry = if black_knight {
+            Some(
+                super::quest_world_callbacks_fixtures::callback("black-knight-chamber")?
+                    .selector
+                    .position
+                    .ok_or("Black Knight chamber entrance")?,
+            )
+        } else {
+            None
+        };
         let native_claims: &[&str] = match case {
             Case::EmperorCookies => &[
                 "oteryn:reward-claim.quest.u6_1.emperors_cookies.rewards.cookies",
                 "oteryn:reward-claim.quest.key.id3802",
+            ],
+            Case::BlackKnight { .. } => &[
+                "oteryn:reward-claim.kv.blackknight1",
+                "oteryn:reward-claim.kv.blackknight2",
             ],
             Case::EdronGoblin => &[
                 "oteryn:reward-claim.kv.edrongoblin1",
@@ -629,7 +645,32 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
             _ => &[],
         };
         let alawar = matches!(case, Case::Alawar);
-        let world = if fire_axe || alawar || !native_claims.is_empty() {
+        let world = if let Some(entry) = knight_entry {
+            use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
+            let region = ((-entry.floor).try_into()?, entry.x / 256, entry.y / 256);
+            let start = (entry.x - 1, entry.y);
+            let crop = |bounds| NativeCrop {
+                bytes: include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/world/placements/region-z11-x128-y124.b3"
+                )),
+                region,
+                bounds,
+                start,
+                expected: Vec::new(),
+            };
+            // Keep the chamber entry, spawn and each chest approach. Travel
+            // between crops is staged below so the exit portal is out of scope.
+            native_scene(
+                native,
+                vec![
+                    crop((entry.x - 2, entry.y - 3, entry.x + 3, entry.y + 2)),
+                    crop((choices[0].0 - 1, chest.1 - 1, choices[0].0 + 2, chest.1 + 1)),
+                    crop((choices[1].0 - 1, chest.1 - 1, choices[1].0 + 2, chest.1 + 1)),
+                ],
+                &[],
+            )?
+        } else if fire_axe || alawar || !native_claims.is_empty() {
             super::qready1_reward_claims::retained_world(chest, native)?
         } else if skull {
             super::qc_pinned_world::world(native)?
@@ -745,7 +786,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 case,
                 Case::Alawar
                     | Case::Koshei
-                    | Case::BlackKnight
+                    | Case::BlackKnight { .. }
                     | Case::FireAxeAll
                     | Case::EmperorCookies
                     | Case::EdronGoblin
@@ -796,7 +837,13 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 floor: -i16::from(cell.floor),
             })
         };
-        let at = if native_claims.is_empty() {
+        let at = if let Some(entry) = knight_entry {
+            let approach = oteryn_gameplay_quests::quest::world_callbacks::Position {
+                x: entry.x - 1,
+                ..entry
+            };
+            super::quest_world_callbacks_fixtures::local(approach)
+        } else if native_claims.is_empty() {
             MovementLocalPosition {
                 x: if alawar {
                     32106
@@ -872,7 +919,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 .await?
                 .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
-        if matches!(case, Case::Draconia | Case::BlackKnight) {
+        if matches!(case, Case::Draconia | Case::BlackKnight { .. }) {
             let binding = catalogue
                 .as_ref()
                 .and_then(|catalogue| catalogue.authored_bindings())
@@ -985,6 +1032,69 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
         let clock_origin = std::time::Instant::now();
         let mut position = at;
         let mut command = 1;
+        let mut setup_quest_receipts = 0;
+        if let (Some(entry), Case::BlackKnight { kill }) = (knight_entry, case) {
+            use super::quest_world_callbacks_fixtures::local;
+            use super::questpc7_native_deaths_fixtures::{lethal_creature, prepare_native_hunter};
+            let objective = oteryn_gameplay_quests::quest::death_objectives::load()?
+                .iter()
+                .find(|rule| rule.quest == quest)
+                .ok_or("Black Knight death objective")?;
+            let mut owner = deps.owner(&h, &authority);
+            owner.states = std::sync::Arc::clone(&channel_states);
+            owner.clock_origin = clock_origin;
+            owner.active_generation = Some(generation);
+            owner.movement_cells = (&cells).into();
+            owner.quest_catalogue = catalogue.clone();
+            admitted.runtime_actor = Some(deps.actor);
+            owner.admit_progression_session(&mut admitted).await;
+            owner.admit_quest_session(&admitted).await;
+            deps.initialize(&owner).await;
+            prepare_native_hunter(&owner, &admitted).await?;
+            super::questpc6_fibula_route_fixtures::level(&owner, &mut admitted, 50).await?;
+            walk(
+                &owner,
+                &mut admitted,
+                &mut command,
+                &mut position,
+                local(entry),
+            )
+            .await?;
+            assert_eq!(
+                super::m39_bone_journey_fixtures::stage(&h, &objective.stage).await?,
+                Some(objective.stage_value)
+            );
+            if kill {
+                let knight = {
+                    let mut runtime = owner.runtime.lock().await;
+                    let policy = runtime
+                        .companion_policy(&objective.creature)
+                        .map_err(debug)?;
+                    let spawn = MovementLocalPosition {
+                        y: position.y - 2,
+                        ..position
+                    };
+                    let knight = runtime
+                        .admit_encounter_actor(&objective.creature, policy.maximum_health, spawn)
+                        .map_err(debug)?;
+                    runtime
+                        .install_creature_policy(knight, &objective.creature)
+                        .map_err(debug)?;
+                    knight
+                };
+                lethal_creature(&owner, &admitted, knight, 5001, &objective.creature).await?;
+            }
+            assert_eq!(
+                super::m39_bone_journey_fixtures::stage(&h, &objective.counter)
+                    .await?
+                    .unwrap_or(0),
+                if kill { i64::from(objective.required) } else { 0 }
+            );
+            setup_quest_receipts =
+                sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
+        }
         for index in 0..choices.len() {
             let position_index = if reverse {
                 choices.len() - index - 1
@@ -1031,6 +1141,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 adjacent(x, y, floor)?
             };
             if skull
+                || black_knight
                 || matches!(
                     case,
                     Case::FireAxeAll | Case::EmperorCookies | Case::EdronGoblin
@@ -1041,6 +1152,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 let (runtime, actor) = runtime_at(destination)?;
                 deps.actor = actor;
                 deps.runtime = tokio::sync::Mutex::new(runtime);
+                admitted.runtime_actor = Some(actor);
                 position = destination;
             }
             // Rebuild the caller while retaining the Channel's command-stream truth.
@@ -1140,7 +1252,8 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
             .await?;
             let claims = if wine { 1 } else { index as i64 + 1 };
             let quest_claims = if access_key { 0 } else { claims };
-            let quest_receipts = quest_claims + i64::from(matches!(case, Case::Key3520));
+            let quest_receipts =
+                setup_quest_receipts + quest_claims + i64::from(matches!(case, Case::Key3520));
             assert_eq!(counts, (claims, quest_receipts, quest_claims, 0));
             let snapshot = h
                 .root
@@ -1215,7 +1328,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                         || matches!(
                             case,
                             Case::Koshei
-                                | Case::BlackKnight
+                                | Case::BlackKnight { kill: true }
                                 | Case::FireAxeAll
                                 | Case::EmperorCookies
                                 | Case::EdronGoblin
@@ -1538,7 +1651,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
             if matches!(
                 case,
                 Case::Koshei
-                    | Case::BlackKnight
+                    | Case::BlackKnight { .. }
                     | Case::CrystalWand
                     | Case::CircleRoom
                     | Case::DemonaRing
@@ -1556,7 +1669,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                     } else {
                         selected
                     };
-                    let (item, count) = if matches!(case, Case::BlackKnight) {
+                    let (item, count) = if matches!(case, Case::BlackKnight { .. }) {
                         (
                             if pos == 0 {
                                 "oteryn:item.tibia.i3381"

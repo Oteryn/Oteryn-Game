@@ -1318,11 +1318,19 @@ impl DurabilityRoot {
         }
         // §5.3: a command cause belongs to the fenced GameSession; a still-pending one after a
         // same-GameSession reconnect commits with the current generation, and a replaced
-        // session's command is refused. An obligation may come from an earlier session.
+        // session's command is refused. A Makeshift USE can be recovered from
+        // an earlier session after proving the immutable consume below.
         let owed_request = super::collect_outcome::owed_request();
+        let makeshift_recovery = matches!(request.cause, QuestCause::Use(_))
+            && oteryn_gameplay_quests::quest::reward_callbacks::makeshift_item_transition(
+                &request.transition_key,
+            )
+            .is_some();
         if owed_request.is_none()
-            && let QuestCause::Command(command) | QuestCause::Use(command) | QuestCause::Step(command) =
-            request.cause
+            && !makeshift_recovery
+            && let QuestCause::Command(command)
+            | QuestCause::Use(command)
+            | QuestCause::Step(command) = request.cause
             && command.game_session_id() != fence.game_session_id
         {
             return Err(CharacterProgressionError::AuthorityRejected);
@@ -1546,6 +1554,23 @@ impl DurabilityRoot {
                     let Some(transition) = catalogue.transition(&request.transition_key) else {
                         return Ok(Err(CharacterProgressionError::InvalidInput));
                     };
+                    if let Some(expected) = oteryn_gameplay_quests::quest::reward_callbacks::makeshift_item_transition(&transition.key) {
+                        let QuestCause::Use(command) = request.cause else {
+                            return Ok(Err(CharacterProgressionError::InvalidInput));
+                        };
+                        if expected != *transition {
+                            return Ok(Err(CharacterProgressionError::InvalidInput));
+                        }
+                        let proven: bool = sqlx::query_scalar(
+                            "SELECT game_makeshift_item_quest_proven(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4)"
+                        ).bind(character.as_bytes().as_slice())
+                         .bind(command.game_session_id().as_bytes().as_slice())
+                         .bind(command.command_id().get().to_string())
+                         .bind(&transition.key).fetch_one(&mut *tx).await?;
+                        if !proven {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                    }
                     let personal_event_dialogue = reward_callback.as_ref().is_some_and(|row| {
                         matches!(request.cause, QuestCause::Command(_))
                             && (oteryn_gameplay_quests::quest::world_change_journals::lumberjack_dialogue(row)

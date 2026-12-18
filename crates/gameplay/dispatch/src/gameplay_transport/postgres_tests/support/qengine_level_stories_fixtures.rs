@@ -516,7 +516,7 @@ pub(super) async fn exercise(
 }
 
 async fn makeshift(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
@@ -536,11 +536,36 @@ async fn makeshift(
     use_native(owner, admitted, 27656, UseDisposition::RequirementNotMet).await?;
     assert_eq!(quantity(h, 27656).await?, 1);
     assert_eq!(achievement().await?, 0);
+    let progress = || async {
+        let row = sqlx::query_as::<_, (i64, bool)>(
+            "SELECT t.value, s.completed_character_revision IS NOT NULL
+             FROM game_character_quest_tracks t
+             JOIN game_character_quest_states s USING (character_id, quest_key)
+             WHERE t.track_key=$1",
+        )
+        .bind(oteryn_gameplay_quests::quest::reward_callbacks::MAKESHIFT_QUALIFICATION)
+        .fetch_optional(&h.pool)
+        .await?;
+        TestResult::Ok(row)
+    };
+    assert_eq!(progress().await?, None);
     for (item, addons, achievements) in [(27655, 0, 0), (27656, 2, 0), (27657, 3, 1)] {
+        // Simulate a quest owner unavailable during USE. A later admission
+        // refresh must recover the receipt without another USE of the token.
+        let catalogue = owner.quest_catalogue.take();
         use_native(owner, admitted, item, UseDisposition::Committed).await?;
         assert_eq!(quantity(h, item).await?, 0);
+        assert_eq!(progress().await?, (item != 27655).then_some((2, false)));
+        owner.quest_catalogue = catalogue;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
         mask(owner, admitted, OUTFIT, addons).await?;
         assert_eq!(achievement().await?, achievements);
+        assert_eq!(
+            progress().await?,
+            Some(if addons == 3 { (3, true) } else { (2, false) })
+        );
     }
     material(owner, admitted, 27657, 1, &mut ordinal).await?;
     use_native(owner, admitted, 27657, UseDisposition::Committed).await?;
@@ -550,6 +575,13 @@ async fn makeshift(
         "SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE source_kind='item_action'",
     ).fetch_one(&h.pool).await?;
     assert_eq!(grants, 3);
+    assert_eq!(progress().await?, Some((3, true)));
+    let quest_receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1")
+            .bind(oteryn_gameplay_quests::quest::reward_callbacks::MAKESHIFT_QUEST)
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(quest_receipts, 2);
     assert_eq!(receipts(h).await?, 0);
     Ok(())
 }
