@@ -3934,6 +3934,21 @@ def build():
     chosen_entrance = chosen_prefix + "s1"
     chosen_essences = chosen_prefix + "s6"
     chosen_report = chosen_prefix + "s7"
+    for track, source in [
+        (chosen_entrance, "owner:chosen-Dreamers-Challenge-entrance-s1:read-only"),
+        (chosen_report, "owner:chosen-Dreamers-Challenge-follower-report-s7:read-only"),
+    ]:
+        declarations.append(
+            {
+                "key": track,
+                "quest": parent_quest,
+                "initial": 0,
+                "min": 0,
+                "max": 1,
+                "writable": False,
+                "sources": [source],
+            }
+        )
     # Conversation state is transient. The authored report owns the debit and completion.
     source_offer(
         "the_dream_master", ["advancement", "demonic essence"], 0, 3, [],
@@ -3943,6 +3958,8 @@ def build():
             requirement(chosen_entrance, 1),
             requirement(chosen_essences, 1),
             requirement(chosen_report, 0),
+            requirement(prefix + "u7_9/nightmare_outfits/outfits", 0),
+            requirement(prefix + "u7_9/brotherhood_outfits/outfits", 0),
         ],
         reply=["Did you bring 100 demonic essences for your Document of the Follower?"],
     )
@@ -3970,6 +3987,11 @@ def build():
             requirement(parent, 1),
             requirement(other, 0),
         ]
+        # The report already issued the chosen route's follower document.
+        join_requirements = [*requirements, requirement(chosen_entrance, 0)]
+        # The Bone Master's prompts already serve both routes. The confirmation
+        # callback decides whether a character may pledge and needs a document.
+        join_offer_requirements = join_requirements if family == "nightmare" else requirements
         path = f"data-global/npc/{npc}.lua"
         donor = inputs[path].decode()
         for stage, before, after, item, count, topic, achievement in [
@@ -3987,7 +4009,7 @@ def build():
                 take=[] if count == 0 else [(6499, count)],
                 give=(item, 1),
                 topic=topic,
-                requires=requirements,
+                requires=join_requirements if stage == "join" else requirements,
                 achievement="oteryn:achievement/" + achievement
                 if achievement
                 else None,
@@ -4026,6 +4048,19 @@ def build():
                         {"item": f"oteryn:item.tibia.i{gift}", "count": int(quantity)}
                         for gift, quantity in additional
                     ]
+            if stage == "join":
+                callbacks.append(
+                    {
+                        **callbacks[-1],
+                        "key": callbacks[-1]["key"] + "-after-report",
+                        "give": None,
+                        "requires": [
+                            *requirements,
+                            requirement(chosen_entrance, 1),
+                            requirement(chosen_report, 1),
+                        ],
+                    }
+                )
             source_offer(
                 npc,
                 ["join"] if stage == "join" else ["advancement", "demonic", "essence"],
@@ -4033,7 +4068,9 @@ def build():
                 1 if stage == "join" else topic,
                 [storage(rank, before, before, preserve=True)],
             )
-            offers[-1]["requires"] = requirements
+            offers[-1]["requires"] = join_offer_requirements if stage == "join" else requirements
+            if stage == "join" and family == "nightmare":
+                offers.append({**offers[-1], "requires": callbacks[-1]["requires"]})
         if family == "brotherhood":
             source = (
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
@@ -4135,7 +4172,18 @@ def build():
             )
             offers[-1].update(requires=requirements, reply=[offer[1]])
         source_offer(npc, ["yes"], 1, 2, [storage(rank, 0, 0, preserve=True)])
-        offers[-1]["requires"] = requirements
+        offers[-1]["requires"] = join_offer_requirements
+        if family == "nightmare":
+            offers.append(
+                {
+                    **offers[-1],
+                    "requires": [
+                        *requirements,
+                        requirement(chosen_entrance, 1),
+                        requirement(chosen_report, 1),
+                    ],
+                }
+            )
         for stage, item, threshold, bit in [
             ("follower", 768, 1, 0),
             ("officer", 769, 2, 1),
@@ -5191,6 +5239,17 @@ def build():
         for callback in spike_objectives["callbacks"]
         for state in callback.get("state_ops", [])
     )
+    # T6 fills the shared shard. Pack the additional Dreamer pledge with
+    # classic quest rewards while the existing rank and tower writers keep their tracks.
+    classic_callbacks.extend(
+        row
+        for row in callbacks
+        if row["key"] in {
+            "oteryn:quest-reward/l10-brotherhood-join-after-report",
+            "oteryn:quest-reward/l10-nightmare-join-after-report",
+        }
+    )
+    classic_track_keys.add("oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7")
     classic_tracks = [
         track for track in declarations if track["key"] in classic_track_keys
     ]

@@ -34,6 +34,14 @@ pub(super) async fn exercise_foundation(
     callback: &Callback,
     position: Position,
 ) -> TestResult {
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        harness,
+        owner,
+        admitted,
+        &[(format!("{TRACK}ore_wagon"), 0)],
+        94,
+    )
+    .await?;
     let actor = admitted.runtime_actor.ok_or("Beregar actor")?;
     owner
         .runtime
@@ -325,17 +333,21 @@ impl Journey<'_, '_, '_, '_> {
     }
 
     async fn talk(&mut self, npc: EntityRef, words: &[&str]) -> TestResult {
-        for &word in words {
-            let result = self
-                .send(
-                    7,
-                    encode_npc_talk_intent(&NpcTalkIntent {
-                        npc_actor: npc,
-                        text: word.into(),
-                    })
-                    .map_err(debug)?,
-                )
+        let first_command = self.admitted.continuity.next_command_id;
+        let mut commands = Vec::with_capacity(words.len());
+        for (index, &word) in words.iter().enumerate() {
+            let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: npc,
+                text: word.into(),
+            })
+            .map_err(debug)?;
+            commands.push((first_command + u64::try_from(index)?, 7, payload));
+        }
+        let results =
+            quest_world_callbacks_fixtures::wire_npc_commands(self.owner, self.admitted, commands)
                 .await?;
+        assert_eq!(results.len(), words.len());
+        for (word, result) in words.iter().zip(results) {
             assert_eq!(
                 decode_npc_intent_result(&result).map_err(debug)?,
                 NpcIntentDisposition::Ok,
@@ -532,6 +544,10 @@ pub(super) async fn exercise(
         "oteryn:npc.bolfona",
         "oteryn:npc.pythius_the_rotten",
     ];
+    assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
+    let catalogue = owner.quest_catalogue.as_ref().ok_or("Beregar quest catalogue")?;
+    let rules = oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()?;
+    assert!(rules.admitted_for_npc(keys[0], catalogue)?.is_some(), "Xorlosh's source programme");
     let [xorlosh, nokmir, rehal, grombur, frafnar, bolfona, pythius] =
         super::classic_quests_fixtures::install_positions(
             owner,
@@ -594,7 +610,7 @@ pub(super) async fn exercise(
         .await?;
     journey.talk(xorlosh, &["hi", "mission", "yes"]).await?;
     journey.state("going_down", 1, &[(8775, 3)]).await?;
-    journey.talk(xorlosh, &["mission", "bye"]).await?;
+    journey.talk(xorlosh, &["hi", "mission", "bye"]).await?;
     journey.state("going_down", 2, &[(8775, 0)]).await?;
     journey.log(false).await?;
     journey.place_at(at(32613, 31499, -14)).await?;
@@ -624,7 +640,8 @@ pub(super) async fn exercise(
         .talk(grombur, &["hi", "nokmir", "rerun", "bye"])
         .await?;
     journey.state("justice_for_all", 3, &[(8777, 0)]).await?;
-    journey.place_at(at(32612, 31386, -14)).await?;
+    // Approach the ring chest from the east. A solid cask occupies its west tile.
+    journey.place_at(at(32614, 31386, -14)).await?;
     assert_eq!(
         journey.use_object(at(32613, 31386, -14), 2).await?,
         UseDisposition::Committed
@@ -638,7 +655,8 @@ pub(super) async fn exercise(
     journey.place_at(at(32607, 31491, -14)).await?;
     journey.talk(nokmir, &["hi", "mission", "bye"]).await?;
     journey.state("justice_for_all", 6, &[(8777, 0)]).await?;
-    journey.place_at(at(32585, 31501, -14)).await?;
+    // The tile south of Frafnar contains a solid item. Talk from the east.
+    journey.place_at(at(32586, 31500, -14)).await?;
     journey
         .talk(frafnar, &["hi", "mission", "yes", "bye"])
         .await?;
@@ -652,7 +670,7 @@ pub(super) async fn exercise(
     journey
         .state("sweet_as_chocolate_cake", 2, &[(8019, 0)])
         .await?;
-    journey.place_at(at(32585, 31501, -14)).await?;
+    journey.place_at(at(32586, 31500, -14)).await?;
     journey
         .talk(frafnar, &["hi", "mission", "yes", "bye"])
         .await?;
@@ -662,7 +680,7 @@ pub(super) async fn exercise(
     journey.place_at(at(32609, 31514, -14)).await?;
     journey.talk(grombur, &["hi", "mission", "yes"]).await?;
     journey.state("the_good_guard", 1, &[(8774, 1)]).await?;
-    journey.talk(grombur, &["mission", "bye"]).await?;
+    journey.talk(grombur, &["hi", "mission", "bye"]).await?;
     journey.state("the_good_guard", 2, &[(8774, 0)]).await?;
     journey.place_at(at(32590, 31407, -15)).await?;
     journey
@@ -733,6 +751,24 @@ pub(super) async fn exercise(
             .base_hidden(key),
         "entering the fight restores the shared pick target"
     );
+    // Leaving an undefeated encounter allows another pick use and entry.
+    journey.place_at(at(32552, 31378, -15)).await?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(pick),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(journey.target(target, ordinal)?)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    assert_eq!(
+        decode_use_result(&journey.send(2, payload).await?).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    journey.place_at(at(32552, 31376, -15)).await?;
+    journey
+        .step(StepDirection::West, at(32560, 31404, -15))
+        .await?;
+    journey.state("pythius_fight", 1, &[(9019, 0)]).await?;
     journey.defeat_pythius().await?;
     assert_eq!(journey.position().await?, local(at(32577, 31403, -15)));
     journey.state("pythius_defeated", 1, &[(9019, 0)]).await?;

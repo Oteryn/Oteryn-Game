@@ -5847,6 +5847,19 @@ mod tests {
                 .iter()
                 .all(|callback| !cave_legacy_keys.contains(&callback.key.as_str()))
         );
+        let post_report_pledge = "oteryn:quest-reward/l10-nightmare-join-after-report";
+        assert_eq!(
+            classic
+                .iter()
+                .filter(|callback| callback.key == post_report_pledge)
+                .count(),
+            1
+        );
+        assert!(
+            legacy
+                .iter()
+                .all(|callback| callback.key != post_report_pledge)
+        );
         let added_keys = [
             "oteryn:quest-reward/between-the-lines-phillip-accept",
             "oteryn:quest-reward/dark-trails-barazbaz-notebook",
