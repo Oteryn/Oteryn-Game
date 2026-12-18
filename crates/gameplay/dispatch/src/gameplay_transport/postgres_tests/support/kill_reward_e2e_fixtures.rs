@@ -1647,6 +1647,7 @@ fn scenario_with_creature_observed(
             children >= 1,
             "{creature_key} commits a positive native loot plan"
         );
+        super::w22a_loot_fixtures::open_with_busy_holder(&owner, actor).await?;
 
         let mut analyser_facts = Vec::new();
         if analyser {
