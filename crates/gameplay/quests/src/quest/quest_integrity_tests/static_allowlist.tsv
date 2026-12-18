@@ -23,15 +23,10 @@ item-without-source	oteryn:quest.authored.make_believe_quest	forge-stellar-epee/
 item-without-source	oteryn:quest.authored.make_believe_quest	forge-stellar-katar/oteryn:item.tibia.i53223	content/quests/definitions/quests-00300-00351.json:1	q115-train2
 item-without-source	oteryn:quest.authored.make_believe_quest	forge-stellar-mace/oteryn:item.tibia.i53217	content/quests/definitions/quests-00300-00351.json:1	q115-train2
 item-without-source	oteryn:quest.authored.make_believe_quest	forge-stellar-specre/oteryn:item.tibia.i53221	content/quests/definitions/quests-00300-00351.json:1	q115-train2
-item-without-source	oteryn:quest.authored.shards_of_a_broken_moon_quest	tide-veil-analysis/oteryn:item.tibia.i53692	content/quests/definitions/quests-00300-00351.json:1	q115-train2
-item-without-source	oteryn:quest.authored.shards_of_a_broken_moon_quest	tide-veil-sample/oteryn:item.tibia.i9594	content/quests/definitions/quests-00300-00351.json:1	q115-train2
-item-without-source	oteryn:quest.authored.shards_of_a_broken_moon_quest	whisper-reed-analysis/oteryn:item.tibia.i53693	content/quests/definitions/quests-00300-00351.json:1	q115-train2
-item-without-source	oteryn:quest.authored.shards_of_a_broken_moon_quest	whisper-reed-sample/oteryn:item.tibia.i9594	content/quests/definitions/quests-00300-00351.json:1	q115-train2
 item-without-source	oteryn:quest.within_the_tides_quest	marapur-entry/oteryn:item.tibia.i38844	content/quests/definitions/quests-00200-00299.json:1	q115-train2
-# q115 train 2 (owner option A): the large journeys exceed the reachability bound, and one report item has no mounted source.
 storage-graph-state-limit	oteryn:quest.authored.make_believe_quest	oteryn:quest.authored.make_believe_quest	content/quests/definitions/quests-00300-00351.json:1	q115-train2
 storage-graph-state-limit	oteryn:quest.within_the_tides_quest	oteryn:quest.within_the_tides_quest	content/quests/definitions/quests-00200-00299.json:1	q115-train2
 # q115 train 5 (owner 2026-12-17): the lowered lottery ticket claim takes Secret Service past the reachability bound.
 storage-graph-state-limit	oteryn:quest.secret_service_quest	oteryn:quest.secret_service_quest	content/quests/definitions/quests-00100-00199.json:1	q115-train5
-item-without-source	oteryn:quest.threatened_dreams_quest	tooth-collection-report/oteryn:item.tibia.i22649	content/quests/definitions/quests-00200-00299.json:1	q115-train2
 item-without-source	oteryn:quest.within_the_tides_quest	lovers-damselfly-lure/oteryn:item.tibia.i39339	content/quests/definitions/quests-00200-00299.json:1	q115-train2
+# q115 train 2 (owner option A): the large journeys exceed the reachability bound.

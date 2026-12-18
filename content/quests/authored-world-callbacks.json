@@ -731,6 +731,61 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/authored-krailos-floating-green-flask",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33516,
+            "y": 31592,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22658
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "storage": [],
+      "offerings": [],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/krailos/floating-green-flask/used-at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86400
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22649",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:krailos-floating-green-flask:daily-shark-teeth-r1",
+        "https://tibia.fandom.com/index.php?curid=77305&oldid=1115584",
+        "https://tibia.fandom.com/index.php?oldid=1115585",
+        "https://tibia.fandom.com/index.php?curid=77019&oldid=1050820",
+        "Floating green flask (appearance 22658) on the water tile at 33516,31592,7 off the north coast of Krailos in the source B3 map (content/world/placements/region-z07-x130-y123.b3)."
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/authored-dark-trails-ritual-site-33418",
       "quest": "oteryn:quest.dark_trails_quest",
       "trigger": "step_in",
