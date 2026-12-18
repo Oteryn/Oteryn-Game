@@ -367,8 +367,10 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "endgame_fence"),
     };
     if fence.item_fence() != item_fence {
         return rejected();
@@ -525,7 +527,7 @@ pub(super) async fn apply(
     };
     let reference = CommandRef::new(command.game_session_id, id);
     let payment = if mutation == Mutation::RottenPurchase {
-        match payment::prepare(admission, command, fence).await {
+        match payment::prepare(admission, command, fence, &intent).await {
             Ok(payment) => Some(Box::new(payment)),
             Err(outcome) => return *outcome,
         }

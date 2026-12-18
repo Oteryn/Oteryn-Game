@@ -767,8 +767,10 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "quest_dialogue_fence"),
     };
     if fence.item_fence() != item_fence {
         return rejected();
@@ -898,7 +900,7 @@ pub(super) async fn apply(
         .as_ref()
         .is_some_and(|row| row.weighted_exchange.is_some());
     let fee_payment = if reward_callback.as_ref().is_some_and(|c| c.fee.is_some()) {
-        match super::endgame::prepare_reward_fee(admission, command, fence).await {
+        match super::endgame::prepare_reward_fee(admission, command, fence, &intent).await {
             Ok(payment) => Some(payment),
             Err(outcome) => {
                 finish(admission, command.game_session_id, Completion::Refused);
