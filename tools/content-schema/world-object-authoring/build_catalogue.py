@@ -519,6 +519,7 @@ def outputs(
         import blood_vestibule_ground
         import classic_quest_ground
         import cradle_arena_ground
+        import crystal_ground
         import spawn_ground
         import spawn_map_ground
         from scoped_spawn_ground import catalogue_outputs
@@ -538,6 +539,7 @@ def outputs(
             ).items()
         )
         files[spawn_map_ground.SHARD] = spawn_map_ground.terrain_output()
+        files[crystal_ground.SHARD] = crystal_ground.outputs()[crystal_ground.SHARD]
         index = json.loads(files[index_path])
         index["notes"] = activity_static.compose_terrain_notes(
             index["notes"]
