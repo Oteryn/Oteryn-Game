@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from ctgap_creature_admission import (
-    BATCH, CHAYENNE, DIRECTORIES, REVISION, admit_row, bundles, foreign_loot_keys, identity, install,
+    BATCH, CHAYENNE, DIRECTORIES, REVISION, SOURCE, admit_row, bundles, foreign_loot_keys, identity, install,
     stage,
 )
 from native_world_canonicalization import read_documents
@@ -160,6 +160,11 @@ class CTGAPCreatureAdmission(unittest.TestCase):
             row['creature'] for group in ('loot', 'admitted_loot') for row in residuals[group]
         }
         affected_tables = {loot_keys[creature] for creature in creatures if ('Loot', loot_keys[creature]) in cohort.records}
+        # Tables another source owns keep their installed chances (the installer skips them).
+        affected_tables -= foreign_loot_keys(
+            json.loads((ROOT / 'content/world/definitions/reference.json').read_bytes())['records'],
+            json.loads((ROOT / 'content/world/provenance/sources.json').read_bytes())['source_identity_bindings'],
+        )
         staged_tables = [cohort.records['Loot', key] for key in sorted(affected_tables)]
         staged_profiles = [cohort.profiles['Loot', key] for key in sorted(affected_tables)
                            if ('Loot', key) in cohort.profiles]
@@ -233,29 +238,85 @@ class CTGAPCreatureAdmission(unittest.TestCase):
                     admit_row(other, make('Creature', 1), field, lambda value: value['chance'])
                 self.assertEqual(list(other.values()), [make('Creature', 0)])
 
-    def test_loot_owned_or_referenced_by_another_batch_is_not_replaced(self):
-        def loot(chance):
-            return {'identity': {'family': 'Loot', 'key': 'oteryn:loot.x', 'revision': 'r'}, 'chance': chance}
+    def test_loot_another_source_owns_is_skipped_before_any_write(self):
+        def ref(family, key):
+            return {'family': family, 'key': key, 'revision': 'r'}
 
         def creature(key):
-            return {'identity': {'family': 'Creature', 'key': key, 'revision': 'r'},
-                    'loot': loot(0)['identity']}
+            return {'identity': ref('Creature', key), 'loot': ref('Loot', 'oteryn:loot.x')}
 
-        mine = {'oteryn:creature.mine'}
-        other_binding = {'source_revision': 'other', 'target': loot(0)['identity']}
-        own_binding = {'source_revision': REVISION, 'target': creature('oteryn:creature.mine')['identity']}
-        self.assertEqual(foreign_loot_keys([creature('oteryn:creature.mine')], [own_binding], mine), set())
-        for reference, bindings in (
-            ([loot(0)], [other_binding]),
-            ([loot(0), creature('oteryn:creature.other')], [own_binding]),
+        def binding(revision, family, key, source=SOURCE):
+            return {'source_key': source, 'source_revision': revision, 'target': ref(family, key)}
+
+        loot = {'identity': ref('Loot', 'oteryn:loot.x')}
+        mine = binding(REVISION, 'Creature', 'oteryn:creature.mine')
+        self.assertEqual(foreign_loot_keys([loot, creature('oteryn:creature.mine')], [mine]), set())
+        for name, reference, bindings in (
+            ('creature also bound by another batch', [loot, creature('oteryn:creature.mine')],
+             [mine, binding('canary', 'Creature', 'oteryn:creature.mine')]),
+            ('creature bound by another source with this revision string',
+             [loot, creature('oteryn:creature.mine')],
+             [mine, binding(REVISION, 'Creature', 'oteryn:creature.mine', 'oteryn:source.canary')]),
+            ('loot bound by another batch', [loot], [binding('other', 'Loot', 'oteryn:loot.x')]),
+            ('creature of another batch', [loot, creature('oteryn:creature.other')], [mine]),
         ):
-            with self.subTest(reference=len(reference)):
-                foreign = foreign_loot_keys(reference, bindings, mine)
-                self.assertEqual(foreign, {'oteryn:loot.x'})
-                installed = {identity(loot(0)['identity']): loot(0)}
-                with self.assertRaisesRegex(ValueError, "another batch's Loot"):
-                    admit_row(installed, loot(1), 'identity', lambda _: None, foreign)
-                self.assertEqual(list(installed.values()), [loot(0)])
+            with self.subTest(name):
+                self.assertEqual(foreign_loot_keys(reference, bindings), {'oteryn:loot.x'})
+        # A foreign table that is not installed is not foreign: the cohort adds it.
+        self.assertEqual(foreign_loot_keys([], [binding('other', 'Loot', 'oteryn:loot.x')]), set())
+
+    def test_install_keeps_foreign_loot_and_profile_untouched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            world = Path(directory)
+            for locator, data in read_documents(ROOT / 'content/world').items():
+                path = world / locator
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            sources_path = world / 'provenance/sources.json'
+            sources = json.loads(sources_path.read_bytes())
+            sources['sources'] = [row for row in sources['sources'] if row['import_batch_id'] != BATCH]
+            sources_path.write_text(json.dumps(sources), encoding='utf-8')
+            reference_path = world / 'definitions/reference.json'
+            reference = json.loads(reference_path.read_bytes())
+            receipt, = (row for row in json.loads((ROOT / IMPORTS).read_bytes())['batches']
+                        if row['batch_id'] == BATCH)
+            cohort, _ = stage(ROOT, expected_digest=receipt['source_artifact_sha256'])
+            installed = {row['identity']['key']: row for row in reference['records']
+                         if row['identity']['family'] == 'Loot'}
+            # A table whose installed chances differ from the staged ones, so an overwrite or a
+            # profile insertion changes the result.
+            changed = sorted(
+                key for family, key in cohort.records
+                if family == 'Loot' and key in installed and installed[key] != cohort.records['Loot', key]
+            )
+            self.assertTrue(changed)
+            key = next((key for key in changed if ('Loot', key) in cohort.profiles), changed[0])
+            # Another source carrying this batch's revision string binds the table; no profile is installed.
+            canary = {
+                'source_key': 'oteryn:source.canary', 'source_revision': REVISION,
+                'identity_namespace': 'test', 'external_id': 'loot-x',
+                'target': {'family': 'Loot', 'key': key, 'revision': 'definition-r1'},
+                'disposition': 'EXACT',
+            }
+            sources['source_identity_bindings'].append(canary)
+            sources_path.write_text(json.dumps(sources), encoding='utf-8')
+            declarations_path = world / 'definitions/declarations.json'
+            declarations = json.loads(declarations_path.read_bytes())
+            declarations['authoring_profiles'] = [
+                row for row in declarations['authoring_profiles']
+                if (row['target']['family'], row['target']['key']) != ('Loot', key)]
+            declarations_path.write_text(json.dumps(declarations), encoding='utf-8')
+            before = installed[key]
+
+            skipped = install(ROOT, world)
+
+            after = json.loads(reference_path.read_bytes())
+            self.assertIn(before, after['records'])
+            profiles = json.loads(declarations_path.read_bytes())['authoring_profiles']
+            self.assertFalse([row for row in profiles if row['target']['key'] == key])
+            self.assertTrue(skipped)
+            self.assertIn(canary, json.loads(sources_path.read_bytes())['source_identity_bindings'])
+            self.assertEqual(skipped, sorted(skipped))
 
     def test_install_refuses_changed_cohort_before_writing(self):
         with tempfile.TemporaryDirectory() as directory:
