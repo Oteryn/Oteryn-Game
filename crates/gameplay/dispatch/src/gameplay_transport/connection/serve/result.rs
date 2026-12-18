@@ -96,9 +96,11 @@ pub(super) fn unavailable_payload(
             )
             .map_err(|_| ServeEnd::Disconnected)?
         }
+        // S18: without a usable same-session proof the speech owner was never called, so
+        // CHAT answers the typed "chat unavailable" refusal instead of a plain rejection.
         oteryn_protocol_oteryn::chat::COMMAND_TYPE_CHAT_INTENT => {
             encode_chat_intent_result(&ChatIntentResult {
-                disposition: oteryn_protocol_oteryn::chat::ChatDisposition::Rejected,
+                disposition: oteryn_protocol_oteryn::chat::ChatDisposition::ChatUnavailable,
                 wait_seconds: 0,
             })
             .map_err(|_| ServeEnd::Disconnected)?
