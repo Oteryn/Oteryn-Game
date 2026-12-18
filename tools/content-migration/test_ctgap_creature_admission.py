@@ -12,7 +12,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from ctgap_creature_admission import (
-    BATCH, CHAYENNE, DIRECTORIES, REVISION, admit_row, bundles, identity, install, stage,
+    BATCH, CHAYENNE, DIRECTORIES, REVISION, admit_row, bundles, foreign_loot_keys, identity, install,
+    stage,
 )
 from native_world_canonicalization import read_documents
 
@@ -58,6 +59,7 @@ class CTGAPCreatureAdmission(unittest.TestCase):
         wiki_pages = {}
         outfits = {}
         loot_keys = {}
+        sourced = set()
         expected_admissions = {}
         rarity_rates = {}
         authored_zeroes = []
@@ -79,6 +81,8 @@ class CTGAPCreatureAdmission(unittest.TestCase):
                     if entry['probability_percent'] == 0:
                         authored_zeroes.append((creature, index, entry['item']['key']))
                 for field in manifest['entries']:
+                    if field.get('source_field') == 'times/kills':
+                        sourced.add(creature)
                     if field.get('source_file') == LOOT_CALIBRATION and field['source_field'] in RARITY_FIELDS:
                         calibration = manifest['sources'][field['source_index']]
                         self.assertEqual(calibration['kind'], 'oteryn_balance_estimate')
@@ -152,7 +156,9 @@ class CTGAPCreatureAdmission(unittest.TestCase):
              if row['target']['key'] in outfits and outfits[row['target']['key']][0] in drome},
             drome,
         )
-        creatures = {row['creature'] for group in ('loot', 'admitted_loot') for row in residuals[group]}
+        creatures = sourced | {
+            row['creature'] for group in ('loot', 'admitted_loot') for row in residuals[group]
+        }
         affected_tables = {loot_keys[creature] for creature in creatures if ('Loot', loot_keys[creature]) in cohort.records}
         staged_tables = [cohort.records['Loot', key] for key in sorted(affected_tables)]
         staged_profiles = [cohort.profiles['Loot', key] for key in sorted(affected_tables)
@@ -226,6 +232,30 @@ class CTGAPCreatureAdmission(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'conflicts with an existing'):
                     admit_row(other, make('Creature', 1), field, lambda value: value['chance'])
                 self.assertEqual(list(other.values()), [make('Creature', 0)])
+
+    def test_loot_owned_or_referenced_by_another_batch_is_not_replaced(self):
+        def loot(chance):
+            return {'identity': {'family': 'Loot', 'key': 'oteryn:loot.x', 'revision': 'r'}, 'chance': chance}
+
+        def creature(key):
+            return {'identity': {'family': 'Creature', 'key': key, 'revision': 'r'},
+                    'loot': loot(0)['identity']}
+
+        mine = {'oteryn:creature.mine'}
+        other_binding = {'source_revision': 'other', 'target': loot(0)['identity']}
+        own_binding = {'source_revision': REVISION, 'target': creature('oteryn:creature.mine')['identity']}
+        self.assertEqual(foreign_loot_keys([creature('oteryn:creature.mine')], [own_binding], mine), set())
+        for reference, bindings in (
+            ([loot(0)], [other_binding]),
+            ([loot(0), creature('oteryn:creature.other')], [own_binding]),
+        ):
+            with self.subTest(reference=len(reference)):
+                foreign = foreign_loot_keys(reference, bindings, mine)
+                self.assertEqual(foreign, {'oteryn:loot.x'})
+                installed = {identity(loot(0)['identity']): loot(0)}
+                with self.assertRaisesRegex(ValueError, "another batch's Loot"):
+                    admit_row(installed, loot(1), 'identity', lambda _: None, foreign)
+                self.assertEqual(list(installed.values()), [loot(0)])
 
     def test_install_refuses_changed_cohort_before_writing(self):
         with tempfile.TemporaryDirectory() as directory:
