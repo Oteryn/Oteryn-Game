@@ -5331,23 +5331,18 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                                     && error.is_holder_unavailable()
                                     && retry
                                         .get_or_insert_with(|| {
-                                            super::AdmissionRetryBudget::for_command(
-                                                admission.root,
-                                            )
+                                            super::AdmissionRetryBudget::for_command(admission.root)
                                         })
-                                        .retries_unavailable(
-                                            super::AdmissionRefusal::Unavailable,
-                                        )
+                                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
                                         .await => {}
                             result => break result,
                         }
                     };
                     drop(retry);
-                    let active = duplex
-                        .map_err(|error| match error {
-                            ItemUseError::Unavailable(error) => error,
-                            _ => DurabilityError::CommitRejected,
-                        })?;
+                    let active = duplex.map_err(|error| match error {
+                        ItemUseError::Unavailable(error) => error,
+                        _ => DurabilityError::CommitRejected,
+                    })?;
                     if active
                         && let Ok(base) = admission.reward_table().row(&entry.creature)
                         && !self
