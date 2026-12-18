@@ -241,7 +241,7 @@ pub(super) fn quote_window(
             packed_limits
                 .as_ref()
                 .and_then(|limits| {
-                    Some((std::num::NonZeroU32::new(stack_maximum)?, *limits.get(position)?))
+                    Some((std::num::NonZeroU32::new(stack_maximum)?, (*limits.get(position)?)?))
                 })
                 .map(|(stack_maximum, single_purchase)| {
                 use oteryn_gameplay_economy::npc_trade::NPC_PACKED_STACKS_MAX;
