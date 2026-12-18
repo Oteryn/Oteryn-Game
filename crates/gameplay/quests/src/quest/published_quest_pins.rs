@@ -1848,6 +1848,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"4e701f2f9b66ca58b590d8a09ef2ee0025b2189c8d5f905d77869d215ea78f46"),
     ),
     (
+        "oteryn:quest.dreamer_s_challenge_quest",
+        hash(b"6419507bfce77447ba549c62db2375b230d24ccb5677828e4c6eb2ce058d232f"),
+        hash(b"143bd41a54e12d4891dbd4ae49ec522be861f69474b6f187590303849591d4bd"),
+    ),
+    (
         "oteryn:quest.nightmare_outfits_quest",
         hash(b"94c713f65a98cab2f89310ad09ef462258c9c639dada43c302e423f46919fcb0"),
         hash(b"908b0b91d555489fafeab52dda2bb65a3d39be08634cd743037511aecd429e0b"),
@@ -2331,10 +2336,11 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
     (
         "oteryn:quest.dreamer_s_challenge_quest",
-        hash(b"4e701f2f9b66ca58b590d8a09ef2ee0025b2189c8d5f905d77869d215ea78f46"),
-        &[hash(
-            b"d9f7983887d6fe88e17feca78c394ba5bdbd358eb77dd00fad82c35ac9a11e93",
-        )],
+        hash(b"143bd41a54e12d4891dbd4ae49ec522be861f69474b6f187590303849591d4bd"),
+        &[
+            hash(b"4e701f2f9b66ca58b590d8a09ef2ee0025b2189c8d5f905d77869d215ea78f46"),
+            hash(b"d9f7983887d6fe88e17feca78c394ba5bdbd358eb77dd00fad82c35ac9a11e93"),
+        ],
     ),
     (
         "oteryn:quest.the_hidden_city_of_beregar_quest",
