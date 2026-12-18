@@ -137,7 +137,9 @@ impl Supply {
                 }
             }
             for callback in world {
-                if world_inputs(callback).all(|key| supply.items.contains(key)) {
+                if world_inputs(callback).all(|key| supply.items.contains(key))
+                    && unsourced_target_tool(callback, &supply.items).is_none()
+                {
                     supply.items.extend(
                         callback
                             .item_reward
@@ -216,6 +218,9 @@ impl Supply {
                     for item in world_inputs(callback) {
                         require("item-without-source", item, &self.items);
                     }
+                    if let Some(item) = unsourced_target_tool(callback, &self.items) {
+                        require("item-without-source", item, &self.items);
+                    }
                 }
                 Trigger::TerrainUse { .. }
                 | Trigger::TaskBoardUse { .. }
@@ -273,12 +278,23 @@ fn world_inputs(callback: &crate::quest::world_callbacks::Callback) -> impl Iter
         .iter()
         .map(|item| item.item.as_str())
         .chain(callback.present.iter().map(|item| item.item.as_str()))
-        .chain(
-            callback
-                .item_on_target
-                .iter()
-                .map(|item| item.item.as_str()),
-        )
+}
+
+/// The carried tool of a world use: runtime admits the declared item or any
+/// of its exact alternatives, so one sourced definition satisfies it.
+fn unsourced_target_tool<'a>(
+    callback: &'a crate::quest::world_callbacks::Callback,
+    items: &BTreeSet<String>,
+) -> Option<&'a str> {
+    callback
+        .item_on_target
+        .as_ref()
+        .filter(|tool| {
+            !std::iter::once(&tool.item)
+                .chain(&tool.alternatives)
+                .any(|item| items.contains(item))
+        })
+        .map(|tool| tool.item.as_str())
 }
 
 fn reward_outputs(reward: &ItemReward) -> impl Iterator<Item = &str> {

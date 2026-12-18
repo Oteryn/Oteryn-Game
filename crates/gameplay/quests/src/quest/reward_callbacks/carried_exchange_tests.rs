@@ -54,3 +54,41 @@ fn explicit_carried_exchange_keeps_exact_selection_and_bounded_costs() -> Result
     );
     Ok(())
 }
+
+#[test]
+fn secret_service_packages_open_into_their_agent_tools() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("secret-service-packages")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = load_for(loaded.catalogue())?;
+    for (agency, package, tool) in [
+        ("tbi", "oteryn:item.tibia.i897", "oteryn:item.tibia.i9598"),
+        ("cgb", "oteryn:item.tibia.i898", "oteryn:item.tibia.i9596"),
+        ("avin", "oteryn:item.tibia.i899", "oteryn:item.tibia.i9594"),
+    ] {
+        let key = format!("oteryn:quest-reward/secret-service-package-{agency}");
+        let callback = callbacks
+            .iter()
+            .find(|callback| callback.key == key)
+            .ok_or_else(|| format!("{key} must be shipped"))?;
+        assert!(loaded.catalogue().transition(&key).is_some());
+        assert_eq!(callback.quest, "oteryn:quest.secret_service_quest");
+        assert!(callback.carried_exchange && callback.per_occurrence_mint);
+        assert_eq!(callback.carried_item.as_deref(), Some(package));
+        assert_eq!(
+            callback.take.as_slice(),
+            &[ItemAmount {
+                fluid_subtype: None,
+                item: package.into(),
+                count: 1,
+            }]
+        );
+        assert_eq!(
+            callback
+                .give
+                .as_ref()
+                .map(|reward| (reward.item.as_str(), reward.count)),
+            Some((tool, 1))
+        );
+    }
+    Ok(())
+}
