@@ -1748,8 +1748,12 @@ const REGIONAL_HUNT_PIN: DefinitionHash =
     hash(b"8258efcb98b85612008651c44718c938f2f441eaaebd30ec4ce8883ee8de0f99");
 const REGIONAL_HUNT_NPC_PIN: DefinitionHash =
     hash(b"34f99d4f5307560cceb0221e943d498ef2727242dcffbeef18fc22b5052b63f6");
-// Payback Time added three transitions over existing tracks.
+// Payback Time added three transitions over existing tracks. The Zalamon Wrath opening and
+// crate rows then dropped their Premium gate (Crystal zalamon.lua has none); measured with
+// quest_definition_hashes, the NPC rule pin is unchanged.
 const WRATH_PIN: DefinitionHash =
+    hash(b"94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab");
+const WRATH_BEFORE_ZALAMON_PREMIUM: DefinitionHash =
     hash(b"256a27adb0005f131a32656c35fe4f4fc5fb84fc24bf0480d122c6ea76edaa8d");
 const WRATH_NPC_PIN: DefinitionHash =
     hash(b"23f754285625228422afc6e6465e7d68adde04fa1c91e2ab47037586e6719b8a");
@@ -2940,6 +2944,8 @@ pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatal
                 hash(b"58e9e5d6281350894a50b1903b1bce8e3bcc0c8f67d20407f7ef73ae8313a7cf"),
                 // Origin/staging 4acfc377b before Payback Time.
                 hash(b"35444919ad3980650d3f18523963a8e843a7fbbd89d993cf8071a95303a3f177"),
+                // Origin/staging 831da7fde1, before the Zalamon opening dropped its Premium gate.
+                WRATH_BEFORE_ZALAMON_PREMIUM,
             ],
         ),
         (
@@ -3420,6 +3426,10 @@ mod tests {
             (
                 "oteryn:quest.wrath_of_the_emperor_quest",
                 hash(b"58e9e5d6281350894a50b1903b1bce8e3bcc0c8f67d20407f7ef73ae8313a7cf"),
+            ),
+            (
+                "oteryn:quest.wrath_of_the_emperor_quest",
+                WRATH_BEFORE_ZALAMON_PREMIUM,
             ),
         ] {
             assert_ne!(catalogue.definition_hash(quest), Some(predecessor));
