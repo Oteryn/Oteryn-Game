@@ -5173,6 +5173,12 @@ mod tests {
         for suffix in ["book", "epaulettes"] {
             let key = format!("oteryn:quest-reward/l2-battle-mage-{suffix}-complete");
             assert!(catalogue.transition(&key).is_some(), "{key}");
+            assert!(
+                catalogue
+                    .transition(&key)
+                    .is_some_and(|transition| transition.completes),
+                "either second addon completes the quest"
+            );
         }
         // The production catalogue at e2750951e, before the source hand-ins.
         let published = super::super::published_quest_pins::hash(

@@ -550,6 +550,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     {
         entries.push(magic_sword_journal());
     }
+    if let Some(journal) = braindeath_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     super::venore_daily::append_journal(lowered.catalogue(), &mut entries);
     super::super::world_change_journals::append_journals(&mut entries)?;
     expeditions::append_iceberg(lowered.catalogue(), &mut entries);
@@ -2270,6 +2274,56 @@ fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                     .map(|(stage, text)| (stage, JournalText::Text(text.into())))
                     .collect(),
                 ),
+            },
+        ],
+    })
+}
+
+fn braindeath_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+    let key = "oteryn:quest.authored.braindeath_quest";
+    let stage = "oteryn:quest-progress/chosen/braindeath/stage";
+    let kills = "oteryn:quest-progress/chosen/braindeath/kills";
+    lowered.catalogue().track(stage)?;
+    lowered.catalogue().track(kills)?;
+    let journal = |entries: &[(i64, &str)]| {
+        QuestJournal::PerStage(
+            entries
+                .iter()
+                .map(|&(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+        )
+    };
+    Some(QuestLogQuest {
+        key: key.into(),
+        title: "Braindeath Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((stage.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![
+            QuestLogMission {
+                name: "Defeat the Braindeath".into(),
+                track: kills.into(),
+                start_value: 0,
+                end_value: 1,
+                journal: journal(&[
+                    (
+                        0,
+                        "Defeat the Braindeath by the lava passage below Beregar.",
+                    ),
+                    (1, "You defeated the Braindeath."),
+                ]),
+            },
+            QuestLogMission {
+                name: "Open the right coffin".into(),
+                track: stage.into(),
+                start_value: 1,
+                end_value: 3,
+                journal: journal(&[
+                    (1, "Open the right coffin after defeating the Braindeath."),
+                    (3, "You opened the right coffin and took its reward."),
+                ]),
             },
         ],
     })
