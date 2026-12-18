@@ -2424,9 +2424,12 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     ),
     (
         "oteryn:quest.secret_service_quest",
-        // q115 train 5 binds the TBI route over the native AVIN objectives.
-        hash(b"fe3231c35965f60f0fa11154781261e1bc1fe896a8985f1530ea3fc9563386db"),
-        &[SECRET_SERVICE_BEFORE_TBI],
+        // q116 adds the secret-service package openings; the q115 train 5 TBI route stays accepted.
+        hash(b"575a570512fd4edb2a746ff70c8571ad3edc2eb733e911684c4867244ccf5712"),
+        &[
+            hash(b"fe3231c35965f60f0fa11154781261e1bc1fe896a8985f1530ea3fc9563386db"),
+            SECRET_SERVICE_BEFORE_TBI,
+        ],
     ),
     (
         "oteryn:quest.the_new_frontier_quest",

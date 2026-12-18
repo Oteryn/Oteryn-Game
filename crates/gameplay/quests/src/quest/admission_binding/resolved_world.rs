@@ -241,7 +241,8 @@ mod tests {
         // Dragon source callbacks (chests, treasure and annual-window entries) add 20.
         // q115 train 5 adds six: the three New Frontier prison callbacks and the three
         // Skeleton Decoration and Wedding Ring chest journey entries. q115 train 6 adds nine.
-        assert_eq!(base.len(), 2_466);
+        // q116 adds the Krailos Floating Green Flask callback.
+        assert_eq!(base.len(), 2_467);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
