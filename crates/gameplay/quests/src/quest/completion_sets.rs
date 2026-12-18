@@ -714,6 +714,25 @@ pub(super) fn journey_predecessors(
 }
 
 impl QuestStateCatalogue {
+    /// Claim markers for journeys added after their chests were already live.
+    pub fn historical_mint_tracks(&self, quest: &str) -> impl Iterator<Item = (&str, String)> {
+        self.completion_sets
+            .get(quest)
+            .filter(|rule| rule.mint_only && !rule.required_progress.is_empty())
+            .into_iter()
+            .flat_map(|rule| &rule.groups)
+            .flatten()
+            .filter_map(|track| {
+                let source = track
+                    .strip_prefix("oteryn:quest-progress/")?
+                    .strip_suffix("/claimed")?;
+                Some((
+                    track.as_str(),
+                    format!("oteryn:reward-claim.{}", source.replace('/', ".")),
+                ))
+            })
+    }
+
     pub fn completion_tracks(&self, quest: &str) -> impl Iterator<Item = &str> {
         self.completion_sets
             .get(quest)
@@ -954,6 +973,31 @@ mod tests {
                 }
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn historical_mint_tracks_name_only_progress_gated_mint_claims() -> Result<(), String> {
+        let catalogue = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|e| format!("{e:?}"))?;
+        let catalogue = catalogue.catalogue();
+        let tracks: Vec<_> = catalogue
+            .historical_mint_tracks("oteryn:quest.skeleton_decoration_quest")
+            .collect();
+        assert_eq!(
+            tracks,
+            vec![(
+                "oteryn:quest-progress/quest/u8_0/shardsof_ancient_winters/tyrsung/claimed",
+                "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.tyrsung".to_owned(),
+            )]
+        );
+        // A mint-only set without required progress keeps its ordinary claim path.
+        assert_eq!(
+            catalogue
+                .historical_mint_tracks("oteryn:quest.panpipe_quest")
+                .count(),
+            0
+        );
         Ok(())
     }
 
