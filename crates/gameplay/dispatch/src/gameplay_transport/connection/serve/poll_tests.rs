@@ -21,6 +21,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub(in crate::gameplay_transport::connection::serve) struct SlowSerene {
     clock_ms: Cell<u64>,
     vitals_unavailable: Cell<bool>,
+    lethal: Cell<bool>,
     serene_ticks: Cell<usize>,
     steps: Cell<usize>,
     server_message: Cell<bool>,
@@ -70,7 +71,19 @@ impl FreshAdmissionAuthority for SlowSerene {
         self.serene_ticks.set(self.serene_ticks.get() + 1);
         // Paused time models an owner read longer than its existing one-second cadence.
         tokio::time::sleep(SERENE_EVALUATION * 2).await;
-        None
+        self.lethal.get().then_some((
+            2,
+            actor_spell::ActorVitals {
+                health: 0,
+                max_health: 185,
+                mana: 90,
+                max_mana: 90,
+                soul: 100,
+                harmony: 2,
+                serene: false,
+                death_occurrence_id: None,
+            },
+        ))
     }
 
     async fn paced_step(
@@ -290,6 +303,20 @@ fn gameplay_cadence_runs_after_join_without_vitals_or_optional_spell_features() 
             .map_err(|_| "recovered vitals must keep the connection live")?;
         assert_eq!(authority.serene_ticks.get(), 1);
         assert_eq!(session.admitted.continuity.vitals_revision, 0);
+
+        // A death before vitals are seeded cannot be delta-published. It must
+        // end the session for readmission instead of being dropped each turn.
+        authority.lethal.set(true);
+        tokio::time::advance(SERENE_EVALUATION).await;
+        let selected = next(&mut server, &authority, &mut session).await;
+        assert!(matches!(selected, Next::Serene));
+        assert!(
+            super::inbound::receive(&mut server, &authority, &mut session, selected)
+                .await
+                .is_err(),
+            "an unseeded lethal revision must end the session, not be dropped"
+        );
+        assert_eq!(authority.serene_ticks.get(), 2);
         Ok(())
     })
 }

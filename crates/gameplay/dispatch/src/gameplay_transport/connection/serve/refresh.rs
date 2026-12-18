@@ -90,7 +90,19 @@ where
     .await?;
     cooldowns::refresh(stream, authority, session).await?;
     // An omitted join snapshot leaves no ACTOR_VITALS revision to delta from.
+    // A lethal revision is never dropped: the session ends as before, so the
+    // readmission seeds vitals and the owner can reach the respawn.
     if session.admitted.continuity.vitals_revision == 0 {
+        if changed
+            .as_ref()
+            .or(current.as_ref())
+            .is_some_and(|(_, vitals)| vitals.health == 0 && vitals.max_health > 0)
+        {
+            return Err(command::disconnected(
+                "refresh.serene.vitals_delta",
+                "unseeded_lethal",
+            ));
+        }
         return Ok(());
     }
     let selected = session.death_occurrence_selected();

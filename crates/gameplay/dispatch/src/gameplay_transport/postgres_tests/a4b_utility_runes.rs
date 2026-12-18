@@ -70,7 +70,9 @@ async fn observe_blocked_rune_reads(
     let barrier = RUNE_READ_BARRIER.with(std::sync::Arc::clone);
     let mut available = [false; 2];
     for available in &mut available {
-        barrier.1.notified().await;
+        tokio::time::timeout(std::time::Duration::from_secs(30), barrier.1.notified())
+            .await
+            .map_err(|_| "rune Item read never reached its barrier")?;
         let mut blocker = h.pool.begin().await?;
         let pid: i32 = sqlx::query_scalar(
             "SELECT pg_backend_pid() FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR UPDATE",
