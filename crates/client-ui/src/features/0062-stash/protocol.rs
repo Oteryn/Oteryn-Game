@@ -89,6 +89,16 @@ pub fn apply_result(panel: &mut StashPanel, response: &StashResponse) {
     panel.feedback = (!message.is_empty()).then_some(message);
 }
 
+/// Refuse a stow of a carried item whose appearance is known not to stack; the server
+/// stores only stackable items in the Supply Stash.
+pub fn refuse_unstackable(panel: &mut StashPanel, stackable: Option<bool>) -> bool {
+    if stackable != Some(false) {
+        return false;
+    }
+    panel.feedback = Some("Only stackable items can be stowed in the Supply Stash.".into());
+    true
+}
+
 /// Resolve a click only while the displayed carried list still matches live items.
 pub fn carried_intent(
     panel: &StashPanel,
