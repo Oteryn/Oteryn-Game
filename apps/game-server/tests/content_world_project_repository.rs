@@ -318,6 +318,16 @@ fn wave1_atom_count(semantics: &ReferenceItemSemantics) -> usize {
 }
 
 #[test]
+fn tracked_crystal_item_collision_has_the_pinned_digest() -> std::io::Result<()> {
+    let bytes = fs::read(project_root().join(CRYSTAL_ITEM_COLLISION))?;
+    assert_eq!(
+        world_project_sha256(&bytes),
+        "eb1df914bdb45a89332448c6bb969d8a3b06bfc419d930599b09bb4754d6fff7"
+    );
+    Ok(())
+}
+
+#[test]
 fn tracked_package_has_exact_inventory_digests_and_no_runtime_identity_layer() {
     let root = project_root();
     let mut files = Vec::new();
