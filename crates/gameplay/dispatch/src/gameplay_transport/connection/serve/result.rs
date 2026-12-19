@@ -96,6 +96,7 @@ pub(super) fn unavailable_payload(
             )
             .map_err(|_| ServeEnd::Disconnected)?
         }
+        // A Rejected status pairs only with the Rejected disposition (session check_status_pairing).
         oteryn_protocol_oteryn::chat::COMMAND_TYPE_CHAT_INTENT => {
             encode_chat_intent_result(&ChatIntentResult {
                 disposition: oteryn_protocol_oteryn::chat::ChatDisposition::Rejected,

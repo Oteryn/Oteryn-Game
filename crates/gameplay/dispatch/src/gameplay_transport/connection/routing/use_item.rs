@@ -14,6 +14,71 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 use crate::gameplay_transport::{PendingCommand, ReceiptReadFailure, WriteState};
 
+/// The Channel's own writer for a plain food or potion directly in the main backpack.
+async fn plain_backpack_consumable<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &AdmittedSession,
+    command_id: u64,
+    intent: &UseIntent,
+    item_view: Option<&SessionItemView>,
+    issued_unknown: WriteState,
+) -> Result<Option<UseOutcome>, WriteState> {
+    let UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    } = intent
+    else {
+        return Ok(None);
+    };
+    if !admitted.item_fence.is_some_and(|fence| {
+        matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+        )
+    }) {
+        return Ok(None);
+    }
+    let Some(view) = item_view else {
+        return Ok(None);
+    };
+    let Some(item @ ItemKey::Instance(_)) = view.resolve(*handle) else {
+        return Ok(None);
+    };
+    let Some(definition) = view.backpack_definition(&item) else {
+        return Ok(None);
+    };
+    // The consumable writer may have sent a commit before its timeout or lost ACK.
+    let Some(outcome) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        authority.use_backpack_consumable(
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id,
+                item_fence: admitted.item_fence,
+            },
+            item,
+            definition,
+            *handle,
+        ),
+    )
+    .await
+    .map_err(|_| issued_unknown)?
+    else {
+        return Ok(None);
+    };
+    if authority
+        .item_use_pending(actor, admitted.game_session_id)
+        .await
+    {
+        return Err(issued_unknown);
+    }
+    Ok(Some(outcome))
+}
+
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -478,7 +543,28 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             tokio::time::timeout(std::time::Duration::from_secs(10), event)
                 .await
                 .map_err(|_| issued_unknown)?
-        }?;
+        };
+        let outcome = match outcome {
+            // An unrelated receipt that cannot be read issued nothing. A plain backpack
+            // food or potion has its own writer and custody check, so it stays usable.
+            Err(failure @ WriteState::ReceiptReadFailed(_)) => {
+                match plain_backpack_consumable(
+                    authority,
+                    actor,
+                    admitted,
+                    command.command_id,
+                    intent,
+                    item_view.as_ref(),
+                    issued_unknown,
+                )
+                .await?
+                {
+                    Some(outcome) => return Ok(Dispatch::Use(outcome)),
+                    None => return Err(failure),
+                }
+            }
+            outcome => outcome?,
+        };
         if let Some(outcome) = outcome {
             return Ok(Dispatch::Use(outcome));
         }

@@ -204,6 +204,19 @@ def original_marker(root):
         ):
             raise ValueError("source digest drift: Crystal spawn ground witness")
         marker["notes"] = marker["notes"].replace(MARKER_NOTE, "")
+    placed_ground = root / "content/world/terrain/terrain-09000-09471.json"
+    if placed_ground.exists():
+        sys.path.insert(
+            0, str(Path(__file__).resolve().parents[1] / "world-object-authoring")
+        )
+        import crystal_ground as placed
+
+        if (
+            marker["notes"].count(placed.MARKER_NOTE) != 1
+            or placed_ground.read_bytes() != placed.outputs(root)[placed.SHARD]
+        ):
+            raise ValueError("source digest drift: Crystal placed ground witness")
+        marker["notes"] = marker["notes"].replace(placed.MARKER_NOTE, "")
     import classic_quest_ground
 
     classic_ground = root / classic_quest_ground.SHARD

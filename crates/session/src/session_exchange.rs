@@ -298,22 +298,16 @@ impl<S: SessionStream> Session<S> {
         }
         let payload = world_spatial::encode_step_intent(direction);
         let result = self
-            .exchange_step_with_progress(&payload, Some(progress))
+            .exchange_step_with_progress(&payload, Some(progress), |_, _, _, _| {})
             .await;
         self.poison_on_error(result)
     }
 
-    pub(super) async fn exchange_step(
-        &mut self,
-        payload: &[u8],
-    ) -> Result<StepOutcome, SessionError> {
-        self.exchange_step_with_progress(payload, None).await
-    }
-
-    async fn exchange_step_with_progress(
+    pub(super) async fn exchange_step_with_progress(
         &mut self,
         payload: &[u8],
         progress: Option<&ExchangeProgress>,
+        observe: impl FnOnce(u64, u64, CommandStatus, &[u8]),
     ) -> Result<StepOutcome, SessionError> {
         let command = world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
         let result = match progress {
@@ -323,6 +317,12 @@ impl<S: SessionStream> Session<S> {
             }
             None => self.send_and_read_result(command, payload).await?,
         };
+        observe(
+            result.command_id,
+            result.server_sequence,
+            result.status,
+            &result.payload,
+        );
         let (step_result, detail) = if result.is_busy() {
             (
                 world_spatial::StepResult {

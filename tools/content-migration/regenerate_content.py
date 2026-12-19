@@ -234,6 +234,7 @@ CHECKS = (
         "--check",
     ],
     ["python3", "tools/content-schema/world-object-authoring/crystal_delta_ground.py", "--check"],
+    ["python3", "tools/content-schema/world-object-authoring/crystal_ground.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/last_creep_arena.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/drift_watch_warrens.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/drift_watch_quarry.py", "--check"],
@@ -1371,6 +1372,7 @@ def main() -> int:
         run(["python3", native + name])
     run(["python3", native + "build_srx3_soul_war_death_events.py", "--refresh-native-pin"])
     run(["python3", "tools/content-schema/world-object-authoring/crystal_delta_ground.py"])
+    run(["python3", "tools/content-schema/world-object-authoring/crystal_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/crystal_spawn_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/alawar_static.py"])
     run(["python3", "tools/content-schema/world-object-authoring/blood_vestibule_ground.py"])

@@ -502,6 +502,53 @@ fn key(pos: TilePos, ordinal: u8) -> u64 {
     view::placement_key(pos, ordinal).expect("fixture")
 }
 
+#[test]
+fn exercise_dummy_map_base_handle_survives_snapshot_and_tile_delta() {
+    let mut fixture = Fixture::new(vec![(
+        ACTOR,
+        vec![item(GRASS), item(EXERCISE_DUMMY), item(PILLAR)],
+    )]);
+    let dummies = [nz(EXERCISE_DUMMY)];
+    let dummy = ItemKey::MapBase {
+        bundle_digest: fixture.digest(),
+        placement_key: key(ACTOR, 1),
+        reset_epoch: fixture.reset_epoch,
+    };
+    let update = |fixture: &mut Fixture| {
+        let source = MapViewSource {
+            overlay: &fixture.overlay,
+            facts: &fixture.facts,
+            content_generation: [7; 32],
+            reset_epoch: fixture.reset_epoch,
+        };
+        fixture
+            .view
+            .update_with_training_targets(&mut fixture.items, &source, at(ACTOR), &dummies)
+            .expect("map update")
+    };
+    let Some(MapUpdate::Snapshot(snapshot)) = update(&mut fixture) else {
+        panic!("expected snapshot");
+    };
+    let snapshot = decode_world_map_snapshot(&snapshot.payload).expect("decode snapshot");
+    let tile = &snapshot.tiles[0];
+    let MapOrigin::Handle(handle) = tile.items[1].origin else {
+        panic!("expected a dummy handle");
+    };
+    assert_eq!(fixture.items.resolve(handle), Some(dummy));
+    assert!(matches!(
+        tile.items[2].origin,
+        MapOrigin::BaseOrdinal { ordinal: 2, .. }
+    ));
+
+    fixture.add(ACTOR, TABLE);
+    let Some(MapUpdate::Delta(delta)) = update(&mut fixture) else {
+        panic!("expected tile delta");
+    };
+    let delta = decode_world_map_delta(&snapshot.header, &delta.payload).expect("decode delta");
+    assert_eq!(delta.tiles[0].items[1].origin, MapOrigin::Handle(handle));
+    assert_eq!(fixture.items.resolve(handle), Some(dummy));
+}
+
 // --- Composition -------------------------------------------------------------------------------
 
 #[test]

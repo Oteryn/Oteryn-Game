@@ -3112,7 +3112,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(264) {
                 verdict::indexed("G32.full", async {
-                    full_row_g32::run_packet(clients).await;
+                    full_row_g32::run_packet(clients, world).await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -3619,30 +3619,42 @@ async fn profile_journey(
         Err(error) => Err(error),
     };
     let spells = client_spell_journey::spell_journey(&mut client, pz).await;
-    // Combat may still hold the logout/PZ lock. Settle it outside the temple
-    // before restoring the peer that main's trade/party phases use.
+    // Leave the hunt before settling logout. A fresh creature hit refreshes
+    // the fight lock even while the client is only servicing liveness.
+    let from = tile(client.world_spatial().actor_position)?;
+    let occupied = full_e2ef3::occupied_tiles(&client);
+    let shelter = route_avoiding(
+        world,
+        from,
+        |at| is_logout_rest_tile(world, at),
+        |at| !occupied.contains(&at),
+    )
+    .ok_or("profile combat has no walking route to a logout protection tile")?;
+    walk(&mut client, world, &shelter).await?;
+    if !is_logout_rest_tile(world, tile(client.world_spatial().actor_position)?) {
+        return Err("profile combat route did not reach logout protection".into());
+    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     loop {
         let logout = client.session_mut().logout().await?;
-        if logout.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            break;
-        }
-        if tokio::time::Instant::now() >= deadline {
+        let delay = match logout.result {
+            Some(LogoutResult::Accepted) => break,
+            Some(LogoutResult::InFight { retry_after_ms }) => {
+                Duration::from_millis(u64::from(retry_after_ms))
+            }
+            Some(LogoutResult::Busy) => Duration::from_millis(100),
+            _ => return Err(format!("profile fixture logout refused: {logout:?}").into()),
+        };
+        if tokio::time::Instant::now() + delay >= deadline {
             return Err(
-                format!("profile combat lock did not settle before logout: {logout:?}").into(),
+                format!("profile combat lock did not settle in protection: {logout:?}").into(),
             );
-        }
-        if !matches!(
-            logout.result,
-            Some(LogoutResult::Busy | LogoutResult::InFight { .. })
-        ) {
-            return Err(format!("profile fixture logout refused: {logout:?}").into());
         }
         evidence(&format!(
             "FIXTURE_RETRY step=profile-combat-logout reply={:?}",
             logout.result
         ));
-        client.service_liveness(Duration::from_millis(100)).await?;
+        client.service_liveness(delay).await?;
         client.take_events();
     }
     drop(client);
@@ -3670,6 +3682,66 @@ async fn connect_world(
     tag: u8,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     connect_character(clients, tag, 1).await
+}
+
+/// Stage the released core fixture at the starting position for its next journey.
+async fn reset_core_fixture_position(
+    clients: &SeamClients<'_>,
+    position: ActorPosition,
+) -> TestResult {
+    let index = 1;
+    wait_character_released(clients, index).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let pending_respawn = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM game_character_pending_respawns
+          WHERE character_id=encode($1,'hex')::uuid)",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if pending_respawn {
+        // A previous journey can die after losing its transport. Let ordinary
+        // admission consume that respawn before resetting the released fixture.
+        database.close().await?;
+        let mut respawned = connect_world(clients, 0x7c).await?;
+        let (result, detail, attempts, busy_timed_out) =
+            logout_retrying_busy(&mut respawned).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err(format!(
+                "core fixture respawn logout refused: {detail}; attempts={attempts}; busy_timed_out={busy_timed_out}"
+            ).into());
+        }
+        drop(respawned);
+        wait_character_released(clients, index).await?;
+        database = sqlx::PgConnection::connect(clients.url).await?;
+        evidence("world_fixture role=core phase=respawn_released");
+    }
+    // Reset the disposable fixture's ordinary saved position. A missing row
+    // follows normal first entry. A pending placement still belongs to its owner.
+    let previous: Option<(i32, i32, i16)> = sqlx::query_as(
+        "UPDATE game_character_last_positions AS p
+         SET tile_x=$3, tile_y=$4, tile_floor=$5, write_sequence=p.write_sequence+1
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
+           AND (p.tile_x,p.tile_y,p.tile_floor)<>($3,$4,$5)
+           AND p.house_key IS NULL
+           AND NOT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions s
+                WHERE s.world_id=p.world_id AND s.character_id=p.character_id AND s.session_state<>3)
+           AND NOT EXISTS (SELECT 1 FROM game_character_pending_respawns r WHERE r.character_id=p.character_id)
+           AND NOT EXISTS (SELECT 1 FROM game_character_pending_arrivals a WHERE a.character_id=p.character_id)
+         RETURNING old.tile_x, old.tile_y, old.tile_floor",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(position.x)
+    .bind(position.y)
+    .bind(position.floor)
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    evidence(&format!(
+        "world_fixture role=core phase=position_reset previous={previous:?} position={position:?}"
+    ));
+    Ok(())
 }
 
 const CAST_PLAYER_CAPABILITIES: [u32; 3] = [

@@ -345,7 +345,7 @@ const INVENTORY: &[Worker] = &[
         name: "run raid effects with clock",
         owner: "run_raid_effects_with_clock",
         source: "crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs",
-        line: 758,
+        line: 769,
         case: None,
         finding: "",
     },

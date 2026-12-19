@@ -76,18 +76,7 @@ fn require_cyclopedia(client: &DevClientSession) -> TestResult {
 async fn misc(
     client: &mut DevClientSession,
 ) -> TestResult<(Vec<(&'static str, String)>, [(u16, u16); 2], (u32, u32))> {
-    let mut panel = cyc::CyclopediaCharacterPanel {
-        selected: true,
-        extensions: cyc::TabExtensions {
-            vocation: client
-                .selected_capabilities()
-                .contains(&CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1),
-            death_details: client
-                .selected_capabilities()
-                .contains(&CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1),
-        },
-        ..Default::default()
-    };
+    let mut panel = misc_panel(client.selected_capabilities());
     let tab = oteryn_dev_client::client_runtime::cyclopedia_character::CharacterTab::Misc;
     panel_call(client, &mut panel, cyc::Intent::SelectTab(tab)).await?;
     panel_call(client, &mut panel, cyc::Intent::MiscResources).await?;
@@ -138,4 +127,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "misc-cards:{}-bars:{bars_again:?}-durable",
         again.len()
     ))
+}
+
+fn misc_panel(selected: &[u32]) -> cyc::CyclopediaCharacterPanel {
+    cyc::CyclopediaCharacterPanel {
+        selected: true,
+        extensions: cyc::TabExtensions {
+            vocation: selected.contains(&CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1),
+            death_details: selected.contains(&CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1),
+        },
+        ..Default::default()
+    }
+}
+#[test]
+fn misc_panel_uses_negotiated_extensions() {
+    let panel = misc_panel(&[CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1]);
+    assert!(panel.extensions.vocation);
+    assert!(!panel.extensions.death_details);
+    let panel = misc_panel(&[CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1]);
+    assert!(!panel.extensions.vocation);
+    assert!(panel.extensions.death_details);
 }

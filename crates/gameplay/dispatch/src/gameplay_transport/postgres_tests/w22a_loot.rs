@@ -35,6 +35,14 @@ fn w22a_configured_loot_rate_scales_the_table_used_by_death_settlement() -> Test
 }
 
 #[test]
+fn w22a_first_spatial_corpse_use_waits_for_the_holder() -> TestResult {
+    scenario_thread::run("w22a-busy-open", || {
+        CASE.set(Some(Case::BusyOpen));
+        scenario()
+    })
+}
+
+#[test]
 fn w22a_more_than_sixteen_entries_drop_into_the_kill_corpse() -> TestResult {
     scenario_thread::run("w22a-large", || {
         CASE.set(Some(Case::Large));
