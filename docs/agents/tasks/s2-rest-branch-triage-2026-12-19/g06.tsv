@@ -18,8 +18,8 @@ s9w	e8c4010e93	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/timed_ite
 s9w	1c01da5594	OBSOLETE The old timed_stealth_ring fixture is absent. The base uses timed_ring_forms.
 s9w	b414a9fd0a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/stamina_extension.rs:43
 s9w	2016e689d3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:318
-s9w	ac812a79f0	FAILED Base preserves custody and leaves the door open when both exits are blocked. The missing retirement behavior requires adapting the removed door-ground transaction and adding a new migration.
-s9w	2fec8ad73d	FAILED Depends on the missing door-ground retirement transaction in ac812a79f0.
+s9w	ac812a79f0	OBSOLETE Staging closes the doorway and keeps existing item custody when both exits are blocked at crates/gameplay/world/src/map/door.rs:593.
+s9w	2fec8ad73d	OBSOLETE Staging excludes corpses from the loop-drop projection at crates/gameplay/dispatch/src/gameplay_transport/paced_movement/special_movement.rs:1413 and preserves blocked-tile custody at crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/door_step_out.rs:301. There is no retirement to replay.
 s9w	2cdb56d4dc	PORTED 74d519bb239ec485206cc25adb4bc7dbb7a4cd60
 s9w	544d4ccdd5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/native_condition_relogin.rs:29
 s9w	8d27855d41	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/level_up_install_fence.rs:20
@@ -40,11 +40,11 @@ s9w	689f3f6cc5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_
 s9w	26b74114f4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/native_condition_relogin.rs:301
 s9w	da74dc7c13	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/soulpit_animus_notice.rs:33
 s9w	3dd3a85258	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/soulpit_animus_notice.rs:49
-s9w	c984c3c3ea	FAILED Depends on the missing blocked-door retirement transaction. Base keeps stranded items in place.
-s9w	cd09a6c515	FAILED Rust-lottery capture validation exists. Equivalence of the Dreamer binding generator and deferred WorldProject capture changes remains unverified.
+s9w	c984c3c3ea	OBSOLETE The blocked-exit branch preserves all custody, including bound authored items, without a retirement exception at crates/gameplay/world/src/map/door.rs:593.
+s9w	cd09a6c515	OBSOLETE The runtime now resolves Dreamer auxiliary holds with exact native claim and placement evidence at crates/gameplay/quests/src/quest/authored_bindings/native_claim_item_evidence.rs:186. The atomic Skjaar receipt check is on the base at crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/noble_armor_earned_route.rs:337, and the Orc Sam recapture now uses the existing raid actor at tools/content-migration/raid_catalogue.py:349.
 s9w	cf104fe2ec	ON_BASE crates/gameplay/quests/src/quest/published_quest_pins.rs:2355
 s9w	765cdf7c83	ON_BASE tools/content-migration/refresh_season_creature_inventory.py:468
-s9w	6280b38406	FAILED The base has Premium saved-tile qualification. The other hunk depends on the missing door retirement transaction.
+s9w	6280b38406	OBSOLETE Staging preserves the blocked doorway's custody at crates/gameplay/world/src/map/door.rs:593 and already qualifies the lapsed Premium saved tile at crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/premium_saved_tile.rs:42.
 s9w	e99ed742a9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/exercise.rs:372
 s9w	aa37e6d56a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/noble_armor_earned_route.rs:44
 s9w	5ba4b944f2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dreamers_challenge_journey.rs:17
@@ -55,7 +55,7 @@ s9w	2f218f93d8	ON_BASE tools/content-migration/regenerate_content.py:1416
 s9w	de6baa34be	OBSOLETE Derived spell item profile regeneration for the old package snapshot.
 s9w	2015aaa690	PORTED bfc2b21e11f2eb4cfe2030fadcca5a8c31d46762
 s9w	6731f64664	OBSOLETE Derived equipment census refresh for the old stealth-ring snapshot.
-s9w	ff41d3ace1	FAILED The named raid exists. Equivalence of the WorldProject provenance recapture check remains unverified.
+s9w	ff41d3ace1	OBSOLETE The canonical raid importer maps the Crystal event to the existing loot-qualified orc_sambackpack identity at tools/content-migration/raid_catalogue.py:349. The old recapture pins a separate orc_sam_backpack identity.
 s9w	d11d897ce1	OBSOLETE The donor assumes the retired three-shard dispatch default. The current checker uses six family shards and a separate unit shard.
 s9w	a2f6e46bd9	OBSOLETE Branch-local restoration of protected dispatch shard tooling from main.
 f1pkga	1535cb542c	ON_BASE apps/game-server/tests/support/authority_cases/daily_world_variant_admission.rs:13
@@ -101,14 +101,14 @@ rcsrv	4c9a9b6e0d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/source_
 rcsrv	78b9238f2a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/forge_creature_fixtures.rs:173
 rcsrv	078e108894	OBSOLETE Derived reward variants for the old Item snapshot.
 rcsrv	a500381d87	OBSOLETE Derived quest binding packets for the old content snapshot.
-rcsrv	48011a2dcb	FAILED Existing delayed-strike and Forge coverage does not establish the old combined fix for fresh admission and decay retirement after holder contention.
+rcsrv	48011a2dcb	OBSOLETE Staging projects delayed lethal actors through the death-frame owner at crates/gameplay/dispatch/src/gameplay_transport/composed_admission/world_map.rs:157, registers Premium through the pending admission owner at crates/gameplay/dispatch/src/gameplay_transport/composed_admission/premium.rs:124, and yields contended corpse decay to its bounded background scheduler at crates/gameplay/dispatch/src/gameplay_transport/corpse_decay.rs:63.
 rcsrv	4f670d3ff6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/delayed_strikes.rs:282
-rcsrv	b38a173cd8	FAILED Current rune receipt handling and loot projection were rewritten. Equivalence of both old regression scenarios remains unverified.
+rcsrv	b38a173cd8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/outbound.rs:762
 rcsrv	710cd7e263	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs:728
 p04srv	38b078a00c	ON_BASE apps/game-server/tests/support/mail_postgres_cases.rs:490
-p04srv	7de856db0e	FAILED The base covers held-holder ladder USE. The carried-bag and lever routes still need equivalence tracing against the current Drome preflight and typed USE dispatcher.
+p04srv	7de856db0e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/integrity.rs:245
 p04srv	10a9582468	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:77
-p04srv	32cd35ff13	FAILED Current Drome routing reads the receipt before qualifying an ordinary carried item. The donor needs a current item-view definition selector and retained-receipt integration to preserve retries.
+p04srv	32cd35ff13	PORTED a95c2b7875ee71fee6c5577911b667fbb9498725
 p04srv	5e678bb202	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:45
 p04srv	e849d768cc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/ladder_semantic_holder.rs:22
 p04srv	23e35f7bbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quick_loot.rs:560
@@ -124,13 +124,13 @@ p04srv	9c685b6dfc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgr
 p04srv	ec8d6f3e2d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:48
 b46-soc-050	9fc8888b81	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/container_view_tests.rs:1274
 b46-soc-050	adfcb147fb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/container_view/refresh.rs:46
-b46-soc-050	d92b708fd0	FAILED Equivalence of counted-move reservation and trade read geometry changes remains unverified against the current trade owner.
-b46-soc-050	0a16f19572	FAILED Trade preflight retries exist. The old unrelated-cancel and frozen-receipt scenarios were not confirmed.
-b46-soc-050	93a86382f1	FAILED Trade commit-time geometry and retryable proof equivalence remains unverified.
-b46-soc-050	df92af29aa	FAILED Equivalence of detached observation and frozen trade recovery on the current authority remains unverified.
+b46-soc-050	d92b708fd0	OBSOLETE Staging explicitly checks counted-move reservations before the writer at crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer_authority_tests.rs:553 and revalidates detached sight against current binding, position and object revision at crates/gameplay/dispatch/src/gameplay_transport/player_trade/observation.rs:269.
+b46-soc-050	0a16f19572	OBSOLETE Staging rejects conflicts against the frozen request before waiting for the lane at crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:57, and requires parked trade settlement before subsequent physical lane work at crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:746.
+b46-soc-050	93a86382f1	OBSOLETE Staging revalidates geometry before freezing at crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:602, then revalidates durable authority in the writer and deliberately settles the frozen exchange after movement at crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/player_trade.rs:81.
+b46-soc-050	df92af29aa	OBSOLETE Staging revalidates the detached observation before projection at crates/gameplay/dispatch/src/gameplay_transport/player_trade/ports.rs:325, settles the frozen request under the physical lane at crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:746, and deliberately keeps that lane across current container custody reads at crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:3231.
 b46-soc-050	656e9f8c18	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/background_regression_tests.rs:1981
-b46-soc-050	1e4a4e0392	FAILED Foreground retry exists. The old definitive miss and in-flight deadline cases were not confirmed.
-b46-soc-050	91c5e62359	FAILED Equivalence of the House fallback and blocked background-read close regressions remains unverified.
+b46-soc-050	1e4a4e0392	PORTED 6abf7d8e92b23e787d175e988b442743afe4a809
+b46-soc-050	91c5e62359	PORTED 21e88caff32cc9e25613fba5a081a891cd8c9632
 s9sp-j48fea	b426450444	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/party_membership.rs:12
 s9sp-j48fea	c26f66c1c3	ON_BASE crates/gameplay/durability/src/durability/team_finder/listing.rs:202
 s9sp-j48fea	dc0f838ae6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:287
@@ -194,7 +194,7 @@ e1pkg	1055456154	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quick_l
 s2d01	558501f3bb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/demona_ring_journey.rs:1
 s2d01	0689274aff	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/fanfare_journey.rs:22
 s2d01	4c6be4a55c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/naginata_quest_journey.rs:19
-s2d01	bdbcb6433b	FAILED The base uses the two-region map and command retry. It does not have the donor poll-driven clock or its 2 GiB stack, and the timing change was not verified within the light-test limit.
+s2d01	bdbcb6433b	PORTED d025304315aa9cfcc85f3f82dbc675ae4d499c3b
 s2d01	128f4b07ad	PORTED 5f9a55d8564093a9a5d10e758a0659cfc217d547
 s2d01	faf8b3f470	PORTED 84d64ca0b81a648d5f57f2c5894067f90da92c9f
 qf	2a7c56a0c5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/new_horizons_journey.rs:4
