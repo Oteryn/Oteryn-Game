@@ -199,6 +199,13 @@ async fn journey(h: &Harness) -> TestResult {
         .ok_or("TBI journey capabilities")?;
     position(&owner, &admitted, START).await?;
     deps.initialize(&owner).await;
+    deps.bind_current_lease(&owner).await?;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_premium(id(40), admitted.game_session_id);
     owner.admit_quest_session(&admitted).await;
