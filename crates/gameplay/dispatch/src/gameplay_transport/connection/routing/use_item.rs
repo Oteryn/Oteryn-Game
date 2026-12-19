@@ -999,9 +999,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 // BAGS-WIRE-1: with capability 14 a container in reach opens in a new view,
                 // and one out of reach is TOO_FAR; anything else takes the corpse path.
                 let container = match (key, &*container_views) {
-                    (Some(key), Some(_)) if !projected_non_container => authority.observe_container_with_house_capacity(actor, admitted.item_fence, key, admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2)).await,
+                    (Some(key), Some(_)) if !projected_non_container => {
+                        super::container_view::observe_for_command(authority, actor, admitted, key).await
+                    }
                     _ => None,
                 };
+                if transport::pending_holder_busy() {
+                    // The command loop will retry the original read after checkout.
+                    // A contended House observation cannot authorize the fallback.
+                    return Err(not_issued);
+                }
                 let carried_entry = projected_non_container
                     || matches!(container, Some(ContainerObservation::NotAContainer));
                 let container = container.filter(|observation| {

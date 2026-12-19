@@ -81,8 +81,7 @@ async fn seek_page<A: FreshAdmissionAuthority>(
     let Some(key) = views.ordinary_page_container(seek.view_id) else {
         return rejected();
     };
-    let Some(observation) = observe_for_command(authority, actor, admitted, key).await
-    else {
+    let Some(observation) = observe_for_command(authority, actor, admitted, key).await else {
         return rejected();
     };
     let result = views.apply_page(item_view, seek, observation).ok()?;
@@ -92,7 +91,6 @@ async fn seek_page<A: FreshAdmissionAuthority>(
         None => rejected(),
     }
 }
-
 
 /// A foreground view read shares the holder window with its retries. The
 /// owner distinguishes checkout contention from a definitive missing view.
@@ -110,7 +108,10 @@ pub(in crate::gameplay_transport) async fn observe_for_command<A: FreshAdmission
             actor,
             admitted.item_fence,
             key,
-            admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
         ),
     )
     .await

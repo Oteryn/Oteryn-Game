@@ -804,7 +804,11 @@ async fn drive_world_machine_taming() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-struct CarriedUseRoutes(Cell<[Option<ItemKey>; 2]>);
+struct CarriedUseRoutes {
+    used: Cell<[Option<ItemKey>; 2]>,
+    container_busy: Cell<bool>,
+    fallback_reads: Cell<u32>,
+}
 
 impl FreshAdmissionAuthority for CarriedUseRoutes {
     async fn admit(
@@ -829,12 +833,25 @@ impl FreshAdmissionAuthority for CarriedUseRoutes {
         Err(())
     }
 
+    async fn observe_item_target(
+        &self,
+        _: ExactActorRef,
+        _: ItemKey,
+    ) -> Option<ItemTargetObservation> {
+        self.fallback_reads.set(self.fallback_reads.get() + 1);
+        None
+    }
+
     async fn observe_container(
         &self,
         _: ExactActorRef,
         _: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
         target: ItemKey,
     ) -> Option<ContainerObservation> {
+        if self.container_busy.get() {
+            transport::park_command(transport::HolderBusy::deadline());
+            return None;
+        }
         Some(if target == ItemKey::Instance(id(60)) {
             ContainerObservation::Container {
                 carried: true,
@@ -860,10 +877,10 @@ impl FreshAdmissionAuthority for CarriedUseRoutes {
         command: UseCommand,
         item: ItemKey,
     ) -> Option<UseOutcome> {
-        let mut used = self.0.get();
+        let mut used = self.used.get();
         let index = usize::try_from(command.command_id.checked_sub(3)?).ok()?;
         *used.get_mut(index)? = Some(item);
-        self.0.set(used);
+        self.used.set(used);
         Some(UseOutcome {
             disposition: UseDisposition::Committed,
             ..UseOutcome::rejected()
@@ -932,7 +949,11 @@ async fn carried_use_routes() -> Result<(), Box<dyn Error>> {
         .map_err(|error| format!("{error:?}"))?;
         let mut item_view = Some(view);
         let mut containers = Some(ContainerViewState::default());
-        let authority = CarriedUseRoutes(Cell::new([None, None]));
+        let authority = CarriedUseRoutes {
+            used: Cell::new([None, None]),
+            container_busy: Cell::new(false),
+            fallback_reads: Cell::new(0),
+        };
         for (command_id, tag) in [(1, 60), (2, 61), (3, 62), (4, 63)] {
             let key = ItemKey::Instance(id(tag));
             let handle = (1..=4)
@@ -946,20 +967,24 @@ async fn carried_use_routes() -> Result<(), Box<dyn Error>> {
                 use_with_position: None,
             })
             .map_err(|error| format!("{error:?}"))?;
+            let command = ClientCommandView {
+                command_id,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            };
+            if command_id == 1 {
+                authority.container_busy.set(true);
+                let parked = transport::detect_parked_command(route(
+                    &authority, actor, &mut admitted, command, &mut item_view, &mut containers, &None,
+                ))
+                .await;
+                assert!(parked.is_err());
+                assert_eq!(authority.fallback_reads.get(), 0);
+                authority.container_busy.set(false);
+            }
             let dispatch = route(
-                &authority,
-                actor,
-                &mut admitted,
-                ClientCommandView {
-                    command_id,
-                    command_type: COMMAND_TYPE_USE_INTENT,
-                    payload: &payload,
-                },
-                &mut item_view,
-                &mut containers,
-                &None,
-            )
-            .await;
+                &authority, actor, &mut admitted, command, &mut item_view, &mut containers, &None,
+            ).await;
             if command_id <= 2 {
                 assert!(matches!(
                     dispatch,
@@ -972,7 +997,7 @@ async fn carried_use_routes() -> Result<(), Box<dyn Error>> {
                 ), "nested item {tag} must reach carried USE with {supported:?}");
             }
         }
-        assert_eq!(authority.0.get(), [Some(ItemKey::Instance(id(62))), Some(ItemKey::Instance(id(63)))]);
+        assert_eq!(authority.used.get(), [Some(ItemKey::Instance(id(62))), Some(ItemKey::Instance(id(63)))]);
     }
     Ok(())
 }
