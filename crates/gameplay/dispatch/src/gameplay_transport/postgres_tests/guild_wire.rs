@@ -260,16 +260,25 @@ fn scenario() -> TestResult {
         assert_eq!(decode_guild_intent_result(&replayed).map_err(debug)?, r);
         intent(&owner, &mut leader, GuildIntent::Leave { guild }, 2).await?; // leader cannot leave
         intent(&owner, &mut one, GuildIntent::Join { guild }, 5).await?; // not invited
-        intent(
-            &owner,
-            &mut leader,
-            GuildIntent::Invite {
-                guild,
-                name: "Guest One".into(),
-            },
-            1,
-        )
-        .await?;
+        let invite = GuildIntent::Invite {
+            guild,
+            name: "Guest One".into(),
+        };
+        let bytes = encode_guild_intent(&invite).map_err(debug)?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+        let attempt = owner.guild_wire(
+            leader,
+            leader.continuity.next_command_id,
+            COMMAND_TYPE_GUILD_INTENT,
+            &bytes,
+        );
+        assert!(
+            crate::gameplay_transport::detect_parked_command(attempt).await.is_err(),
+            "an invite waiting for its name lookup must park",
+        );
+        assert!(owner.runtime.try_lock().is_ok());
+        drop(held);
+        intent(&owner, &mut leader, invite, 1).await?;
         let invitations = query(&owner, &mut one, GuildQuery::Invitations).await?;
         assert!(
             matches!(invitations,GuildQueryResult::Invitations(ref list) if list.len()==1 && list[0].guild==guild)

@@ -447,8 +447,10 @@ fn guild_session_current(
 }
 fn failure(error: GuildError) -> GuildReply {
     match error {
-        // No semantic pass was issued, so this command cannot have committed.
-        GuildError::Unavailable(error) if error.is_holder_unavailable() => GuildReply::Rejected,
+        GuildError::Unavailable(error) if error.is_holder_unavailable() => {
+            super::command_write::record_prewrite_read_error(&error);
+            GuildReply::Unavailable
+        }
         GuildError::InvalidInput | GuildError::NotCurrent | GuildError::ConflictingOccurrence => {
             GuildReply::Rejected
         }
