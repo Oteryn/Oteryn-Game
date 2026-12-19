@@ -42,6 +42,10 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
         })
         .copied()
         .ok_or("hunt route has no visible monster")?;
+    evidence(&format!(
+        "mechanic=hunt state=attack_pending attacker_at={position:?} target_at={:?} target={:?}",
+        target.position, target.entity
+    ));
     let attack = client
         .session_mut()
         .attack_target(Some(&target.entity))

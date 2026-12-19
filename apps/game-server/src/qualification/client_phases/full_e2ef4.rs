@@ -544,15 +544,26 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
         quantity: 1,
         expected_unit_price: offer.unit_price,
     };
+    let payload = wire::encode_npc_trade_intent(&purchase)
+        .map_err(|error| format!("buy intent encoding: {error:?}"))?;
     // Sam's cheapest reversible offer can be a non-stackable weapon.
     for unit in 1..=quantity {
-        let result = runtime::buy(client.session_mut(), &purchase).await?;
-        if result != wire::NpcIntentDisposition::Ok {
-            return Err(format!(
-                "buy: Sam refused {result:?} on unit {unit}/{quantity} of definition {definition} at {} gold",
-                offer.unit_price
+        let reply = client
+            .session_mut()
+            .gated_command(
+                wire::CAPABILITY_NPC_SERVICE_V1,
+                wire::COMMAND_TYPE_NPC_TRADE_INTENT,
+                &payload,
             )
-            .into());
+            .await?;
+        let disposition = wire::decode_npc_intent_result(&reply.payload);
+        if reply.status != CommandStatus::Accepted
+            || disposition != Ok(wire::NpcIntentDisposition::Ok)
+        {
+            return Err(format!(
+                "buy: Sam refused status={:?} disposition={disposition:?} unit={unit}/{quantity} offer_index={index} definition={definition} unit_price={}",
+                reply.status, offer.unit_price
+            ).into());
         }
     }
     let after_buy = wait_shop_delta(
