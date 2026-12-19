@@ -343,7 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let (mut runtime, mut states, objects, mut attack) = self.lock_attack_owners().await;
+        let (mut runtime, mut states, mut objects, mut attack) = self.lock_attack_owners().await;
         let health_names_data =
             health_names.and_then(|read| self.seal_native_health_names(&runtime, read).ok());
         let digest = runtime.content_pin().server_artifact_digest();
@@ -462,15 +462,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             }
         }
-        let ChannelAttackStates {
-            entries,
-            pending_pvp,
-            blocks,
-            kills,
-            ..
-        } = &mut *attack;
-        kills.bind_kill_notices(&self.states.server_messages);
-        let mut activity_cells: Vec<_> = entries
+        attack.kills.bind_kill_notices(&self.states.server_messages);
+        let attackers: Vec<_> = attack
+            .entries
+            .iter()
+            .map(|e| (e.actor, e.session))
+            .collect();
+        let mut activity_cells: Vec<_> = attack
+            .entries
             .iter()
             .filter_map(|e| e.shared_experience_activity)
             .collect();
@@ -479,7 +478,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &mut runtime,
                 crate::gameplay_transport::kill_reward::KillSink {
                     prey: Some(&states),
-                    queue: kills,
+                    queue: &mut attack.kills,
                     rewards: self.reward_table(),
                     activity: &activity_cells,
                     charms: Some(self.imported_charms),
@@ -490,10 +489,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(SemanticTimeMicros::from_micros(at)),
             );
         }
-        for entry in entries.iter_mut() {
-            if pending_pvp.iter().any(|hit| hit.actor == entry.actor) {
+        for (actor, session) in attackers {
+            if attack.pending_pvp.iter().any(|hit| hit.actor == actor) {
                 continue;
             }
+            let Some(index) = attack.index(actor, session) else {
+                continue;
+            };
+            let entry = &mut attack.entries[index];
             if runtime
                 .actor_staff_visibility(entry.actor)
                 .is_ok_and(|flags| flags.0)
@@ -626,14 +629,77 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             let impact = if selected.weapon.ranged.is_some() {
+                let staged = Self::stage_ranged_shot(
+                    &runtime, &states, &objects, room, content, entry, &selected,
+                );
+                let state_after = std::mem::replace(&mut entry.state, state_before.clone());
+                let ordinal_after = std::mem::replace(&mut entry.next_ordinal, ordinal_before);
+                let Some(staged) = staged else {
+                    continue;
+                };
+                let epoch = entry.weapon_epoch;
+                let weapon = entry.weapon.clone();
+                let modes = (entry.modes, entry.expert_mode);
+                drop(attack);
+                drop(objects);
+                drop(states);
+                drop(runtime);
+                let prepared = self
+                    .prepare_ranged_shot(
+                        &pvp_permit,
+                        room,
+                        content,
+                        actor,
+                        session,
+                        &selected,
+                        &staged,
+                    )
+                    .await;
+                (runtime, states, objects, attack) = self.lock_attack_owners().await;
+                let Some(attempt) = prepared else {
+                    continue;
+                };
+                let Some(index) = attack.index(actor, session) else {
+                    continue;
+                };
+                let entry = &mut attack.entries[index];
+                if entry.state != state_before
+                    || entry.next_ordinal != ordinal_before
+                    || entry.weapon_epoch != epoch
+                    || entry.weapon != weapon
+                    || (entry.modes, entry.expert_mode) != modes
+                    || !staged.current_for(
+                        &runtime,
+                        &states,
+                        &objects,
+                        room,
+                        entry,
+                        &selected,
+                        attempt.fence,
+                    )
+                    || select_swing(
+                        &mut entry.clone(),
+                        &runtime,
+                        &states,
+                        room,
+                        digest,
+                        now,
+                        constants,
+                    )
+                    .is_none()
+                {
+                    continue;
+                }
+                entry.state = state_after.clone();
+                entry.next_ordinal = ordinal_after;
                 let Some(impact) = self
-                    .pay_ranged_shot(
+                    .pay_prepared_ranged_shot(
                         &mut pvp_permit,
                         &mut runtime,
                         &mut states,
                         &objects,
                         room,
-                        content,
+                        attempt,
                         entry,
                         &selected,
                         equipment.get(&selected.target.placement_identity()),
@@ -652,7 +718,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .try_with(|session| *session == entry.session)
                     .is_ok_and(|matches| matches)
                 {
-                    // Change the held combat intent at the known-payment boundary.
                     entry.clear_target();
                     entry.modes.fight_mode = oteryn_protocol_oteryn::attack::FightMode::Defensive;
                 }
@@ -660,6 +725,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 ranged::ShotImpact::Ordinary
             };
+            let Some(index) = attack.index(actor, session) else {
+                continue;
+            };
+            let ChannelAttackStates {
+                entries,
+                pending_pvp,
+                blocks,
+                kills,
+                ..
+            } = &mut *attack;
+            let entry = &mut entries[index];
             if selected.weapon.ranged.is_some()
                 && content.training_formula().is_some_and(|formula| {
                     states

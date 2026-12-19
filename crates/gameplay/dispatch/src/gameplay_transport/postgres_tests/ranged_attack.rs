@@ -256,11 +256,22 @@ fn ranged_scenario(
     )
 }
 
+#[test]
+fn due_ranged_shot_leaves_positions_available_during_session_read() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-shot-contention", || {
+        ranged_scenario_with_due_shot(
+            3350, 1, true, 100, false, false, None, (3447, false, None), false, false,
+            Some(DueShot::WaitForShotRead),
+        )
+    })
+}
+
 #[derive(Clone, Copy)]
 enum DueShot {
     ClearTarget,
     SoulWindow,
     WaitForOwner,
+    WaitForShotRead,
 }
 
 #[test]
@@ -999,6 +1010,24 @@ fn ranged_scenario_with_due_shot(
                         .map_err(debug)?
                         .health;
                     assert!(health < initial_health);
+                }
+                DueShot::WaitForShotRead => {
+                    let (entered, reading) = tokio::sync::oneshot::channel();
+                    let (resume, paused) = tokio::sync::oneshot::channel();
+                    crate::gameplay_transport::attack::ranged::pause_shot_read_for(
+                        session, entered, paused,
+                    );
+                    let shot = owner.drain_auto_attacks_at(now);
+                    let observe = async {
+                        reading.await?;
+                        assert!(runtime.try_lock().is_ok(), "the projectile read holds the Channel");
+                        resume.send(()).map_err(|()| "shot read cancelled")?;
+                        Ok::<(), Box<dyn std::error::Error>>(())
+                    };
+                    let (_, observed) = tokio::time::timeout(
+                        Duration::from_secs(5), async { tokio::join!(shot, observe) },
+                    ).await?;
+                    observed?;
                 }
                 DueShot::SoulWindow => {
                     let window = {
