@@ -207,9 +207,13 @@ impl DurabilityRoot {
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
             let answer=match rows.as_slice() {
                 [] => sqlx::query_scalar(
-                    "SELECT detector_intent = $4 FROM game_quest_reward_sources
-                      WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid
-                        AND cause_ordinal=$3::text::numeric AND retained_detector IS NOT NULL",
+                    "SELECT CASE WHEN retained_detector IS NOT NULL THEN detector_intent = $4
+                                 ELSE plan #>> '{temporary_creature_use,intent_sha256}' =
+                                      encode(sha256($4),'hex') END
+                     FROM game_quest_reward_sources
+                     WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid
+                       AND cause_ordinal=$3::text::numeric
+                       AND (retained_detector IS NOT NULL OR plan ? 'temporary_creature_use')",
                 )
                 .bind(character.as_bytes().as_slice())
                 .bind(command.game_session_id().as_bytes().as_slice())
