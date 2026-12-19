@@ -137,10 +137,17 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn pickup_at(
             destination: ItemMoveDestination::MainBackpack,
         })
         .map_err(debug)?;
+        // Source pickups consume the authored placement handle. A dropped
+        // instance retains its identity when it moves into the backpack.
+        let next_move = if check_ruby_layers {
+            ItemMoveOutcome::Stale
+        } else {
+            ItemMoveOutcome::Moved
+        };
         for (id, expected) in [
             (first, ItemMoveOutcome::Moved),
             (first, ItemMoveOutcome::Moved),
-            (first + 1, ItemMoveOutcome::Stale),
+            (first + 1, next_move),
         ] {
             let bytes = oteryn_protocol_oteryn::encode_client_command(
                 initial.continuity.connection_generation,
