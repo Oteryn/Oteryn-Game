@@ -266,9 +266,18 @@ async fn access<'g>(
     ),
     DurabilityError,
 > {
+    let hireling =
+        super::npc_command::hireling_services::stash_access(admission, actor, command).await?;
     let (native, reachable) = {
         let mut runtime = admission.runtime.lock().await;
         let states = admission.states.spell_states.lock().await;
+        let live = runtime
+            .house_player_control_facts(actor, command.game_session_id)
+            .or_else(|_| runtime.player_control_facts(actor, command.game_session_id))
+            .is_ok_and(|facts| facts.control_loss.is_none());
+        if !live {
+            return Ok((None, false, None));
+        }
         (
             native_for_move(
                 &runtime,
@@ -282,8 +291,6 @@ async fn access<'g>(
                 .is_some(),
         )
     };
-    let hireling =
-        super::npc_command::hireling_services::stash_access(admission, actor, command).await?;
     Ok((native, reachable, hireling))
 }
 
