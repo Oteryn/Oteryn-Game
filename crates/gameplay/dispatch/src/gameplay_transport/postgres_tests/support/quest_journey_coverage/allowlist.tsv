@@ -15,7 +15,6 @@ journey-uncovered	oteryn:quest.authored.demon_s_lullaby	content/quests/definitio
 journey-uncovered	oteryn:quest.authored.devovorga_s_essence_mini_world_change	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.authored.down_the_drain_mini_world_change	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.authored.draccoon_herald_outfits_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-journey-uncovered	oteryn:quest.authored.dragon_slayer_outfits_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.hive_outpost_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.illuminated_warrior_outfits_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.insectoid_invasion_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
@@ -24,16 +23,13 @@ journey-uncovered	oteryn:quest.authored.jungle_camp_mini_world_change	content/qu
 journey-uncovered	oteryn:quest.authored.kingdom_of_kormarak_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.kingsday_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.kissing_a_pig_quest	content/quests/definitions/quests-00300-00351.json:1	C6
-journey-uncovered	oteryn:quest.authored.last_creep_standing	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.lumberjack_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.make_believe_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.mastermind_potion_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.measuring_tibia_quest	content/quests/definitions/quests-00300-00351.json:1	C6
-journey-uncovered	oteryn:quest.authored.mystery_of_the_valley_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.nimmersatt_s_lair	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.nomads_land_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.nomads_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
-journey-uncovered	oteryn:quest.authored.noodles_is_gone_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.orcsoberfest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.poacher_caves_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.podzilla_quest	content/quests/definitions/quests-00300-00351.json:1	C6
@@ -46,7 +42,6 @@ journey-uncovered	oteryn:quest.authored.shards_of_a_broken_moon_quest	content/qu
 journey-uncovered	oteryn:quest.authored.small_sapphire_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.spider_nest_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.spirit_grounds_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
-journey-uncovered	oteryn:quest.authored.spring_into_life	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.the_colours_of_magic	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.the_great_expedition	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.the_lightbearer	content/quests/definitions/quests-00300-00351.json:1	C6
@@ -111,7 +106,6 @@ journey-uncovered	oteryn:quest.ferumbras_ascension_quest	content/quests/definiti
 journey-uncovered	oteryn:quest.festive_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.fiend_slayer_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.fire_axe_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.fire_fighter_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.fishing_box_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.forgotten_knowledge_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.formogar_mine_hoist	content/quests/definitions/quests-00100-00199.json:1	C6
@@ -174,9 +168,7 @@ journey-uncovered	oteryn:quest.power_ring_quest	content/quests/definitions/quest
 journey-uncovered	oteryn:quest.present_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.primal_ordeal_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.purple_tome_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.rapier_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.rascoohan_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.revenant_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.rift_warrior_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.ring_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.roshamuul_quest	content/quests/definitions/quests-00100-00199.json:1	C6
