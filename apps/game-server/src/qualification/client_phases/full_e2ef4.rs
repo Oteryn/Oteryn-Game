@@ -1767,12 +1767,32 @@ async fn logout_peer(
         });
         if let Some(path) = no_logout {
             walk(&mut peer, world, &path).await?;
-            let response = peer.session_mut().logout().await?;
-            if response.status != CommandStatus::Rejected || response.result.is_some() {
-                return Err(format!("nologout: expected rejection with no result, observed {response:?}").into());
+            use oteryn_protocol_oteryn::{
+                logout::LogoutResult,
+                zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, NO_LOGOUT_MESSAGE, ServerMessage},
+            };
+            if !peer.selected_capabilities().contains(CAPABILITY_ZONES_NOLOGOUT_V1) {
+                return Err("nologout: the server notice capability was not selected".into());
             }
-            peer.service_liveness(Duration::from_millis(25)).await?;
-            row.pass("nologout", "authored-no-logout-rejected-and-session-live");
+            peer.take_events();
+            let response = peer.session_mut().logout().await?;
+            if response.status != CommandStatus::Rejected || response.result != Some(LogoutResult::Busy) {
+                return Err(format!("nologout: expected the native refusal, observed {response:?}").into());
+            }
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if peer.take_events().iter().any(|event| {
+                        matches!(event, oteryn_dev_client::SessionEvent::ServerMessage(delta)
+                            if matches!(&delta.value, ServerMessage::StatusText(text) if text == NO_LOGOUT_MESSAGE))
+                    }) {
+                        return TestResult::Ok(());
+                    }
+                    peer.service_liveness(Duration::from_millis(25)).await?;
+                }
+            })
+            .await
+            .map_err(|_| "nologout: no matching server notice after the refusal")??;
+            row.pass("nologout", "authored-no-logout-server-notice-and-session-live");
         } else {
             evidence("E2EF4_GAP S09 nologout: no reachable authored NOLOGOUT tile; source:crates/gameplay/dispatch/src/gameplay_transport/logout.rs:153");
         }
