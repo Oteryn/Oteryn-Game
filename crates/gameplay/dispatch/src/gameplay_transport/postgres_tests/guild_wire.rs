@@ -284,6 +284,23 @@ fn scenario() -> TestResult {
         else {
             return Err("missing own guild".into());
         };
+        {
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            let payload = encode_guild_query(&GuildQuery::Own).map_err(debug)?;
+            let mut replay = Box::pin(crate::durability::DurabilityRoot::with_holder_owner(
+                owner.guild_wire(leader, leader.continuity.next_command_id, COMMAND_TYPE_GUILD_QUERY, &payload),
+            ));
+            let pending = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(replay.as_mut(), cx).is_pending())
+            }).await;
+            assert!(pending, "Guild query must queue behind a busy holder");
+            assert!(owner.runtime.try_lock().is_ok(), "Guild query must release runtime custody while queued");
+            drop(held);
+            let crate::gameplay_transport::guild_intent::GuildReply::Payload(reply) = replay.await else {
+                return Err("Guild query did not recover when the holder returned".into());
+            };
+            assert_eq!(decode_guild_query_result(&reply).map_err(debug)?, GuildQueryResult::Own(Some(summary.clone())));
+        }
         assert_eq!(summary.name, "Wire Guild");
         assert_eq!(summary.own_rank, 1);
         assert_eq!(summary.ranks, vec!["Leader", "Vice Leader", "Member"]);
