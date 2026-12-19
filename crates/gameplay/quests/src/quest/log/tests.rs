@@ -1073,3 +1073,71 @@ fn citadel_journal_tracks_javalas_key_and_entry_to_the_lower_halls() -> Result<(
     }
     Ok(())
 }
+
+// A Grizzly Adams hunt counter changes the tracker line without a quest log
+// advance notice; only the task's start and report stages advance the journal.
+#[test]
+fn crocodile_kill_updates_tracker_without_advancing_journal()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::super::grizzly_adams::{self as grizzly, GrizzlyAction, GrizzlyActor};
+
+    let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let journal = loader::load_embedded_quest_log(&lowered)?.content;
+    let index = journal
+        .active()
+        .index_of(grizzly::QUEST)
+        .ok_or("Grizzly journal")?;
+    let task = grizzly::task_by_name("Crocodiles").ok_or("Crocodiles task")?;
+    let task_id = u32::from(task.id);
+    let before = Session::with(&[
+        (&grizzly::storage_track(grizzly::JOIN_STORAGE), 1),
+        (&grizzly::storage_track(grizzly::QUEST_LOG_STORAGE), 0),
+        (
+            &grizzly::storage_track(grizzly::QUEST_STORAGE_BASE + task_id),
+            1,
+        ),
+        (
+            &grizzly::storage_track(grizzly::KILLS_STORAGE_BASE + task_id),
+            0,
+        ),
+        (
+            &grizzly::storage_track(grizzly::KILL_COUNTER_BASE + task_id),
+            0,
+        ),
+    ]);
+    let kill = grizzly::plan_action(
+        &before.tracks,
+        GrizzlyActor {
+            level: 6,
+            premium: true,
+            level_after_reward: None,
+        },
+        &GrizzlyAction::KillCreature {
+            task_id: task.id,
+            creature: task
+                .creatures
+                .first()
+                .ok_or("Crocodiles creature")?
+                .name
+                .clone(),
+            observed_revision: 1,
+        },
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let mut after = Session::with(&[]);
+    after.tracks.clone_from(&before.tracks);
+    for change in kill.changes {
+        after.tracks.insert(change.track, change.after);
+    }
+    assert!(!journal.progressed(&before, &after));
+    let line = journal
+        .line(&after, u32::try_from(index)?)
+        .ok_or("visible Grizzly journal")?;
+    assert!(line.missions.iter().any(|mission| {
+        mission
+            .text
+            .contains(&format!("Hunted {}: 1/{}.", task.name, task.required))
+    }));
+    Ok(())
+}

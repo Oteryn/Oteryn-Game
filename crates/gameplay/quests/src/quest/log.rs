@@ -62,6 +62,8 @@ pub enum JournalPiece {
     Text(String),
     /// A counter: the track's value in decimal.
     Track(String),
+    /// A counter shown in the tracker whose changes do not trigger an advance notice.
+    TrackerCounter(String),
     /// Completed units as a whole percentage, bounded by the authored total.
     Percentage {
         track: String,
@@ -238,7 +240,8 @@ impl QuestLogCatalogue {
                         for piece in pieces {
                             let track = match piece {
                                 JournalPiece::Text(_) => continue,
-                                JournalPiece::Track(track) => track,
+                                JournalPiece::Track(track)
+                                | JournalPiece::TrackerCounter(track) => track,
                                 JournalPiece::Percentage { track, total } => {
                                     if *total <= 0 {
                                         return Err(E::InvalidMission(mission.name.clone()));
@@ -339,7 +342,7 @@ pub fn worst_case_text_bytes(text: &JournalText) -> usize {
             .iter()
             .map(|piece| match piece {
                 JournalPiece::Text(text) => text.len(),
-                JournalPiece::Track(_) => COUNTER_BYTES,
+                JournalPiece::Track(_) | JournalPiece::TrackerCounter(_) => COUNTER_BYTES,
                 JournalPiece::Percentage { .. } => 4,
             })
             .sum(),
@@ -565,7 +568,9 @@ impl QuestLogContent {
                                             catalogue.value(before, track)
                                                 != catalogue.value(after, track)
                                         }
-                                        JournalPiece::Text(_) => false,
+                                        JournalPiece::Text(_) | JournalPiece::TrackerCounter(_) => {
+                                            false
+                                        }
                                     })
                                 }
                                 _ => false,
@@ -617,7 +622,7 @@ impl QuestLogContent {
                     for piece in pieces {
                         match piece {
                             JournalPiece::Text(part) => text.push_str(part),
-                            JournalPiece::Track(track) => {
+                            JournalPiece::Track(track) | JournalPiece::TrackerCounter(track) => {
                                 text.push_str(&catalogue.value(facts, track)?.to_string());
                             }
                             JournalPiece::Percentage { track, total } => {
