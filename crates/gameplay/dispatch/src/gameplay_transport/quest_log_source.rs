@@ -1,7 +1,8 @@
 //! Read the admitted copy; save-scope refresh reuses the canonical durability reader.
 
 use super::quest_log::{QuestLogObservation, QuestLogSource};
-use super::{ComposedFreshAdmission, ExactActorRef, GameSessionId};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission, ExactActorRef, GameSessionId};
+use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
 use crate::durability::quest_state::QuestStateCopy;
 use oteryn_gameplay_quests::quest::log::{QuestLogFacts, QuestLogState};
 use std::{
@@ -176,7 +177,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_some_and(|copy| copy.has_save_event_scope())
         };
         if scoped {
-            let Ok(Some(epoch)) = self.root.active_world_event_epoch(self.world_id).await else {
+            // Foreground snapshots wait for the holder. Periodic polling can try again next tick.
+            let budget = since.is_none().then(|| AdmissionRetryBudget::for_command(self.root));
+            let Ok(Some(epoch)) = read_journal(budget.as_ref(), async || {
+                self.root.active_world_event_epoch(self.world_id).await
+            })
+            .await
+            else {
                 return QuestLogObservation::Unavailable;
             };
             let refresh_version = {
@@ -193,7 +200,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .then_some(entry.version)
             };
             if let Some(version) = refresh_version {
-                let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+                let Ok(Some(fence)) = read_journal(budget.as_ref(), async || {
+                    self.current_quest_fence_durable(session).await
+                })
+                .await
+                else {
                     return QuestLogObservation::Unavailable;
                 };
                 if fence.runtime_scope.world_id() != self.world_id {
@@ -201,10 +212,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 // Observation reloads only: it must not submit pending quest or XP
                 // obligations as the admission/owner-cadence refresh can do.
-                let Ok(copy) = self
-                    .root
-                    .read_character_quest_state(self.character, fence.character_id)
-                    .await
+                let Ok(copy) = read_journal(budget.as_ref(), async || {
+                    self.root
+                        .read_character_quest_state(self.character, fence.character_id)
+                        .await
+                        .map_err(|error| match error {
+                            CharacterProgressionError::Unavailable(error) => error,
+                            _ => DurabilityError::CommitRejected,
+                        })
+                })
+                .await
                 else {
                     return QuestLogObservation::Unavailable;
                 };
@@ -265,6 +282,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }),
             version: entry.version,
         })
+    }
+}
+
+async fn read_journal<T>(
+    budget: Option<&AdmissionRetryBudget<'_>>,
+    mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
+) -> Result<T, DurabilityError> {
+    match budget {
+        Some(budget) => budget.retry_command_guard(read).await,
+        None => read().await,
     }
 }
 
