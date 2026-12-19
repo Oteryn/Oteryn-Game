@@ -1,0 +1,12 @@
+stg-s9f	a0de706072	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wire.rs:665
+stg-s9f	8e15dbb8fe	ON_BASE apps/game-server/migrations/4116_house_acl_fences.sql:56
+stg-s9f	da790ff6a6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer.rs:1490
+stg-s9f	402a8f0fa8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creature_field_bundle.rs:34
+stg-s9f	66c3157351	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_podium_dispatch.rs:220
+stg-s9f	74f6c67fb1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/spell_repair.rs:166
+stg-s9f	07d6894f94	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_podium_dispatch.rs:247
+stg-s9f	a09bb3ab8c	OBSOLETE House arrival preserves the entry threshold and the balloon scenario verifies entry under a guest grant
+stg-s9f	411b7a1b4e	ON_BASE tools/qualification/node_boot/run.sh:1454
+stg-s9f	8f070e51bc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/server_save_sweep.rs:14
+stg-s9f	41558f7be0	ON_BASE apps/game-server/migrations/4117_server_save_ground_sweep.sql:3
+stg-s9f	978bab7cb0	ON_BASE crates/gameplay/durability/src/durability/server_save_sweep.rs:513
