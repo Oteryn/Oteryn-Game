@@ -1,0 +1,14 @@
+cqj-112-115	43bf770c54	ON_BASE crates/gameplay/quests/src/quest/reward_callbacks.rs:5182
+b38-w04r	7bfea306c1	ON_BASE apps/game-server/tests/support/authority_cases/raid_epoch_zero.rs:14
+b52-s18speech	fe608d3ec7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s18_speech.rs:97
+spawnadm	3d19400527	ON_BASE tools/world-bundle-compiler/src/compile.rs:509
+s2pkgB3	f844342dcc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/prepare.rs:545
+s2pkgB3	1be79cf6ef	ON_BASE crates/gameplay/spell/src/spell/native_delayed.rs:672
+n02	403f57106c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:397
+cgp2-diag	30446e118c	ON_BASE apps/client/src/bevy_shell/diagnostics/tests.rs:264
+w20b	4c27b79e0b	ON_BASE crates/gameplay/durability/src/durability/fresh_admission/lifecycle.rs:295
+hacl	c58daf68c9	OBSOLETE owner dropped the House door USE ACL branch in favor of step-time enforcement
+hacl	66308cd44a	OBSOLETE owner dropped the House door USE ACL branch in favor of step-time enforcement
+bsboss	370cd2d944	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/endgame_entry.rs:28
+b32-p22f	4432603bf2	OBSOLETE foreground FIFO holder admission and a single periodic checkout superseded per-attempt appearance polling
+qj8	b3693b0ffc	OBSOLETE formatting-only change to an earlier Cartography guard
