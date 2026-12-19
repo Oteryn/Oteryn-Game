@@ -9,28 +9,38 @@ use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+const ANATOMY_BOOK: Chest = ((33671, 32203, -7), 1, 29991);
+const COLOURFUL_MUSHROOM: Chest = ((33663, 32192, -7), 1, 30009);
+
+type Chest = ((u16, u16, i8), u8, u16);
+
 #[test]
 fn anatomy_book_is_delivered_once() -> TestResult {
-    pickup_case("dream-courts-anatomy-book", (33671, 32203, -7), 1, 29991)
+    pickup_case("dream-courts-anatomy-book", &[ANATOMY_BOOK])
 }
 
 #[test]
 fn colourful_mushroom_is_delivered_once() -> TestResult {
+    pickup_case("dream-courts-colourful-mushroom", &[COLOURFUL_MUSHROOM])
+}
+
+/// One session opens the anatomy book chest, walks through the labyrinth by real STEP
+/// to the mushroom chest and opens it; each chest refuses a second claim.
+#[test]
+fn labyrinth_supplies_journey_claims_both_chests_once() -> TestResult {
     pickup_case(
-        "dream-courts-colourful-mushroom",
-        (33663, 32192, -7),
-        1,
-        30009,
+        "dream-courts-labyrinth-supplies",
+        &[ANATOMY_BOOK, COLOURFUL_MUSHROOM],
     )
 }
 
-fn pickup_case(name: &'static str, chest: (u16, u16, i8), ordinal: u8, item: u16) -> TestResult {
+fn pickup_case(name: &'static str, chests: &'static [Chest]) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     let result =
-        super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || pickup(chest, ordinal, item));
+        super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || pickup(chests));
     eprintln!(
         "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
         started.elapsed(),
@@ -39,7 +49,10 @@ fn pickup_case(name: &'static str, chest: (u16, u16, i8), ordinal: u8, item: u16
     result
 }
 
-fn pickup(chest: (u16, u16, i8), ordinal: u8, item: u16) -> TestResult {
+fn pickup(chests: &[Chest]) -> TestResult {
+    let &[(chest, _, _), ..] = chests else {
+        return Err("no Dream Courts chest".into());
+    };
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "qcx47_pickup", false, false).await?;
@@ -61,7 +74,7 @@ fn pickup(chest: (u16, u16, i8), ordinal: u8, item: u16) -> TestResult {
         let world = retained_world(chest, native)?;
         let start = world.start();
         let cells = world
-            .movement_cells(deps.room.movement_cells())
+            .movement_cells(activated_pin.qualified_room().movement_cells())
             .map_err(debug)?;
         let pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
@@ -148,11 +161,6 @@ fn pickup(chest: (u16, u16, i8), ordinal: u8, item: u16) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
         let result: TestResult = async {
-            let key = oteryn_world_bundle::bundle::placement_key(chest.2, chest.0, chest.1, ordinal)
-                .ok_or("pickup placement")?;
-            let mut placement = world.base().digest().to_vec();
-            placement.extend_from_slice(&key.to_be_bytes());
-            let target = WorldObjectTarget { placement, expected_revision: 0 };
             let catalogue = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
                 .map_err(debug)?;
             let mut owner = deps.owner(&harness, &authority);
@@ -162,19 +170,53 @@ fn pickup(chest: (u16, u16, i8), ordinal: u8, item: u16) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_quest_session(&admitted).await;
             deps.initialize(&owner).await;
-            let results = super::quest_callbacks_fixtures::wire_uses(&owner, admitted, &[1, 2], &target).await?;
-            if results[0] != UseDisposition::Committed {
-                return Err(format!("source pickup USE returned {:?}", results[0]).into());
+            for (index, &(chest, ordinal, _)) in chests.iter().enumerate() {
+                if index > 0 {
+                    super::desert_earned_route_fixtures::walk_to_adjacent(
+                        &mut owner,
+                        &mut admitted,
+                        MovementLocalPosition {
+                            x: i32::from(chest.0),
+                            y: i32::from(chest.1),
+                            floor: -i16::from(chest.2),
+                        },
+                    )
+                    .await?;
+                }
+                let key = oteryn_world_bundle::bundle::placement_key(chest.2, chest.0, chest.1, ordinal)
+                    .ok_or("pickup placement")?;
+                let mut placement = world.base().digest().to_vec();
+                placement.extend_from_slice(&key.to_be_bytes());
+                let target = WorldObjectTarget { placement, expected_revision: 0 };
+                let command = admitted.continuity.next_command_id;
+                let results = super::quest_callbacks_fixtures::wire_use_targets_retained(
+                    &owner,
+                    &mut admitted,
+                    &[(command, &target), (command + 1, &target)],
+                )
+                .await?;
+                if results[0].1 != UseDisposition::Committed {
+                    return Err(format!("source pickup USE {chest:?} returned {:?}", results[0]).into());
+                }
+                assert_eq!(results[1].1, UseDisposition::Rejected, "a second USE must not mint again");
             }
-            assert_eq!(results[1], UseDisposition::Rejected, "a second USE must not mint again");
             let bag = harness.root.read_character_backpack(&authority, fence.character_id)
                 .await.map_err(debug)?.ok_or("backpack")?;
-            assert_eq!(bag.entries.len(), 1);
-            assert_eq!(bag.entries[0].item.quantity, 1);
-            assert_eq!(bag.entries[0].item.definition.production_key, format!("oteryn:item.tibia.i{item}"));
+            let mut delivered: Vec<_> = bag
+                .entries
+                .iter()
+                .map(|entry| (entry.item.definition.production_key.clone(), entry.item.quantity))
+                .collect();
+            delivered.sort();
+            let mut expected: Vec<_> = chests
+                .iter()
+                .map(|&(_, _, item)| (format!("oteryn:item.tibia.i{item}"), 1))
+                .collect();
+            expected.sort();
+            assert_eq!(delivered, expected);
             let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_reward_claims WHERE claim_production_key LIKE 'oteryn:quest-callback/dream-courts/%'")
                 .fetch_one(&harness.pool).await?;
-            assert_eq!(receipts, 1);
+            assert_eq!(receipts, i64::try_from(chests.len())?);
             Ok(())
         }.await;
         drop(authority);
