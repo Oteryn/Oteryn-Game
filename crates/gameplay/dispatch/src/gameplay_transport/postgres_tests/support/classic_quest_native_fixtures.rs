@@ -52,6 +52,8 @@ const DRUID_CHAIN: Position = p(32939, 31776, 9);
 const EDRON_GOBLIN_CHESTS: [Position; 2] = [p(33095, 31800, 10), p(33095, 31801, 10)];
 const ELEPHANT_TUSK_CHEST: Position = p(32922, 32755, 7);
 const EXPLORER_BROOCH_BODY: Position = p(32636, 31873, 10);
+const GEOMANCER_ENTRY: Position = p(32418, 32017, 7);
+const GEOMANCER_CACHE: Position = p(32456, 32008, 13);
 const GRIFFIN_SHIELD_CHESTS: [Position; 3] =
     [p(32498, 31721, 15), p(32500, 31721, 15), p(32503, 31724, 15)];
 const HEAVEN_BLOSSOM_BARREL: Position = p(33104, 32154, 8);
@@ -102,6 +104,7 @@ fn start(route: &str) -> TestResult<Position> {
         "edron-goblin-journey" => p(33101, 31822, 9),
         "elephant-tusk-journey" => p(32922, 32756, 7),
         "explorer-brooch-journey" => EXPLORER_BROOCH_START,
+        "geomancer-journey" => p(GEOMANCER_ENTRY.x + 1, GEOMANCER_ENTRY.y, 7),
         "heaven-blossom-journey" => HEAVEN_BLOSSOM_START,
         "hunter-outfits-journey" => p(32369, 32797, 10),
         "fanfare-journey" => p(FANFARE_HOUSE_DOOR.x, FANFARE_HOUSE_DOOR.y + 1, 7),
@@ -283,6 +286,11 @@ pub(super) fn world(
         "explorer-brooch-journey" => &[
             (EXPLORER_BROOCH_START.x, EXPLORER_BROOCH_START.y),
             (EXPLORER_BROOCH_BODY.x, EXPLORER_BROOCH_BODY.y),
+        ],
+        "geomancer-journey" => &[
+            (GEOMANCER_ENTRY.x, GEOMANCER_ENTRY.y),
+            (32390, 32008),
+            (GEOMANCER_CACHE.x, GEOMANCER_CACHE.y),
         ],
         "griffin-shield-journey" => &[
             (CRYSTAL_WAND_GATE.x, CRYSTAL_WAND_GATE.y),
@@ -941,6 +949,7 @@ pub(super) async fn exercise(
         "edron-goblin-journey" => edron_goblin(owner, admitted, h).await?,
         "elephant-tusk-journey" => elephant_tusk(owner, admitted, h).await?,
         "explorer-brooch-journey" => explorer_brooch(owner, admitted, h).await?,
+        "geomancer-journey" => geomancer(owner, admitted, h).await?,
         "griffin-shield-journey" => griffin_shield(owner, admitted, h).await?,
         "heaven-blossom-journey" => heaven_blossom(owner, admitted, h).await?,
         "hunter-outfits-journey" => hunter_outfits(owner, admitted, h).await?,
@@ -1576,6 +1585,38 @@ async fn explorer_brooch(
         &[("oteryn:item.tibia.i4871", 1)],
     )
     .await
+}
+
+async fn geomancer(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.geomancer_quest";
+    const ENTRY: [&str; 2] = [
+        "oteryn:quest-progress/chosen-source/geomancer_quest/s1",
+        "oteryn:quest-progress/chosen-source/geomancer_quest/s1/visited/entry",
+    ];
+    assert_eq!(quest_tracks(h, QUEST).await?, vec![]);
+    step(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, GEOMANCER_ENTRY);
+    let entered: Vec<_> = ENTRY.iter().map(|track| (track.to_string(), 1)).collect();
+    assert_eq!(quest_tracks(h, QUEST).await?, entered);
+    // The undead cave descends six floors by stairs and holes to the cache.
+    claim_in_order(owner, admitted, QUEST, &[GEOMANCER_CACHE], 1, false).await?;
+    assert_bag_contents(
+        h,
+        "oteryn:item.tibia.i2853",
+        &[
+            "oteryn:item.tibia.i3028",
+            "oteryn:item.tibia.i3029",
+            "oteryn:item.tibia.i3097",
+        ],
+    )
+    .await?;
+    // The cache is once per character through its claim receipt, not a quest track.
+    assert_eq!(quest_tracks(h, QUEST).await?, entered);
+    Ok(())
 }
 
 async fn griffin_shield(
