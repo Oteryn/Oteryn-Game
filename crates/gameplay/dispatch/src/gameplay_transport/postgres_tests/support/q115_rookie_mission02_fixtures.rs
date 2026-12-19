@@ -124,20 +124,42 @@ pub(super) async fn exercise(
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     let revision = map.facts.object_revision(key);
-    let outcome = owner
-        .use_world_object(
-            actor,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: 107,
-                item_fence: admitted.item_fence,
-            },
-            WorldObjectTarget {
-                placement,
-                expected_revision: revision,
-            },
-        )
-        .await;
+    let use_pile = owner.use_world_object(
+        actor,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 107,
+            item_fence: admitted.item_fence,
+        },
+        WorldObjectTarget {
+            placement,
+            expected_revision: revision,
+        },
+    );
+    let outcome = if case == "revision_wait" {
+        use crate::gameplay_transport::quest_callbacks::ROOKIE_REVISION_WAIT;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let fence = admitted.item_fence.ok_or("Rookie item fence")?;
+        let slot = owner.revision_sequencer.acquire(fence.character_id).await;
+        let ready = Arc::new(tokio::sync::Notify::new());
+        let use_pile = ROOKIE_REVISION_WAIT.scope(Arc::clone(&ready), use_pile);
+        tokio::pin!(use_pile);
+        tokio::select! {
+            _ = &mut use_pile => return Err("Rookie use finished before waiting for the revision slot".into()),
+            result = tokio::time::timeout(Duration::from_secs(5), ready.notified()) => result?,
+        }
+        let lane = owner
+            .spell_lane
+            .try_acquire()
+            .ok_or("Rookie use occupied the spell lane while waiting for its slot")?;
+        drop(lane);
+        drop(slot);
+        use_pile.await
+    } else {
+        use_pile.await
+    };
     assert_eq!(outcome.disposition, UseDisposition::Committed);
     assert_eq!(stage(h).await?, 2);
     assert_eq!(carried(h, "oteryn:item.tibia.i12724").await?, 1);
