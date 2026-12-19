@@ -1,0 +1,56 @@
+interaction_sweep	fd36340759	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_forge.rs:25
+interaction_sweep	d4a15a4104	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:203
+interaction_sweep	1dab812d92	ON_BASE apps/game-server/src/qualification/client_phases/world.rs:3427
+interaction_sweep	b09f05310b	ON_BASE tools/qualification/node_boot/run.sh:989
+interaction_sweep	3c151cdc0d	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:1728
+interaction_sweep	d29b995534	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mod.rs:2060
+interaction_sweep	4c2f41372e	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:609
+interaction_sweep	a4cb8f25eb	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:1856
+interaction_sweep	638f423def	PORTED 72eb0b92688eb38b8b7e35d1d62d0ce311f45979
+interaction_sweep	58b7ab904c	ON_BASE crates/gameplay/world/src/map/boot.rs:149
+interaction_sweep	4b708b1a05	OBSOLETE Historical node-boot slice observations only, tied to the old branch snapshot
+interaction_sweep	dc28583b07	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:1870
+interaction_sweep	ef32b3acbf	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:1782
+interaction_sweep	e08b66fafb	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:2016
+interaction_sweep	0b56c437e1	ON_BASE crates/world-bundle/src/crystal_item_collision.rs:5
+interaction_sweep	6d32c9afa2	OBSOLETE Historical node-boot slice observations only, tied to the old branch snapshot
+interaction_sweep	b0beb6b2e7	ON_BASE apps/game-server/src/qualification/client_phases/world.rs:1230
+interaction_sweep	9c9b50f6b9	OBSOLETE Historical node-boot slice observations only, tied to the old branch snapshot
+interaction_sweep	351556469c	OBSOLETE Historical node-boot slice observations only, tied to the old branch snapshot
+interaction_sweep	773ba08236	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:2308
+interaction_sweep	aa33d9fd80	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:335
+interaction_sweep	2ab82407c5	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:952
+interaction_sweep	fcf6f5981f	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:992
+interaction_sweep	e50f8a10b4	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:1215
+interaction_sweep	73b6889882	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:801
+interaction_sweep	2b8a6b9f4a	OBSOLETE Historical node-boot slice observations only, tied to the old branch snapshot
+interaction_sweep	3308cc1ffb	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:1397
+interaction_sweep	c84b5e23ab	PORTED 8ccb78298c8c41df983f0befbc429428e4bed2c7
+interaction_sweep	1a4ee7c1e1	OBSOLETE Historical node-boot slice observations only, tied to the old branch snapshot
+interaction_sweep	8da2e0ef7e	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:379
+interaction_sweep	b7d8ae3169	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:541
+interaction_sweep	3706095dc0	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:1300
+interaction_sweep	d9517bebde	ON_BASE apps/game-server/tests/world_bundle_artifact_boot.rs:201
+interaction_sweep	19261925de	PORTED 63b0e098700156abbf92e830bd5551ee2912550d
+spkg6fx	8e15dbb8fe	ON_BASE crates/gameplay/durability/src/durability/house_management.rs:343
+quest_sweep	fd36340759	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_forge.rs:25
+quest_sweep	d4a15a4104	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:203
+quest_sweep	b09f05310b	ON_BASE tools/qualification/node_boot/run.sh:989
+quest_sweep	d29b995534	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mod.rs:2060
+quest_sweep	638f423def	PORTED 72eb0b92688eb38b8b7e35d1d62d0ce311f45979
+quest_sweep	58b7ab904c	ON_BASE crates/gameplay/world/src/map/boot.rs:149
+quest_sweep	ea79408a28	ON_BASE apps/game-server/src/qualification/client_phases/quest_sweep.rs:936
+quest_sweep	0b56c437e1	ON_BASE crates/world-bundle/src/crystal_item_collision.rs:5
+quest_sweep	1487ba8ddb	ON_BASE apps/game-server/src/qualification/client_phases/quest_sweep.rs:847
+quest_sweep	170be49a7f	ON_BASE apps/game-server/src/qualification/client_phases/quest_sweep.rs:207
+quest_sweep	f49121b66f	ON_BASE apps/game-server/src/qualification/client_phases/quest_sweep.rs:1644
+quest_sweep	c84b5e23ab	PORTED 8ccb78298c8c41df983f0befbc429428e4bed2c7
+quest_sweep	d9517bebde	ON_BASE apps/game-server/tests/world_bundle_artifact_boot.rs:201
+quest_sweep	19261925de	PORTED 63b0e098700156abbf92e830bd5551ee2912550d
+s2d04m	ff99aa136c	ON_BASE apps/game-server/src/qualification/client_phases/world.rs:818
+s2d04m	7f7283d51d	ON_BASE apps/game-server/src/qualification/client_phases/full_row_g30.rs:57
+s2d04m	4ca65bf144	ON_BASE apps/game-server/src/qualification/client_phases/full_row_s15a.rs:245
+s9sp-j38fea	da6291f59c	ON_BASE apps/game-server/tests/support/account_achievement_postgres_cases.rs:871
+s9sp-j38fea	56bf411dab	ON_BASE crates/gameplay/dispatch/mechanics/0041-spell_parameters.mechanic:4
+s9sp-j38fea	7ae1f5464d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:778
+s2d03m	9e0480aded	PORTED ba3cf442fac47c9c83773810f60de01a9444e85a
