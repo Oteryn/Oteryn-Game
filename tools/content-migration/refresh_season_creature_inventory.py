@@ -473,9 +473,11 @@ def generated(root):
         # Spring Into Life adds two active timed-hatch nest raids.
         len(raids) != 239 + 1 + 1 + 1 + 1 + 1 + 2
         or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 1 + 1 + 2 + 2
+        + len(raid_catalogue.seasonal_raids.DAILY_KEYS)
         or len(crystal_admissions) != 19
         or not crystal_admissions <= active_keys
         or hare not in active_keys
+        or not raid_catalogue.seasonal_raids.DAILY_KEYS.keys() <= active_keys
         or not held <= inactive
         or len(backpack_raid) != 1
         or not backpack_raid[0]["active"]
