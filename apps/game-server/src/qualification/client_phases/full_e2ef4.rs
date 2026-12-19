@@ -277,13 +277,13 @@ async fn approach_position(
     other: TilePos,
     world: &BundleWorld,
 ) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let purpose = format!("peer approach to a tile adjacent to {other:?}");
+    f4_walk_to(client, world, &purpose, |at| {
         at != other
             && at.floor == other.floor
             && at.x.abs_diff(other.x).max(at.y.abs_diff(other.y)) <= 1
     })
-    .ok_or("real-peer approach route unavailable")?;
-    walk(client, world, &path).await
+    .await
 }
 
 fn inventory_units(client: &DevClientSession) -> TestResult<BTreeMap<u32, u64>> {
@@ -331,10 +331,22 @@ async fn relog(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Test
 }
 
 async fn locker(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        near_locker(world, at)
+    f4_walk_to(client, world, "depot locker", |at| near_locker(world, at)).await
+}
+
+async fn f4_walk_to(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    purpose: &str,
+    goal: impl Fn(TilePos) -> bool,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = find_route(from, goal, |at, direction| {
+        destination(world, at, direction)
     })
-    .ok_or("no reachable production depot locker")?;
+    .map_err(|visited| {
+        format!("F4 {purpose}: no route from {from:?} in {visited} reachable World tiles")
+    })?;
     walk(client, world, &path).await
 }
 
