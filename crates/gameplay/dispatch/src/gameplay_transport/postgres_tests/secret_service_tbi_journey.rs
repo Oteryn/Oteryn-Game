@@ -610,6 +610,7 @@ async fn use_item(
         .and_then(|native| native.item_index())
         .and_then(|index| index.definition_ref("Item", item, "definition-r1"))
         .ok_or("qualified TBI item")?;
+    let bare = target.is_none();
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::ItemByDefinition(definition),
         use_with: None,
@@ -617,6 +618,24 @@ async fn use_item(
         use_with_position: None,
     })
     .map_err(debug)?;
+    if bare {
+        // Bare USE needs the kit's live inventory handle.
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("pacing clock")?;
+        let (next, outcome, _) = super::item_craft_fixtures::exchange(
+            owner,
+            *admitted,
+            admitted.continuity.next_command_id,
+            &payload,
+            Some(definition),
+        )
+        .await?;
+        *admitted = next;
+        assert_eq!(outcome, UseDisposition::Committed, "{item}");
+        return Ok(());
+    }
     confirmed_use(owner, admitted, payload).await
 }
 
