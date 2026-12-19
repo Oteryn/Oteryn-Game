@@ -124,6 +124,13 @@ fn swing_candidate_targets(
     now: SemanticTimeMicros,
     constants: &AttackConstants,
 ) -> Vec<ExactActorRef> {
+    if entry
+        .state
+        .next_due(constants.attack_interval_micros())
+        .is_some_and(|due| now < due)
+    {
+        return Vec::new();
+    }
     let mut preview = entry.clone();
     let Some(selected) = select_swing(&mut preview, runtime, states, room, digest, now, constants)
     else {
@@ -471,11 +478,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entry.clear_target();
                 continue;
             }
-            if entry
-                .state
-                .target()
-                .is_some_and(|target| states.player_hidden_from(&runtime, entry.actor, target, now))
-            {
+            if entry.state.target().is_some_and(|target| {
+                !runtime.contains_live_creature(target)
+                    && states.player_hidden_from(&runtime, entry.actor, target, now)
+            }) {
                 entry.clear_target_for(AttackTargetReason::Invisible);
                 continue;
             }
@@ -2694,7 +2700,9 @@ pub(super) fn select_swing(
 ) -> Option<SelectedSwing> {
     let target = entry.state.target()?;
     let player = states.get(runtime, entry.actor, entry.session)?;
-    if states.player_hidden_from(runtime, entry.actor, target, now) {
+    if !runtime.contains_live_creature(target)
+        && states.player_hidden_from(runtime, entry.actor, target, now)
+    {
         entry.clear_target();
         return None;
     }
