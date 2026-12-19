@@ -29,10 +29,6 @@ const CHESTER: Position = Position {
     y: 32183,
     floor: -6,
 };
-const START: Position = Position {
-    x: 32348,
-    ..CHESTER
-};
 const LOOT: [(&str, Position, u16); 3] = [
     (
         "lottery_ticket",
@@ -112,6 +108,12 @@ async fn journey(h: &Harness) -> TestResult {
             .native_gameplay()
             .ok_or("native item catalogue")?,
     )?;
+    let entry = world.start();
+    let start = Position {
+        x: entry.x,
+        y: entry.y,
+        floor: entry.floor,
+    };
     let spawns = world.boss_spawns();
     let (_, _, at, respawn) = spawns
         .iter()
@@ -135,7 +137,7 @@ async fn journey(h: &Harness) -> TestResult {
         active.identity().client_artifact_digest(),
         active.frame_binding().digest(),
         world.map_revision_digest(),
-        (i32::from(START.x), i32::from(START.y), 6),
+        (i32::from(start.x), i32::from(start.y), 6),
     );
     let mut deps = Dependencies::with_content_and_capacity(
         pin,
@@ -150,8 +152,8 @@ async fn journey(h: &Harness) -> TestResult {
             active.frame_binding().digest(),
             world.map_revision_digest(),
             crate::content::NativeEntryStart {
-                x: i32::from(START.x),
-                y: i32::from(START.y),
+                x: i32::from(start.x),
+                y: i32::from(start.y),
                 floor: 6,
             },
         )
@@ -197,7 +199,7 @@ async fn journey(h: &Harness) -> TestResult {
             &[3, 4, 6, 11, 12, 13, 14, 15, 16, 17, 18, 25],
         )
         .ok_or("TBI journey capabilities")?;
-    position(&owner, &admitted, START).await?;
+    position(&owner, &admitted, start).await?;
     deps.initialize(&owner).await;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_premium(id(40), admitted.game_session_id);
@@ -247,7 +249,7 @@ async fn journey(h: &Harness) -> TestResult {
             &owner,
             fence,
             &Offering {
-                position: START,
+                position: start,
                 item: item_key(item),
                 count: 1,
             },
@@ -273,7 +275,7 @@ async fn journey(h: &Harness) -> TestResult {
         assert!(report.served.iter().any(|claim| claim.key.as_str()
             == format!("oteryn:reward-claim.quest.u8_1.secret_service.{suffix}")));
     }
-    exercise(&mut owner, &mut admitted, binding, chester, h).await
+    exercise(&mut owner, &mut admitted, binding, chester, start, h).await
 }
 
 async fn exercise(
@@ -281,6 +283,7 @@ async fn exercise(
     admitted: &mut AdmittedSession,
     binding: &BoundQuest,
     chester: EntityRef,
+    start: Position,
     h: &Harness,
 ) -> TestResult {
     let mut held = [1, 1, 0, 0, 0, 0, 0, 0, 0];
@@ -294,7 +297,7 @@ async fn exercise(
                     offer = Some(callback.keywords[0].as_str());
                     continue;
                 }
-                position(owner, admitted, START).await?;
+                position(owner, admitted, start).await?;
                 let words: Vec<&str> = std::iter::once("hi")
                     .chain(offer.take())
                     .chain(std::iter::once(callback.keywords[0].as_str()))
@@ -804,22 +807,37 @@ fn world(
             })
     }));
     let base = crate::map::load(&compiled.bytes, &pins).map_err(debug)?;
-    crate::map::boot::boot(
-        &compiled.bytes,
-        &crate::map::boot::BootPins {
-            map_revision: crate::map::overlay::map_revision(&base),
-            bundle: pins,
-            start: TilePos {
-                x: START.x,
-                y: START.y,
-                floor: START.floor,
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+    let map_revision = crate::map::overlay::map_revision(&base);
+    for (x, y) in [
+        (CHESTER.x - 1, CHESTER.y),
+        (CHESTER.x + 1, CHESTER.y),
+        (CHESTER.x, CHESTER.y + 1),
+        (CHESTER.x, CHESTER.y - 1),
+    ] {
+        let start = TilePos {
+            x,
+            y,
+            floor: CHESTER.floor,
+        };
+        match crate::map::boot::boot(
+            &compiled.bytes,
+            &crate::map::boot::BootPins {
+                map_revision,
+                bundle: pins.clone(),
+                start,
             },
-        },
-        crate::foundation::WorldId::decode(&id(42)).map_err(debug)?,
-        crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
-        |key| crate::map::boot::native_item_definition(Some(native), key),
-    )
-    .map_err(debug)
+            world,
+            channel,
+            |key| crate::map::boot::native_item_definition(Some(native), key),
+        ) {
+            Ok(bundle) => return Ok(bundle),
+            Err(crate::map::boot::BootRefusal::StartNotEnterable) => {}
+            Err(error) => return Err(debug(error)),
+        }
+    }
+    Err("no enterable tile beside Chester".into())
 }
 
 async fn kill(
