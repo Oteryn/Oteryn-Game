@@ -42,21 +42,21 @@ s9w	da74dc7c13	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_
 s9w	3dd3a85258	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/soulpit_animus_notice.rs:49
 s9w	c984c3c3ea	FAILED Depends on the missing blocked-door retirement transaction. Base keeps stranded items in place.
 s9w	cd09a6c515	FAILED Rust-lottery capture validation exists. Equivalence of the Dreamer binding generator and deferred WorldProject capture changes remains unverified.
-s9w	cf104fe2ec	FAILED Exact same-name Orc summon selection and preservation of Dreamer predecessor saves remain unverified in the current admission and quest-binding owners.
-s9w	765cdf7c83	FAILED Equivalence of canonical Orc Sam cohort regeneration, including nullable reference level, remains unverified.
+s9w	cf104fe2ec	ON_BASE crates/gameplay/quests/src/quest/published_quest_pins.rs:2355
+s9w	765cdf7c83	ON_BASE tools/content-migration/refresh_season_creature_inventory.py:468
 s9w	6280b38406	FAILED The base has Premium saved-tile qualification. The other hunk depends on the missing door retirement transaction.
 s9w	e99ed742a9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/exercise.rs:372
-s9w	aa37e6d56a	FAILED Rust-lottery donor capture is present. Equivalence of the Skjaar and Dreamer generator inputs remains unverified.
+s9w	aa37e6d56a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/noble_armor_earned_route.rs:44
 s9w	5ba4b944f2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dreamers_challenge_journey.rs:17
-s9w	e0940bd2f2	FAILED The Skjaar route is present. Coverage of the frozen legacy predecessor in that fixture remains unverified.
-s9w	fe222dc730	FAILED The Skjaar programme route is present. Equivalence of the predecessor census exclusion remains unverified.
-s9w	b22bf70a0d	FAILED The donor test for same-name summon selection is absent and its room-pin fixture needs adaptation to the current owner.
-s9w	2f218f93d8	FAILED The final-shard ordering in the current authored quest-prop generator remains unverified.
+s9w	e0940bd2f2	OBSOLETE The donor adds Skjaar to the frozen census, then fe222dc730 removes it because it has no frozen definition.
+s9w	fe222dc730	OBSOLETE The base uses a separate earned Noble Armor route. The donor exclusion repaired the predecessor fixture introduced by e0940bd2f2.
+s9w	b22bf70a0d	OBSOLETE The room-pin fixture fixes the donor-only test for its renamed summon selector. The base uses summon_companion_policy with active registration preference.
+s9w	2f218f93d8	ON_BASE tools/content-migration/regenerate_content.py:1416
 s9w	de6baa34be	OBSOLETE Derived spell item profile regeneration for the old package snapshot.
-s9w	2015aaa690	FAILED Cyclopedia weight regeneration before Orc Sam shard materialization remains unverified.
+s9w	2015aaa690	PORTED bfc2b21e11f2eb4cfe2030fadcca5a8c31d46762
 s9w	6731f64664	OBSOLETE Derived equipment census refresh for the old stealth-ring snapshot.
 s9w	ff41d3ace1	FAILED The named raid exists. Equivalence of the WorldProject provenance recapture check remains unverified.
-s9w	d11d897ce1	FAILED Equivalence of the old regeneration entry points and checker defaults remains unverified.
+s9w	d11d897ce1	OBSOLETE The donor assumes the retired three-shard dispatch default. The current checker uses six family shards and a separate unit shard.
 s9w	a2f6e46bd9	OBSOLETE Branch-local restoration of protected dispatch shard tooling from main.
 f1pkga	1535cb542c	ON_BASE apps/game-server/tests/support/authority_cases/daily_world_variant_admission.rs:13
 f1pkga	f536033390	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:15
@@ -70,8 +70,8 @@ f1pkga	40feb3488a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgr
 f1pkga	88f6d61f3e	ON_BASE apps/game-server/tests/support/authority_cases/daily_world_variant_admission.rs:13
 f1pkga	1545f58285	ON_BASE crates/gameplay/durability/src/durability/npc_marriage.rs:332
 f1pkga	778a5e655c	ON_BASE crates/gameplay/durability/src/durability/character_cyclopedia/milestones.rs:10
-f1pkga	fdf429bbf2	FAILED Could not confirm preserve fishing decay and cover baitless loot through use in standard_fishing.rs.
-f1pkga	204a3058c6	FAILED Shared receipt-draw equivalence for the Sea Serpent telescope remains unverified.
+f1pkga	fdf429bbf2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:2947
+f1pkga	204a3058c6	ON_BASE crates/gameplay/durability/src/durability/quest_state/writer.rs:2235
 f1pkga	e3e7e7ba00	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:33
 f1pkga	94921d5140	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:960
 f1pkga	66b54d9112	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:55
@@ -83,8 +83,8 @@ f1pkga	945fa43a86	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgr
 f1pkga	b1bb5f4227	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:2733
 f1pkga	6929c40320	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:77
 f1pkga	3bda06efa6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:2769
-f1pkga	483102cc50	FAILED The old fishing roll fixture initialization has no confirmed equivalent.
-f1pkga	ab6bf08921	FAILED The old package lint edits were not verified against the current durability implementations.
+f1pkga	483102cc50	OBSOLETE The old roll fixture no longer constructs a daily state with an inline variants member.
+f1pkga	ab6bf08921	ON_BASE crates/gameplay/durability/src/durability/store/services.rs:573
 rcsrv	9685871a0c	ON_BASE crates/gameplay/durability/src/durability/spell_item_temporal.rs:206
 rcsrv	e72437de5b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/rat_corpse_decay.rs:6
 rcsrv	d6caba47a9	ON_BASE tools/content-migration/test_quest_corpse_profiles.py:43
@@ -94,8 +94,8 @@ rcsrv	b46b617a26	ON_BASE crates/gameplay/spell/src/spell/companion_lifecycle/tes
 rcsrv	d038c58a5a	ON_BASE apps/game-server/migrations/3325_rat_corpse_decay.sql:13
 rcsrv	66c87c80ef	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/delayed_strikes.rs:270
 rcsrv	a6cc7f98f0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/delayed_strikes.rs:282
-rcsrv	177f2c9b60	FAILED Could not confirm release channel guards while animate dead waits for map and durability owners in native_companion_item_cast.rs.
-rcsrv	118a153fce	FAILED Could not confirm test(corpses): exercise all rat decay stages and busy checkout in rat_corpse_decay.rs.
+rcsrv	177f2c9b60	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2847
+rcsrv	118a153fce	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_decay_timing.rs:20
 rcsrv	53a09a9846	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/forge_creature.rs:43
 rcsrv	4c9a9b6e0d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:530
 rcsrv	78b9238f2a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/forge_creature_fixtures.rs:173
@@ -104,22 +104,22 @@ rcsrv	a500381d87	OBSOLETE Derived quest binding packets for the old content snap
 rcsrv	48011a2dcb	FAILED Existing delayed-strike and Forge coverage does not establish the old combined fix for fresh admission and decay retirement after holder contention.
 rcsrv	4f670d3ff6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/delayed_strikes.rs:282
 rcsrv	b38a173cd8	FAILED Current rune receipt handling and loot projection were rewritten. Equivalence of both old regression scenarios remains unverified.
-rcsrv	710cd7e263	FAILED Could not confirm retire animate dead corpse contents exactly once in utility_runes.rs.
+rcsrv	710cd7e263	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs:728
 p04srv	38b078a00c	ON_BASE apps/game-server/tests/support/mail_postgres_cases.rs:490
-p04srv	7de856db0e	FAILED Could not establish feature-level equivalence or finish a safe port for keep bag and lever use on the typed dispatch path during holder contention.
+p04srv	7de856db0e	FAILED The base covers held-holder ladder USE. The carried-bag and lever routes still need equivalence tracing against the current Drome preflight and typed USE dispatcher.
 p04srv	10a9582468	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:77
-p04srv	32cd35ff13	FAILED Could not establish feature-level equivalence or finish a safe port for route ordinary item use before drome receipt probes.
+p04srv	32cd35ff13	FAILED Current Drome routing reads the receipt before qualifying an ordinary carried item. The donor needs a current item-view definition selector and retained-receipt integration to preserve retries.
 p04srv	5e678bb202	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:45
 p04srv	e849d768cc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/ladder_semantic_holder.rs:22
 p04srv	23e35f7bbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quick_loot.rs:560
 p04srv	d5e7391181	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:48
 p04srv	5c7a56f9bf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:7
 p04srv	cea32ceedd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quick_loot.rs:560
-p04srv	d3c68a691f	FAILED The old Cube checkout retry mount references need comparison against the current mounted drome_cube layout.
+p04srv	d3c68a691f	OBSOLETE The Cube checkout task-local probe and its old fixture import are absent in the current routes.
 p04srv	a968fa7d21	ON_BASE apps/game-server/src/lifted_tests/auto/p04_delivery_reservation.rs:5
 p04srv	bd3530580b	ON_BASE crates/gameplay/quests/src/quest/task_board_full_tests.rs:1566
 p04srv	4bbd9aeb34	ON_BASE crates/gameplay/content/tests/poison_spider_reward.rs:8
-p04srv	8ee08b3070	FAILED Weekly authored ranges exist. Equivalence of the Grizzly admission read retry remains unverified.
+p04srv	8ee08b3070	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:5
 p04srv	9c685b6dfc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_board/depot_case.rs:175
 p04srv	ec8d6f3e2d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:48
 b46-soc-050	9fc8888b81	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/container_view_tests.rs:1274
@@ -132,7 +132,7 @@ b46-soc-050	656e9f8c18	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/c
 b46-soc-050	1e4a4e0392	FAILED Foreground retry exists. The old definitive miss and in-flight deadline cases were not confirmed.
 b46-soc-050	91c5e62359	FAILED Equivalence of the House fallback and blocked background-read close regressions remains unverified.
 s9sp-j48fea	b426450444	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/party_membership.rs:12
-s9sp-j48fea	c26f66c1c3	FAILED Could not establish feature-level equivalence or finish a safe port for tighten notification polling and change detection.
+s9sp-j48fea	c26f66c1c3	ON_BASE crates/gameplay/durability/src/durability/team_finder/listing.rs:202
 s9sp-j48fea	dc0f838ae6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:287
 s9sp-j48fea	40bca020ab	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/market_details.rs:40
 s9sp-j48fea	24312dcaf1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:70
@@ -147,10 +147,10 @@ s9sp-j48fea	301a74885c	ON_BASE crates/protocol-oteryn/src/player_trade_tests.rs:
 s9sp-j48fea	c4405f68b5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:1044
 s9sp-j48fea	96b08ee4d7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/combat_occurrences.rs:21
 s9sp-j48fea	86434fcdbb	ON_BASE crates/protocol-oteryn/src/imbuement_details_tests.rs:51
-s9sp-j48fea	e18e54f8e9	FAILED Could not establish feature-level equivalence or finish a safe port for repair analyser reset boundaries and negotiation coverage.
+s9sp-j48fea	e18e54f8e9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/analyser_hunt.rs:21
 s9sp-j48fea	209cb67e29	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_boost.rs:143
 s9sp-j48fea	2868879a3d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch.rs:421
-s9sp-j48fea	7d947ba7cc	FAILED Could not confirm serve the empty recent store view without native artwork in report_store_extensions.rs.
+s9sp-j48fea	7d947ba7cc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/store/browse.rs:74
 s9sp-j48fea	c1bd207918	ON_BASE crates/protocol-oteryn/src/task_board_full_tests.rs:405
 s9sp-j48fea	6e4a87f89d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/npc_shop.rs:67
 s9sp-j48fea	6deb61d3cd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/actor_movement.rs:2591
@@ -159,9 +159,9 @@ s9sp-j48fea	637fbb1fd7	OBSOLETE Source citation update for the old combined prot
 s9sp-j48fea	2dcc9fb666	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/store/tests.rs:380
 s9sp-j48fea	20a0f51ccb	ON_BASE apps/game-server/tests/support/authority_cases/npc_trade_postgres_cases.rs:338
 s9sp-j48fea	d9a0086031	ON_BASE crates/gameplay/durability/src/durability/character_death/public_cause.rs:384
-s9sp-j48fea	2d415db3b1	FAILED The historical opt-in qualification caller changes need comparison against current Party revocation call sites.
+s9sp-j48fea	2d415db3b1	ON_BASE apps/game-server/src/qualification/client_phases/mp/bots.rs:657
 s9sp-j48fea	92d5721820	ON_BASE crates/protocol-oteryn/src/death_protection.rs:551
-s9sp-j48fea	19c79531d8	FAILED The pre-admission and daily reward routes are present. Equivalence of every changed regression assertion remains unverified.
+s9sp-j48fea	19c79531d8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:567
 s9sp-j48fea	366655efbc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/market_details.rs:40
 s9sp-j48fea	88231b0330	ON_BASE tools/content-migration/test_authored_npc_item_profiles.py:39
 s9sp-j48fea	767f9e9b17	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/visibility_tests.rs:284
@@ -172,19 +172,19 @@ s9sp-j48fea	d4e58b4512	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/p
 s9sp-j48fea	6c0862b609	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer_authority_tests.rs:468
 s9sp-j48fea	f294866c78	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/container_batch_cases.rs:17
 s9sp-j48fea	07195c1a91	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/actor_motion.rs:459
-s9sp-j48fea	2abfab20c3	FAILED Could not establish feature-level equivalence or finish a safe port for update postgresql fixtures for negotiated queries.
-s9sp-j48fea	1cab3c6cbb	FAILED Could not establish feature-level equivalence or finish a safe port for support all managed categories and replay handle-bound transfers.
+s9sp-j48fea	2abfab20c3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/character_achievements.rs:14
+s9sp-j48fea	1cab3c6cbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:2383
 s9sp-j48fea	582a42eb10	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:763
 s9sp-j48fea	f7ceb91c27	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/outbound.rs:649
 s9sp-j48fea	da6291f59c	ON_BASE apps/game-server/tests/support/account_achievement_postgres_cases.rs:871
 s9sp-j48fea	2327ed25dd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/container_view.rs:120
 s9sp-j48fea	2758d9fb1d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/visibility_tests.rs:349
-s9sp-j48fea	56bf411dab	FAILED The old frozen command inventory exclusions were not verified against the current registry.
-s9sp-j48fea	3a81a21708	FAILED Could not establish feature-level equivalence or finish a safe port for fix s9sp capability capacity and dispatch integration.
+s9sp-j48fea	56bf411dab	ON_BASE crates/gameplay/dispatch/mechanics/0041-spell_parameters.mechanic:2
+s9sp-j48fea	3a81a21708	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/capabilities.rs:166
 s9sp-j48fea	b352e82dad	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/mod.rs:1047
 s9sp-j48fea	7ae1f5464d	ON_BASE crates/protocol-oteryn/src/world_object.rs:663
 s9sp-j48fea	8feaf43942	ON_BASE apps/game-server/tests/support/house_test_fixture.rs:22
-s9sp-j48fea	f34b55166a	FAILED Quick Loot and NPC trade have current tests. Equivalence of each changed PostgreSQL fixture assertion remains unverified.
+s9sp-j48fea	f34b55166a	ON_BASE crates/gameplay/durability/src/durability/npc_trade.rs:1707
 e1pkg	f5d145ea4a	ON_BASE apps/game-server/migrations/3879_seed_drop_pot_transform.sql:131
 e1pkg	35ce2b6d1a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot/session_fence.rs:9
 e1pkg	9dee26ab7b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quick_loot.rs:537
@@ -208,7 +208,7 @@ b39-s19w	a4b57a4449	ON_BASE apps/game-server/src/qualification/client_phases/har
 b39-s19w	3434e7cccb	ON_BASE apps/game-server/src/qualification/client_phases/full_row_g32.rs:362
 s2e03s	53b3906267	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:16
 s2e03s	3ce2252928	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/orc_king_greeting.rs:20
-s2e03s	8c643c6264	FAILED Could not confirm complete retained basket receipts and refresh content digests in carried_temporary_creature.rs.
+s2e03s	8c643c6264	ON_BASE crates/gameplay/durability/src/durability/reward_claim_mint/quest.rs:886
 s2e03s	a66862d323	OBSOLETE The Parchment Room case lives in map_item_triggers.rs. The donor type fix targeted the removed standalone parchment_room.rs fixture.
 qdrm	c4f36ced9a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dreamers_challenge_journey.rs:1009
 qdrm	89fe639476	ON_BASE crates/gameplay/quests/src/quest/authored_bindings/native_claim_item_evidence.rs:186
