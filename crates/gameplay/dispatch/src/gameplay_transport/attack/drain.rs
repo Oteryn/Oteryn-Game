@@ -160,6 +160,13 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static CLEAR_RANGED_TARGET_AFTER_PAYMENT: GameSessionId;
 }
 
+type AttackOwners<'a> = (
+    tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+    tokio::sync::MutexGuard<'a, ChannelSpellStates>,
+    tokio::sync::MutexGuard<'a, LocalObjectRuntime>,
+    tokio::sync::MutexGuard<'a, ChannelAttackStates>,
+);
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// One owner pass over every held target: at most one swing per attacker (`DEADLINE_STATE`
     /// catch-up), never a backlog.
@@ -173,6 +180,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         now: SemanticTimeMicros,
     ) {
         self.drain_auto_attacks_at_time(Some(now)).await;
+    }
+
+    // Preserve the owner order without blocking position readers behind a lower owner.
+    pub(in crate::gameplay_transport) async fn lock_attack_owners(&self) -> AttackOwners<'_> {
+        loop {
+            let runtime = self.runtime.lock().await;
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                drop(runtime);
+                drop(self.states.spell_states.lock().await);
+                continue;
+            };
+            let Ok(objects) = self.door.try_lock() else {
+                drop(states);
+                drop(runtime);
+                drop(self.door.lock().await);
+                continue;
+            };
+            let Ok(attack) = self.states.attack.try_lock() else {
+                drop(objects);
+                drop(states);
+                drop(runtime);
+                drop(self.states.attack.lock().await);
+                continue;
+            };
+            return (runtime, states, objects, attack);
+        }
     }
 
     async fn drain_auto_attacks_at_time(&self, now: Option<SemanticTimeMicros>) {
@@ -310,7 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut runtime = self.runtime.lock().await;
+        let (mut runtime, mut states, objects, mut attack) = self.lock_attack_owners().await;
         let health_names_data =
             health_names.and_then(|read| self.seal_native_health_names(&runtime, read).ok());
         let digest = runtime.content_pin().server_artifact_digest();
@@ -320,9 +353,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
-        let mut states = self.states.spell_states.lock().await;
-        let objects = self.door.lock().await;
-        let mut attack = self.states.attack.lock().await;
         attack.prune(&runtime);
         let root = GameplayDecisionRoot::from_bytes(digest);
         let mut trained = TrainingDue::new();

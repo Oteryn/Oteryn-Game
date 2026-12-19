@@ -260,6 +260,7 @@ fn ranged_scenario(
 enum DueShot {
     ClearTarget,
     SoulWindow,
+    WaitForOwner,
 }
 
 #[test]
@@ -300,6 +301,25 @@ fn due_ranged_shot_preserves_live_soul_window_for_bow_and_wand() -> TestResult {
             )?;
         }
         Ok(())
+    })
+}
+
+#[test]
+fn due_ranged_shot_leaves_positions_available_while_waiting_for_spell_state() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-owner-wait", || {
+        ranged_scenario_with_due_shot(
+            3350,
+            1,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            false,
+            false,
+            Some(DueShot::WaitForOwner),
+        )
     })
 }
 
@@ -956,6 +976,29 @@ fn ranged_scenario_with_due_shot(
                         .map_err(debug)?
                         .health;
                     assert!(health < initial_health, "the paid shot must still land");
+                }
+                DueShot::WaitForOwner => {
+                    let held = owner.states.spell_states.lock().await;
+                    let mut owners = std::pin::pin!(owner.lock_attack_owners());
+                    tokio::select! {
+                        biased;
+                        _ = &mut owners => return Err("spell-state lock must block the swing".into()),
+                        _ = tokio::task::yield_now() => {}
+                    }
+                    assert!(
+                        runtime.try_lock().is_ok(),
+                        "the position owner remains available"
+                    );
+                    drop(held);
+                    drop(owners.await);
+                    owner.drain_auto_attacks_at(now).await;
+                    let health = runtime
+                        .lock()
+                        .await
+                        .companion_snapshot_including_dead(target)
+                        .map_err(debug)?
+                        .health;
+                    assert!(health < initial_health);
                 }
                 DueShot::SoulWindow => {
                     let window = {
