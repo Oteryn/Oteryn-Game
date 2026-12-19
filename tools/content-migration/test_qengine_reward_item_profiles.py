@@ -11,6 +11,19 @@ import qengine_reward_item_profiles as profiles
 
 
 class SharedPhysicalAdmission(unittest.TestCase):
+    def test_tbi_signet_ring_is_admitted_for_chester_to_grant(self):
+        key = "oteryn:item.tibia.i349"
+        document = json.loads((profiles.ROOT / profiles.PROFILE).read_bytes())
+        (ring,) = [
+            row for row in document["records"]
+            if row["production_definition"]["production_key"] == key
+        ]
+        self.assertEqual(ring["admission"], {
+            "materializable": True,
+            "stack_class": "NonStackable",
+            "legal_destinations": ["CharacterInventory", "Ground"],
+        })
+
     def test_rafzan_signs_and_trunks_have_both_static_replacement_profiles(self):
         document = json.loads(
             (profiles.ROOT / 'content/quests/questpc7-world-callbacks.json').read_bytes())
