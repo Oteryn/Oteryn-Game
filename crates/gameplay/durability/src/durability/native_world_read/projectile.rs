@@ -69,14 +69,14 @@ impl PreparedProjectileMap {
         SpellGroundTarget::for_pinned_tile_read(room, &self.pin, position)
     }
 
-    pub async fn read_tile(
+    pub async fn read_geometry<'room>(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         authority: &SpellItemAuthority,
-        room: &crate::content::QualifiedNativeEntryRoom,
+        room: &'room crate::content::QualifiedNativeEntryRoom,
         position: MovementLocalPosition,
     ) -> Result<
-        Option<(crate::content::QualifiedSpellTile, DurableTileItems)>,
+        Option<std::borrow::Cow<'room, crate::content::QualifiedSpellTile>>,
         NativeWorldReadError<Infallible>,
     > {
         check_transaction(tx, authority)
@@ -96,6 +96,22 @@ impl PreparedProjectileMap {
         if self.entry_blockers.contains(&cell(position)) {
             return Err(NativeWorldReadError::MissingDynamicProjectileFlags);
         }
+        Ok(Some(tile))
+    }
+
+    pub async fn read_tile(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        authority: &SpellItemAuthority,
+        room: &crate::content::QualifiedNativeEntryRoom,
+        position: MovementLocalPosition,
+    ) -> Result<
+        Option<(crate::content::QualifiedSpellTile, DurableTileItems)>,
+        NativeWorldReadError<Infallible>,
+    > {
+        let Some(tile) = self.read_geometry(tx, authority, room, position).await? else {
+            return Ok(None);
+        };
         let target = self
             .target(room, position)
             .map_err(NativeWorldReadError::GroundAddress)?;

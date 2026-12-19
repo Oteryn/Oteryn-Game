@@ -268,6 +268,12 @@ pub(super) async fn exercise(
     let (arrived, resume) = pause_equipment(checkpoint);
     let change_revision = async {
         tokio::time::timeout(DEADLINE, arrived).await??;
+        if matches!(checkpoint, EquipmentCheckpoint::PreSwing | EquipmentCheckpoint::Impact) {
+            assert!(
+                owner.runtime.try_lock().is_ok(),
+                "the PvP legality read holds the Channel",
+            );
+        }
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
