@@ -185,13 +185,9 @@ async fn journey(h: &Harness) -> TestResult {
     owner.premium_coordinator = Some(&premium);
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    let offered = crate::gameplay_transport::appearance_change::offer::offered(
-        owner.offered_capabilities(),
-        owner.appearance_available(),
-    );
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-            &offered,
+            owner.offered_capabilities(),
             &[
                 3,
                 4,
@@ -204,7 +200,6 @@ async fn journey(h: &Harness) -> TestResult {
                 16,
                 17,
                 18,
-                25,
                 117,
                 oteryn_protocol_oteryn::boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
             ],
