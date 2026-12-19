@@ -229,4 +229,4 @@ exaltdaily	33a0d0b8eb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/po
 exaltdaily	51cbdf0f9d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:3725
 b46-wld-051	adfe55feb0	ON_BASE crates/gameplay/durability/src/durability/raid_schedule/scheduler.rs:186
 b46-wld-051	54357f76cc	PORTED df2400abfc08498f1cf3b86c6efbce2233cfe090
-b46-wld-051	bf8406e12c	FAILED Regression reproduced missing Jester drops and corpse stages. The retained source projection and migration 4331 are in progress. The Prey simulator completed 15 cases for the new inputs.
+b46-wld-051	bf8406e12c	PORTED 897c078b8f9011497809a0159b62b48bc5419fa3
