@@ -1,0 +1,78 @@
+npc_sweep	fd36340759	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_forge.rs:25
+npc_sweep	2a7cef4458	ON_BASE tools/qualification/node_boot/run.sh:247
+npc_sweep	d4a15a4104	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:386
+npc_sweep	6581081b06	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:1557
+npc_sweep	c4344c706f	ON_BASE tools/qualification/node_boot/run.sh:322
+npc_sweep	352707fd42	OBSOLETE F4 recovery requires Platform-issued admission grants on the current qualification path (full_e2ef4.rs:126)
+npc_sweep	61928f2796	ON_BASE tools/qualification/node_boot/run.sh:988
+npc_sweep	b09f05310b	ON_BASE tools/qualification/node_boot/run.sh:992
+npc_sweep	d3685ffa22	PORTED 5ee22afdc3b6fe1210201e364a4f52e4a5c6bfe9
+npc_sweep	9b4a40b474	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:920
+npc_sweep	7874c0c3ae	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:452
+npc_sweep	1a05d3f53c	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:1040
+npc_sweep	db990a8a9d	ON_BASE apps/game-server/tests/support/authority_cases/runtime_gameplay_privileges.rs:6
+npc_sweep	60bae16861	OBSOLETE Generated NPC catalogue pin superseded by the current staged NPC catalogue
+npc_sweep	7a6993ebf9	OBSOLETE Generated World identity superseded by the current compiler pins
+npc_sweep	532629f8b1	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:657
+npc_sweep	58b7ab904c	ON_BASE crates/gameplay/world/src/map/facts/terrain_collision_tests.rs:100
+npc_sweep	ef41c3732c	ON_BASE apps/game-server/src/qualification/client_phases/verdict.rs:827
+npc_sweep	411537ab4e	OBSOLETE Historical NPC price and fare discrepancy report for the old sweep dataset
+npc_sweep	0b56c437e1	ON_BASE crates/world-bundle/src/crystal_item_collision.rs:5
+npc_sweep	c52c505d48	OBSOLETE Historical run evidence for the old NPC sweep checkout
+npc_sweep	62406999bf	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:28
+npc_sweep	5b7443efac	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:563
+npc_sweep	d9517bebde	ON_BASE apps/game-server/tests/world_bundle_artifact_boot.rs:16
+npc_sweep	19261925de	PORTED 010a2ccdd88064bc382d03e28c15d1655c3da5f5
+s2c03	044eb7f25d	ON_BASE crates/client-ui/src/features/0007-chat/view.rs:466
+s2c03	60fc85f2c7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/exercise.rs:391
+s2c03	115e2bdf38	ON_BASE crates/gameplay/durability/src/durability/item_use.rs:1077
+s2c03	ad89b48a3b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope.rs:628
+s2c03	474511348e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_live.rs:49
+s2c03	c1a0cba3b2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/torch_lifecycle.rs:31
+s2c03	a3ca5b9ad4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mount_taming/music_box_cues.rs:9
+s2c03	b2f545d20b	ON_BASE apps/game-server/migrations/4324_dispenser_overflow.sql:3
+s2c03	1991582426	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/delayed_strikes.rs:78
+s2c03	09e3cd14e1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/delayed_strikes.rs:63
+w13bsrv	38b078a00c	ON_BASE apps/game-server/tests/support/mail_postgres_cases.rs:490
+w13bsrv	10a9582468	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:70
+w13bsrv	5e678bb202	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:45
+w13bsrv	23e35f7bbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:1553
+w13bsrv	e6182998c2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w13_melee_cadence.rs:9
+w13bsrv	c6c6091d80	OBSOLETE Old DailyBoostRefusal enum is gone and current wire contract uses the unavailable disposition
+w13bsrv	9463a96ff8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/client_e2e/daily_boost.rs:27
+s2d04	ff99aa136c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/target_move.rs:144
+s2d04	7f7283d51d	ON_BASE apps/game-server/src/qualification/client_phases/full_row_g30.rs:132
+s2d04	4ca65bf144	ON_BASE apps/game-server/src/qualification/client_phases/full_row_s15a.rs:63
+s2d04	4fe1f933e6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/small_ruby_journey.rs:5
+s2d04	3fd2319c5e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/podzilla_rathleton.rs:12
+s2d04	ebdbba9a56	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/chakoya_iceberg.rs:5
+s2d04	052c53bce5	ON_BASE tools/content-schema/native-gameplay/native_goal_corpse_items.py:61
+w2pkg	a5a7400d44	ON_BASE apps/game-server/src/node/serve/bundle_npcs.rs:1690
+w2pkg	07bae104d9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_w05d_cases/f_w05d_calendar.rs:22
+w2pkg	6d26c874f3	ON_BASE apps/game-server/src/node/serve/bundle_npcs.rs:1713
+w2pkg	ad2072349e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/exercise.rs:391
+w2pkg	748a412789	OBSOLETE Unused fixture binding cleanup for the old depot replay case
+s9sp-j3e416	7d947ba7cc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/store/browse.rs:46
+s9sp-j3e416	20a0f51ccb	ON_BASE apps/game-server/tests/support/authority_cases/npc_trade_postgres_cases.rs:770
+s9sp-j3e416	d9a0086031	ON_BASE apps/game-server/migrations/3060_character_combat_occurrences.sql:22
+s9sp-j3e416	19c79531d8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:568
+s9sp-j3e416	366655efbc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/market_fixtures.rs:1363
+s9sp-j3e416	07195c1a91	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/actor_motion.rs:459
+s9sp-j3e416	2abfab20c3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/character_achievements.rs:14
+s9sp-j3e416	da6291f59c	ON_BASE apps/game-server/tests/support/account_achievement_postgres_cases.rs:871
+s9sp-j3e416	56bf411dab	ON_BASE crates/gameplay/dispatch/mechanics/0041-spell_parameters.mechanic:1
+s9sp-j3e416	7ae1f5464d	ON_BASE crates/protocol-oteryn/src/world_object.rs:663
+pkgmA	69e4651773	ON_BASE apps/game-server/migrations/3611_house_rent_warning_text.sql:169
+pkgmA	3f429675c7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wooden_bars.rs:16
+pkgmA	dc46dd2d96	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/house_furnishing.rs:447
+pkgmA	40a99b5e3c	OBSOLETE Migration 3121 was replaced by 3611_house_rent_warning_text.sql
+pkgmA	fda0dbdc42	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wooden_bars.rs:31
+fan-tbd1-t1-sql	4acc477f77	ON_BASE apps/game-server/src/node/admin_socket.rs:521
+fan-tbd1-t1-sql	44f9cca169	ON_BASE apps/game-server/migrations/3673_offline_world_admin.sql:608
+fan-tbd1-t1-sql	7261e6b51a	OBSOLETE Generated ADM contract lock superseded by the integrated contract revision
+s2d02m	a4e19818d8	PORTED beb144cd133ad0fffc7601ea45ff144c050c4da8
+s2d02m	7a8ef67aef	PORTED 47cc0b55a759db6a98d6daed03a32ee2c7fd79b2
+s2d02m	5cdc6881a9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/grizzly_npc/questpc8_campaign.rs:168
+i06	38970c3608	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s7c_use_dispatch.rs:1266
+i06	cae1189d25	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_first_use.rs:36
+s2e03sm	53b3906267	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:16
