@@ -58,7 +58,7 @@ mrgcore-mp	bf94b6b873	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/br
 mrgcore-mp	ca4415ebdc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/aim_tests.rs:127
 mrgcore-mp	581423bfba	ON_BASE apps/game-server/src/qualification/client_phases/map_model.rs:380
 mrgcore-mp	7d5c14e3aa	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef3_e2ei-c.rs:1344
-mrgcore-mp	3dcda96ff8	PORTED 2a03d31f9fb8c6438b6eda976d07ba5694581061
+mrgcore-mp	3dcda96ff8	PORTED a6fa6d7747e927d6251041ac2ccce16cd5f9ee44
 mrgcore-mp	6acb8f0c32	PORTED 5ff65131c8a898bedd1212cb82eb55d9f7ba6093
 mrgcore-mp	0f24e65023	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef3_e2ei-d.rs:857
 mrgcore-mp	35167e19f4	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef3_e2ei-d.rs:875
@@ -198,7 +198,7 @@ hfjr4	161607925f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connect
 hfjr4	f296e8b9cb	OBSOLETE Partial r1 draft superseded by the complete #3760 holder repair on base.
 hfjr4	847a51922f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/holder_park_podium_issue_cutoff.rs:10
 hfjr4	c16ca5c1a3	OBSOLETE Small merge follow-up for the branch-local r1 repair was folded into the staged parked-command implementation.
-hfjr4	414a0e701a	FAILED The draft combines forced-checkout instrumentation with scenarios for late hotkey input, expired House moves, map mint, bank confirmation and suppression-item cleanup. The corresponding coverage is incomplete on the current fixture APIs and was not ported as a set.
+hfjr4	414a0e701a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dwarven_ring.rs:25
 hfjr4	d22c5b429b	OBSOLETE This fixture repair depends on the old r1 draft’s test-specific input timing and synthetic inventory adapter.
 hfjr4	c4526106b9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/holder_park_soulpit_kill_lane.rs:15
 hfjr4	870e879056	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mod.rs:1872
@@ -227,6 +227,6 @@ s9sp-fb	88231b0330	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postg
 exaltdaily	0d99bd23cf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/double_daily_rewards.rs:13
 exaltdaily	33a0d0b8eb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/exaltation_overload.rs:13
 exaltdaily	51cbdf0f9d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:3725
-b46-wld-051	adfe55feb0	ON_BASE crates/gameplay/durability/src/durability/raid_schedule/scheduler.rs:324
-b46-wld-051	54357f76cc	FAILED The current Grynch Goblin and Undead Jester catalogue records are inactive with unresolved waves. The old generated variants borrow the Cake raid's 20-creature count and three-tile radius. Those variants and their WorldProject changes were not reconciled with the current source bindings.
+b46-wld-051	adfe55feb0	ON_BASE crates/gameplay/durability/src/durability/raid_schedule/scheduler.rs:186
+b46-wld-051	54357f76cc	FAILED The generator probe produced 13 Grynch and 11 Jester variants, but its 24-hour Calendar interval does not require a committed Berlin save. The base PostSave scheduler enforces that timing, while node candidate selection currently filters PostSave raids out on bundle nodes. The raid activation was left unported pending reconciliation with that readiness gate.
 b46-wld-051	bf8406e12c	FAILED The current Undead Jester loot table has i3578 and i3081 only. Restoring the seasonal token drops requires reconciling the old Forgotten Server import and item custody profiles with the current manifests and regenerating their pins.
