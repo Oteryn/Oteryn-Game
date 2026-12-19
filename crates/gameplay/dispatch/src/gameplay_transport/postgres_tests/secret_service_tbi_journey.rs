@@ -638,10 +638,6 @@ async fn use_item(
     })
     .map_err(debug)?;
     if bare {
-        let server_id = item
-            .strip_prefix("oteryn:item.tibia.i")
-            .ok_or("TBI item server ID")?;
-        let source = server_id.parse::<std::num::NonZeroU32>()?;
         owner.clock_origin = owner
             .clock_origin
             .checked_sub(std::time::Duration::from_secs(2))
@@ -651,7 +647,7 @@ async fn use_item(
             *admitted,
             admitted.continuity.next_command_id,
             &payload,
-            Some(source),
+            Some(definition),
         )
         .await?;
         *admitted = next;
