@@ -783,6 +783,11 @@ async fn step_to(
         _ => return Err("invalid recon approach".into()),
     };
     position(owner, admitted, from).await?;
+    if (at.x, at.y, at.floor) == (32772, 31582, -11) {
+        // The Hellgate door guards the reconnaissance STEP trigger.
+        let payload = encode_use_intent(&target(owner, at, 5131)?).map_err(debug)?;
+        confirmed_use(owner, admitted, payload).await?;
+    }
     let reply = command(owner, admitted, 1, encode_step_intent(direction)).await?;
     assert_eq!(
         decode_step_result(&reply).map_err(debug)?,
