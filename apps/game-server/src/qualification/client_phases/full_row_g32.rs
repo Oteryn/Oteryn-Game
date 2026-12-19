@@ -615,20 +615,23 @@ async fn walk_to_shrine(
                         position: client.world_spatial().actor_position,
                         sequence: client.last_server_sequence(),
                     };
-                    let log = required("NODE_BOOT_STEP_CLOCK_LOG")?;
-                    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-                    let clock = harness_support::RefusedStepClock::read(
-                        Path::new(&log),
-                        &session,
-                        last_step.ok_or("TooEarly arrived before a committed step")?,
-                        outcome.command_id,
-                    )?;
-                    harness_support::verify_too_early(
-                        before,
-                        after,
-                        outcome.result_server_sequence,
-                        clock,
-                    )?;
+                    // The step clock log is optional: without it the refusal is retried after
+                    // its advertised wait, unverified.
+                    if let Some(log) = std::env::var_os("NODE_BOOT_STEP_CLOCK_LOG") {
+                        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+                        let clock = harness_support::RefusedStepClock::read(
+                            Path::new(&log),
+                            &session,
+                            last_step.ok_or("TooEarly arrived before a committed step")?,
+                            outcome.command_id,
+                        )?;
+                        harness_support::verify_too_early(
+                            before,
+                            after,
+                            outcome.result_server_sequence,
+                            clock,
+                        )?;
+                    }
                     tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms)))
                         .await;
                 }

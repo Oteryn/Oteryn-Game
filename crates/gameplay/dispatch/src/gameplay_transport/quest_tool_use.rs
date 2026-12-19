@@ -369,7 +369,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             })
             .await
-            .map_err(|_| ())?
+            // The receipt read precedes every write of this owner: nothing was issued.
+            .map_err(|_| super::command_write::record_read_failed())?
             .map_err(|_| ())?;
         if let Some(matches) = receipt {
             if matches && intent.use_with_map_item.is_some() {
