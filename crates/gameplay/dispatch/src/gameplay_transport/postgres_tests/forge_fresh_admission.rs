@@ -30,12 +30,7 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, atomic::Ordering};
 
-#[allow(
-    dead_code,
-    reason = "the shared Premium producer also serves the social test suite"
-)]
-#[path = "../../../../social/src/premium/test_producer.rs"]
-mod premium_test_producer;
+use super::premium_test_producer::producer as premium_test_producer;
 
 #[test]
 fn fresh_premium_admission_credits_fiendish_kill_dust() -> TestResult {

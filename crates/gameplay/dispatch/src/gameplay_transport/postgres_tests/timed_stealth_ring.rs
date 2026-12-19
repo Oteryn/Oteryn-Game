@@ -148,7 +148,6 @@ async fn scenario(admin: String, end: End) -> TestResult {
                     max_health: 1000,
                     max_mana: 101,
                     max_soul: 100,
-                    ..crate::gameplay_transport::actor_spell::tests::FACTS
                 },
                 (0, 0),
                 owner.owner_now(),

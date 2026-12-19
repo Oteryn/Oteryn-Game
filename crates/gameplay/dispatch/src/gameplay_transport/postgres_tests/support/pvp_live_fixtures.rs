@@ -389,7 +389,7 @@ async fn paid_splash(
         match owner.try_spell_lane_permit().await.checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(permit) => drop(permit),
             crate::durability::CheckoutOutcome::Busy(_) => return Err("spell lane remained busy".into()),
-            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error)),
         }
         assert_eq!(owner.set_fight_modes(actor, session, attack::FightModes::DEFAULT).await,
             attack::AttackIntentDisposition::Ok);
@@ -407,7 +407,7 @@ async fn paid_splash(
         match owner.try_spell_lane_permit().await.checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(permit) => drop(permit),
             crate::durability::CheckoutOutcome::Busy(_) => return Err("spell lane remained busy".into()),
-            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error)),
         }
         assert_eq!(owner.select_attack_target(second_shooter, second_session, 3, Some(rat)).await,
             attack::AttackIntentDisposition::Ok);
