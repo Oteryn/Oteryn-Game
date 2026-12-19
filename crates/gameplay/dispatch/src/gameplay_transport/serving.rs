@@ -13,6 +13,9 @@ fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV
     ));
 }
 
+/// Retries only holder contention (`DurabilityError::RootNotReady` and
+/// `DurabilityError::HolderBusy(_)`). Startup callers use the bound from
+/// `AdmissionRetryBudget::for_initial_read`.
 pub(super) async fn read_startup_owner<T>(
     budget: &AdmissionRetryBudget<'_>,
     mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
@@ -61,6 +64,35 @@ fn startup_owner_read_retries_busy_but_preserves_permanent_errors()
             assert_eq!(attempts, 1);
         });
     Ok(())
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[test]
+fn startup_owner_read_returns_busy_when_budget_is_exhausted()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()?
+        .block_on(async {
+            let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+            let max_attempts = COMMAND_HOLDER_WINDOW
+                .as_nanos()
+                .div_ceil(RECONCILE_BACKOFF.as_nanos());
+            let mut attempts = 0;
+            let result = tokio::time::timeout(
+                COMMAND_HOLDER_WINDOW,
+                read_startup_owner(&budget, async || {
+                    attempts += 1;
+                    assert!(attempts <= max_attempts);
+                    Err::<(), _>(DurabilityError::RootNotReady)
+                }),
+            )
+            .await?;
+            assert!(matches!(result, Err(DurabilityError::RootNotReady)));
+            assert_eq!(attempts, max_attempts);
+            Ok(())
+        })
 }
 
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
