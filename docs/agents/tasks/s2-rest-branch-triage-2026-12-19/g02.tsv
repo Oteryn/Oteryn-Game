@@ -1,0 +1,27 @@
+b48-coinw	422cc0d37a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission_tests.rs:439
+cqj-092-095	7ed7dba88c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/to_blind_the_enemy_journey.rs:50
+s2tJQfix2	9ad0461e97	OBSOLETE island metadata already references the newer base placement digest
+dummy	045519a903	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/world_map_tests.rs:506
+m-pvp	a2714f093d	ON_BASE crates/gameplay/durability/src/durability/character_death/commit.rs:212
+bsrows	080fe69f93	ON_BASE apps/game-server/src/qualification/client_phases/full_row_c11.rs:461
+b53-regen	2547b2c62f	ON_BASE crates/gameplay/spell/src/spell/food_regeneration.rs:67
+hscharm	9870bee11b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/highscores_charm_points.rs:23
+b46-cmb-062	1ee901b161	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:64
+b46-cmb-062	3f4b68eae2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:74
+w10	f058cab34b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w10_primal_lever.rs:25
+w10	45d41cbd15	PORTED a62e647ec1bd6031591219ebf3c0010259d758ba
+qj5	80ac17c999	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_server_journeys.rs:72
+cqj-100-103	eff3933e90	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/skeleton_decoration_quest_journey.rs:6
+cqj-032-035	d2b3ccbaa6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/explorer_brooch_journey.rs:15
+resumeack	d929c17830	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/session_ingress/receipt_recovery.rs:227
+bs9	d14ce72243	ON_BASE apps/game-server/migrations/3325_rat_corpse_decay.sql:8
+storeservices	e3e7e7ba00	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:33
+storeservices	66b54d9112	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:55
+raids3	31a4dfa2cf	ON_BASE crates/gameplay/encounter-rules/src/raid/catalogue.rs:739
+raids3	0b29e65196	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_pale_count_access.rs:167
+qj7	7982ef3db9	OBSOLETE full Cheaty and Tarun journeys replace standalone assignment bindings and journal tracks
+qj1	0dc9965c88	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/classic_quest_journeys.rs:20
+bh-creatures	9b9f18b2ee	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/proficiency_kill_credit.rs:53
+b46-soc-038	e43470f283	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/analyser/production.rs:312
+gpo-12	4acc477f77	ON_BASE apps/game-server/src/node/admin_socket.rs:519
+e2egap-e01	c8db17365f	ON_BASE apps/client/src/features/0081-npc-shop/tests/e01_recording.rs:16
