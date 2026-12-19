@@ -52,7 +52,7 @@ stg-s9f	47e1259c21	OBSOLETE The callback inventory now qualifies 2467 base callb
 stg-s9f	9519ebe7ac	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/carried_temporary_creature.rs:44
 stg-s9f	94921d5140	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:917
 stg-s9f	b121dbc428	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:16
-stg-s9f	51cbdf0f9d	FAILED Paid spell settlement uses the base ruse path, but the source also adds October spell-driven Transcendence and its expiry case, which still require adaptation to the current combat owner
+stg-s9f	51cbdf0f9d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/tier_effects.rs:22
 stg-s9f	66b54d9112	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:55
 stg-s9f	38cb23fe89	OBSOLETE Historical branch prep targets superseded Sea Serpent and paid travel fixtures
 stg-s9f	059ccf41dd	ON_BASE apps/game-server/tests/support/authority_cases/daily_world_variant_admission.rs:67
@@ -88,3 +88,42 @@ stg-s9f	5e97bba056	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postg
 stg-s9f	6f1b36ad74	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_variant_passage.rs:12
 stg-s9f	3bcc31d581	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:113
 stg-s9f	eee73cb860	ON_BASE apps/game-server/tests/support/authority_cases/daily_world_variant_admission.rs:67
+b46-prg-048	976999b9aa	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/quest_log.rs:39
+b46-prg-048	e2b1bc04a8	ON_BASE apps/client/src/bevy_shell/game_ui/journal/mission_tracking_tests.rs:142
+b46-prg-048	43373b888f	ON_BASE crates/client-ui/src/features/0016-quest-log/tests/tracker.rs:229
+b46-prg-048	390a5c827e	ON_BASE crates/client-ui/src/features/0016-quest-log/tests/tracker.rs:368
+b46-prg-048	4e54708b9b	OBSOLETE The current tracker leaves quests for manual tracking when a peer refuses lookup
+b46-prg-048	1cd5764555	ON_BASE apps/client/src/bevy_shell/game_ui/journal/mission_tracking_tests.rs:355
+b46-prg-048	049c2735c8	OBSOLETE The current tracker uses a list-only query and leaves a refused lookup for manual tracking, while exercise settlement uses the checkpoint owner
+b46-prg-048	30171af50d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/exercise.rs:892
+b46-prg-048	7c4fa52550	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:64
+b46-prg-048	e6c3134c00	ON_BASE apps/client/src/features/0010-analyser/tests/deferred_receipts.rs:84
+b46-prg-048	766c45426e	ON_BASE apps/client/src/features/0010-analyser/protocol.rs:197
+b46-prg-048	27f95b798b	ON_BASE apps/client/src/features/0010-analyser/tests/deferred_receipts.rs:136
+b46-prg-048	f50931a861	OBSOLETE Historical delta-review record
+b46-prg-048	f9399aa343	ON_BASE apps/client/src/features/0010-analyser/tests/deferred_receipts.rs:170
+b46-prg-048	a0f8e75822	ON_BASE apps/client/src/features/0010-analyser/tests/deferred_receipts.rs:198
+bstime	764bc15fdd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/magic2_conjure.rs:117
+bstime	7d6c2cef6b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/composed_admission/release.rs:331
+bstime	8c33601e5d	ON_BASE tools/qualification/node_boot/test_diagnostics.py:825
+bstime	1e41b0985a	ON_BASE tools/qualification/node_boot/test_diagnostics.py:1
+bstime	a7e72d9abd	OBSOLETE Generated NPC project digest was bound to the historical catalogue
+bstime	e5b01bbc73	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mod.rs:1508
+bstime	922d0277fc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_logout_reconciliation.rs:64
+bstime	8535d62b93	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:813
+bstime	0e9601f58a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs:621
+bstime	5a0f1f1431	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:504
+bstime	e477fc8911	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:944
+bstime	6c8d23645f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/command.rs:2296
+bstime	c725002452	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:7
+bstime	4bc24d3da2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry/retry.rs:49
+bstime	87975c100e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/g07_house_transfer_guard.rs:18
+bstime	ef67f59b54	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cake_phases.rs:20
+bs10b	286ff1f4ca	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/command.rs:340
+bs10b	3d7f578877	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:2438
+bs10b	df051e6b6a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/item_use_view_refresh.rs:27
+bs10b	055a2bd2e4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/crystal_rope_tools.rs:4
+bs10b	05cec5d3e8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:2069
+bs10b	9cb6a44a75	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item/tests.rs:306
+bs10b	bcadf51c2b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item/tests.rs:306
+bs10b	0742a0678b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/proficiency_catalyst.rs:226
