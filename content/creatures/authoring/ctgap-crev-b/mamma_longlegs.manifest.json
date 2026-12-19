@@ -1327,14 +1327,14 @@
       "destination": "/monster/loot/entries/6/skip_later_same_item_after_success"
     },
     {
-      "source_index": 6,
-      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
-      "source_line": 890,
-      "source_field": "probability_percent",
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 16,
+      "source_field": "times/kills",
       "kind": "field",
       "status": "mapped",
-      "resolution": "Registrar fallback 0% without an applicable chance. Retains the Wiki item identity as a disabled entry. Global probability unverified.",
-      "destination": "/monster/loot/entries/0/probability_percent"
+      "destination": "/monster/loot/entries/0/probability_percent",
+      "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."
     },
     {
       "source_index": 6,

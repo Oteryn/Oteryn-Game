@@ -201,6 +201,23 @@ impl PlayLink {
         Self::stash_enqueue_request(&mut mailbox, &self.commands, intent)
     }
 
+    /// Stow from the bound panel unless the carried item's appearance is known not to stack.
+    pub fn stash_stow_bound(
+        &self,
+        expected: &oteryn_client_ui::stash::StashPanel,
+        intent: Intent,
+        stackable: Option<bool>,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if &mailbox.stash != expected || !mailbox.stash.open {
+            return false;
+        }
+        if oteryn_client_ui::stash::refuse_unstackable(&mut mailbox.stash, stackable) {
+            return false;
+        }
+        Self::stash_enqueue_request(&mut mailbox, &self.commands, intent)
+    }
+
     pub(in crate::play) fn stash_enqueue_request(
         mailbox: &mut Mailbox,
         commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,

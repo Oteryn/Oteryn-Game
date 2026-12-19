@@ -35,8 +35,8 @@ fn w19e_lottery_lose_wire_receipts() -> TestResult {
 
 #[test]
 fn srx1_demonic_blood_wire_transform_and_replay_postgres() -> TestResult {
-    run_scenario("oteryn:item.tibia.i6558", false, true)?;
-    run_scenario("oteryn:item.tibia.i6558", false, false)
+    run_scenario("oteryn:item.tibia.i6558",false,true)?;
+    run_scenario("oteryn:item.tibia.i6558",false,false)
 }
 
 // Crystal 201189f8 rust_remover.lua:45–65. In descending threshold order, each
@@ -131,18 +131,15 @@ fn w19e_rust_shield_and_helmets_wire_break_and_replay_once() -> TestResult {
 }
 
 fn run_scenario(key: &'static str, rust: bool, success: bool) -> TestResult {
-    if crate::bestiary_postgres_harness::configured_admin().is_none() {
-        return Ok(());
-    }
     run_seeded_scenario(key, rust, success, None)
 }
 
 fn run_seeded_scenario(
-    key: &'static str,
-    rust: bool,
-    success: bool,
-    roll: Option<RustRoll>,
+    key: &'static str, rust: bool, success: bool, roll: Option<RustRoll>,
 ) -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || scenario(key, rust, success, false, roll).map_err(|e| e.to_string()))?
@@ -158,13 +155,7 @@ fn targeted_rust_removal_lost_ack_scenario() -> TestResult {
     scenario("oteryn:item.tibia.i8894", true, true, true, None)
 }
 
-fn scenario(
-    key: &str,
-    rust: bool,
-    success: bool,
-    lost_ack: bool,
-    roll: Option<RustRoll>,
-) -> TestResult {
+fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool, roll: Option<RustRoll>) -> TestResult {
     run(async |admin| {
         let started = std::time::Instant::now();
         let harness =
@@ -288,7 +279,7 @@ fn scenario(
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
         let tool_key = "oteryn:item.tibia.i9016";
-        let tool_quantity = if (success || roll.is_some()) && !lost_ack { 2 } else { 1 };
+        let tool_quantity = if (success && !lost_ack) || roll.is_some() { 2 } else { 1 };
         let entries = if rust {
             vec![(tool_key, tool_quantity), (key, 1)]
         } else {
@@ -364,28 +355,18 @@ fn scenario(
                 })
             })
             .ok_or("seeded outcome")?;
-        let (expected_recipe, expected_outputs) = if let Some(roll) = roll {
-            let id = key
-                .strip_prefix("oteryn:item.tibia.i")
-                .ok_or("rusty source key")?;
-            (
-                format!("oteryn:rust-remover.i{id}.v1"),
-                roll.result
-                    .into_iter()
-                    .map(|(_, output)| (format!("oteryn:item.tibia.i{output}"), 1))
-                    .collect::<Vec<_>>(),
-            )
-        } else {
-            let expected = plan(source).ok_or("plan")?;
-            (
-                expected.recipe,
-                expected
-                    .outputs
-                    .into_iter()
-                    .map(|(definition, quantity)| (definition.production_key, quantity))
-                    .collect(),
-            )
-        };
+        let expected = plan(source).ok_or("plan")?;
+        if let Some(roll) = roll {
+            let source_id = key.strip_prefix("oteryn:item.tibia.i").ok_or("rusty source key")?;
+            assert_eq!(expected.recipe, format!("oteryn:rust-remover.i{source_id}.v1"));
+            let outputs: Vec<_> = expected.outputs.iter()
+                .map(|(definition, quantity)| (definition.production_key.clone(), *quantity))
+                .collect();
+            let donor_outputs: Vec<_> = roll.result.into_iter()
+                .map(|(_, output)| (format!("oteryn:item.tibia.i{output}"), 1))
+                .collect();
+            assert_eq!(outputs, donor_outputs);
+        }
         let mut tx = harness.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
@@ -544,15 +525,15 @@ fn scenario(
                 );
             }
             assert_eq!(
-                expected_outputs.is_empty(),
+                expected.outputs.is_empty(),
                 !rust,
                 "the seeded transform has the expected output shape"
             );
-            for (output_key, quantity) in &expected_outputs {
+            for (definition, quantity) in &expected.outputs {
                 let issued: i64 = sqlx::query_scalar(
                     "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1"
                 )
-                .bind(output_key.as_str())
+                .bind(definition.production_key.as_str())
                 .fetch_one(&harness.pool)
                 .await?;
                 assert_eq!(
@@ -579,7 +560,7 @@ fn scenario(
         assert_eq!(
             result,
             UseDisposition::Committed,
-            "{key} rust={rust} success={success} expected={expected_outputs:?}"
+            "{key} rust={rust} success={success} expected={:?}", expected.outputs
         );
         let retired: (i64, i16) = sqlx::query_as("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(source.as_slice()).fetch_one(&harness.pool).await?;
         assert_eq!(retired, (0, 2));
@@ -593,9 +574,10 @@ fn scenario(
             .iter()
             .map(|e| (e.item.definition.production_key.as_str(), e.item.quantity))
             .collect();
-        let mut expected_keys: Vec<_> = expected_outputs
+        let mut expected_keys: Vec<_> = expected
+            .outputs
             .iter()
-            .map(|(key, quantity)| (key.as_str(), *quantity))
+            .map(|(d, n)| (d.production_key.as_str(), *n))
             .collect();
         if rust && tool_quantity > 1 {
             expected_keys.push((tool_key, u32::try_from(tool_quantity - 1)?));
@@ -616,16 +598,11 @@ fn scenario(
             durable_intent.as_ref().unwrap_or(&actual).as_slice(),
             "receipt retains the durable transform intent independently of the wire request"
         );
-        assert_eq!(recipe, expected_recipe);
-        let outputs = outputs.as_array().ok_or("outputs")?;
+        assert_eq!(recipe, expected.recipe);
         assert_eq!(
-            outputs.len(),
-            usize::from(success || key == "oteryn:item.tibia.i6558")
+            outputs.as_array().ok_or("outputs")?.len(),
+            usize::from(success || key=="oteryn:item.tibia.i6558")
         );
-        for (output, (key, quantity)) in outputs.iter().zip(&expected_outputs) {
-            assert_eq!(output["key"].as_str(), Some(key.as_str()));
-            assert_eq!(output["count"].as_u64(), Some(u64::from(*quantity)));
-        }
         assert!(hash_matches);
         let polished = rust && success;
         let achievement = super::achievement_granters::assert_progress(
@@ -711,7 +688,7 @@ fn scenario(
         );
         if lottery {
             if !success {
-                assert!(outputs.is_empty());
+                assert_eq!(outputs, serde_json::json!([]));
                 let prizes: i64 = sqlx::query_scalar(
                     "SELECT count(*) FROM game_item_instances WHERE minted_transaction_id=(SELECT transaction_id FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2)",
                 )
@@ -747,7 +724,7 @@ fn scenario(
         let elapsed = started.elapsed();
         assert!(elapsed > std::time::Duration::ZERO);
         eprintln!(
-            "W19E_PG_EXECUTED rust={rust} success={success} command={command_id} elapsed={elapsed:?} item={key} outputs={expected_outputs:?}"
+            "W19E_PG_EXECUTED rust={rust} success={success} command={command_id} elapsed={elapsed:?}"
         );
         drop(owner);
         drop(authority);

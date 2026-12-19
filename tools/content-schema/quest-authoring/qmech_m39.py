@@ -279,8 +279,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
                 "minimum": 2,
                 "maximum": 2,
             }
-        ],
-        "requires_premium": True,
+        ]
     }
     prompt(
         ("mission",), 0, 1, 0, "Will you work for the resistance?",

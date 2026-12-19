@@ -1,8 +1,10 @@
 //! Reconcile the confirmed travel commit, place once, then consume its obligation.
+use super::newhaven_travel::TravelOutcome;
 use super::npc_travel::{FeeOutcome, TravelCapture, TravelStep};
 use super::*;
 use crate::durability::character_progression::CharacterProgressionError;
-use crate::durability::npc_travel::ConsumeReplay;
+use crate::durability::npc_travel::{ConsumeReplay, TravelRefusal};
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn newhaven_chase_step(
@@ -102,19 +104,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-    ) -> Option<bool> {
+    ) -> Option<TravelOutcome> {
         let budget = AdmissionRetryBudget::for_command(self.root);
         let fence = self
             .travel_recovery_fence(session, &budget, "travel_commit_fence")
             .await?;
         let (frozen, capture, route, committed, mut placed) = {
-            let holds = self.states.newhaven_travel.holds.lock().ok()?;
+            let mut holds = self.states.newhaven_travel.holds.lock().ok()?;
             let held = holds.get(&session)?;
             if held.actor != actor || held.capture.session != fence.item_fence() {
                 return None;
             }
             if !held.slot.is_held() {
-                return Some(false);
+                holds.remove(&session);
+                return Some(TravelOutcome::Refused(TravelRefusal::UnavailableRoute));
             }
             (
                 held.frozen.clone(),
@@ -123,6 +126,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 held.committed,
                 held.placed,
             )
+        };
+        let paid = matches!(&route, newhaven_travel::Departure::Paid(_));
+        // A paid fare is an accepted NPC conversation, refused or not. When its stream was
+        // lost, the original command replays that result instead of staying pending.
+        let finish_ingress = || {
+            let ingress = &self.states.command_ingress;
+            if paid && ingress.reconcilable(frozen.command) {
+                ingress.complete_npc(frozen.command, NpcIntentDisposition::Ok)?;
+            }
+            Some(())
         };
         let postman_tour = matches!(
             &route,
@@ -174,22 +187,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let held = holds.get_mut(&session)?;
             match result {
                 Err(CharacterProgressionError::Unavailable(_)) => return None,
-                Ok(Err(refusal)) => {
-                    held.refusal = Some(refusal);
+                refusal @ (Ok(Err(_)) | Err(_)) => {
                     held.slot
                         .fee_outcome(frozen.arrival.occurrence, FeeOutcome::Aborted)
                         .ok()?;
-                    return Some(false);
-                }
-                Err(_) => {
-                    held.slot
-                        .fee_outcome(frozen.arrival.occurrence, FeeOutcome::Aborted)
-                        .ok()?;
-                    return Some(false);
+                    let cause = refusal
+                        .ok()
+                        .and_then(Result::err)
+                        .unwrap_or(TravelRefusal::UnavailableRoute);
+                    finish_ingress()?;
+                    holds.remove(&session);
+                    return Some(TravelOutcome::Refused(cause));
                 }
                 Ok(Ok(None)) => {
+                    finish_ingress()?;
                     holds.remove(&session);
-                    return Some(true);
+                    return Some(TravelOutcome::Completed);
                 }
                 Ok(Ok(Some(_))) => {
                     held.slot
@@ -379,11 +392,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             held.slot
                 .consume_outcome(frozen.arrival.occurrence, ConsumeReplay::Complete)
                 .ok()?;
+            finish_ingress()?;
             holds.remove(&session);
         }
         if postman_tour {
             self.refresh_quest_session(session, false).await;
         }
-        Some(true)
+        Some(TravelOutcome::Completed)
     }
 }

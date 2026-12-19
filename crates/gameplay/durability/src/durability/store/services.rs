@@ -99,13 +99,6 @@ impl StoreService {
             Self::PremiumTime { days } => i16::try_from(days).unwrap_or_default(),
         }
     }
-    pub const fn platform_kind(self) -> &'static str {
-        match self {
-            Self::PremiumTime { .. } => "PREMIUM_TIME",
-            _ => "ITEM",
-        }
-    }
-
     pub const fn platform_quantity(self) -> u16 {
         match self {
             Self::PremiumTime { days } => days,

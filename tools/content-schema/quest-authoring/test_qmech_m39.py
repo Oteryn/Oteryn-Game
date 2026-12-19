@@ -62,7 +62,7 @@ class M39SampleAuthoring(unittest.TestCase):
         self.assertIn(b"131", source)
         self.assertIn(b"remove", source)
 
-    def test_children_trial_prompts_require_premium_and_the_ztiss_deal(self):
+    def test_children_trial_prompts_have_no_premium_gate_like_zalamon_lua_and_keep_the_ztiss_deal(self):
         offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])["offers"]
         trial = [
             offer
@@ -71,7 +71,7 @@ class M39SampleAuthoring(unittest.TestCase):
         ]
         self.assertEqual(sorted(offer["next_topic"] for offer in trial), [1, 2])
         for offer in trial:
-            self.assertTrue(offer["requires_premium"])
+            self.assertNotIn("requires_premium", offer)
             self.assertEqual(
                 offer["requires"],
                 [{

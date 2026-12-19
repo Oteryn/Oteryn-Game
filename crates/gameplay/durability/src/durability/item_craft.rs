@@ -1218,6 +1218,10 @@ async fn write<C: ItemLoopContent>(
                     total: 1,
                 }),
             ),
+            // The baitless dirty-water table is a loot conversion, with no fishing progress.
+            ("oteryn:item.tibia.i3483", 12560, Some(12560), _) if !attempt.consumes_bait => {
+                (None, None)
+            }
             // Crystal data-crystal/scripts/lib/register_actions.lua:418-444
             // counts successful scythe and sickle harvests. The Global sickle
             // operates on 5463, per data/scripts/actions/tools/sickle.lua:4-7.

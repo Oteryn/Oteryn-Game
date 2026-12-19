@@ -354,6 +354,10 @@ pub(super) enum ShopScenario {
     EquippedSaleBusy,
     EquippedSaleLostAck,
     ReceiptQuery,
+    /// A gold quote for an item-currency buy offer never reaches settlement.
+    ItemCurrencyBuy,
+    /// A gold quote for an item-currency sell offer never reaches settlement.
+    ItemCurrencySell,
 }
 
 pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
@@ -394,6 +398,12 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
     let bulk = matches!(case, ShopScenario::Bulk) || packed;
     let suspended = matches!(case, ShopScenario::SuspendedCapacity);
     let weight_limit = suspended || matches!(case, ShopScenario::WeightLimit);
+    let token_buy = matches!(case, ShopScenario::ItemCurrencyBuy);
+    let token_sell = matches!(case, ShopScenario::ItemCurrencySell);
+    const SILVER: &str = "oteryn:item.tibia.i22516";
+    const GOLD_TOKEN: &str = "oteryn:item.tibia.i22721";
+    const MAGIC_SHIELD_POTION: &str = "oteryn:item.tibia.i35563";
+    const GOLD_COIN: &str = "oteryn:item.tibia.i3031";
     run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "npc_shop_wire", true, false).await?;
@@ -665,6 +675,22 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             let mut sell = offer.clone();
             sell.unit_price = 5000;
             vec![buy, sell]
+        } else if token_buy || token_sell {
+            // The gold offer stays at wire index zero; the item-currency offer is authored
+            // after it and has no gold price the window could show.
+            let mut tokens = offer.clone();
+            let mut currency = offer.item.clone();
+            if token_buy {
+                tokens.item.key = MAGIC_SHIELD_POTION.into();
+                tokens.direction = ProjectV2ServiceOfferDirection::SellToPlayer;
+                tokens.unit_price = 1;
+                currency.key = SILVER.into();
+            } else {
+                tokens.unit_price = 60;
+                currency.key = GOLD_TOKEN.into();
+            }
+            tokens.currency = Some(currency);
+            vec![offer.clone(), tokens]
         } else {
             vec![offer.clone()]
         };
@@ -810,6 +836,12 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 ],
             )
             .await?;
+        } else if token_buy || token_sell {
+            seed_main_backpack(
+                &h,
+                &[(MEAT, 3), (SILVER, 60), (GOLD_TOKEN, 100), (GOLD_COIN, 100)],
+            )
+            .await?;
         } else {
             seed_main_backpack(&h, &[(sold_item, 5), (FISH, 2), (sold_item, 3)]).await?;
         }
@@ -854,6 +886,37 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             },
         )
         .ok_or("npc shop selection")?;
+        if token_buy || token_sell {
+            let (side, unit_price) = if token_buy {
+                (NpcTradeSide::Buy, 1)
+            } else {
+                (NpcTradeSide::Sell, 60)
+            };
+            let before = footprint(&h).await?;
+            let inventory = carried(&h).await?;
+            // Submit the slot and numeric price a gold-only window would expose for the
+            // item-currency offer: no gold or token moves, and the window re-projects.
+            let (window, delta) = bulk_exchange(
+                &owner,
+                &mut admitted,
+                npc,
+                1,
+                side,
+                (2, Delivery::StaleQuote { offer_index: 1, unit_price }),
+                NpcIntentDisposition::Stale,
+            )
+            .await?;
+            assert!(delta.is_none());
+            assert_eq!(footprint(&h).await?, before);
+            assert_eq!(carried(&h).await?, inventory);
+            assert_eq!(window.offers.len(), 1);
+            // Only Alice's four-gold meat offer is shown.
+            assert_eq!(window.offers[0].unit_price, 4);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if matches!(case, ShopScenario::ReceiptQuery) {
             let lease = crate::foundation::CharacterLease::new(
                 crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
@@ -1549,6 +1612,8 @@ enum Delivery {
     PackedMaximum,
     PackedMaximumLostAck,
     PackedHolderBusy,
+    /// Send this exact offer slot and gold price instead of the UI quote.
+    StaleQuote { offer_index: u32, unit_price: u32 },
 }
 
 async fn bulk_exchange(
@@ -1643,55 +1708,67 @@ async fn bulk_exchange(
             }
         }
         let window = shown.ok_or("shop window")?;
-        let (offer_index, offer) = window
-            .offers
-            .iter()
-            .enumerate()
-            .find(|(_, offer)| offer.side == side)
-            .ok_or("side offer")?;
-        assert!(!window.details[offer_index].name.is_empty());
-        let mut shop = oteryn_dev_client::client_ui::npc_shop::LiveShop {
-            selected: true,
-            options_selected: before.continuity.selected_capabilities.contains(
-                oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
-            ),
-            ..Default::default()
-        };
-        oteryn_dev_client::client_ui::trade_details::apply_window(&mut shop, window.clone());
-        let quote = shop
-            .quotes()
-            .into_iter()
-            .find(|quote| quote.side == side)
-            .ok_or("decoded UI quote")?;
-        assert!(
-            shop.quote_text(quote)
-                .contains(&window.details[offer_index].name)
-        );
-        assert_eq!(
-            shop.maximum_amount(quote),
-            window.details[offer_index].maximum_quantity
-        );
-        assert!(!shop.valid_amount(quote, shop.maximum_amount(quote) + 1));
-        let packed = !matches!(delivery, Delivery::Direct);
-        if packed && shop.options_selected {
-            assert!(shop.set_options(oteryn_dev_client::client_ui::npc_shop::ShopOptions {
-                buy_in_backpacks: true,
-                ..Default::default()
-            }));
-        }
-        if matches!(delivery, Delivery::PackedReplay) {
-            assert_eq!(shop.maximum_amount(quote), 40);
-            let total = shop.total(quote, quantity);
-            assert!(total.starts_with("25 items; 65 gold"));
-            assert!(total.contains("40 gold"));
-        }
-        let quantity = if matches!(delivery, Delivery::PackedMaximum | Delivery::PackedMaximumLostAck) {
-            shop.maximum_amount(quote)
+        let packed = !matches!(delivery, Delivery::Direct | Delivery::StaleQuote { .. });
+        let intent = if let Delivery::StaleQuote { offer_index, unit_price } = delivery {
+            wire::NpcTradeIntent {
+                npc_actor: npc,
+                catalogue_revision: window.open.ok_or("shop closed")?.1,
+                offer_index,
+                side,
+                quantity,
+                expected_unit_price: unit_price,
+            }
         } else {
-            quantity
+            let (offer_index, offer) = window
+                .offers
+                .iter()
+                .enumerate()
+                .find(|(_, offer)| offer.side == side)
+                .ok_or("side offer")?;
+            assert!(!window.details[offer_index].name.is_empty());
+            let mut shop = oteryn_dev_client::client_ui::npc_shop::LiveShop {
+                selected: true,
+                options_selected: before.continuity.selected_capabilities.contains(
+                    oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+                ),
+                ..Default::default()
+            };
+            oteryn_dev_client::client_ui::trade_details::apply_window(&mut shop, window.clone());
+            let quote = shop
+                .quotes()
+                .into_iter()
+                .find(|quote| quote.side == side)
+                .ok_or("decoded UI quote")?;
+            assert!(
+                shop.quote_text(quote)
+                    .contains(&window.details[offer_index].name)
+            );
+            assert_eq!(
+                shop.maximum_amount(quote),
+                window.details[offer_index].maximum_quantity
+            );
+            assert!(!shop.valid_amount(quote, shop.maximum_amount(quote) + 1));
+            if packed && shop.options_selected {
+                assert!(shop.set_options(oteryn_dev_client::client_ui::npc_shop::ShopOptions {
+                    buy_in_backpacks: true,
+                    ..Default::default()
+                }));
+            }
+            if matches!(delivery, Delivery::PackedReplay) {
+                assert_eq!(shop.maximum_amount(quote), 40);
+                let total = shop.total(quote, quantity);
+                assert!(total.starts_with("25 items; 65 gold"));
+                assert!(total.contains("40 gold"));
+            }
+            let quantity = if matches!(delivery, Delivery::PackedMaximum | Delivery::PackedMaximumLostAck) {
+                shop.maximum_amount(quote)
+            } else {
+                quantity
+            };
+            let intent = shop.trade(quote, quantity).ok_or("UI trade within authoritative bound")?;
+            assert_eq!(intent.expected_unit_price, offer.unit_price);
+            intent
         };
-        let intent = shop.trade(quote, quantity).ok_or("UI trade within authoritative bound")?;
-        assert_eq!(intent.expected_unit_price, offer.unit_price);
         let payload = wire::encode_npc_trade_intent_for(&intent, packed).map_err(debug)?;
         let busy_holder = if matches!(delivery, Delivery::PackedHolderBusy) {
             match owner.root.checkout_semantic_pass().checkout_outcome() {

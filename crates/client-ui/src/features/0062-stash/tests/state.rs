@@ -66,6 +66,23 @@ fn stow_rejects_handles_not_in_the_visible_carried_picker() {
 }
 
 #[test]
+fn stow_preflight_refuses_only_known_unstackable_appearances() {
+    let mut panel = StashPanel {
+        selected: true,
+        ..Default::default()
+    };
+    assert!(!refuse_unstackable(&mut panel, None));
+    assert!(!refuse_unstackable(&mut panel, Some(true)));
+    assert_eq!(panel.feedback, None);
+    assert!(refuse_unstackable(&mut panel, Some(false)));
+    assert_eq!(
+        panel.feedback.as_deref(),
+        Some("Only stackable items can be stowed in the Supply Stash.")
+    );
+    assert!(!panel.pending);
+}
+
+#[test]
 fn visible_carried_selection_stows_the_server_handle_and_blocks_repeated_input()
 -> Result<(), &'static str> {
     let item = oteryn_client_runtime::depot::ItemEntry {

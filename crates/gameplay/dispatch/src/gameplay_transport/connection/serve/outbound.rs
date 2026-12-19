@@ -202,8 +202,12 @@ pub(super) async fn replay(
         && decode_wire_envelope(&frame)
             .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
             .is_ok_and(|reply| reply.payload == HouseTransferRefusal::CapabilityRequired.encode());
+    // A reconciled NPC outcome belongs to its original command ID. A replacement of
+    // any other type, selected or not, replays that outcome and never runs.
+    let npc_original =
+        binding.command_type == oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
     let frame = if house_transfer_capability_refusal
-        || (retry_selected
+        || ((retry_selected || npc_original)
             && selected.command_selected(binding.command_type)
             && authorize_retained_command(authority, *admitted, retained, &frame, look_views)
                 .await?)

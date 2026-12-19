@@ -327,15 +327,15 @@ pub(super) async fn row_action(
     {
         return Ok(None);
     }
-    admission
-        .root
-        .stash_row_action(
-            &permit,
-            admission.character,
-            admission.holder,
-            fence,
-            request,
-            native,
-        )
-        .await
+    let operation = admission.root.stash_row_action(
+        &permit,
+        admission.character,
+        admission.holder,
+        fence,
+        request,
+        native,
+    );
+    #[cfg(test)]
+    let operation = commit_fault::observe(command.command_id, operation);
+    operation.await
 }

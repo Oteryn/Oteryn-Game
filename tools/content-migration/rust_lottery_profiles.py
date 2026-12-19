@@ -47,10 +47,10 @@ def capture(canary, crystal):
 def admit(root, generated, profile_path, manifest_path, order, canonical):
     overlay = json.loads((root / PATH).read_bytes())
     records = overlay['records']
-    keys = {f'oteryn:item.tibia.i{i}' for i in IDS}
+    keys = {r['production_definition']['production_key'] for r in records}
     if (overlay['schema'] != 'OTERYN_NATIVE_RUST_LOTTERY_PROFILES/v1'
             or len(records) != len(keys)
-            or {r['production_definition']['production_key'] for r in records} != keys):
+            or keys != {f'oteryn:item.tibia.i{i}' for i in IDS}):
         raise ValueError('RUST_LOTTERY_PROFILE_SET')
     document = json.loads(generated[profile_path])
     existing = {r['production_definition']['production_key']: r for r in document['records']}

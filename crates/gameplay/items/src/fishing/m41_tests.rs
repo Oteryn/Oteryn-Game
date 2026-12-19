@@ -73,3 +73,48 @@ fn water_fishing_qualifies_desert_rod_bait_and_recovery_by_source() {
         )]
     );
 }
+
+#[test]
+fn baitless_stinking_water_draws_the_weighted_table_without_spending_bait() {
+    use super::{DIRTY_LOOT_DRAW, GatheringAttempt, WaterFishing};
+
+    assert_eq!(
+        WaterFishing::classify(3483, 12560, false, false),
+        Some(WaterFishing::DirtyLoot)
+    );
+    // The mechanical rod and the other spent stages stay spent.
+    for (rod, target) in [(9306, 12560), (3483, 12558), (3483, 12559)] {
+        assert_eq!(
+            WaterFishing::classify(rod, target, false, false),
+            Some(WaterFishing::Spent)
+        );
+    }
+    let mode = WaterFishing::DirtyLoot;
+    for (roll, item) in [
+        (1, 281),
+        (3, 281),
+        (4, 12557),
+        (26, 12557),
+        (27, 3026),
+        (33, 3035),
+        (47, 237),
+        (61, 3119),
+        (169, 3123),
+        (277, 3264),
+        (385, 3409),
+        (493, 3578),
+        (DIRTY_LOOT_DRAW, 3578),
+    ] {
+        assert_eq!(
+            mode.catch(12560, roll),
+            Some(GatheringAttempt {
+                after: Some(12560),
+                yield_item: Some(item),
+                consumes_bait: false,
+            })
+        );
+    }
+    assert_eq!(mode.catch(12560, 0), None);
+    assert_eq!(mode.catch(12560, DIRTY_LOOT_DRAW + 1), None);
+    assert!(mode.decay(12560).is_empty());
+}

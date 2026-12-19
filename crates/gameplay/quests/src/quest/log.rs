@@ -487,9 +487,10 @@ impl QuestLogContent {
         let quest = &catalogue.quests[catalogue.index_of(&active.key)?];
         let outfit = playable_journals::is_outfit(&quest.key);
         let reached = |mission: &QuestLogMission| {
-            catalogue
-                .value(facts, &mission.track)
-                .is_some_and(|saved| saved >= mission.end_value)
+            catalogue.value(facts, &mission.track).is_some_and(|saved| {
+                saved
+                    >= playable_journals::done_value(&quest.key, &mission.track, mission.end_value)
+            })
         };
         let completed = completed
             || (outfit && !quest.missions.is_empty() && quest.missions.iter().all(reached))
@@ -634,7 +635,8 @@ impl QuestLogContent {
                 index: u32::try_from(position).ok()?,
                 name: mission.name.clone(),
                 text,
-                done: value == mission.end_value,
+                done: value
+                    >= playable_journals::done_value(&quest.key, &mission.track, mission.end_value),
             });
         }
         Some(ProjectedLine {

@@ -27,6 +27,32 @@ fn a_placement_index_off_the_pin_is_refused() -> Result<(), String> {
 }
 
 #[test]
+fn depot_town_ids_rejects_a_shard_off_its_pin() -> Result<(), String> {
+    let root = repo();
+    let index = read_placement_index(&root)?;
+    let region = index.regions.first().ok_or("no regions in the index")?;
+    let dir = std::env::temp_dir().join(format!("oteryn-depot-pin-{}", std::process::id()));
+    let index_path = dir.join(PLACEMENT_INDEX_PATH);
+    let shard = dir.join(&region.path);
+    std::fs::create_dir_all(shard.parent().ok_or("no shard parent")?)
+        .map_err(|error| error.to_string())?;
+    std::fs::copy(root.join(PLACEMENT_INDEX_PATH), index_path)
+        .map_err(|error| error.to_string())?;
+    std::fs::write(&shard, b"substituted shard").map_err(|error| error.to_string())?;
+    let result = depot_town_ids(&dir);
+    std::fs::remove_dir_all(dir).map_err(|error| error.to_string())?;
+
+    assert_eq!(
+        result,
+        Err(format!(
+            "{}: sha256 does not match the placement index",
+            region.path
+        ))
+    );
+    Ok(())
+}
+
+#[test]
 fn a_palette_index_outside_the_placement_index_is_refused() {
     let palette = [PaletteEntry { source_item_id: 7 }];
     let found = palette_entry(&palette, 0, "region");

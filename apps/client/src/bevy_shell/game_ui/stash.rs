@@ -205,8 +205,16 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                         amount: amount.value,
                     }),
                 };
+                let stackable = match amount.target {
+                    AmountTarget::Stow(handle) => panel
+                        .carried
+                        .iter()
+                        .find(|item| item.handle == handle)
+                        .and_then(|item| play.view.scene().stackable_flag(item.appearance_id)),
+                    AmountTarget::Withdraw(_) => None,
+                };
                 if let Some(intent) = intent {
-                    play.link.stash_request_bound(panel, intent);
+                    play.link.stash_stow_bound(panel, intent, stackable);
                 }
                 state.dirty = true;
             }
@@ -240,8 +248,9 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                     (state.carried_menu != Some((row, container))).then_some((row, container));
                 state.dirty = true;
             } else {
+                let stackable = play.view.scene().stackable_flag(item.appearance_id);
                 play.link
-                    .stash_request_bound(panel, Intent::Stow(item.handle));
+                    .stash_stow_bound(panel, Intent::Stow(item.handle), stackable);
             }
         }
         Kind::StowAmount | Kind::StowMatching | Kind::StowContents | Kind::StowStack
@@ -257,6 +266,7 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                 return;
             };
             let handle = item.handle;
+            let stackable = play.view.scene().stackable_flag(item.appearance_id);
             match kind {
                 Kind::StowAmount if !container => {
                     state.amount = Some(Amount {
@@ -267,14 +277,15 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                 }
                 Kind::StowMatching if !container => {
                     play.link
-                        .stash_request_bound(panel, Intent::StowMatching(handle));
+                        .stash_stow_bound(panel, Intent::StowMatching(handle), stackable);
                 }
                 Kind::StowContents if container => {
                     play.link
                         .stash_request_bound(panel, Intent::StowContents(handle));
                 }
                 Kind::StowStack if !container => {
-                    play.link.stash_request_bound(panel, Intent::Stow(handle));
+                    play.link
+                        .stash_stow_bound(panel, Intent::Stow(handle), stackable);
                 }
                 _ => return,
             }

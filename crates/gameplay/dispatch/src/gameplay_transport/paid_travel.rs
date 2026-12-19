@@ -159,7 +159,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             text: String::new(),
         };
         Some(match result {
-            Some(true) => {
+            Some(newhaven_travel::TravelOutcome::Completed) => {
                 let mut outcome = npc_command::NpcConversations::bank_reply(&intent, line.into());
                 outcome.inventory_changed = fare > 0;
                 if let Some(conversation) = outcome.conversation.as_mut() {
@@ -167,18 +167,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 outcome
             }
-            Some(false) => {
-                let cause = self
-                    .states
-                    .newhaven_travel
-                    .holds
-                    .lock()
-                    .ok()
-                    .and_then(|mut holds| holds.remove(&command.game_session_id))
-                    .and_then(|held| held.refusal)
-                    .unwrap_or(TravelRefusal::UnavailableRoute);
-                refusal(&intent, cause)
-            }
+            Some(newhaven_travel::TravelOutcome::Refused(cause)) => refusal(&intent, cause),
             None => npc_command::NpcTalkOutcome {
                 unknown: true,
                 ..npc_command::NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
@@ -742,14 +731,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     frozen,
                     route: Departure::Paid(Box::new(request)),
                     slot,
-                    refusal: None,
                     committed: false,
                     placed: None,
                 },
             );
         }
         match self.reconcile_newhaven_travel(actor, session).await {
-            Some(true) => {
+            Some(newhaven_travel::TravelOutcome::Completed) => {
                 let mut result = npc_command::NpcConversations::bank_reply(
                     intent,
                     departure_line(&prompt.route).into(),
@@ -760,18 +748,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 result
             }
-            Some(false) => {
-                let cause = self
-                    .states
-                    .newhaven_travel
-                    .holds
-                    .lock()
-                    .ok()
-                    .and_then(|mut holds| holds.remove(&session))
-                    .and_then(|held| held.refusal)
-                    .unwrap_or(TravelRefusal::UnavailableRoute);
-                refusal(intent, cause)
-            }
+            Some(newhaven_travel::TravelOutcome::Refused(cause)) => refusal(intent, cause),
             None => npc_command::NpcTalkOutcome {
                 unknown: true,
                 ..npc_command::NpcTalkOutcome::only(NpcIntentDisposition::Rejected)

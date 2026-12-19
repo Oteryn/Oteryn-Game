@@ -74,6 +74,18 @@ impl Widgets<'_, '_, '_> {
         );
         let enabled = panel.selected && !panel.pending;
         if panel.cross_town_selected {
+            let picker = self.scroll(root);
+            for towns in crate::play::feature_0037_depot::view::depot_towns().chunks(3) {
+                let row = self.line(picker);
+                for town in towns {
+                    self.button(
+                        row,
+                        Kind::Request(Intent::BrowseTown(Some(town.town_id))),
+                        &town.name,
+                        enabled,
+                    );
+                }
+            }
             let town = panel.reply.as_ref().and_then(|reply| reply.town);
             self.label(
                 root,

@@ -324,6 +324,14 @@
       ]
     ]
   },
+  "oteryn:quest.minotaur_leather_quest": {
+    "groups": [
+      [
+        "kv/minotaurleatherquest"
+      ]
+    ],
+    "mint_only": true
+  },
   "oteryn:quest.panpipe_quest": {
     "groups": [
       [

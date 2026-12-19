@@ -3,6 +3,7 @@
 use super::fixture::{Harness, debug};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, id, prepare_current_session};
+use crate::durability::item_transfer::ItemWeightLookup;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::connection::{
     AdmissionRefusal, AdmittedSession, FreshAdmissionAttempt, FreshAdmissionAuthority,
@@ -108,7 +109,7 @@ fn capacity_scenario(contended: bool) -> TestResult {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         admitted.controller.as_mut().ok_or("controller")?.transport =
             current.current_transport().ok_or("transport")?;
-        super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3031", 3)]).await?;
+        super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3031", 50)]).await?;
         // Without capability 508 the owner reads nothing.
         admitted.continuity.selected_capabilities = select(&[6])?;
         assert_eq!(owner.observe_inventory_capacity(admitted).await, None);
@@ -173,6 +174,16 @@ fn capacity_scenario(contended: bool) -> TestResult {
             "observation locked carried items"
         );
         assert!(carried > 0, "the lock probe must read actual carried items");
+        // Global 15.12: a gold coin weighs 0.01 oz, so 50 coins add exactly 0.50 oz.
+        let backpack = h
+            .root
+            .read_character_backpack(&authority, fence.character_id)
+            .await
+            .map_err(debug)?
+            .ok_or("backpack")?;
+        let backpack_weight =
+            u64::from(weights.weight_of(&backpack.backpack.definition).map_err(debug)?);
+        assert_eq!(carried - backpack_weight, 50, "50 gold coins weigh 0.50 oz");
         assert!(capacity > 0);
         assert_eq!(
             Some(expected),
