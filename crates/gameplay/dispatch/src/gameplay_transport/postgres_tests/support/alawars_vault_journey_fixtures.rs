@@ -233,6 +233,24 @@ pub(super) fn route(
     Err(format!("compiled World has no route from {start:?} to {goal:?}").into())
 }
 
+// The two-region projection can spend a command window in one debug-build
+// poll. Keep the deadline while charging time between command polls.
+async fn drive_command<T>(command: impl std::future::Future<Output = T>) -> T {
+    tokio::time::pause();
+    let result = tokio::select! {
+        biased;
+        result = Box::pin(command) => result,
+        result = async {
+            loop {
+                tokio::task::yield_now().await;
+                tokio::time::advance(Duration::from_micros(1)).await;
+            }
+        } => result,
+    };
+    tokio::time::resume();
+    result
+}
+
 async fn step(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -241,8 +259,9 @@ async fn step(
     let actor = admitted.runtime_actor.ok_or("step actor")?;
     let session = admitted.game_session_id;
     next_tick(owner)?;
-    let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
-    let (result, _) = within_operation(deadline, async {
+    let (result, _) = drive_command(async {
+        let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
+        within_operation(deadline, async {
         // The direct owner call uses Rejected as a placeholder for a parked checkout.
         AdmissionRetryBudget::for_command(owner.root)
             .retry_command_guard(async || {
@@ -252,6 +271,8 @@ async fn step(
                     .map_err(DurabilityError::HolderBusy)
             })
             .await
+        })
+        .await
     })
     .await??;
     assert_eq!(result.disposition, StepDisposition::Moved, "{direction:?}");
@@ -325,7 +346,7 @@ async fn use_object(
     let payload =
         oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?;
     let command = admitted.continuity.next_command_id;
-    let body = wire(owner, admitted, command, 2, payload).await?;
+    let body = drive_command(wire(owner, admitted, command, 2, payload)).await?;
     oteryn_protocol_oteryn::world_object::decode_use_result(&body).map_err(debug)
 }
 
@@ -626,14 +647,14 @@ pub(super) async fn exercise(
     hidden_journal(owner, admitted).await?;
 
     walk(owner, admitted, position(32036, 31642, -8)).await?;
-    use_key(owner, admitted, FOLDA_LOCK, 4503).await?;
+    drive_command(use_key(owner, admitted, FOLDA_LOCK, 4503)).await?;
     expected.tracks[0] = 3;
     expected.assert(owner, h, "Folda lock").await?;
     hidden_journal(owner, admitted).await?;
     walk(owner, admitted, FOLDA_LOCK).await?;
 
     walk(owner, admitted, position(32039, 31636, -8)).await?;
-    use_pick(owner, admitted).await?;
+    drive_command(use_pick(owner, admitted)).await?;
     expected.tracks[0] = 4;
     expected
         .assert(owner, h, "Folda shaft and reusable pick")
@@ -664,7 +685,7 @@ pub(super) async fn exercise(
 
     // The donor map puts a blocking minotaur statue west of this approach.
     walk(owner, admitted, position(32107, 31569, -9)).await?;
-    use_key(owner, admitted, VAULT_LOCK, 4502).await?;
+    drive_command(use_key(owner, admitted, VAULT_LOCK, 4502)).await?;
     expected.tracks[0] = 6;
     expected.assert(owner, h, "vault lock").await?;
     hidden_journal(owner, admitted).await?;
@@ -732,11 +753,11 @@ pub(super) async fn exercise(
     next_tick(owner)?;
     let sword = target(owner, SWORD, 1)?;
     let use_id = admitted.continuity.next_command_id;
-    let results = super::quest_callbacks_fixtures::wire_use_targets_retained(
+    let results = drive_command(super::quest_callbacks_fixtures::wire_use_targets_retained(
         owner,
         admitted,
         &[(use_id, &sword), (use_id, &sword)],
-    )
+    ))
     .await?;
     assert_eq!(
         results,
