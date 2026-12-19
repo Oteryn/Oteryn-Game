@@ -396,7 +396,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         }
         148
     } else {
-        210
+        7
     };
 
     let movement = if let Case::RestoredInbox(Some(movement)) = case {
