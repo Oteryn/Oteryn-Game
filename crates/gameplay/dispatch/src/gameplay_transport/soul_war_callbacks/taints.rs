@@ -152,7 +152,7 @@ impl CurrentTaints {
                         facts.actor == target
                             && runtime.player_control_facts(target, facts.session).is_ok()
                     })
-                    .map(|facts| (facts.session, facts.count));
+                    .map(|facts| (facts.session, facts.count_at_use()));
             }
             if room.contains(position)
                 && runtime.contains_live_creature(issuer)

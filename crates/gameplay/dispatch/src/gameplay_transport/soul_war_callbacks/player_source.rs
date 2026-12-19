@@ -86,7 +86,7 @@ pub(super) fn publish_reflection_sources(
             }) else {
                 continue;
             };
-            fact.count
+            fact.count_at_use()
         } else {
             0
         };
@@ -325,7 +325,7 @@ async fn publish_sources(
                 position,
                 facts: SoulWarPlayerSourceFacts {
                     vocation,
-                    taints: fact.count,
+                    taints: fact.count_at_use(),
                     realm: realm(geometry, position),
                     before_revision,
                     origin: if combat.is_some() {
