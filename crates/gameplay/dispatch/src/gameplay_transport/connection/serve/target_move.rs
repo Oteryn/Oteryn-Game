@@ -142,10 +142,22 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
 
 #[cfg(feature = "qualification-cast-evidence")]
 fn qualification_replan(id: GameSessionId, command_id: u64, sequence: u64, reason: &str) {
-    operator_event(&format!(
+    operator_event(&replan_event(*id.as_bytes(), command_id, sequence, reason));
+}
+
+#[cfg(any(test, feature = "qualification-cast-evidence"))]
+fn replan_event(session: [u8; 16], command_id: u64, sequence: u64, reason: &str) -> String {
+    format!(
         "event=qualification_target_replan session={} command_id={command_id} server_sequence={sequence} reason={reason}",
-        super::super::super::format_connection_trace(*id.as_bytes())
-    ));
+        super::super::super::format_connection_trace(session)
+    )
+}
+
+#[test]
+fn replan_evidence_keeps_original_command_and_current_sequence() {
+    let line = replan_event([5; 16], 12, 78, "deferred_route");
+    assert!(line.starts_with("event=qualification_target_replan session="));
+    assert!(line.ends_with(" command_id=12 server_sequence=78 reason=deferred_route"));
 }
 
 pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
