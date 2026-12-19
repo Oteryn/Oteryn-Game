@@ -1,8 +1,8 @@
 //! Container view command body; predicate and connection control flow stay in `connection.rs`.
 
 use super::super::{
-    AdmittedSession, ContainerPlan, ContainerViewState, ExactActorRef, FreshAdmissionAuthority,
-    SessionItemView, decode_container_view_intent,
+    AdmittedSession, ContainerObservation, ContainerPlan, ContainerViewState, ExactActorRef,
+    FreshAdmissionAuthority, ItemKey, SessionItemView, decode_container_view_intent,
 };
 use super::Dispatch;
 use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, container_tree as wire};
@@ -47,9 +47,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 let decided = match views.plan(view, intent) {
                     Ok(ContainerPlan::Decided(outcome, delta)) => Ok((outcome, delta)),
                     Ok(ContainerPlan::Observe(pending)) => {
-                        let observation = authority
-                            .observe_container_with_house_capacity(actor, admitted.item_fence, pending.key(), admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2))
-                            .await;
+                        let observation =
+                            observe_for_command(authority, actor, admitted, pending.key()).await;
                         views.apply(view, pending, observation)
                     }
                     Err(error) => Err(error),
@@ -82,17 +81,7 @@ async fn seek_page<A: FreshAdmissionAuthority>(
     let Some(key) = views.ordinary_page_container(seek.view_id) else {
         return rejected();
     };
-    let Some(observation) = authority
-        .observe_container_with_house_capacity(
-            actor,
-            admitted.item_fence,
-            key,
-            admitted
-                .continuity
-                .selected_capabilities
-                .contains(wire::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
-        )
-        .await
+    let Some(observation) = observe_for_command(authority, actor, admitted, key).await
     else {
         return rejected();
     };
@@ -102,4 +91,29 @@ async fn seek_page<A: FreshAdmissionAuthority>(
         Some((page, delta)) => Some(Dispatch::ContainerPage(page, delta)),
         None => rejected(),
     }
+}
+
+
+/// A foreground view read shares the holder window with its retries. The
+/// owner distinguishes checkout contention from a definitive missing view.
+pub(in crate::gameplay_transport) async fn observe_for_command<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &AdmittedSession,
+    key: ItemKey,
+) -> Option<ContainerObservation> {
+    use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, operation_deadline, within_operation};
+
+    within_operation(
+        operation_deadline(COMMAND_HOLDER_WINDOW),
+        authority.observe_container_with_house_capacity(
+            actor,
+            admitted.item_fence,
+            key,
+            admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
+        ),
+    )
+    .await
+    .ok()
+    .flatten()
 }

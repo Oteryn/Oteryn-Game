@@ -720,6 +720,7 @@ mod connection {
     struct TreeAuthority {
         containers: RefCell<VecDeque<Option<ContainerObservation>>>,
         container_reads: RefCell<Vec<ItemKey>>,
+        block_container_read: bool,
         closed_sources: RefCell<Vec<ItemKey>>,
         house_capacity_flags: RefCell<Vec<bool>>,
         inbox_position: Cell<Option<ActorPosition>>,
@@ -734,6 +735,7 @@ mod connection {
             Self {
                 containers: RefCell::new(containers.into()),
                 container_reads: RefCell::new(Vec::new()),
+                block_container_read: false,
                 closed_sources: RefCell::new(Vec::new()),
                 house_capacity_flags: RefCell::new(Vec::new()),
                 inbox_position: Cell::new(None),
@@ -815,6 +817,9 @@ mod connection {
             target: ItemKey,
         ) -> Option<ContainerObservation> {
             self.container_reads.borrow_mut().push(target);
+            if self.block_container_read {
+                return std::future::pending().await;
+            }
             if let (Some((overlay, facts)), Some(position)) =
                 (&self.locker, self.inbox_position.get())
             {
@@ -1268,6 +1273,45 @@ mod connection {
             .join()
             .map_err(|_| "pagination scenario thread panicked")?
             .map_err(Into::into)
+    }
+
+    #[test]
+    fn command_21_bounds_a_container_read_and_observes_a_miss_once() -> Result<(), String> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run(async {
+                    use crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+
+                    tokio::time::pause();
+                    for block_container_read in [false, true] {
+                        let mut authority = TreeAuthority::new(vec![None]);
+                        authority.block_container_read = block_container_read;
+                        let (view, _) = mirror(true);
+                        let key = instance(0);
+                        let frames = [view_command(1, open(handle_of(&view, key)))?];
+                        let (end, output) = tokio::time::timeout(
+                            COMMAND_HOLDER_WINDOW * 2,
+                            serve(&authority, session(&[4, 6, 12, 14])?, &frames),
+                        )
+                        .await??;
+                        ended(end)?;
+                        assert_eq!(*authority.container_reads.borrow(), [key]);
+                        let packet = decode_wire_envelope(output.last().ok_or("open result")?)?;
+                        assert_eq!(packet.message_type(), MessageType::CommandResult);
+                        let reply = decode_command_result(packet.payload())?;
+                        assert_eq!(
+                            reply.payload,
+                            encode_container_view_result(ContainerViewOutcome::Stale),
+                        );
+                    }
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })
+            .map_err(|error| error.to_string())?
+            .join()
+            .map_err(|_| "container deadline scenario panicked".to_owned())?
     }
 
     #[test]
