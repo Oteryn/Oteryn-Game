@@ -86,6 +86,246 @@ fn quarry_survey_gated_entry_native_egress_and_reentry_postgres() -> TestResult 
     Ok(())
 }
 
+/// One session: Neris Vale accepts the survey, the player enters the quarry by STEP,
+/// inspects its floor, climbs out, and reports back to Neris, who completes it once.
+#[test]
+fn quarry_survey_journey_neris_accept_inspect_and_report_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quarry-survey-journey", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "quarry_survey_journey", false, false)
+                .await?;
+            let result = journey(&h).await;
+            h.cleanup().await?;
+            result
+        })
+    })?;
+    println!(
+        "POSTGRES_CASE_COMPLETED quarry_survey_journey duration={:?}",
+        started.elapsed()
+    );
+    Ok(())
+}
+
+const NERIS: &str = "oteryn:npc.neris_vale";
+const REPORT: &str = "oteryn:quest-reward/quarry-survey/report";
+const NERIS_START: Position = Position {
+    x: 32402,
+    y: 31053,
+    floor: -7,
+};
+
+async fn journey(h: &Harness) -> TestResult {
+    use oteryn_protocol_oteryn::npc_service::{
+        CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition,
+    };
+    use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
+    let fresh = super::prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let world_id = WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, activated) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            world_id,
+            "content-1",
+        )?;
+    let generation = controller.active().ok_or("active generation")?;
+    let native = generation.native_gameplay().ok_or("native gameplay")?;
+    // One source crop holds Neris Vale's hut and the whole quarry band.
+    let world = super::source_world_crop::compiled_regions(
+        TilePos {
+            x: NERIS_START.x,
+            ..MIN
+        },
+        TilePos {
+            y: NERIS_START.y + 1,
+            floor: NERIS_START.floor,
+            ..MAX
+        },
+        tile(NERIS_START),
+        native,
+    )?;
+    let cells = world
+        .movement_cells(activated.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let frame = activated.frame_binding().digest();
+    let identity = generation.identity();
+    let start = local(NERIS_START);
+    let pin = ChannelContentPin::from_activation(
+        world_id,
+        1,
+        identity.server_artifact_digest(),
+        identity.client_artifact_digest(),
+        frame,
+        world.map_revision_digest(),
+        (start.x, start.y, start.floor),
+    );
+    let room = activated
+        .qualified_room()
+        .bundle_view(
+            cells,
+            frame,
+            world.map_revision_digest(),
+            NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("Quarry Survey journey room")?;
+    let mut deps = Dependencies::with_content(
+        pin,
+        room.clone(),
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+    )?;
+    deps.combat_room = Some(room);
+    deps.runtime
+        .lock()
+        .await
+        .initialize_pinned_test_position(deps.actor, start)
+        .map_err(debug)?;
+    let published =
+        super::npc_placement_fixtures::published(NERIS)?.ok_or("published Neris Vale")?;
+    let cell = &published["cell"];
+    let neris = Position {
+        x: u16::try_from(cell["x"].as_u64().ok_or("Neris x")?)?,
+        y: u16::try_from(cell["y"].as_u64().ok_or("Neris y")?)?,
+        floor: -i8::try_from(cell["floor"].as_u64().ok_or("Neris floor")?)?,
+    };
+
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(generation);
+    let lowered = loader::load_embedded_quest_state("content-1").map_err(debug)?;
+    let catalogue = lowered.catalogue();
+    let replies = reward_callbacks::load_for(catalogue)?;
+    let line = |key: &str, failure: bool| -> TestResult<String> {
+        let row = replies
+            .iter()
+            .find(|row| row.key == key)
+            .ok_or_else(|| format!("missing {key}"))?;
+        let lines = if failure { &row.failure_reply } else { &row.reply };
+        let [line] = lines.as_slice() else {
+            return Err(format!("expected one line for {key}").into());
+        };
+        Ok(line.clone())
+    };
+    let (accepted, duplicate) = (line(ACCEPT, false)?, line(ACCEPT, true)?);
+    let (reported, premature) = (line(REPORT, false)?, line(REPORT, true)?);
+    owner.quest_catalogue = Some(Arc::new(catalogue.clone()));
+
+    let mut admitted = deps.admitted;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    let session = admitted.game_session_id;
+    let fence = owner
+        .current_quest_fence_durable(session)
+        .await
+        .map_err(debug)?
+        .ok_or("current fence")?;
+    deps.runtime
+        .lock()
+        .await
+        .bind_attacker_lease(
+            deps.actor,
+            session,
+            CharacterLease::new(
+                CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?,
+        )
+        .map_err(debug)?;
+    admitted.item_fence = Some(fence.item_fence());
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+        .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice())
+        .execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+        .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice())
+        .bind(identity.server_artifact_digest().as_slice()).bind(identity.client_artifact_digest().as_slice())
+        .bind(frame.as_slice()).execute(&h.pool).await?;
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            identity.server_artifact_digest(),
+            fresh.operation(),
+        )
+        .await
+        .map_err(debug)?;
+    owner.admit_progression_session(&mut admitted).await;
+    deps.initialize(&owner).await;
+    owner.admit_quest_session(&admitted).await;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[4, 6, 11, CAPABILITY_PACED_MOVEMENT_V1, 15, 18],
+    )
+    .ok_or("Quarry Survey STEP capabilities")?;
+    super::qd_world_fixtures::select_talk_capabilities(
+        &owner,
+        &mut admitted,
+        &[CAPABILITY_NPC_SERVICE_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES],
+    )?;
+    let [npc] =
+        super::classic_quests_fixtures::install_positions(&owner, &admitted, [NERIS], [neris])
+            .await?;
+    let state = || {
+        h.root
+            .read_character_quest_state(&authority, fence.character_id)
+    };
+    let character = fence.character_id.as_bytes();
+    let talk = super::qh_authored_cases_fixtures::framed_talk;
+
+    assert!(!state().await?.tracks().contains_key(TRACK));
+    talk(&mut owner, &mut admitted, npc, "quarry report", NpcIntentDisposition::Rejected, Some(&premature)).await?;
+    talk(&mut owner, &mut admitted, npc, "quarry survey", NpcIntentDisposition::Ok, Some(&accepted)).await?;
+    talk(&mut owner, &mut admitted, npc, "quarry survey", NpcIntentDisposition::Rejected, Some(&duplicate)).await?;
+    talk(&mut owner, &mut admitted, npc, "quarry report", NpcIntentDisposition::Rejected, Some(&premature)).await?;
+    let accepted = state().await?;
+    assert_eq!(accepted.tracks().get(TRACK), Some(&1));
+    assert_eq!(quest_receipts(h, character).await?, 1);
+
+    // Neris's hut and the quarry are separate floors of the crop; relocate to the
+    // quarry rim without touching quest state, then enter and inspect by STEP.
+    super::questpc8_mystery_geometry_fixtures::arrive(&owner, &admitted, tile(SURFACE)).await?;
+    step(&mut owner, &mut admitted, South).await?;
+    assert_eq!(at(&owner, &admitted).await?, BELOW);
+    assert_eq!(state().await?, accepted, "entry reads the accepted stage");
+    route(&mut owner, &mut admitted, INSPECT, &[EXIT], INSPECT).await?;
+    let inspected = state().await?;
+    assert_eq!(inspected.tracks().get(TRACK), Some(&2));
+    assert_eq!(quest_receipts(h, character).await?, 2);
+    route(&mut owner, &mut admitted, EXIT, &[], SURFACE).await?;
+    assert_eq!(state().await?, inspected);
+
+    super::questpc8_mystery_geometry_fixtures::arrive(&owner, &admitted, tile(NERIS_START)).await?;
+    owner.refresh_quest_session(session, false).await;
+    talk(&mut owner, &mut admitted, npc, "quarry report", NpcIntentDisposition::Ok, Some(&reported)).await?;
+    let completed = state().await?;
+    assert_eq!(completed.tracks().get(TRACK), Some(&3));
+    assert_eq!(quest_receipts(h, character).await?, 3);
+    talk(&mut owner, &mut admitted, npc, "quarry report", NpcIntentDisposition::Rejected, Some(&premature)).await?;
+    talk(&mut owner, &mut admitted, npc, "quarry survey", NpcIntentDisposition::Rejected, Some(&duplicate)).await?;
+    assert_eq!(state().await?, completed, "a second report claims nothing");
+    assert_eq!(quest_receipts(h, character).await?, 3);
+    let finished: (bool, i64) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND completed_character_revision IS NOT NULL),
+                (SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND completes)",
+    )
+    .bind(character.as_slice())
+    .bind(QUEST)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(finished, (true, 1));
+    Ok(())
+}
+
 async fn exercise(h: &Harness) -> TestResult {
     let fresh = super::prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
