@@ -224,7 +224,7 @@ async fn busy_holder(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult {
-    let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+    let holder = h.root.issue_ready_semantic_pass().await?;
     let (held, reply) = tokio::join!(
         holder.run(|_, _| Box::pin(async {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -242,6 +242,7 @@ async fn busy_holder(
     assert_eq!(reply["reason"], "INSUFFICIENT_DUST");
     assert_eq!(reply["applied"], false);
     assert_eq!(balances(h).await?, (59, 100, 0, 0));
+    eprintln!("FORGE_UNDERFUNDED_BUSY_HOLDER_CHECKED");
     Ok(())
 }
 

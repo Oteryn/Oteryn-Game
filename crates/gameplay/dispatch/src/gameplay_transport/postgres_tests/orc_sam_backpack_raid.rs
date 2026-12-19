@@ -10,7 +10,7 @@ use oteryn_gameplay_entities::carrier::RaidSpawnOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 const RAID: &str = "raid:venore.orcsambackpack";
-const CREATURE: &str = "oteryn:creature.orc_sam_backpack";
+const CREATURE: &str = "oteryn:creature.orc_sambackpack";
 
 #[test]
 fn orc_sam_backpack_raid_postgres_firing_replay_does_not_spawn_twice() -> TestResult {
@@ -29,11 +29,9 @@ fn orc_sam_backpack_raid_postgres_firing_replay_does_not_spawn_twice() -> TestRe
                         false,
                     )
                     .await?;
-                    println!("POSTGRES_STARTED orc_sam_backpack_raid");
                     let result = scenario(&h).await;
                     let cleanup = h.cleanup().await;
                     result?;
-                    println!("POSTGRES_COMPLETED orc_sam_backpack_raid");
                     cleanup
                 })
             };
