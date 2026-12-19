@@ -8,7 +8,8 @@ fn thieves_guild_full_journey_earns_dagger_and_bert_trade() -> TestResult {
     }
     use oteryn_gameplay_quests::quest::world_callbacks::Position;
     let name = super::q115_thieves_guild_fixtures::NAME;
-    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    scenario_thread::run_with_stack(name, scenario_thread::LARGE_STACK_BYTES, move || {
         scenario(
             name,
             Position {
