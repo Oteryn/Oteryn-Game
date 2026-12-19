@@ -25,6 +25,7 @@ s2d05m	e425ae6f1f	OBSOLETE Canonical Thieves Guild contact callbacks replace the
 s2d05m	1f9403a338	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:668
 s2d05m	b5473bc502	PORTED 1d0bdb6201b923bc0a30b1949ec78f66f7366a7f
 s2d05m	2469f6fa36	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:717
+s2d05m	d0ee978d40	PORTED 24576222661277cda976d7341429b98b3ea3527c
 s2d05m	b5ed169ba5	PORTED 0e3013c42f0e9214411491ce63cedf32646a1464
 s2d05m	92488e1597	OBSOLETE Shared mission tracks are owned by canonical callbacks instead of the parallel authored-binding namespace.
 s2d05m	5934e17628	ON_BASE apps/game-server/migrations/4327_tbi_ticket_handin.sql:3
@@ -33,23 +34,43 @@ s2d05m	f9bbc2ccce	PORTED be04733f035fafa299b714a63884f4f6d21a51c3
 s2d05m	b506563af3	OBSOLETE This restoration undid profile overrides from the replaced chosen-stage journey.
 s2d05m	945997962a	ON_BASE tools/content-schema/native-gameplay/qengine-reward-item-profiles.json:169
 s2d05m	ed5f27839e	OBSOLETE Generated pins from an older content snapshot cannot replace the current source pins.
-s2d05m	6ecfed7e3a	PORTED c9e5b8a1ac5379c2a35026d292d760b5c3999d45
+s2d05m	6ecfed7e3a	PORTED da227109f45c101b18392584127db2309d23029b
+s2d05m	cfbee81825	PORTED 73bd995b1d6c616717d6eaceb996ffb64a735ab7
+s2d05m	2a3102a28e	OBSOLETE The source branch replaced its expectation of a rejected confirmation with ordinary speech after a rejected mission request (501e7a4811).
+s2d05m	501e7a4811	PORTED 7a88285b55c14d857f6224a3ea3c320e32cbf90e
 mrgcore-mp	ce71595e43	ON_BASE apps/game-server/src/qualification/client_phases/map_model.rs:558
+mrgcore-mp	0133378faa	OBSOLETE M07 now selects a rope probe with returnable landings from the loaded world rather than using a fixed donor coordinate.
 mrgcore-mp	09b51c9a13	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef1.rs:599
+mrgcore-mp	87cbabe967	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:424
 mrgcore-mp	9fd5f5b6f4	ON_BASE apps/game-server/src/node/serve/qualification_fixture.rs:1878
 mrgcore-mp	7f2a315acb	ON_BASE apps/game-server/src/qualification/client_phases/mp/mp09_party_xp.rs:466
+mrgcore-mp	7dd1a86951	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:3191
 mrgcore-mp	30541deea5	ON_BASE apps/game-server/src/qualification/client_phases/map_model.rs:389
 mrgcore-mp	52f17126ca	ON_BASE apps/game-server/src/qualification/client_phases/world.rs:3730
+mrgcore-mp	9f8b3eb5fa	ON_BASE apps/game-server/src/qualification/client_phases/world.rs:3737
+mrgcore-mp	78d4c24aa0	PORTED 2214434cfe387427bfd63fa52e38351afc11ff36
+mrgcore-mp	2d220ea4d8	PORTED da27fafb14976311a67b64bc3b2afe67dc26bfcd
+mrgcore-mp	b424409315	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/command.rs:794
+mrgcore-mp	a3e01a87b0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s02l_holder_contention.rs:69
+mrgcore-mp	9920c5818a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/inspection.rs:107
+mrgcore-mp	e7a758b3fa	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:813
+mrgcore-mp	bf94b6b873	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/browse_field.rs:13
+mrgcore-mp	ca4415ebdc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/aim_tests.rs:127
 mrgcore-mp	581423bfba	ON_BASE apps/game-server/src/qualification/client_phases/map_model.rs:380
+mrgcore-mp	7d5c14e3aa	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef3_e2ei-c.rs:1344
+mrgcore-mp	3dcda96ff8	FAILED The current Wheel geometry and quest-log observation paths are separate. The old combined patch could not establish a retry through the current quest-log fence and its caller.
+mrgcore-mp	6acb8f0c32	FAILED The current I12 row still reports SERVER-GAP for the original retained refining command. Its mounted PG test is present, but the old node-boot replay has not been integrated with the current session command API.
 mrgcore-mp	0f24e65023	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef3_e2ei-d.rs:857
 mrgcore-mp	35167e19f4	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef3_e2ei-d.rs:875
 mrgcore-mp	767e15b866	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef1.rs:1669
+mrgcore-mp	671ae36fa0	FAILED The old reward-claim holder acquisition patch predates the current reward claim semantic passes. Its qualification gear-claim retry and diagnostics were not adapted to the current owner.
 mrgcore-mp	7c6f4ed3c6	ON_BASE tools/qualification/node_boot/test_diagnostics.py:825
 mrgcore-mp	d5bc3ec731	OBSOLETE The previous NPC staging pin describes an older WorldProject snapshot.
 e2pkga	f54e53df49	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_skinning.rs:40
 e2pkga	25890ba2fc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:370
 e2pkga	5b8bf84462	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/food_first_feed.rs:22
 e2pkga	f6dba8f0b3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs:329
+e2pkga	72321a6de1	FAILED The base has specialized outfit rewards, including Pale Worm. The old generic base-outfit death settlement also handles Arbaziloth and was not integrated into current boss reward ownership.
 e2pkga	8932a83547	ON_BASE apps/game-server/tests/support/authority_cases/world_contributions.rs:129
 e2pkga	8e09132e4b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_skinning.rs:129
 e2pkga	e4fc81e0a2	OBSOLETE The former fixture import was superseded by the current quest skinning fixture setup.
@@ -58,6 +79,8 @@ e2pkga	33a8c14a33	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgr
 e2pkga	1221e91109	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_skinning.rs:253
 e2pkga	0d001dffb5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:1547
 e2pkga	f41343016a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_use.rs:453
+e2pkga	05cd132e55	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_skinning.rs:40
+e2pkga	5b8d120447	FAILED Current Pale Worm and Arbaziloth fixtures use separate encounter owners. The old generic capture, room-fence and rollback test was not adapted across both current owners.
 e2pkga	2d4faca09c	ON_BASE crates/gameplay/durability/src/durability/npc_trade.rs:1563
 e2pkga	942206fa11	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/world_contributions.rs:332
 e2pkga	cc69998305	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/empowerment.rs:1
@@ -66,6 +89,7 @@ e2pkga	c37c51fa6a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgr
 e2pkga	b16f3dc8c1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_spell_areas.rs:308
 e2pkga	0dbcc13004	OBSOLETE The original held map fixture borrow was replaced by the updated composed quest skinning fixture.
 e2pkga	cb59eb7c30	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/world_contributions.rs:7
+e2pkga	f840da99a2	FAILED The historical equipment_attacks.rs owner was replaced. The old formula bundle and its knight-spell expectations were not fully reconciled against the current equipped attack mode and spell owners.
 e2pkga	0707eab93f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/world_contributions.rs:4
 e2pkga	b6c87286d3	ON_BASE crates/gameplay/spell/src/spell/cast/state.rs:40
 e2pkga	07872c12ac	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mount_taming/quest_objects.rs:26
@@ -92,12 +116,15 @@ f1pkgb	2b7bcd797f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgr
 f1pkgb	943a742f3a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/zebron_dice_receipts.rs:150
 f1pkgb	33a0d0b8eb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/exaltation_overload.rs:13
 f1pkgb	45eb9e8c38	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/step_personal_encounter.rs:140
+f1pkgb	47e1259c21	ON_BASE crates/gameplay/quests/src/quest/world_callbacks/seasonal.rs:5
 f1pkgb	9519ebe7ac	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/orc_king_greeting.rs:42
 f1pkgb	b121dbc428	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:16
 f1pkgb	51cbdf0f9d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:3725
 f1pkgb	ff90615255	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:48
 f1pkgb	6336b1e980	ON_BASE crates/gameplay/world/src/map/facts/source_bindings.rs:8
+f1pkgb	2bc101a4db	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:1351
 f1pkgb	27803f8d9e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/orc_king_greeting.rs:125
+f1pkgb	03594d83a4	OBSOLETE Compile and SQL fixes were specific to the old seasonal and Dreamer fixtures, whose current implementations have diverged.
 f1pkgb	6d4cc7d1f4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks/creature_effects.rs:107
 f1pkgb	03b9ef4e5c	ON_BASE apps/game-server/src/lifted_tests/auto/zebron_dice_bindings.rs:7
 b46-prg-019	8b78e73365	ON_BASE crates/gameplay/npc/src/npc_talk/sell_prices.rs:5
@@ -105,6 +132,8 @@ b46-prg-019	f7bcd03179	ON_BASE apps/client/src/play/tests_marker_scope/wire_hand
 b46-prg-019	8f5bc16f01	ON_BASE apps/client/src/play/tests_marker_scope/wire_handoff/analyser_supply.rs:138
 b46-prg-019	8fb26e6065	ON_BASE apps/client/src/play/tests_marker_scope/wire_handoff/analyser_supply.rs:189
 b46-prg-019	0f31ecdfaf	ON_BASE apps/client/src/play/tests_marker_scope/wire_handoff/analyser_supply.rs:138
+b46-prg-019	58f83a1c8e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/inventory_capacity.rs:91
+b46-prg-019	3f83f8b67d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/inventory_capacity.rs:12
 b46-prg-019	f1336ce694	OBSOLETE The branch-local rollback removed transaction checks from a superseded suspended-Featherweight implementation.
 b46-prg-019	4824da8f1f	ON_BASE crates/client-ui/src/features/0010-analyser/tests/loot_tracker.rs:595
 b44-g22f	74327b1282	ON_BASE tools/qualification/node_boot/test_node_boot_tools.py:1057
@@ -112,7 +141,11 @@ b44-g22f	729fca9f47	ON_BASE tools/qualification/node_boot/test_node_boot_tools.p
 b44-g22f	7a984edd0e	ON_BASE tools/qualification/node_boot/test_node_boot_tools.py:952
 b44-g22f	1b92e19869	ON_BASE apps/game-server/src/qualification/client_phases/world.rs:1068
 b44-g22f	f57df540fb	ON_BASE apps/game-server/src/qualification/client_phases/g22_store_browse.rs:94
+b44-g22f	8589d37a2f	ON_BASE tools/qualification/node_boot/test_node_boot_tools.py:954
+b44-g22f	12eaf0f5c4	OBSOLETE Current row-batch replay passes a newly created per-stage directory, replacing the timestamp-marker freshness check.
 b44-g22f	a4b57a4449	ON_BASE apps/game-server/src/qualification/client_phases/harness_support/tests.rs:360
+b44-g22f	a5c8895f45	FAILED Current G22 browsing verifies popularity ordering, but the old live Platform purchase and exact popularity readback sequence was not adapted to the current qualification row.
+b44-g22f	5e404add1f	FAILED The base has dedicated Store busy-before-debit and delivery-fence tests. The old combined paging and foreground-priority delivery fixture was not adapted to the current browse and delivery APIs.
 b44-g22f	df05501215	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_holder_busy.rs:28
 b44-g22f	63de4230e0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_holder_busy.rs:38
 hfjr4	4dc7042400	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/appearance_change.rs:590
@@ -165,17 +198,22 @@ hfjr4	161607925f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connect
 hfjr4	f296e8b9cb	OBSOLETE Partial r1 draft superseded by the complete #3760 holder repair on base.
 hfjr4	847a51922f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/holder_park_podium_issue_cutoff.rs:10
 hfjr4	c16ca5c1a3	OBSOLETE Small merge follow-up for the branch-local r1 repair was folded into the staged parked-command implementation.
+hfjr4	414a0e701a	FAILED Some r1 fault scenarios are covered by mounted base cases. The full T1–T9 draft was not reconciled with the current parked-command deadlines and checkout fault injection API.
+hfjr4	d22c5b429b	OBSOLETE This fixture repair depends on the old r1 draft’s test-specific input timing and synthetic inventory adapter.
 hfjr4	c4526106b9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/holder_park_soulpit_kill_lane.rs:15
 hfjr4	870e879056	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mod.rs:1872
 hfjr4	d53aad9032	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/pending_soulpit_kill_fixtures.rs:21
+hfjr4	c6e8c43687	PORTED d71a9019871e3e67df339ef5758abb8b8a8b02f0
 i07dsrv	7412f93ac1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:43
 i07dsrv	492692174e	ON_BASE crates/protocol-oteryn/src/quick_loot.rs:756
 i07dsrv	134fe62525	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:33
 i07dsrv	989f42ec9e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/authority.rs:2523
 i07dsrv	f10fa80930	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:348
+i07dsrv	e00762ed36	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection.rs:1276
 s9sp-j18fea	c1bd207918	ON_BASE crates/protocol-oteryn/src/task_board_full_tests.rs:93
 s9sp-j18fea	2d415db3b1	ON_BASE apps/game-server/src/qualification/client_phases/mp/bots.rs:657
 s9sp-j18fea	92d5721820	ON_BASE crates/protocol-oteryn/src/death_protection.rs:531
+s9sp-j18fea	88231b0330	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/npc_buy_in_backpacks.rs:6
 s9sp-j18fea	b352e82dad	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/mod.rs:801
 s9sp-j18fea	8feaf43942	ON_BASE apps/game-server/tests/support/house_test_fixture.rs:22
 s2e02s	473a54b258	ON_BASE crates/gameplay/durability/src/durability/npc_trade.rs:1706
@@ -185,7 +223,10 @@ s2e02s	d2b04203e1	OBSOLETE Older generated downstream pins are superseded by pub
 s9sp-fb	c1bd207918	ON_BASE crates/protocol-oteryn/src/task_board_full_tests.rs:93
 s9sp-fb	2d415db3b1	ON_BASE apps/game-server/src/qualification/client_phases/mp/bots.rs:657
 s9sp-fb	92d5721820	ON_BASE crates/protocol-oteryn/src/death_protection.rs:531
+s9sp-fb	88231b0330	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/npc_buy_in_backpacks.rs:6
 exaltdaily	0d99bd23cf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/double_daily_rewards.rs:13
 exaltdaily	33a0d0b8eb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/exaltation_overload.rs:13
 exaltdaily	51cbdf0f9d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:3725
 b46-wld-051	adfe55feb0	ON_BASE crates/gameplay/durability/src/durability/raid_schedule/scheduler.rs:324
+b46-wld-051	54357f76cc	FAILED Current Grynch and Undead Jester catalogue entries have incomplete calendar bindings. The old executable waves, source imports and WorldProject regeneration were not reconciled with current published content.
+b46-wld-051	bf8406e12c	FAILED Current Undead Jester native loot contains only i3578 and i3081. The old outfit-token loot, item custody profiles and generated pins were not reconciled with current authoring sources.
