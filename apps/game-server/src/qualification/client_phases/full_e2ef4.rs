@@ -1666,8 +1666,10 @@ async fn logout_peer(
         if let Some(path) = no_logout {
             walk(&mut peer, world, &path).await?;
             let response = peer.session_mut().logout().await?;
-            if response.status != CommandStatus::Rejected || response.result.is_some() {
-                return Err(format!("nologout: expected rejection with no result, observed {response:?}").into());
+            if response.status != CommandStatus::Rejected
+                || response.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Busy)
+            {
+                return Err(format!("nologout: expected a Busy rejection, observed {response:?}").into());
             }
             peer.service_liveness(Duration::from_millis(25)).await?;
             row.pass("nologout", "authored-no-logout-rejected-and-session-live");
