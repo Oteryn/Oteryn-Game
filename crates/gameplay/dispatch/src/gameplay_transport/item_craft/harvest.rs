@@ -26,6 +26,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         target: &WorldObjectTarget,
     ) -> Result<Option<UseOutcome>, ()> {
+        // An authored door has its own USE owner and cannot have a harvest receipt.
+        if self.bundle_map().is_some_and(|map| {
+            target
+                .placement
+                .strip_prefix(map.overlay.base().digest().as_slice())
+                .and_then(|key| <[u8; 8]>::try_from(key).ok())
+                .is_some_and(|key| map.facts.doors().contains(u64::from_be_bytes(key)))
+        }) {
+            return Ok(None);
+        }
         let intent = UseIntent {
             target: UseTarget::WorldObject(target.clone()),
             use_with: None,

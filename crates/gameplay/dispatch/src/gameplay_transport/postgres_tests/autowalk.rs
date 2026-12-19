@@ -659,6 +659,19 @@ fn scenario_with_snow(
             owner.root.checkout_semantic_pass(),
         )
         .map_err(debug)?;
+        let harvest = crate::gameplay_transport::without_holder_wait(
+            owner.use_map_harvest_object(
+                deps.actor,
+                crate::gameplay_transport::connection::UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: 1,
+                    item_fence: admitted.item_fence,
+                },
+                &target,
+            ),
+        )
+        .await;
+        assert!(matches!(harvest, Ok(Ok(None))), "authored door uses its own receipt owner");
         let route = crate::gameplay_transport::without_holder_wait(async {
             Ok(owner
                 .item_walk_route(
