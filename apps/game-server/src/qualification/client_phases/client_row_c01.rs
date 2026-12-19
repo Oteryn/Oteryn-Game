@@ -4,9 +4,6 @@ use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::attack::{self, AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
-        return;
-    }
     let result = verdict::indexed_timeout(Duration::from_secs(20), verdict::observe(capture(clients))).await;
     match result {
         Ok(Ok(())) => evidence("SEAM_EVIDENCE e2e_all scenario=C01.client status=PASS evidence=domain-10-snapshot-and-fight-mode-delta"),
