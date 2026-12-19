@@ -228,5 +228,5 @@ exaltdaily	0d99bd23cf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/po
 exaltdaily	33a0d0b8eb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/exaltation_overload.rs:13
 exaltdaily	51cbdf0f9d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:3725
 b46-wld-051	adfe55feb0	ON_BASE crates/gameplay/durability/src/durability/raid_schedule/scheduler.rs:186
-b46-wld-051	54357f76cc	FAILED The generator probe produced 13 Grynch and 11 Jester variants, but its 24-hour Calendar interval does not require a committed Berlin save. The base PostSave scheduler enforces that timing, while node candidate selection currently filters PostSave raids out on bundle nodes. The raid activation was left unported pending reconciliation with that readiness gate.
+b46-wld-051	54357f76cc	PORTED df2400abfc08498f1cf3b86c6efbce2233cfe090
 b46-wld-051	bf8406e12c	FAILED The current Undead Jester loot table has i3578 and i3081 only. Restoring the seasonal token drops requires reconciling the old Forgotten Server import and item custody profiles with the current manifests and regenerating their pins.
