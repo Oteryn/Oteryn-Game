@@ -435,9 +435,8 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     }
     row.pass("greet", "native-conversation-open-for-Sam");
     let window_payload = super::client_row_e01::open_trade(client, actor).await?;
-    let window =
-        qualification_npc_trade_window(&window_payload, client.selected_capabilities())
-            .map_err(|e| format!("shop window: {e:?}"))?;
+    let window = qualification_npc_trade_window(&window_payload, client.selected_capabilities())
+        .map_err(|e| format!("shop window: {e:?}"))?;
     let (index, offer) = window
         .offers
         .iter()
@@ -635,13 +634,12 @@ async fn coins(
     use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
     let refs = coin_refs()?;
     if backpack_coins(client, refs)?[0] < 100 {
-        let hunt: TestResult = async {
+        for _ in 0..40 {
             travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
-            client_hunt::hunt(client).await
-        }
-        .await;
-        if let Err(error) = hunt {
-            evidence(&format!("E2EF4_GAP E03 gold-acquisition: {error}"));
+            client_hunt::hunt_with_loot(client, Some(refs[0])).await?;
+            if backpack_coins(client, refs)?[0] >= 100 {
+                break;
+            }
         }
         town(client, world).await?;
     }
@@ -1635,7 +1633,8 @@ async fn logout_peer(
         .tile(tile(position)?.x, tile(position)?.y, tile(position)?.floor)
         .is_some_and(|t| t.protection_zone())
     {
-        let (_, cleanup, attempts, busy_timed_out) = super::fixture_logout_retrying_busy(&mut peer).await?;
+        let (_, cleanup, attempts, busy_timed_out) =
+            super::fixture_logout_retrying_busy(&mut peer).await?;
         return Err(format!("logout peer is not on authored PZ tile: cleanup={cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
     let session = peer.join_snapshot().game_session_id;
