@@ -715,6 +715,9 @@ async fn rewind_rent_warning_schema(h: &Harness) -> TestResult {
     sqlx::query("ALTER TABLE game_house_properties DROP COLUMN display_name")
         .execute(&mut *tx)
         .await?;
+    sqlx::query("DROP FUNCTION game_house_rent_tick(UUID,UUID,NUMERIC,BYTEA)")
+        .execute(&mut *tx)
+        .await?;
     sqlx::raw_sql(&old[start..]).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
