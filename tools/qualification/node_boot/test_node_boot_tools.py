@@ -705,6 +705,34 @@ class StageDumpTests(unittest.TestCase):
         self.assertRegex(failed, r'PG_OBSERVE dump --stage sample --dir \S+ --activity \S+activity.log --verbose')
 
 
+    def test_unexpected_row_failure_preserves_first_node_log(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = textwrap.dedent(r'''
+                set -Eeuo pipefail
+                WORK=$STAGE_WORK; GAME_SOURCE=$STAGE_ROOT; VARS="$WORK/vars"; : > "$VARS"
+                node_log="$WORK/node.log"; failed_node_log="$WORK/failed-node.log"
+                NODE_BOOT_WORLD=0; NODE_BOOT_SPELLS=0
+                declare -A STATUS=(); ORDER=()
+                evidence() { :; }
+                start_runtime_diagnostics() { :; }; stop_runtime_diagnostics() { :; }
+                pg_observability_dump() { :; }
+                sample_row() {
+                    printf '%s\n' "$1" > "$node_log"
+                    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL seconds=1 cause=assertion root=%s\n' "$2" "$3"
+                }
+                ''') + '\n'.join(function(name) for name in (
+                    'stage_rows', 'known_rows', 'stage_fail_rows', 'stage')) + textwrap.dedent(r'''
+                stage known -- sample_row known C20b.full C20b/earned-loss-eligible-level
+                [[ ${STATUS[known]} == PASS && ! -e "$failed_node_log" ]]
+                stage first -- sample_row first Unknown.full Unknown/first
+                [[ ${STATUS[first]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
+                stage later -- sample_row later Unknown.full Unknown/later
+                [[ ${STATUS[later]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
+                ''')
+            result = bash(script, env={**os.environ, "STAGE_WORK": temp, "STAGE_ROOT": str(HERE.parents[2])})
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 class NodeSignalTests(unittest.TestCase):
     def test_signal_requires_matching_process_birth_time(self):
         signal_node = load('signal_node').signal_node
