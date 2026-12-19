@@ -1363,7 +1363,8 @@ async fn write_from(
            $14::text::numeric(20,0), $15, encode($16,'hex')::uuid, $17, $18, $19, \
            encode($20,'hex')::uuid, $21::text::numeric(20,0), $22, $23, \
            encode($24,'hex')::uuid, $25, $26, $27, $28::text::numeric(20,0), ($29::bigint[])[1], ($29::bigint[])[2], $30, \
-           sha256($31), ($32::text[])[1], ($32::text[])[2]::uuid, $33, $34, $35::text::numeric(20,0))",
+           sha256($31), ($32::text[])[1], ($32::text[])[2]::uuid, \
+           ($32::text[])[3]::smallint, ($32::text[])[4]::smallint, ($32::text[])[5]::numeric(20,0))",
     )
     .bind(request.transaction_id.as_slice())
     .bind(request.event_id.as_slice())
@@ -1418,13 +1419,14 @@ async fn write_from(
     ])
     .bind(request.occurred_at_unix_ms)
     .bind(envelope.as_slice())
+    // Keep the source fields in one tuple within the runtime's 32-parameter limit.
     .bind(vec![
         source_house,
         activity_instance.map(|value| sqlx::types::Uuid::from_bytes(value).to_string()),
+        Some(if equipped { "3" } else { "1" }.to_owned()),
+        equipment.as_ref().map(|source| source.slot.to_string()),
+        equipment.as_ref().map(|source| source.revision.to_string()),
     ])
-    .bind(if equipped { 3_i16 } else { 1_i16 })
-    .bind(equipment.as_ref().map(|source| source.slot))
-    .bind(equipment.as_ref().map(|source| source.revision.to_string()))
     .execute(&mut *connection)
     .await?;
 
