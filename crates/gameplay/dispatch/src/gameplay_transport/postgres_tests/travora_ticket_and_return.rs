@@ -31,6 +31,31 @@ fn travora_ticket_and_last_port_survive_expiry_postgres() -> TestResult {
     })
 }
 
+/// One continuous run: refused Greyhound quote, declined then accepted Petros ticket,
+/// inbound passage, return to Thais and a free inbound trip on the same ticket.
+#[test]
+fn travora_ticket_journey_purchase_passage_and_return_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
+    let result =
+        super::kill_reward_e2e_fixtures::scenario_thread::run("travora-ticket-journey", || {
+            run(async |admin| {
+                let h = Harness::create_with_admission_seed(admin, "travora_journey", true, false)
+                    .await?;
+                let result = exercise_published_routes(&h, false).await;
+                h.cleanup().await?;
+                result
+            })
+        });
+    eprintln!(
+        "POSTGRES_CASE_FINISHED travora_ticket_journey duration={:?} result={result:?}",
+        started.elapsed()
+    );
+    result
+}
+
 async fn exercise_published_routes(h: &Harness, expire_inbound: bool) -> TestResult {
     let catalogue = crate::content::NpcDataCatalogue::load(
         std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
