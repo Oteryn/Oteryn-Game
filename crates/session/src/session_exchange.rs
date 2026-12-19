@@ -252,7 +252,7 @@ impl<S: SessionStream> Session<S> {
     }
 
     pub(super) fn ensure_usable(&self) -> Result<(), SessionError> {
-        if self.unusable {
+        if self.unusable || self.command_result_pending {
             Err(SessionError::SessionUnusable)
         } else {
             Ok(())
@@ -711,6 +711,23 @@ impl<S: SessionStream> Session<S> {
     }
 
     pub(super) async fn send_and_read_result_if<G>(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+        acquire: Option<impl Fn() -> Option<G>>,
+        exchange: Option<&ExchangeProgress>,
+    ) -> Result<Option<ReceivedResult>, SessionError> {
+        self.ensure_usable()?;
+        // If the caller drops this future, a partial frame or its reply can remain on the wire.
+        self.command_result_pending = true;
+        let result = self
+            .exchange_command_result(command_type, payload, acquire, exchange)
+            .await;
+        self.command_result_pending = false;
+        result
+    }
+
+    async fn exchange_command_result<G>(
         &mut self,
         command_type: u32,
         payload: &[u8],
