@@ -7,40 +7,190 @@ stg-s9e	f54e53df49	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postg
 stg-s9e	25890ba2fc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:47
 stg-s9e	43bc0bd048	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/plate_predicates.rs:5
 stg-s9e	11f8a29dcf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/torch_lifecycle.rs:49
+stg-s9e	27c64be491	ON_BASE tools/world-bundle-compiler/src/compile.rs:1580
 stg-s9e	fb6634ff7d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/npc_dialogue_time.rs:16
 stg-s9e	5b8bf84462	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/food_first_feed.rs:22
 stg-s9e	0bd97b0156	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_free_kill_rewards.rs:6
+stg-s9e	3d19400527	ON_BASE tools/world-bundle-compiler/tests/spawns.rs:491
 stg-s9e	31a4dfa2cf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_cave_rope.rs:7
 stg-s9e	f6dba8f0b3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs:329
 stg-s9e	4b0acfc85d	ON_BASE apps/game-server/src/lifted_tests/auto/fury_gate_daily_policy.rs:10
 stg-s9e	5f20086734	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_seed_planting.rs:44
 stg-s9e	3e91a18111	ON_BASE apps/game-server/src/lifted_tests/auto/market_postgres_cases/selection_tests.rs:2
-stg-s9e	72321a6de1	ON_BASE crates/gameplay/durability/src/durability/character_appearance/quest_grants.rs:150
+stg-s9e	72321a6de1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/rascoohan_outfits.rs:5
 stg-s9e	8932a83547	ON_BASE apps/game-server/tests/support/authority_cases/world_contributions.rs:7
 stg-s9e	a68d54f5eb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/npc_dialogue_time.rs:16
 stg-s9e	8e09132e4b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_skinning.rs:101
 stg-s9e	e4fc81e0a2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_skinning.rs:185
 stg-s9e	39c36f7ab1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_free_kill_rewards.rs:6
 stg-s9e	8574105bd8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/timed_ring_forms.rs:19
+stg-s9e	f01e13a792	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_spell_areas.rs:18
+stg-s9e	33a8c14a33	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/npc_shop_fixtures.rs:357
 stg-s9e	d03bd9dd06	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/plate_predicates.rs:23
 stg-s9e	3bed5d14bb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/weighted_npc_exchange.rs:27
 stg-s9e	fb92648ce9	ON_BASE crates/gameplay/entities/src/carrier/spawn_realization.rs:65
 stg-s9e	1221e91109	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_skinning.rs:249
+stg-s9e	fdb054949e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope_pull.rs:69
 stg-s9e	0d001dffb5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:47
 stg-s9e	f41343016a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/food_first_feed.rs:22
 stg-s9e	3ff7b41a6b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/torch_lifecycle.rs:40
 stg-s9e	05cd132e55	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_skinning.rs:30
 stg-s9e	e37f2d8c3e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/plate_predicates_fixtures.rs:53
 stg-s9e	55326cce31	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_pale_count_access.rs:24
+stg-s9e	5b8d120447	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/srvenc_source_deaths_fixtures.rs:1317
+stg-s9e	2d4faca09c	ON_BASE crates/gameplay/durability/src/durability/npc_trade/item_currency.rs:14
+stg-s9e	942206fa11	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/world_contributions.rs:7
+stg-s9e	cc69998305	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/monk_equipment.rs:11
+stg-s9e	684be5009e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/weighted_npc_exchange.rs:20
+stg-s9e	72b875c043	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_spell_areas.rs:18
+stg-s9e	c37c51fa6a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:55
+stg-s9e	25596eea1f	OBSOLETE Current spawn fixture constructors take typed spawn points with explicit optional weights
+stg-s9e	b16f3dc8c1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_spell_areas.rs:69
+stg-s9e	0f15d97466	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/weighted_npc_exchange.rs:1
+stg-s9e	1d585a348d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope_pull.rs:211
+stg-s9e	0dbcc13004	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_skinning.rs:237
+stg-s9e	0b29e65196	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/pale_count.rs:14
+stg-s9e	8b586254d2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/torch_lifecycle.rs:40
+stg-s9e	66abe3234f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/timed_ring_forms.rs:229
+stg-s9e	c123f54570	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_pale_count_access.rs:24
+stg-s9e	fb3f11e364	ON_BASE crates/gameplay/entities/src/carrier/tests/spawn_mixed_sources.rs:333
+stg-s9e	cb59eb7c30	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/world_contributions.rs:97
+stg-s9e	f840da99a2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/monk_equipment.rs:1
+stg-s9e	0707eab93f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/world_contributions.rs:4
+stg-s9e	b6c87286d3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/spell_periodic.rs:487
+stg-s9e	f5d145ea4a	ON_BASE apps/game-server/migrations/3879_seed_drop_pot_transform.sql:61
+stg-s9e	35ce2b6d1a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot/session_fence.rs:9
+stg-s9e	9dee26ab7b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/quick_loot.rs:23
+stg-s9e	8a947d6573	ON_BASE apps/game-server/src/lifted_tests/auto/market_postgres_cases/selection_tests.rs:132
+stg-s9e	7f3fab4769	OBSOLETE Current Quick Loot session fence fixture isolates its command flow from the older pouch scenario
+stg-s9e	9a2199d01a	ON_BASE crates/gameplay/durability/src/durability/item_loop_move/seed_drop.rs:16
+stg-s9e	29b0242b6f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/plate_armor_ghostship.rs:368
+stg-s9e	0b9fd54176	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:147
+stg-s9e	ddd26ad579	ON_BASE crates/gameplay/world/src/map/facts.rs:1559
+stg-s9e	78d588138b	ON_BASE crates/gameplay/npc/src/npc_talk.rs:819
+stg-s9e	ba5726a4af	ON_BASE apps/game-server/src/lifted_tests/auto/market_postgres_cases/selection_tests.rs:171
+stg-s9e	07872c12ac	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mount_taming/quest_objects.rs:26
+stg-s9e	bf87987331	ON_BASE tools/world-bundle-compiler/tests/spawns.rs:263
+stg-s9e	a48d91e6be	OBSOLETE Old pinned Prey simulator fixture used a pre-typed activation spawn tuple
+stg-s9e	2ee8e83d4a	ON_BASE tools/content-schema/quest-authoring/world_contribution_bindings.py:17
+stg-s9e	919f5f28c8	ON_BASE apps/game-server/tests/ability_engine.rs:104
+stg-s9e	2abe57d2b1	OBSOLETE Old weighted fixture tuple was superseded by current typed spawn inputs
+stg-s9e	316f5a2c1b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope_pull.rs:262
+stg-s9e	43f480d798	ON_BASE apps/game-server/src/lifted_tests/auto/market_postgres_cases/selection_tests.rs:237
+stg-s9e	1055456154	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quick_loot.rs:537
+stg-s9e	56f6f4207c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wrap.rs:1656
+stg-s9e	b3dccb175a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/annihilator_route_fixtures.rs:687
+stg-s9e	deeeffdf29	OBSOLETE Current monster area fixture builds typed spawn facts
+stg-s9e	ebde1a79db	ON_BASE apps/game-server/tests/support/character_revision_sequencer_postgres_cases.rs:184
+stg-s9e	d866c469cb	OBSOLETE Historical generated content snapshot superseded by merged content and pins
+stg-s9e	19da9c4532	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/torch_lifecycle.rs:58
+stg-s9e	605cf0e811	ON_BASE tools/content-migration/test_monk_profiles.py:63
+stg-s9e	003be1d9f5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/bundle_gates_tests.rs:1445
+stg-s9e	ad36f3bd55	PORTED 12785471eda7a421e39e6b8ed579188ebc63387c
+stg-s9e	6cc5abb5a2	OBSOLETE Formatting-only follow-up to the old seam inventory layout
+stg-s9e	40d9e3c375	OBSOLETE Database fixtures now use a PostgreSQL UUID suffix and current ring tooling replaces the old formatting and shard wiring
+stg-s9e	b2253e5f23	ON_BASE tools/world-bundle-compiler/convert_spawns.py:412
+stg-s9e	77140a6b43	OBSOLETE Current torch SQL includes the parentheses, NPC trade uses the bounded writer, and food tests enforce the current fullness threshold
+stg-s9e	2be2054127	ON_BASE tools/content-migration/test_quest_callback_profiles.py:1
+stg-s9e	0c28c4c007	OBSOLETE Reverted in the source branch by 3880997a96
+stg-s9e	3880997a96	OBSOLETE Revert of 0c28c4c007 which is excluded as a reverted feature
+stg-s9e	e54ebd11f7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/world_contribution_fixtures.rs:82
+stg-s9e	6a4cd026a8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/world_contribution_fixtures.rs:50
+stg-s9e	c07cec40b9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/quest_callbacks_fixtures.rs:648
 e2pkgb	a6eb2d856c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/timed_item_content_crystal_parity_tests.rs:205
 e2pkgb	985f90bb47	ON_BASE tools/world-bundle-compiler/tests/spawns.rs:491
 e2pkgb	43bc0bd048	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/plate_predicates.rs:5
 e2pkgb	11f8a29dcf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/torch_lifecycle.rs:49
+e2pkgb	27c64be491	ON_BASE tools/world-bundle-compiler/src/compile.rs:1580
+e2pkgb	3d19400527	ON_BASE tools/world-bundle-compiler/tests/spawns.rs:491
 e2pkgb	31a4dfa2cf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_cave_rope.rs:7
 e2pkgb	8574105bd8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/timed_ring_forms.rs:19
 e2pkgb	d03bd9dd06	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/plate_predicates.rs:23
 e2pkgb	3bed5d14bb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/weighted_npc_exchange.rs:27
 e2pkgb	fb92648ce9	ON_BASE crates/gameplay/entities/src/carrier/spawn_realization.rs:65
+e2pkgb	fdb054949e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope_pull.rs:69
 e2pkgb	3ff7b41a6b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/torch_lifecycle.rs:40
 e2pkgb	e37f2d8c3e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/plate_predicates_fixtures.rs:53
 e2pkgb	55326cce31	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_pale_count_access.rs:24
+e2pkgb	684be5009e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/weighted_npc_exchange.rs:20
+e2pkgb	25596eea1f	OBSOLETE Current spawn fixture constructors take typed spawn points with explicit optional weights
+e2pkgb	0f15d97466	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/weighted_npc_exchange.rs:1
+e2pkgb	1d585a348d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope_pull.rs:211
+e2pkgb	0b29e65196	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/pale_count.rs:14
+e2pkgb	8b586254d2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/torch_lifecycle.rs:40
+e2pkgb	66abe3234f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/timed_ring_forms.rs:229
+e2pkgb	c123f54570	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_pale_count_access.rs:24
+e2pkgb	fb3f11e364	ON_BASE crates/gameplay/entities/src/carrier/tests/spawn_mixed_sources.rs:333
+e2pkgb	bf87987331	ON_BASE tools/world-bundle-compiler/tests/spawns.rs:263
+e2pkgb	a48d91e6be	OBSOLETE Old pinned Prey simulator fixture used a pre-typed activation spawn tuple
+e2pkgb	2abe57d2b1	OBSOLETE Old weighted fixture tuple was superseded by current typed spawn inputs
+e2pkgb	316f5a2c1b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope_pull.rs:262
+e2pkgb	b3dccb175a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/annihilator_route_fixtures.rs:687
+b46-cmb-047	f9d814bd68	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack.rs:2006
+b46-cmb-047	13f4059a59	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/setup.rs:529
+b46-cmb-047	08d2fa7356	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/actor_spell_commit.rs:1426
+b46-cmb-047	6d048e4b2f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/spell_periodic.rs:436
+b46-cmb-047	819eb0de15	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:979
+b46-cmb-047	af77910c37	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/spell_timer_callbacks.rs:151
+b46-cmb-047	df215131d4	OBSOLETE The old EntryRecoveryStale case was superseded by current field recovery scenarios
+b46-cmb-047	688bd148f6	OBSOLETE The old EntryRecoveryStale residual assertion targeted the replaced field settlement scenario
+b46-cmb-047	d91f617818	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/imbuement_clock.rs:55
+b46-cmb-047	8b631b54ec	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs:2964
+b46-cmb-047	ef9584a605	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer.rs:311
+b46-cmb-047	72d05cb7ff	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/resume.rs:831
+b46-cmb-047	0d3197f852	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/bank_resume.rs:165
+b46-cmb-047	7d081ca38a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/hireling_store/pending_featherweight.rs:17
+b46-cmb-047	5169d66b17	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/hireling_store.rs:74
+w3pkgc	87c0d5d020	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/rust_lottery.rs:94
+w3pkgc	4dbd0e82fc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/orc_sam_backpack_raid.rs:16
+w3pkgc	a992bf97d2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/noble_armor_earned_route.rs:44
+w3pkgc	c4f36ced9a	ON_BASE tools/content-schema/npc-authoring/npc_placement_scope.json:811
+w3pkgc	89fe639476	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks/dreamer_puzzles.rs:5
+w3pkgc	d672e37159	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dreamers_challenge_journey.rs:69
+w3pkgc	689f3f6cc5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dreamers_challenge_journey.rs:40
+w3pkgc	cd09a6c515	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/noble_armor_earned_route.rs:323
+w3pkgc	cf104fe2ec	ON_BASE crates/gameplay/entities/src/carrier/runtime_actor_companion.rs:875
+w3pkgc	765cdf7c83	ON_BASE tools/content-migration/refresh_season_creature_inventory.py:468
+w3pkgc	aa37e6d56a	ON_BASE content/quests/shared-reward-offers.json:9706
+w3pkgc	5ba4b944f2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dreamers_challenge_journey.rs:17
+w3pkgc	e0940bd2f2	OBSOLETE Skjaar now uses the authored numbered-key callbacks outside the legacy typed programme census
+w3pkgc	fe222dc730	ON_BASE crates/gameplay/quests/src/quest/npc_rules/tests.rs:773
+w3pkgc	b22bf70a0d	ON_BASE crates/gameplay/dispatch/src/lifted_tests/spell_companion_lifecycle_direct_acquisition_owner_tests.rs:193
+b46-qst-001	97d0a440ee	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quest_log_tests.rs:1291
+b46-qst-001	2f5036170c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quest_log_tests.rs:1238
+b46-qst-001	b8423618ef	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer_raid_tests.rs:84
+b46-qst-001	7c8bcea309	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_command.rs:2293
+b46-qst-001	28e1fffa6c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_command.rs:2362
+b46-qst-001	c7711e7fce	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/npc_paid_travel_fixtures.rs:115
+b46-qst-001	b94496a0e2	ON_BASE crates/gameplay/quests/src/quest/log/tests.rs:1077
+b46-qst-001	2cf41155d0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engworldchg_journals.rs:67
+w4pkga-stg	ff93da7566	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/event_reward_full_pack.rs:22
+w4pkga-stg	c881865044	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/dispenser_map_base.rs:24
+w4pkga-stg	c7865ec209	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:1685
+w4pkga-stg	c706e17030	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srx3_poor_soul_world_corpse.rs:74
+w4pkga-stg	6812117050	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/event_reward_full_pack.rs:22
+w4pkga-stg	96dd11dc67	OBSOLETE Historical generated bundle outputs superseded by current content and pins
+s9sp-j1e416	c1bd207918	ON_BASE crates/protocol-oteryn/src/task_board_full_tests.rs:93
+s9sp-j1e416	2d415db3b1	ON_BASE apps/game-server/src/qualification/client_phases/mp/bots.rs:657
+s9sp-j1e416	92d5721820	ON_BASE crates/protocol-oteryn/src/death_protection.rs:540
+s9sp-j1e416	88231b0330	ON_BASE tools/content-migration/test_authored_npc_item_profiles.py:39
+s9sp-j1e416	b352e82dad	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/mod.rs:511
+s9sp-j1e416	8feaf43942	ON_BASE apps/game-server/tests/support/house_test_fixture.rs:9
+s2d03	9e0480aded	PORTED eaf40e3ab66991af045e7ca1b937f4c1ed9421e8
+s2d03	0c60e64d9e	PORTED 9aba0afaf7f910e37e1c5ad241865188593e7998
+s2d03	c7fc53511e	PORTED 536d815aca19ee7dced160a50f2bf5680f6a1d01
+s2d03	4a432348d1	PORTED 6c211e0854a1ef392fe12d0db508b89992bfb94a
+s2e02sm	473a54b258	ON_BASE crates/gameplay/durability/src/durability/npc_trade/item_currency.rs:14
+s2e02sm	08be164c31	ON_BASE crates/gameplay/quests/src/quest/authored_bindings/occurrence_tests.rs:5
+s2e02sm	315c233d11	OBSOLETE Historical generated torch manifest and profile snapshot superseded by current torch content
+s2e02sm	d2b04203e1	OBSOLETE Historical generated pins superseded by current torch and Pale Count content
+b46-cmb-069	241bbd354d	ON_BASE tools/content-schema/proficiency-authoring/test_proficiency_authoring.py:31
+b46-cmb-069	93c6c255ba	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:375
+b46-cmb-069	778be24a38	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/player_trade.rs:81
+b46-cmb-069	855d5b4142	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge.rs:29
+usew	8aa1eb8ae8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item/tests.rs:540
+usew	ae46a1df33	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/refusal_detail.rs:34
+usew	6b08c4c89f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/event_containers.rs:48
+w1p2a	ced6434cb3	ON_BASE crates/gameplay/entities/src/carrier/spawn_realization.rs:1293
+w1p2a	8ba73bc0fd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:850
+w1p2a	e8c4010e93	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/timed_ring_forms.rs:19
