@@ -303,16 +303,7 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(result)
     }
 
-    pub(super) async fn exchange_step(
-        &mut self,
-        payload: &[u8],
-        observe: impl FnOnce(u64, u64, CommandStatus, &[u8]),
-    ) -> Result<StepOutcome, SessionError> {
-        self.exchange_step_with_progress(payload, None, observe)
-            .await
-    }
-
-    async fn exchange_step_with_progress(
+    pub(super) async fn exchange_step_with_progress(
         &mut self,
         payload: &[u8],
         progress: Option<&ExchangeProgress>,

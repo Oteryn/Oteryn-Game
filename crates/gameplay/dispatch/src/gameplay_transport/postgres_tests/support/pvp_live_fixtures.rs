@@ -386,7 +386,7 @@ async fn paid_splash(
             crate::durability::CheckoutOutcome::Busy(_) => {
                 return Err("spell lane remained busy".into());
             }
-            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error)),
         }
         assert_eq!(
             owner.set_fight_modes(actor, session, attack::FightModes::DEFAULT).await,

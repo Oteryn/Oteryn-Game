@@ -177,10 +177,11 @@ fn unissued_refusal(
             CommandStatus::Rejected,
             encode_logout_result(LogoutResult::Busy).map_err(|_| "logout_refusal_encoding")?,
         ),
+        // S18: the speech owner never ran, so CHAT answers the typed "chat unavailable" refusal.
         COMMAND_TYPE_CHAT_INTENT => ParkedCommandExit::Reply(
             CommandStatus::Rejected,
             oteryn_protocol_oteryn::chat::encode_chat_intent_result(&ChatIntentResult {
-                disposition: ChatDisposition::Rejected,
+                disposition: ChatDisposition::ChatUnavailable,
                 wait_seconds: 0,
             })
             .map_err(|_| "chat_refusal_encoding")?,

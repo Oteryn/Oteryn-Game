@@ -247,7 +247,7 @@ fn scenario(admin: String, case: AuctionCase) -> TestResult {
             send(&owner, &mut admitted, 57, &query()).await?,
             (
                 CommandStatus::Accepted,
-                wire::encode_house_page(&[vacant.clone()], None, false).map_err(debug)?
+                wire::encode_house_page(std::slice::from_ref(&vacant), None, false).map_err(debug)?
             )
         );
         let tile_bytes = crate::durability::map_item_mint_audit::map_item_spatial_position(

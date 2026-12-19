@@ -59,7 +59,9 @@ impl<S: SessionStream> Session<S> {
             });
         }
         let payload = world_spatial::encode_step_intent(direction);
-        let outcome = self.exchange_step(&payload, observe).await;
+        let outcome = self
+            .exchange_step_with_progress(&payload, None, observe)
+            .await;
         self.poison_on_error(outcome)
     }
 

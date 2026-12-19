@@ -275,6 +275,8 @@ async fn seed_reset(
     Ok(())
 }
 
+// One scenario driver; each flag selects one raid path the cases below prove.
+#[allow(clippy::too_many_arguments)]
 async fn scenario(
     harness: &Harness,
     key: &str,
