@@ -8,7 +8,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ProjectV2RangedWeapon, ReferenceItemField, ReferenceWeaponType};
 use crate::domain::equipment_policy_abi::{EquipmentBaseVocation, EquipmentPolicyLookup};
 use crate::durability::character_build::DurableBuildState;
-use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
+use crate::durability::character_equipment::{CombatMode, EquipmentSnapshot, EquippedItem};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -517,9 +517,11 @@ impl OwnedCastFacts {
                                 .ok_or(OwnedFactsError::BuildMismatch)?,
                             attack_value,
                             if needs_attack {
+                                // Crystal 201189f8 player.hpp:2009 starts players in
+                                // attack mode until the owner records a selection.
                                 self.equipment
                                     .combat_mode
-                                    .ok_or(OwnedFactsError::UnknownCombatMode)?
+                                    .unwrap_or(CombatMode::Attack)
                                     .attack_factor()
                             } else {
                                 0.0
