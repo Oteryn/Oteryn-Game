@@ -582,7 +582,8 @@ pub(super) fn scenario_with_client(
             .ok_or("session")?;
         // A confirmation must wait for the Character slot without holding the runtime lock.
         let held_slot = owner.revision_sequencer.acquire(current.character_id).await;
-        let mut confirmation = Box::pin(owner.npc_talk(
+        let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let talk = owner.npc_talk(
             dependencies.actor,
             UseCommand {
                 game_session_id: session,
@@ -593,7 +594,25 @@ pub(super) fn scenario_with_client(
                 npc_actor: npc,
                 text: "yes".into(),
             },
-        ));
+        );
+        let mut confirmation = Box::pin(
+            crate::gameplay_transport::newhaven_travel::PAID_CONFIRMATION_FENCE.scope(
+                Arc::clone(&barrier),
+                crate::durability::DurabilityRoot::with_holder_owner(talk),
+            ),
+        );
+        tokio::select! {
+            _ = &mut confirmation => return Err("confirmation ended before its fence read".into()),
+            reached = tokio::time::timeout(std::time::Duration::from_secs(5), barrier.0.notified()) => reached?,
+        }
+        let held_pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        barrier.1.notify_one();
+        let pending = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(confirmation.as_mut(), cx).is_pending())
+        }).await;
+        assert!(pending, "confirmation must wait for the holder at its gameplay fence");
+        drop(held_pass);
+
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(100), &mut confirmation)
                 .await
