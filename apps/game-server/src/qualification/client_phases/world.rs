@@ -4042,6 +4042,10 @@ fn authored_spawn_path(
     })
 }
 
+pub(super) fn hunt_progress(phase: &'static str) {
+    verdict::Harness::global().progress(phase);
+}
+
 async fn travel_to_spawn(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
