@@ -684,6 +684,14 @@ fn exchange_counts(
     Some(after)
 }
 
+fn gold_spawn(creatures: impl IntoIterator<Item = (&'static str, Option<usize>)>) -> &'static str {
+    creatures
+        .into_iter()
+        .filter_map(|(creature, distance)| distance.map(|distance| (creature, distance)))
+        .min_by_key(|&(_, distance)| distance)
+        .map_or("oteryn:creature.rat", |(creature, _)| creature)
+}
+
 async fn coins(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -694,7 +702,22 @@ async fn coins(
     let refs = coin_refs()?;
     if backpack_coins(client, refs)?[0] < 100 {
         let hunt: TestResult = async {
-            travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+            let from = tile(client.world_spatial().actor_position)?;
+            let creature = if crate::node::qualification_operator_uid().is_some() {
+                gold_spawn(
+                    ["oteryn:creature.rat", "oteryn:creature.cave_rat"].map(|creature| {
+                        let distance = authored_spawn_path(world, from, spawns, creature)
+                            .map(|path| path.len());
+                        (creature, distance)
+                    }),
+                )
+            } else {
+                "oteryn:creature.rat"
+            };
+            evidence(&format!(
+                "E2EF4_OBSERVATION E03 acquisition_target={creature}"
+            ));
+            travel_to_spawn(client, world, spawns, creature).await?;
             client_hunt::hunt(client).await
         }
         .await;
@@ -2168,6 +2191,18 @@ fn require_platform_admission(result: TestResult) -> TestResult {
 #[cfg(test)]
 mod review_regressions {
     use super::*;
+
+    #[test]
+    fn e03_picks_the_nearer_reachable_gold_spawn() {
+        let rat = "oteryn:creature.rat";
+        let cave_rat = "oteryn:creature.cave_rat";
+        assert_eq!(
+            gold_spawn([(rat, Some(217)), (cave_rat, Some(64))]),
+            cave_rat
+        );
+        assert_eq!(gold_spawn([(rat, Some(217)), (cave_rat, None)]), rat);
+        assert_eq!(gold_spawn([(rat, None), (cave_rat, Some(64))]), cave_rat);
+    }
 
     #[test]
     fn review_equal_but_wrong_party_share_fails() -> TestResult {
