@@ -18,7 +18,7 @@ npc_sweep	db990a8a9d	ON_BASE apps/game-server/tests/support/authority_cases/runt
 npc_sweep	3775f29c18	OBSOLETE Train D integrated the Crystal population using the current scoped, provenance-checked placement producer at tools/content-schema/npc-authoring/convert_placements.py:3
 npc_sweep	60bae16861	OBSOLETE Generated NPC catalogue pin superseded by the current staged NPC catalogue
 npc_sweep	7fc8d97df6	OBSOLETE Explicit scoped adjacent-cell choices and current terrain validation replaced automatic held-spawn relocation at tools/content-schema/npc-authoring/convert_placements.py:549 and tools/content-schema/npc-authoring/chosen_placement_adjustments.py:106
-npc_sweep	8a9d8d6286	DECISION Which source-qualified cell should host Ellipsis, the only missing definition, given that the current placement validator rejects the old destination (33449,32806,z11)?
+npc_sweep	8a9d8d6286	PORTED d8c48947065f38f42bcfd7dde8511d608cae69f5 Crystal donor (33449,32805,z11) chosen (33449,32805,z11) regression coverage for oteryn:npc.ellipses
 npc_sweep	7a6993ebf9	OBSOLETE Generated World identity superseded by the current compiler pins
 npc_sweep	532629f8b1	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:657
 npc_sweep	638f423def	PORTED 19457246cb40d7e44f94221583fb70bbca496e09
