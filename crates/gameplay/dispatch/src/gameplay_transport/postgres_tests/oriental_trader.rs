@@ -40,11 +40,32 @@ fn oriental_trader_catalogue_ariki_sale_and_achievement_once() -> TestResult {
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "oriental trader thread panicked")??;
     eprintln!(
         "POSTGRES_CASE_COMPLETED Oriental Trader catalogue/ariki/sale/replay elapsed_ms={}",
+        started.elapsed().as_millis()
+    );
+    Ok(())
+}
+
+/// One continuous run: Yasir refuses the trade on a day without his ship and on a day his
+/// ship anchors in another town, then the selected day's open grants Si, Ariki! once, the
+/// sale pays once and an empty second sale is refused.
+#[test]
+fn oriental_trader_journey_refused_off_day_then_ariki_sale_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| scenario(true).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "oriental trader journey thread panicked")??;
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED Oriental Trader journey off-day/other-town/ariki/sale elapsed_ms={}",
         started.elapsed().as_millis()
     );
     Ok(())
@@ -130,8 +151,8 @@ async fn source_kind(h: &Harness) -> TestResult<String> {
     .await?)
 }
 
-fn scenario() -> TestResult {
-    run(async |admin| {
+fn scenario(journey: bool) -> TestResult {
+    run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "oriental_trader", true, false).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -143,13 +164,34 @@ fn scenario() -> TestResult {
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         // The trade owner requires today's committed ship selection and its
         // actual source placement, even when the conversation was already open.
-        let epoch = (1..1000)
-            .find(|epoch| crate::durability::world_event::changes::roll(world, *epoch, 0)
-                .is_ok_and(|day| day.oriental_trader.is_some()))
+        let town = |epoch: u64| {
+            crate::durability::world_event::changes::roll(world, epoch, 0)
+                .ok()
+                .map(|day| day.oriental_trader)
+        };
+        // Reset history only advances: the journey needs a day without the ship, then a
+        // day with it in another town, then the selected day.
+        let (inactive, elsewhere, epoch) = (3..1000)
+            .find_map(|epoch| {
+                let selected = town(epoch)??;
+                let inactive = (1..epoch).find(|day| town(*day) == Some(None))?;
+                let elsewhere = (inactive + 1..epoch)
+                    .find(|day| town(*day).flatten().is_some_and(|other| other != selected))?;
+                Some((inactive, elsewhere, epoch))
+            })
             .ok_or("active Oriental Trader epoch")?;
-        super::worldchg_trader_fixtures::day(&h, world, epoch).await?;
-        let (yasir_x, yasir_y, yasir_z) = crate::durability::world_event::changes::roll(world, epoch, 0)?
-            .oriental_trader.ok_or("selected Yasir town")?.yasir_position();
+        let epoch = if journey {
+            epoch
+        } else {
+            (1..1000)
+                .find(|epoch| town(*epoch).flatten().is_some())
+                .ok_or("active Oriental Trader epoch")?
+        };
+        let selected = crate::durability::world_event::changes::roll(world, epoch, 0)?
+            .oriental_trader.ok_or("selected Yasir town")?;
+        let (yasir_x, yasir_y, yasir_z) = selected.yasir_position();
+        let first_day = if journey { inactive } else { epoch };
+        super::worldchg_trader_fixtures::day(&h, world, first_day).await?;
         let (controller, pin) =
             crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
         let active = controller.active().ok_or("active content")?;
@@ -284,10 +326,51 @@ fn scenario() -> TestResult {
         })
         .map_err(debug)?;
         assert_eq!(achievement(&h).await?, (0, 0));
+        let base = if journey {
+            for (day, first, refusal) in [
+                (inactive, 1, "no ship anchors today"),
+                (elsewhere, 4, "the ship anchors in another town"),
+            ] {
+                super::worldchg_trader_fixtures::day(&h, world, day).await?;
+                owner.clock_origin = owner
+                    .clock_origin
+                    .checked_sub(std::time::Duration::from_secs(2))
+                    .ok_or("clock")?;
+                let replies = wire(
+                    &owner,
+                    &mut admitted,
+                    &[
+                        (first, 7, talk("hi")?),
+                        (first + 1, 7, talk("ariki")?),
+                        (first + 2, 97, sell.clone()),
+                    ],
+                )
+                .await?;
+                assert_ne!(
+                    decode_npc_shop_result(&replies[2].1)
+                        .map_err(debug)?
+                        .disposition,
+                    NpcIntentDisposition::Ok,
+                    "{refusal}"
+                );
+                assert_eq!(achievement(&h).await?, (0, 0), "{refusal}");
+                let kept: i64 = sqlx::query_scalar("SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
+                    .bind(&item_key).fetch_one(&h.pool).await?;
+                assert_eq!(kept, 2, "{refusal}");
+            }
+            super::worldchg_trader_fixtures::day(&h, world, epoch).await?;
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("clock")?;
+            6
+        } else {
+            0
+        };
         let replies = wire(
             &owner,
             &mut admitted,
-            &[(1, 7, talk("hi")?), (2, 7, talk("ariki")?)],
+            &[(base + 1, 7, talk("hi")?), (base + 2, 7, talk("ariki")?)],
         )
         .await?;
         assert!(
@@ -310,10 +393,10 @@ fn scenario() -> TestResult {
             &owner,
             &mut admitted,
             &[
-                (3, 7, talk("hi")?),
-                (4, 7, talk("ariki")?),
-                (5, 97, sell.clone()),
-                (5, 97, sell.clone()),
+                (base + 3, 7, talk("hi")?),
+                (base + 4, 7, talk("ariki")?),
+                (base + 5, 97, sell.clone()),
+                (base + 5, 97, sell.clone()),
             ],
         )
         .await?;
@@ -356,7 +439,7 @@ fn scenario() -> TestResult {
         let replies = wire(
             &owner,
             &mut admitted,
-            &[(6, 7, talk("hi")?), (7, 7, talk("trade")?), (8, 97, sell)],
+            &[(base + 6, 7, talk("hi")?), (base + 7, 7, talk("trade")?), (base + 8, 97, sell)],
         )
         .await?;
         assert_ne!(
@@ -402,7 +485,7 @@ fn scenario() -> TestResult {
         let replies = wire(
             &owner,
             &mut admitted,
-            &[(9, 7, talk("hi")?), (10, 7, talk("ariki")?)],
+            &[(base + 9, 7, talk("hi")?), (base + 10, 7, talk("ariki")?)],
         )
         .await?;
         assert!(
