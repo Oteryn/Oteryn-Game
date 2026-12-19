@@ -327,7 +327,8 @@ async fn fight_using_owner_turns(
         let state = states
             .get(&runtime, player, member.game_session_id)
             .ok_or("player state")?;
-        let heal = state.character_facts().max_health - state.health >= heal_at_missing;
+        let max_health = state.character_facts().max_health;
+        let heal = max_health - state.health >= heal_at_missing.max(max_health / 2);
         drop(states);
         let remaining = runtime
             .companion_snapshot(target)
@@ -355,6 +356,10 @@ async fn fight_using_owner_turns(
             break;
         }
         if heal {
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("potion cooldown")?;
             super::annihilator_combat::heal(owner, member, potion).await?;
         }
         owner.clock_origin = owner
