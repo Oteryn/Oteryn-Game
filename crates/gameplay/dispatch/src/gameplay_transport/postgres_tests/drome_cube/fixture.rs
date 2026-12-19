@@ -1,5 +1,6 @@
 //! The same committed owner assembly as the neighbouring mining fixture.
 use super::*;
+use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
 
 pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     let label = match case {
@@ -22,10 +23,9 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     let harness =
         Harness::create_with_admission_seed(admin, label, true, !action_bar && !logout).await?;
     if logout {
-        super::super::prepare_current_session(&harness).await?;
+        prepare_owned_session_on(&harness.root, &harness.node, &harness.pool).await?;
     }
     let recovery = if action_bar {
-        use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
         let recovery = RecoverySource::start_on(&harness.root, &harness.node, None).await?;
         prepare_owned_session_on(&harness.root, &harness.node, &harness.pool).await?;
         Some(recovery)
