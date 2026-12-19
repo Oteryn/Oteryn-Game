@@ -37,14 +37,22 @@ def derive(source):
         for item in policies(appearance_bytes, xml, identifiers)
     }
     official = read_appearances(
-        (ROOT / f"content/assets/files/appearances-{APPEARANCES_SHA256}.dat").read_bytes()
+        (
+            ROOT / f"content/assets/files/appearances-{APPEARANCES_SHA256}.dat"
+        ).read_bytes()
     )
     index = json.loads((ROOT / "content/world/placements/index.json").read_bytes())
     # The scoped overlay owns these IDs and restricts their placements.
     scoped = {
-        row["source_item_id"] for row in index["palette"] if row.get("scoped_spawn_ground")
+        row["source_item_id"]
+        for row in index["palette"]
+        if row.get("scoped_spawn_ground")
     }
-    previous = set(json.loads(SAMPLE.read_bytes())["ground_speeds"]) if SAMPLE.exists() else set()
+    previous = (
+        set(json.loads(SAMPLE.read_bytes())["ground_speeds"])
+        if SAMPLE.exists()
+        else set()
+    )
     existing = {
         record["identity"]["key"]
         for shard in (ROOT / "content/world/terrain").glob("terrain-*.json")
@@ -95,7 +103,9 @@ def outputs(root=ROOT):
     speeds = {int(key): value for key, value in sample["ground_speeds"].items()}
     if len(speeds) != COUNT:
         raise ValueError("Crystal ground sample count changed")
-    result = outputs_for(root, speeds, SHARD, MARKER_NOTE, frozenset(sample["blocking"]))
+    result = outputs_for(
+        root, speeds, SHARD, MARKER_NOTE, frozenset(sample["blocking"])
+    )
     marker_path = "content/world/terrain/index.json"
     marker = json.loads(result[marker_path])
     # The catalogue build publishes this note right after the Crystal spawn delta note.
@@ -107,13 +117,17 @@ def outputs(root=ROOT):
     marker["notes"] = compose_terrain_notes(
         notes.replace(DELTA_NOTE, DELTA_NOTE + MARKER_NOTE)
     )
-    result[marker_path] = (json.dumps(marker, indent=2, ensure_ascii=False) + "\n").encode()
+    result[marker_path] = (
+        json.dumps(marker, indent=2, ensure_ascii=False) + "\n"
+    ).encode()
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, help="pinned Crystal data/items directory")
+    parser.add_argument(
+        "--source", type=Path, help="pinned Crystal data/items directory"
+    )
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     files = {}
@@ -128,7 +142,9 @@ if __name__ == "__main__":
 
         for record in json.loads(files.get(SHARD, outputs()[SHARD]))["records"]:
             if errors := validate_record(record):
-                raise SystemExit(f"invalid Crystal ground {record['identity']}: {errors}")
+                raise SystemExit(
+                    f"invalid Crystal ground {record['identity']}: {errors}"
+                )
     for path, raw in files.items():
         target = ROOT / path
         if args.check:

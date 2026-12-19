@@ -9,7 +9,7 @@ pub const ITEM_MOVABLE_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261003-item-movable-promotion-v2.json"
 );
 pub const ITEM_MOVABLE_PACKET_SHA256: &str =
-    "b7b096caea633af4a4b621062a252647730639cfb9d38f371032fe30a21e6ed0";
+    "b8f0087846fce0871e34f6b19c95a631a8984ac3299c745ff2996e5e25235768";
 
 pub fn apply_item_movable_promotion_v1(
     draft: &mut ProjectV2Draft,

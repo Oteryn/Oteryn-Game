@@ -656,9 +656,10 @@ def validate_record(record):
                 if record in expected
                 else ["Crystal spawn ground differs from its exact official source"]
             )
-        if str(record["provenance"]["source_item_id"]) in json.loads(
-            crystal_ground.SAMPLE.read_bytes()
-        )["ground_speeds"]:
+        if (
+            str(record["provenance"]["source_item_id"])
+            in json.loads(crystal_ground.SAMPLE.read_bytes())["ground_speeds"]
+        ):
             expected = json.loads(crystal_ground.outputs()[crystal_ground.SHARD])[
                 "records"
             ]
