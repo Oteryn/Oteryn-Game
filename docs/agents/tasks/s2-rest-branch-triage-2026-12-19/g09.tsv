@@ -10,7 +10,7 @@ interaction_sweep	4c2f41372e	ON_BASE apps/game-server/src/qualification/client_p
 interaction_sweep	a4cb8f25eb	ON_BASE apps/game-server/src/qualification/client_phases/interaction_sweep.rs:1856
 interaction_sweep	7874c0c3ae	OBSOLETE Current parked command pipeline uses Foundation busy for pre-dispatch logout refusal
 interaction_sweep	2d12885d2f	PORTED ca771aab054e56bd11b84cb4fe7e12d507b489f4
-interaction_sweep	fdf9eb4530	FAILED Guild query retry ported in 68e397a9f and ground projection already queues, but Guild Bank and Guildhall holder refusals and Atelier/Wheel retries still need adaptation to current custody and replay paths
+interaction_sweep	fdf9eb4530	PORTED 2d2ee7d805f5b3bb28feae73bbb45ea5e90f768a
 interaction_sweep	638f423def	PORTED 72eb0b92688eb38b8b7e35d1d62d0ce311f45979
 interaction_sweep	58b7ab904c	ON_BASE crates/gameplay/world/src/map/boot.rs:149
 interaction_sweep	b45648d742	PORTED dfe79406cb94b3500b0fdd5df181990e578b84e0
@@ -84,7 +84,7 @@ quest_sweep	4fd4f63af2	PORTED 0fb9f553002a3728368efa5d28288e1551dc5486
 quest_sweep	d29b995534	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mod.rs:2060
 quest_sweep	7874c0c3ae	OBSOLETE Current parked command pipeline uses Foundation busy for pre-dispatch logout refusal
 quest_sweep	2d12885d2f	PORTED ca771aab054e56bd11b84cb4fe7e12d507b489f4
-quest_sweep	fdf9eb4530	FAILED Guild query retry ported in 68e397a9f and ground projection already queues, but Guild Bank and Guildhall holder refusals and Atelier/Wheel retries still need adaptation to current custody and replay paths
+quest_sweep	fdf9eb4530	PORTED 2d2ee7d805f5b3bb28feae73bbb45ea5e90f768a
 quest_sweep	638f423def	PORTED 72eb0b92688eb38b8b7e35d1d62d0ce311f45979
 quest_sweep	58b7ab904c	ON_BASE crates/gameplay/world/src/map/boot.rs:149
 quest_sweep	b45648d742	PORTED dfe79406cb94b3500b0fdd5df181990e578b84e0
@@ -238,4 +238,4 @@ gwar	e21cfd175e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/guild_ch
 gwar	8bfdb261de	PORTED 5b4b0551003c7e797ae45a7de2733132f682f352
 b46-soc-068	7e1183d0f8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q115_rookie_mission02.rs:25
 b46-soc-068	9a7c64afc0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q115_rookie_mission02.rs:30
-b46-soc-068	8f46966ee7	FAILED Vascalir offer ordering and nonblocking runtime/attack acquisition exist, but the current shared callback path still waits for a Character revision slot while holding the lane and the old Rookie-specific regression no longer mounts
+b46-soc-068	8f46966ee7	PORTED b8e66d2375f3391b4330ac2488273c8655433608
