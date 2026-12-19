@@ -13,6 +13,7 @@ game_platform_ref() {
 }
 game_platform_retain_test_logs() {
   [[ -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" && -n "${WORK:-}" ]] || return 0
+  (umask 077; mkdir -p -- "$NODE_BOOT_FAILURE_LOG_DIR") || return 1
   local log value
   local -a evidence_args=()
   for value in "$(game_platform_ref)" "$(git -C "$GAME_SOURCE" rev-parse HEAD)" "${WORLD_DIGEST:-}"; do

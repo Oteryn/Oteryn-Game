@@ -165,8 +165,7 @@ class Diagnostics(unittest.TestCase):
         root = Path(__file__).resolve().parents[3]
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            diagnostics = work / "diagnostics"
-            diagnostics.mkdir(mode=0o700)
+            diagnostics = work / "new" / "diagnostics"
             (work / "portal-harness.log").write_text(
                 "[harness] public listener not ready\npassword=private-value\n"
             )
