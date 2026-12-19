@@ -59,6 +59,14 @@ impl FreshAdmissionAuthority for InventoryAuthority {
         })
     }
 
+    async fn observe_character_equipment(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<Vec<(EquipmentSlot, ViewItem)>> {
+        Some(Vec::new())
+    }
+
     async fn observe_container(
         &self,
         _: ExactActorRef,
@@ -144,7 +152,7 @@ fn quick_loot_click_publishes_the_open_backpack_after_its_command_result()
         run(async {
             let authority = InventoryAuthority::new()?;
             let mut view = SessionItemView::resume(Default::default()).with_container_tree();
-            let admitted = capabilities(&[4, 6, 14, loot::CAPABILITY_QUICK_LOOT_V1])?;
+            let admitted = capabilities(&[4, 6, 12, 14, loot::CAPABILITY_QUICK_LOOT_V1])?;
             let inventory = authority
                 .observe_character_inventory(
                     admitted.runtime_actor.ok_or("actor")?,

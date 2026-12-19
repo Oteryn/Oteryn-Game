@@ -2,7 +2,7 @@
 use super::TestResult;
 use super::full_world_support::world_scenario;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ControllerBinding, ItemUseContention, SessionContinuity, regression_item_use_with_busy_holder,
+    ItemUseContention, regression_item_use_with_busy_holder,
 };
 use oteryn_protocol_oteryn::{self as protocol, container_tree, world_object};
 
@@ -114,21 +114,21 @@ fn scenario(contention: ItemUseContention) -> TestResult {
             }
             assert!(owner.track_restored(successor, next_actor, &position, gameplay));
             deps.initialize_player(&owner, next_actor, successor).await;
-            let mut readmitted = AdmittedSession {
+            let mut readmitted = crate::gameplay_transport::connection::AdmittedSession {
                 game_session_id: successor,
                 runtime_actor: Some(next_actor),
-                controller: Some(ControllerBinding {
+                controller: Some(crate::gameplay_transport::connection::ControllerBinding {
                     transport: current.current_transport().ok_or("readmitted transport")?,
                     account_id: admitted.controller.ok_or("original controller")?.account_id,
                 }),
                 item_fence: Some(next_fence),
-                continuity: SessionContinuity {
+                continuity: crate::gameplay_transport::connection::SessionContinuity {
                     selected_capabilities: SelectedCapabilities::select(
                         crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
                         &[4, 6, 12, 14, 15],
                     )
                     .ok_or("bag USE capabilities")?,
-                    ..SessionContinuity::FRESH
+                    ..crate::gameplay_transport::connection::SessionContinuity::FRESH
                 },
                 ..admitted
             };
