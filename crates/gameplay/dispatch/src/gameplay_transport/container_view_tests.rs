@@ -1282,6 +1282,9 @@ mod connection {
             .spawn(|| {
                 run(async {
                     use crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+                    use oteryn_protocol_oteryn::{
+                        MessageType, decode_command_result, decode_wire_envelope,
+                    };
 
                     tokio::time::pause();
                     for block_container_read in [false, true] {
