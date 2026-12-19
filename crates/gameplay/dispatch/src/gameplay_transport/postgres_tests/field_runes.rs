@@ -1628,15 +1628,16 @@ async fn field_scenario_inner(
         if player_field || matches!(scenario, Scenario::SelfHardcore | Scenario::SelfOpen) {
             wait_field_client(&mut client, std::time::Duration::from_secs(10)).await?;
         }
+        let cast_position = SpellTargetPosition {
+            x: start.x + 1,
+            y: start.y,
+            floor: wire_start.floor,
+        };
         let intent = UseIntent {
             target: UseTarget::Item(handle.ok_or("rune handle")?),
             use_with: None,
             use_with_map_item: None,
-            use_with_position: Some(SpellTargetPosition {
-                x: start.x + 1,
-                y: start.y,
-                floor: wire_start.floor,
-            }),
+            use_with_position: Some(cast_position),
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         let bytes = test_command(
@@ -2380,26 +2381,18 @@ async fn field_scenario_inner(
                 &delta.payload,
             )
             .map_err(debug)?;
-            let original_stack_size = if thais {
-                baseline
-                    .tiles
-                    .iter()
-                    .find(|tile| {
-                        tile.position.x == cast_x
-                            && tile.position.y == start.y
-                            && tile.position.floor == start.floor
-                    })
-                    .ok_or("Thais cast tile in baseline")?
-                    .items
-                    .len()
-            } else {
-                1
-            };
+            let original_tile = baseline
+                .tiles
+                .iter()
+                .find(|tile| {
+                    tile.position.x == cast_position.x
+                        && tile.position.y == cast_position.y
+                        && tile.position.floor == start.floor
+                })
+                .ok_or("cast tile in baseline")?;
             assert!(
-                delta.tiles.iter().any(|tile| tile.position.x == cast_x
-                    && tile.position.y == start.y
-                    && tile.position.floor == start.floor
-                    && tile.items.len() == original_stack_size),
+                delta.tiles.iter().any(|tile| tile.position == original_tile.position
+                    && tile.items.len() == original_tile.items.len()),
                 "expiry invalidates the cache and sends a leave on the converted floor"
             );
         }
