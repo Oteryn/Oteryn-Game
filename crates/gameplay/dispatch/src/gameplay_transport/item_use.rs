@@ -2961,6 +2961,46 @@ fn occurrence(actor: ExactActorRef, session: GameSessionId, command_id: u64) -> 
     bytes
 }
 
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// A plain food or potion directly in the main backpack has its own writer and
+    /// custody check, so no unrelated event, quest or cosmetic receipt is read first.
+    pub(super) async fn use_backpack_consumable_impl(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        definition: NonZeroU32,
+        handle: NonZeroU64,
+    ) -> Option<UseOutcome> {
+        let native = self.active_generation?.native_gameplay()?;
+        let plain = {
+            let runtime = self.runtime.lock().await;
+            let (key, revision) =
+                super::item_ref_admission::pinned_index(&runtime, self.active_generation)?
+                    .definition_at(definition)?;
+            !crate::durability::item_use::gourmet::is_gourmet_key(key)
+                && Concoction::from_production_key(key).is_none()
+                && promotion_scroll::points("Item", key).is_none()
+                && native.item_policy(key, revision).is_some_and(|policy| {
+                    match &policy.record().semantics.consumption {
+                        ReferenceItemField::Known(ReferenceItemConsumption::Food(food)) => {
+                            food.regeneration_seconds > 0
+                        }
+                        ReferenceItemField::Known(ReferenceItemConsumption::Potion(_)) => true,
+                        _ => false,
+                    }
+                })
+        };
+        if !plain {
+            return None;
+        }
+        Some(
+            self.use_carried_item(actor, command, UseSource::Handle(item), Some(handle))
+                .await,
+        )
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {

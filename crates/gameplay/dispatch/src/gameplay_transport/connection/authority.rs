@@ -855,6 +855,19 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// A carried handle USE can retain its original wire identity after the view refreshes.
+    /// A plain food or potion directly in the main backpack, before any unrelated
+    /// receipt owner. `None` leaves the USE to the remaining owners.
+    fn use_backpack_consumable(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _item: ItemKey,
+        _definition: std::num::NonZeroU32,
+        _handle: std::num::NonZeroU64,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
     fn use_item_handle_completion(
         &self,
         actor: ExactActorRef,

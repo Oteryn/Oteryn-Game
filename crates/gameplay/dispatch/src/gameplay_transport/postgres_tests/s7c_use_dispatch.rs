@@ -64,6 +64,7 @@ enum Case {
     CubeExhausted,
     AidProbeExhausted,
     OrdinaryUse,
+    PlainConsumableBehindReceipt(&'static str),
     CubeCommitted,
     CoinCommitted,
     CoinDefinitiveRollback { converter: bool },
@@ -144,6 +145,22 @@ fn s7c_i14_use_returns_typed_outcomes_on_one_connection() -> TestResult {
         return Ok(());
     };
     run(admin, Case::OrdinaryUse)
+}
+
+#[test]
+fn i14_health_potion_use_bypasses_busy_unrelated_receipt_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::PlainConsumableBehindReceipt(POTION))
+}
+
+#[test]
+fn i14_meat_use_bypasses_busy_unrelated_receipt_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::PlainConsumableBehindReceipt(MEAT))
 }
 
 #[test]
@@ -307,6 +324,14 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::CubeExhausted => ("s7c_cube_exhausted", &[(DROME_CUBE_KEY, 1)]),
         Case::AidProbeExhausted => ("s7c_aid_probe_exhausted", &[(DROME_CUBE_KEY, 1)]),
         Case::OrdinaryUse => ("s7c_i14_use", &[(MEAT, 1), (POTION, 1)]),
+        Case::PlainConsumableBehindReceipt(key) => (
+            "i14_plain_consumable",
+            if key == MEAT {
+                &[(MEAT, 2)]
+            } else {
+                &[(POTION, 2)]
+            },
+        ),
         Case::CubeCommitted => ("s7c_cube_committed", &[(DROME_CUBE_KEY, 1)]),
         Case::CoinCommitted => ("s7c_coin_committed", &[(GOLD, 100)]),
         Case::CoinDefinitiveRollback { converter: false } => ("s7c_coin_rollback", &[(GOLD, 100)]),
@@ -353,6 +378,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             | Case::CubeShort
             | Case::SpellLaneBusy
             | Case::OrdinaryUse
+            | Case::PlainConsumableBehindReceipt(_)
             | Case::ScrollWithoutCapability
     ) {
         prepare_current_session(h).await?;
@@ -498,7 +524,12 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             .current_session_at(admitted.game_session_id)
             .await?;
     let fence = item_fence_of(current).ok_or("current item fence")?;
-    if case.scroll_lost_ack() || matches!(case, Case::ScrollRolledBack | Case::OrdinaryUse) {
+    if case.scroll_lost_ack()
+        || matches!(
+            case,
+            Case::ScrollRolledBack | Case::OrdinaryUse | Case::PlainConsumableBehindReceipt(_)
+        )
+    {
         let lease = CharacterLease::new(
             CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
             fence.character_lease_generation,
@@ -580,6 +611,20 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                     send_use(&mut client, 1, command, UseTarget::Item(item)).await?;
                     assert_eq!(read_use(&mut client, command).await?, expected);
                 }
+                client.shutdown().await?;
+                Ok(None)
+            }
+            Case::PlainConsumableBehindReceipt(key) => {
+                let source = definition(key)?;
+                let item = inventory
+                    .iter()
+                    .find(|item| item.item_definition_ref == source)
+                    .ok_or("carried consumable")?;
+                send_use(&mut client, 1, 1, UseTarget::Item(item.handle)).await?;
+                assert_eq!(
+                    read_use(&mut client, 1).await?,
+                    (CommandStatus::Accepted, UseDisposition::Committed)
+                );
                 client.shutdown().await?;
                 Ok(None)
             }
@@ -763,6 +808,26 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                 }),
                 "meat and potion were consumed"
             );
+        }
+        Case::PlainConsumableBehindReceipt(key) => {
+            assert_eq!(retained.continuity.next_command_id, 2);
+            let bag = h
+                .root
+                .read_character_backpack(&authority, fence.character_id)
+                .await?
+                .ok_or("durable backpack")?;
+            let quantity = |key: &str| {
+                bag.entries
+                    .iter()
+                    .filter(|entry| entry.item.definition.production_key == key)
+                    .map(|entry| entry.item.quantity)
+                    .sum::<u32>()
+            };
+            assert_eq!(quantity(key), 1, "one {key} was consumed");
+            if key == POTION {
+                assert_eq!(quantity("oteryn:item.tibia.i285"), 1, "empty flask");
+            }
+            eprintln!("I14_PLAIN_CONSUMABLE_BEHIND_RECEIPT_CHECKED {key}");
         }
         Case::Gold => {
             assert_eq!(retained.continuity.next_command_id, 3);
@@ -1249,6 +1314,38 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         write.await
     }
 
+    async fn use_backpack_consumable(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        definition: NonZeroU32,
+        handle: ItemHandle,
+    ) -> Option<UseOutcome> {
+        self.owner
+            .use_backpack_consumable(actor, command, item, definition, handle)
+            .await
+    }
+
+    /// An unrelated event, quest or cosmetic receipt that could not be read
+    /// issued nothing. The plain consumable must not wait for it.
+    async fn use_event_item_with_binding(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _intent: UseIntent,
+        _source: Option<ItemKey>,
+        _legacy_binding: Option<[u8; 16]>,
+        _visible_target: bool,
+    ) -> Result<Option<UseOutcome>, crate::gameplay_transport::WriteState> {
+        if matches!(self.case, Case::PlainConsumableBehindReceipt(_)) {
+            return Err(crate::gameplay_transport::WriteState::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            ));
+        }
+        Ok(None)
+    }
+
     async fn use_item_completion(
         &self,
         actor: ExactActorRef,
@@ -1374,7 +1471,8 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             | Case::ScrollHandleCommitted
             | Case::ScrollRuneCommitted
             | Case::ScrollRolledBack
-            | Case::ScrollWithoutCapability => return using.await,
+            | Case::ScrollWithoutCapability
+            | Case::PlainConsumableBehindReceipt(_) => return using.await,
             Case::CubeShort => Duration::from_millis(100),
             Case::CubeExhausted | Case::AidProbeExhausted => {
                 COMMAND_HOLDER_WINDOW + Duration::from_millis(200)

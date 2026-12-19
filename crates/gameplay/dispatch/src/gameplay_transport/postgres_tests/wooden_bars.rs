@@ -176,6 +176,7 @@ fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearanc
         .map_err(debug)?;
         // Advance the owner clock instead of sleeping between weapon rolls.
         let mut last_attempt_started = 0;
+        let mut miss_cooled = false;
         for _ in 0..80 {
             owner.clock_origin = owner
                 .clock_origin
@@ -200,6 +201,26 @@ fn cut_shipped_bar((start_x, start_y): (u16, u16), (x, y): (u16, u16), appearanc
             if map.facts().object_revision(key) != 0 {
                 break;
             }
+            if !miss_cooled {
+                // A missed roll already started the USE_WITH cooldown: an
+                // immediate repeat is exhausted before any roll or map read.
+                let command = admitted.continuity.next_command_id;
+                let (next, repeat, _) = super::item_craft_fixtures::exchange(
+                    &owner,
+                    admitted,
+                    command,
+                    &payload,
+                    (!hotkey).then_some(sword_ref),
+                )
+                .await?;
+                assert_eq!(repeat, UseDisposition::Exhausted, "repeat after a miss on bar {appearance}");
+                assert_eq!(map.facts().object_revision(key), 0);
+                admitted = next;
+                miss_cooled = true;
+            }
+        }
+        if miss_cooled {
+            eprintln!("WOODEN_BARS_MISS_COOLDOWN_CHECKED {appearance}");
         }
         assert_eq!(current(), Some(debris));
         assert_eq!(map.facts().object_revision(key), 1);

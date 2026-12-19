@@ -2066,6 +2066,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.complete_carried_use(actor, command, item, None).await
     }
 
+    async fn use_backpack_consumable(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        item: item_view::ItemKey,
+        definition: std::num::NonZeroU32,
+        handle: std::num::NonZeroU64,
+    ) -> Option<UseOutcome> {
+        if self.item_use_pending(actor, command.game_session_id).await {
+            return None;
+        }
+        self.use_backpack_consumable_impl(actor, command, item, definition, handle)
+            .await
+    }
+
     async fn use_item_handle_completion(
         &self,
         actor: ExactActorRef,
@@ -2283,10 +2298,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
+        // A carried quest item that could not read its receipt returns before any write,
+        // so a read failure it recorded on a clean command stays a read failure.
+        let before = current_write();
         if let Some(outcome) = self
             .use_carried_quest_item(actor, command, &intent, source, None, None, visible_target)
             .await
-            .map_err(legacy_error)?
+            .map_err(|()| match current_write() {
+                failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                _ => legacy_error(()),
+            })?
         {
             return Ok(Some(outcome));
         }

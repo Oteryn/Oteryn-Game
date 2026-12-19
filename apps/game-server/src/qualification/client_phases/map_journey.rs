@@ -140,8 +140,33 @@ async fn check(
             format!("rope spot {target:?} lacks a walking return from every landing").into(),
         );
     }
-    walk_map_route(client, model.world, path, bounds).await?;
-    if tile(client.world_spatial().actor_position)? != *at {
+    // An actor observation can use any of the already reachable adjacent cells.
+    // The actor may have wandered onto the first approach before we get there.
+    let actor = matches!(sample.kind, "npc" | "monster_spawn");
+    let mut walked = walk_map_route(client, model.world, path, bounds).await;
+    if actor && walked.is_err() {
+        let here = tile(client.world_spatial().actor_position)?;
+        for (_, alternative, _, _) in approaches.iter().skip(1) {
+            let Some(detour) = model.path(here, *alternative, Some(bounds)) else {
+                continue;
+            };
+            if walk_map_route(client, model.world, &detour, bounds)
+                .await
+                .is_ok()
+            {
+                walked = Ok(());
+                break;
+            }
+        }
+    }
+    walked?;
+    let reached = tile(client.world_spatial().actor_position)?;
+    if (actor
+        && !approaches
+            .iter()
+            .any(|(_, approach, _, _)| *approach == reached))
+        || (!actor && reached != *at)
+    {
         return Err("map approach did not end at predicted position".into());
     }
     if sample.kind == "pz_border" {

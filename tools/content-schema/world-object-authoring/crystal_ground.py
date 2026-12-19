@@ -1,31 +1,31 @@
-"""Admit provisional ground where pinned Crystal 201189f8 and the pinned client agree.
+"""Admit provisional placed ground where Crystal and the pinned client agree.
 
-`--source DIR` re-derives the reviewed selection from the pinned Crystal `data/items`
-directory (`appearances.dat` and `items.xml`, digests checked) and rewrites the committed
-sample; without it the committed sample drives the Terrain shard and palette routes.
+`--source` re-derives the reviewed sample from a pinned Crystal `data/items`
+directory (zimbadev/crystalserver@201189f8); without it the Terrain shard and
+placement keys are rebuilt from that committed sample.
 """
 
 import argparse
 import json
 import sys
+from functools import lru_cache
 from pathlib import Path
 
-from summer_ground import APPEARANCES_SHA256, ROOT, ground_records
+from activity_static import compose_terrain_notes
+from summer_ground import APPEARANCES_SHA256, ROOT, outputs_for, read_appearances
 
-SAMPLE = (
-    ROOT
-    / "tools/content-schema/world-object-authoring/samples/crystal-ground-201189f8.json"
-)
+SAMPLE = Path(__file__).resolve().parent / "samples/crystal-ground-201189f8.json"
 SHARD = "content/world/terrain/terrain-09000-09471.json"
-PLACEMENTS = "content/world/placements/index.json"
 COUNT = 472
+MARKER_NOTE = (
+    f" Additionally {COUNT} placed ground records where Crystal 201189f8 and the"
+    " official client agree."
+)
 
 
-def select(source, root=ROOT):
-    """Provisional palette grounds whose Crystal and client facts agree."""
-    from client_appearance_reader import read_appearances
-
-    sys.path.insert(0, str(root / "tools/content-schema/native-gameplay"))
+def derive(source):
+    """Select placed provisional ground that Crystal and the official client agree on."""
+    sys.path.insert(0, str(ROOT / "tools/content-schema/native-gameplay"))
     from build_crystal_item_collision import load_source
     from build_source_world import fields, policies
 
@@ -38,27 +38,33 @@ def select(source, root=ROOT):
     }
     official = read_appearances(
         (
-            root / f"content/assets/files/appearances-{APPEARANCES_SHA256}.dat"
+            ROOT / f"content/assets/files/appearances-{APPEARANCES_SHA256}.dat"
         ).read_bytes()
     )
-    index = json.loads((root / PLACEMENTS).read_bytes())
-    previous = (
-        set(map(int, json.loads(SAMPLE.read_bytes())["ground_speeds"]))
-        if SAMPLE.exists()
-        else set()
-    )
+    index = json.loads((ROOT / "content/world/placements/index.json").read_bytes())
     # The scoped overlay owns these IDs and restricts their placements.
     scoped = {
         row["source_item_id"]
         for row in index["palette"]
         if row.get("scoped_spawn_ground")
     }
-    selected = {}
+    previous = (
+        set(json.loads(SAMPLE.read_bytes())["ground_speeds"])
+        if SAMPLE.exists()
+        else set()
+    )
+    existing = {
+        record["identity"]["key"]
+        for shard in (ROOT / "content/world/terrain").glob("terrain-*.json")
+        if shard != ROOT / SHARD
+        for record in json.loads(shard.read_bytes())["records"]
+    }
+    speeds, blocking = {}, []
     for row in index["palette"]:
         identifier = row["source_item_id"]
         if identifier in scoped:
             continue
-        if not row["provisional"] and identifier not in previous:
+        if not row["provisional"] and str(identifier) not in previous:
             continue
         source_item = donor.get(identifier)
         appearance = official.get(identifier)
@@ -73,79 +79,76 @@ def select(source, root=ROOT):
             or source_item["block_solid"] != ("unpass" in appearance.flags)
         ):
             continue
-        selected[identifier] = appearance.speed
-    if len(selected) != COUNT or 53066 not in selected:
-        raise ValueError(f"Crystal ground catalogue coverage changed: {len(selected)}")
-    return selected
-
-
-def outputs(sample=None, root=ROOT):
-    sample = json.loads(SAMPLE.read_bytes() if sample is None else sample)
-    ground_speeds = {int(key): value for key, value in sample["ground_speeds"].items()}
-    if len(ground_speeds) != COUNT:
-        raise ValueError("Crystal ground sample size changed")
-    records = ground_records(ground_speeds, root, blocking=True)
-    if any(
-        row["ground_speed"]["value"]
-        != ground_speeds[row["provenance"]["source_item_id"]]
-        for row in records
-    ):
-        raise ValueError("Crystal ground speed differs from the official appearance")
-    index = json.loads((root / PLACEMENTS).read_bytes())
-    for record in records:
-        item = record["provenance"]["source_item_id"]
-        selected = [row for row in index["palette"] if row["source_item_id"] == item]
-        if len(selected) != 1:
-            raise ValueError(f"ground {item} must have one stable palette position")
-        selected[0].update(key=record["identity"]["key"], provisional=False)
-    encode = lambda value: (
-        json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        + "\n"
-    ).encode()
+        if f"oteryn:terrain.tibia.i{identifier}" in existing:
+            continue
+        speeds[str(identifier)] = appearance.speed
+        if "unpass" in appearance.flags:
+            blocking.append(identifier)
+    if len(speeds) != COUNT or "53066" not in speeds:
+        raise ValueError(f"Crystal ground catalogue coverage changed: {len(speeds)}")
     return {
-        SHARD: encode({"family": "Terrain", "records": records}),
-        PLACEMENTS: encode(index),
+        "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8",
+        "ground_speeds": dict(sorted(speeds.items(), key=lambda item: int(item[0]))),
+        "blocking": sorted(blocking),
     }
 
 
-def sample_bytes(selected):
-    return (
-        json.dumps(
-            {
-                "source": {
-                    "repository": "zimbadev/crystalserver",
-                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
-                    "official_appearances_sha256": APPEARANCES_SHA256,
-                },
-                "ground_speeds": {str(key): selected[key] for key in sorted(selected)},
-            },
-            indent=2,
-        )
-        + "\n"
+def sample_bytes(document):
+    return (json.dumps(document, indent=1, sort_keys=True) + "\n").encode()
+
+
+@lru_cache(maxsize=2)
+def outputs(root=ROOT):
+    sample = json.loads(SAMPLE.read_bytes())
+    speeds = {int(key): value for key, value in sample["ground_speeds"].items()}
+    if len(speeds) != COUNT:
+        raise ValueError("Crystal ground sample count changed")
+    result = outputs_for(
+        root, speeds, SHARD, MARKER_NOTE, frozenset(sample["blocking"])
+    )
+    marker_path = "content/world/terrain/index.json"
+    marker = json.loads(result[marker_path])
+    # The catalogue build publishes this note right after the Crystal spawn delta note.
+    from crystal_delta_ground import MARKER_NOTE as DELTA_NOTE
+
+    notes = marker["notes"].replace(MARKER_NOTE, "")
+    if DELTA_NOTE not in notes:
+        raise ValueError("Crystal spawn delta note is missing")
+    marker["notes"] = compose_terrain_notes(
+        notes.replace(DELTA_NOTE, DELTA_NOTE + MARKER_NOTE)
+    )
+    result[marker_path] = (
+        json.dumps(marker, indent=2, ensure_ascii=False) + "\n"
     ).encode()
+    return result
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--source", type=Path, help="pinned Crystal data/items directory"
     )
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    sample = (
-        SAMPLE.read_bytes()
-        if args.source is None
-        else sample_bytes(select(args.source))
-    )
-    files = {SAMPLE.relative_to(ROOT).as_posix(): sample, **outputs(sample)}
+    files = {}
+    if args.source:
+        files[str(SAMPLE.relative_to(ROOT))] = sample_bytes(derive(args.source))
+    if not args.source or not args.check:
+        if args.source and not args.check:
+            SAMPLE.write_bytes(files[str(SAMPLE.relative_to(ROOT))])
+        files.update(outputs())
+    if args.check:
+        from world_objects import validate_record
+
+        for record in json.loads(files.get(SHARD, outputs()[SHARD]))["records"]:
+            if errors := validate_record(record):
+                raise SystemExit(
+                    f"invalid Crystal ground {record['identity']}: {errors}"
+                )
     for path, raw in files.items():
         target = ROOT / path
         if args.check:
-            if not target.exists() or target.read_bytes() != raw:
+            if target.read_bytes() != raw:
                 raise SystemExit(f"stale Crystal ground: {path}")
         else:
             target.write_bytes(raw)
-
-
-if __name__ == "__main__":
-    main()

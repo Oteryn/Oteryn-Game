@@ -71,6 +71,11 @@ fn pocaro_accepts_a_nonlethal_hit_only_against_the_scheduled_juggernaut() -> Tes
 }
 
 #[test]
+fn raid_query_observes_running_wave_before_same_instant_completion() -> TestResult {
+    run_case("raid_running_projection", "raid:badger", 100, false)
+}
+
+#[test]
 fn worldchg_postgres_stampede_map_runtime_e2e() -> TestResult {
     run_case("worldchg_stampede_map", "raid:porthope.stampede", 16, false)
 }
@@ -134,6 +139,7 @@ fn run_case_with_admin(
                         name == "nbhold_raid_publication",
                         name == operator_trigger::CASE,
                         name == "salgadora_native_hit",
+                        name == "raid_running_projection",
                     )
                     .await;
                     harness.root.close_test_pools().await;
@@ -269,6 +275,8 @@ async fn seed_reset(
     Ok(())
 }
 
+// One scenario driver; each flag selects one raid path the cases below prove.
+#[allow(clippy::too_many_arguments)]
 async fn scenario(
     harness: &Harness,
     key: &str,
@@ -277,6 +285,7 @@ async fn scenario(
     contention: bool,
     operator_trigger: bool,
     defence: bool,
+    running_projection: bool,
 ) -> TestResult {
     let fresh = prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -553,6 +562,67 @@ async fn scenario(
         .fetch_one(&harness.pool)
         .await?;
         assert_eq!(placed, 1);
+        return Ok(());
+    }
+    if running_projection {
+        use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+        use oteryn_protocol_oteryn::raid_schedule::decode_raid_schedule_state;
+        use std::time::Duration;
+
+        assert!(selected.definition.despawn_after_ms.is_none());
+        assert_eq!(selected.definition.waves.len(), 1);
+        let wave = &selected.definition.waves[0];
+        let creature_count: u32 = wave
+            .entries
+            .iter()
+            .map(|entry| u32::from(entry.count))
+            .sum();
+        // Both actions are due at the single wave's deadline. Capture the two
+        // input times while paused and resume before issuing any SQL passes.
+        tokio::time::pause();
+        let clock = tokio::time::Instant::now();
+        tokio::time::advance(Duration::from_millis(u64::from(wave.delay_ms))).await;
+        let due = i64::try_from(clock.elapsed().as_millis()).map(|due| fired_at + due);
+        tokio::time::advance(Duration::from_millis(100)).await;
+        let next = i64::try_from(clock.elapsed().as_millis()).map(|next| fired_at + next);
+        tokio::time::resume();
+        let fence = super::fixture::fence(1)?.item_fence();
+        let query = async |command_id| -> TestResult<_> {
+            let bytes = owner
+                .raid_schedule(UseCommand {
+                    game_session_id: deps.admitted.game_session_id,
+                    command_id,
+                    item_fence: Some(fence),
+                })
+                .await
+                .ok_or("raid query unavailable")?
+                .map_err(|_| "raid query refused")?;
+            decode_raid_schedule_state(&bytes).map_err(|error| format!("{error:?}").into())
+        };
+
+        let mut progress = crate::gameplay_transport::raid_live::RaidEffectProgress::default();
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, due?, &mut progress)
+            .await
+            .map_err(|_| "drive the due Badger wave")?;
+        let running = query(1).await?;
+        assert!(
+            running.running,
+            "the first pass must publish the running wave"
+        );
+        assert_eq!(running.raid_key, key.as_str());
+        assert_eq!(running.committed_steps, 1);
+        assert_eq!(running.active_creatures, creature_count);
+
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, next?, &mut progress)
+            .await
+            .map_err(|_| "drive the due Badger completion")?;
+        let completed = query(2).await?;
+        assert!(!completed.running);
+        assert_eq!(completed.raid_key, running.raid_key);
+        assert_eq!(completed.committed_steps, running.committed_steps + 1);
+        assert_eq!(completed.active_creatures, running.active_creatures);
         return Ok(());
     }
     if contention {

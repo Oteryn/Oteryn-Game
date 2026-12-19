@@ -108,6 +108,40 @@ class ConvertPlacementsTest(unittest.TestCase):
         self.assertEqual({r['npc']:r['cell'] for r in actual},expected)
         self.assertTrue(all(r['provenance'] for r in actual))
 
+    def test_s2_npc_sweep_contacts_use_the_pinned_crystal_global_cells(self):
+        expected = {
+            "oteryn:npc.elgar": {"x": 32070, "y": 32335, "floor": 7},
+            "oteryn:npc.fitzmaurice": {"x": 32411, "y": 32486, "floor": 7},
+            "oteryn:npc.innkeeper_alphonse": {"x": 32417, "y": 32501, "floor": 7},
+            "oteryn:npc.jehan_the_baker": {"x": 32390, "y": 32459, "floor": 6},
+        }
+        actual = [r["declaration"] for r in self.records if r["declaration"]["npc"] in expected]
+        self.assertEqual({r["npc"]: r["cell"] for r in actual}, expected)
+        for row in actual:
+            self.assertEqual(row["direction"], "north")
+            source, = row["provenance"]
+            self.assertEqual(source["revision"], "201189f871d23597b82caf88fd611454a2ddefb8")
+            self.assertEqual(source["source_row"], "data-global/world/world-npc.xml")
+
+    def test_thais_sample_keeps_the_exact_global_source_anchors(self):
+        expected = {
+            "baxter": (32322, 32189),
+            "benjamin": (32349, 32219),
+            "bozo": (32313, 32183),
+            "donald_mcronald": (32389, 32229),
+            "gorn": (32377, 32200),
+            "naji": (32342, 32229),
+            "oswald": (32381, 32220),
+            "quero": (32390, 32219),
+            "towncryer": (32329, 32216),
+            "walter_jaeger": (32379, 32207),
+        }
+        actual = {}
+        for r in self.records:
+            actual.setdefault(r["declaration"]["npc"], []).append(r["declaration"]["cell"])
+        for name, (x, y) in expected.items():
+            self.assertEqual(actual.get(f"oteryn:npc.{name}"), [{"x": x, "y": y, "floor": 7}], name)
+
     def test_marid_journey_npcs_use_crystal_global_anchors(self):
         expected = {
             "bo_ques": (33102, 32521, 5),

@@ -19,11 +19,8 @@ APPEARANCES_SHA256 = "2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5
 MARKER_NOTE = " Additionally one decision-21 appearance-only Summer ground; total 8613 Terrain records."
 
 
-def ground_records(identifiers, root=ROOT, *, blocking=False):
-    """Build map-only ground records against the admitted client appearance bank.
-
-    `blocking` admits banked ground the client marks `unpass` as non-walkable Terrain.
-    """
+def ground_records(identifiers, root=ROOT, blocking=frozenset()):
+    """Build map-only ground records against the admitted client appearance bank."""
     manifest = json.loads(
         (root / "imports/official/client-assets/15.30/manifest.json").read_bytes()
     )
@@ -60,7 +57,7 @@ def ground_records(identifiers, root=ROOT, *, blocking=False):
         raise ValueError("ground has no official appearance membership")
     return [
         ground_record(
-            i, appearances[i], digest, artifact, membership, members, blocking
+            i, appearances[i], digest, artifact, membership, members, i in blocking
         )
         for i in sorted(identifiers)
     ]
@@ -69,12 +66,13 @@ def ground_records(identifiers, root=ROOT, *, blocking=False):
 def ground_record(
     identifier, appearance, digest, artifact, membership, members, blocking=False
 ):
+    # A source-qualified blocking ground is admitted only when its caller names it.
     if (
         "bank" not in appearance.flags
         or not appearance.speed
-        or (not blocking and "unpass" in appearance.flags)
+        or ("unpass" in appearance.flags) != blocking
     ):
-        raise ValueError(f"appearance {identifier} is not walkable ground")
+        raise ValueError(f"appearance {identifier} is not the expected ground")
     key = f"oteryn:terrain.tibia.i{identifier}"
     known = lambda value: {"state": "KNOWN", "value": value}
     return {
@@ -124,8 +122,8 @@ def ground_record(
     }
 
 
-def outputs_for(root, ground_speeds, shard, marker_note):
-    records = ground_records(ground_speeds, root)
+def outputs_for(root, ground_speeds, shard, marker_note, blocking=frozenset()):
+    records = ground_records(ground_speeds, root, blocking)
     if any(
         row["ground_speed"]["value"]
         != ground_speeds[row["provenance"]["source_item_id"]]

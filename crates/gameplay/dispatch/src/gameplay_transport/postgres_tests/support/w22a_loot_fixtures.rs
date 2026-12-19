@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
 pub(super) enum Case {
+    BusyOpen,
     Large,
     Nested,
     Outside,
@@ -51,6 +52,7 @@ pub(super) fn table_override() -> TestResult<Option<Vec<u8>>> {
         .find(|row| row["identity"]["key"] == "oteryn:loot.creature.rat")
         .ok_or("rat table")?;
     match case {
+        Case::BusyOpen => return Ok(None),
         Case::Large => table["entries"] = Value::Array(vec![entry(3031); 20]),
         Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent | Case::FlatAtomic | Case::FlatExhausted | Case::DuplexRetry => {
             table["entries"] = Value::Array(vec![entry(3031); DUPLEX_BASE_ENTRIES]);
@@ -106,6 +108,52 @@ pub(super) fn table_override() -> TestResult<Option<Vec<u8>>> {
         }
     }
     Ok(Some(serde_json::to_vec(&section)?))
+}
+
+/// The first spatial USE of a fresh Rat corpse is polled once while a semantic pass
+/// holds the root. It waits for the holder and opens the corpse instead of refusing.
+pub(super) async fn open_with_busy_holder(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use crate::gameplay_transport::item_view::{
+        InventoryItems, ItemKey, OpenDecision, SessionItemView,
+    };
+    use std::future::poll_fn;
+    use std::task::Poll;
+
+    if !matches!(CASE.get(), Some(Case::BusyOpen)) {
+        return Ok(());
+    }
+    let corpse = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .into_iter()
+        .next()
+        .ok_or("Rat corpse must be bound before its first USE")?;
+    let key = ItemKey::Entity(corpse.identity);
+    let held = owner.root.issue_ready_semantic_pass().await.map_err(debug)?;
+    let mut observing = std::pin::pin!(owner.observe_item_target(actor, key));
+    let first = poll_fn(|cx| Poll::Ready(observing.as_mut().poll(cx))).await;
+    held.run(|_, _| Box::pin(async { Ok(()) }))
+        .await
+        .map_err(debug)?;
+    let observed = match first {
+        Poll::Ready(observed) => observed,
+        Poll::Pending => observing.await,
+    }
+    .ok_or("bound corpse observation")?;
+    let mut view = SessionItemView::resume(Default::default());
+    view.snapshot(InventoryItems::default(), None)
+        .map_err(debug)?;
+    let (decision, delta) = view.open(key, observed).map_err(debug)?;
+    assert_eq!(decision, OpenDecision::Open);
+    assert!(delta.is_some());
+    eprintln!("W22A_BUSY_OPEN_CHECKED");
+    Ok(())
 }
 
 const GUT_PROBABILITY_PPM: u32 = 800_000;
@@ -466,6 +514,7 @@ pub(super) async fn qualify(
         .fetch_one(&h.pool)
         .await?;
     match case {
+        Case::BusyOpen => {}
         Case::Gut => assert_eq!(nested, 0),
         Case::FlatExhausted => assert_eq!((direct, nested), (0, 0)),
         Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent | Case::FlatAtomic | Case::DuplexRetry => {

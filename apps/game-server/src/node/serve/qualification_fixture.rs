@@ -1874,6 +1874,80 @@ mod tests {
             .map_err(Into::into)
     }
 
+    #[test]
+    fn qualification_provision_read_keeps_its_holder_turn()
+    -> crate::bestiary_postgres_harness::TestResult {
+        use crate::bestiary_postgres_harness::{Harness, debug, runtime};
+
+        let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                runtime()
+                    .map_err(debug)?
+                    .block_on(async {
+                        let harness = Harness::create(admin, "provision_holder", false).await?;
+                        let result = exercise_provision_holder_turn(&harness.root).await;
+                        harness.cleanup().await?;
+                        result
+                    })
+                    .map_err(debug)
+            })?
+            .join()
+            .map_err(|_| "qualification provision test thread failed")?
+            .map_err(Into::into)
+    }
+
+    /// A provisioning read that waited on a busy holder takes the returned
+    /// connection before a later owner can.
+    async fn exercise_provision_holder_turn(
+        root: &DurabilityRoot,
+    ) -> crate::bestiary_postgres_harness::TestResult {
+        use oteryn_gameplay_durability::durability::{CheckoutOutcome, DurabilityError};
+        use sqlx::pool::PoolConnectionReturnDisposition;
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        let checkout = || match root.checkout_ready().checkout_outcome() {
+            CheckoutOutcome::Acquired(value) => Ok(value),
+            CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
+            CheckoutOutcome::Failed(error) => Err(error),
+        };
+        let mut held = checkout()?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        let mut read = std::pin::pin!(DurabilityRoot::with_holder_owner(
+            qualification_build::retry_holder(
+                Some(root),
+                deadline,
+                |error| matches!(error, DurabilityError::HolderBusy(_)),
+                async || checkout(),
+            ),
+        ));
+        poll_fn(|cx| match read.as_mut().poll(cx) {
+            Poll::Pending => Poll::Ready(Ok(())),
+            Poll::Ready(_) => Poll::Ready(Err("provisioning did not wait for the holder")),
+        })
+        .await?;
+        assert_eq!(
+            held.return_to_pool_observed().await,
+            PoolConnectionReturnDisposition::ReturnedToIdle
+        );
+        let competing =
+            DurabilityRoot::with_holder_owner(async { root.checkout_ready().checkout_outcome() })
+                .await;
+        if !matches!(competing, CheckoutOutcome::Busy(_)) {
+            return Err("later owner took the holder before provisioning".into());
+        }
+        let mut acquired = read.await?;
+        assert_eq!(
+            acquired.return_to_pool_observed().await,
+            PoolConnectionReturnDisposition::ReturnedToIdle
+        );
+        Ok(())
+    }
+
     pub(crate) async fn exercise_busy_spawn(
         harness: &crate::bestiary_postgres_harness::Harness,
         repetitions: u16,

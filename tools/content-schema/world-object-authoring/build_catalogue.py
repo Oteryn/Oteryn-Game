@@ -511,6 +511,9 @@ def outputs(
         files[crystal_delta_ground.SHARD] = crystal_delta_ground.outputs()[
             crystal_delta_ground.SHARD
         ]
+        import crystal_ground
+
+        files[crystal_ground.SHARD] = crystal_ground.outputs()[crystal_ground.SHARD]
         index["notes"] += engnpc2_ram_world.NOTE
         index["notes"] = activity_static.compose_terrain_notes(index["notes"])
         files[index_path] = (
@@ -519,7 +522,6 @@ def outputs(
         import blood_vestibule_ground
         import classic_quest_ground
         import cradle_arena_ground
-        import crystal_ground
         import spawn_ground
         import spawn_map_ground
         from scoped_spawn_ground import catalogue_outputs
@@ -539,13 +541,13 @@ def outputs(
             ).items()
         )
         files[spawn_map_ground.SHARD] = spawn_map_ground.terrain_output()
-        files[crystal_ground.SHARD] = crystal_ground.outputs()[crystal_ground.SHARD]
         index = json.loads(files[index_path])
         index["notes"] = activity_static.compose_terrain_notes(
             index["notes"]
             + blood_vestibule_ground.NOTE
             + spawn_map_ground.NOTE
             + crystal_delta_ground.MARKER_NOTE
+            + crystal_ground.MARKER_NOTE
             + cradle_arena_ground.NOTE
         )
         files[index_path] = (
@@ -606,6 +608,7 @@ def qualified_shards():
     import classic_quest_ground
     import cradle_arena_ground
     import crystal_delta_ground
+    import crystal_ground
     import feroxa_static
     import spawn_ground
     import spawn_map_ground
@@ -626,6 +629,7 @@ def qualified_shards():
             *activity_static.SHARDS.values(),
             alawar_static.SHARD,
             crystal_delta_ground.SHARD,
+            crystal_ground.SHARD,
             *activity_static.TRAVERSAL_SHARDS.values(),
             # Further activity-static publications: the Cook and Marapur quest
             # shards and the Herald lever geometry are qualified, not census.
