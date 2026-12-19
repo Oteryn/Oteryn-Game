@@ -318,7 +318,8 @@ fn wave1_atom_count(semantics: &ReferenceItemSemantics) -> usize {
 }
 
 #[test]
-fn tracked_package_has_exact_inventory_digests_and_no_runtime_identity_layer() {
+fn tracked_package_has_exact_inventory_digests_and_no_runtime_identity_layer()
+-> Result<(), Box<dyn std::error::Error>> {
     let root = project_root();
     let mut files = Vec::new();
     collect_files(&root, &root, &mut files);
@@ -331,6 +332,10 @@ fn tracked_package_has_exact_inventory_digests_and_no_runtime_identity_layer() {
             .any(|path| path == "source-static-definitions.json")
     );
     assert!(files_seen.iter().any(|path| path == CRYSTAL_ITEM_COLLISION));
+    assert_eq!(
+        world_project_sha256(&fs::read(root.join(CRYSTAL_ITEM_COLLISION))?),
+        "eb1df914bdb45a89332448c6bb969d8a3b06bfc419d930599b09bb4754d6fff7"
+    );
     let (successors, mut actual): (Vec<_>, Vec<_>) = files.into_iter().partition(|locator| {
         SUCCESSOR_TREE_MARKERS.contains(&locator.as_str()) || is_successor_shard(locator)
     });
@@ -377,6 +382,7 @@ fn tracked_package_has_exact_inventory_digests_and_no_runtime_identity_layer() {
         }
     }
     assert_eq!(tree_digest(&root), TREE_SHA256);
+    Ok(())
 }
 
 #[test]
