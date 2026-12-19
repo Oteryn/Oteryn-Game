@@ -814,6 +814,21 @@ impl FreshAdmissionAuthority for CarriedUseRoutes {
         Err(AdmissionRefusal::Rejected)
     }
 
+    async fn drome_use_candidate(&self, _: NonZeroU32) -> bool {
+        false
+    }
+
+    async fn use_drome_cube(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: UseIntent,
+        _: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        // An unavailable Drome holder would interrupt these ordinary uses.
+        Err(())
+    }
+
     async fn observe_container(
         &self,
         _: ExactActorRef,

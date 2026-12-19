@@ -313,6 +313,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         {
             return Ok(Dispatch::Use(outcome));
         }
+        let definition = match intent.target {
+            UseTarget::ItemByDefinition(definition) => Some(definition),
+            _ => source.and_then(|key| {
+                item_view.as_ref().and_then(|view| view.projected_definition(key))
+                    .or_else(|| container_views.as_ref().and_then(|views| views.projected_definition(key)))
+            }),
+        };
         // The Cube and Kooldown preflights use Channel custody. Named-House
         // item uses continue to the House owner after the shared trade check.
         if !admitted.item_fence.is_some_and(|fence| {
@@ -320,7 +327,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 fence.runtime_scope,
                 crate::foundation::RuntimeScopeRefV1::Instance { .. }
             )
-        }) {
+        }) && match definition {
+            Some(definition) => authority.drome_use_candidate(definition).await,
+            None => true,
+        } {
             let receipt = ledger.zip(reference);
             if let Some((ledger, reference)) = receipt {
                 ledger.set_use_receipt(
