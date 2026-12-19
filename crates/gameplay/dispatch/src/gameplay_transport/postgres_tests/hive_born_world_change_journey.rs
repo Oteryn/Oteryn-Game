@@ -305,7 +305,7 @@ async fn play(h: &Harness) -> TestResult {
     advance_world(h, &mut owner, world_id, 2).await?;
     assert_eq!(position(&owner, deps.actor).await?, local(start));
     journal(&owner, &mut a, journal_index, None).await?;
-    talk(&mut owner, &mut a, orockle, "permit").await?;
+    talk(&mut owner, &mut a, orockle, &["hi", "permit"]).await?;
     assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
     move_actor(&owner, deps.actor, local(east_approach)).await?;
     assert_eq!(
@@ -320,21 +320,39 @@ async fn play(h: &Harness) -> TestResult {
     let favour_per_task = hive_access::favour_reward(4);
     let mut death_command = 10_000;
     for reported in 1..=50 / favour_per_task {
-        talk(&mut owner, &mut a, orockle, "kollos").await?;
+        talk(&mut owner, &mut a, orockle, &["hi", "kollos"]).await?;
+        let mut corpses = Vec::new();
         for _ in 0..task.required {
-            death(&owner, &a, "oteryn:creature.kollos", death_command).await?;
+            let target = super::qengine_kill_stories_fixtures::death_actor(
+                &owner,
+                &a,
+                "oteryn:creature.kollos",
+                death_command,
+            )
+            .await?;
+            let mut runtime = owner.runtime.lock().await;
+            let corpse = runtime
+                .visible_corpses()
+                .into_iter()
+                .find(|corpse| corpse.identity == target.corpse_identity())
+                .ok_or("Kollos corpse")?;
+            corpses.push(corpse.item.item_instance_id);
+            runtime.remove_encounter_actor(target).map_err(debug)?;
             death_command += 1;
         }
+        // Accelerate natural decay between reports so consecutive hunts stay
+        // within the channel's live corpse limit.
+        super::corpse_decay_fixtures::retire_hunted_corpses(&owner, h, &corpses).await?;
         assert_eq!(value(h, task.track).await?, task.required);
         owner.refresh_quest_session(a.game_session_id, false).await;
-        talk(&mut owner, &mut a, orockle, "report").await?;
+        talk(&mut owner, &mut a, orockle, &["hi", "report"]).await?;
         assert_eq!(
             value(h, hive_access::FAVOUR).await?,
             favour_per_task * reported
         );
         journal(&owner, &mut a, journal_index, None).await?;
     }
-    talk(&mut owner, &mut a, orockle, "permit").await?;
+    talk(&mut owner, &mut a, orockle, &["hi", "permit", "yes"]).await?;
     let purchased = value(h, hive_access::PURCHASED).await?;
     assert!(purchased > 0);
     assert_eq!(value(h, hive_access::FAVOUR).await?, 0);
@@ -462,12 +480,13 @@ async fn talk(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     npc: EntityRef,
-    text: &str,
+    words: &[&str],
 ) -> TestResult {
     advance_clock(owner)?;
     // Disconnect closes the NPC conversation. Keep greeting and request on one connection.
-    let commands = ["hi", text]
-        .into_iter()
+    let commands = words
+        .iter()
+        .copied()
         .zip(a.continuity.next_command_id..)
         .map(|(words, command)| {
             let payload = encode_npc_talk_intent(&NpcTalkIntent {
@@ -479,8 +498,8 @@ async fn talk(
         })
         .collect::<TestResult<_>>()?;
     let replies = super::questl2_fixture::wire_sequence(owner, a, commands).await?;
-    assert_eq!(replies.len(), 2);
-    for (words, reply) in ["hi", text].into_iter().zip(replies) {
+    assert_eq!(replies.len(), words.len());
+    for (words, reply) in words.iter().zip(replies) {
         assert_eq!(
             decode_npc_intent_result(&reply).map_err(debug)?,
             NpcIntentDisposition::Ok,
