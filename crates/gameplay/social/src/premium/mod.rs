@@ -214,11 +214,25 @@ pub struct PremiumConsumer {
     profile_b:
         std::sync::OnceLock<std::sync::Arc<crate::platform_streams::profile_b::runtime::Refresher>>,
     accounts: Mutex<HashMap<[u8; 16], AccountView>>,
+    // A publication guard survives eviction of the cached account view.
+    publication: [tokio::sync::Mutex<()>; 32],
     /// Ingest tickets, increasing across accounts and `release`.
     tickets: AtomicU64,
 }
 
 impl PremiumConsumer {
+    /// Keep a purchase outside its transaction until a matching snapshot is published.
+    pub async fn lock_snapshot_publication(
+        &self,
+        account_id: [u8; 16],
+    ) -> tokio::sync::MutexGuard<'_, ()> {
+        use std::hash::{DefaultHasher, Hash, Hasher as _};
+        let mut hasher = DefaultHasher::new();
+        account_id.hash(&mut hasher);
+        let index = (hasher.finish() % self.publication.len() as u64) as usize;
+        self.publication[index].lock().await
+    }
+
     pub fn install_profile_b(
         &self,
         refresher: std::sync::Arc<crate::platform_streams::profile_b::runtime::Refresher>,
@@ -365,6 +379,7 @@ impl PremiumConsumer {
                 };
             }
         };
+        let _publication = self.lock_snapshot_publication(account_id).await;
         let (outcome, hint) = match retry_checkout(root, &trace, || {
             root.accept_premium_with_profile_b_hint(&evidence)
         })

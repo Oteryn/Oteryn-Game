@@ -879,3 +879,19 @@ fn profile_b_premium_hint_stops_the_shared_gate_without_granting() {
     empty.profile_b_hint(ACCOUNT, 10);
     assert!(!empty.premium_current(ACCOUNT, now));
 }
+
+#[tokio::test]
+async fn purchase_waits_for_publication_even_after_account_release() {
+    let consumer = PremiumConsumer::default();
+    let publisher = consumer.lock_snapshot_publication(ACCOUNT).await;
+    consumer.release(ACCOUNT);
+    let mut purchase = std::pin::pin!(consumer.lock_snapshot_publication(ACCOUNT));
+    let blocked = std::future::poll_fn(|cx| {
+        use std::future::Future as _;
+        std::task::Poll::Ready(purchase.as_mut().poll(cx).is_pending())
+    })
+    .await;
+    assert!(blocked);
+    drop(publisher);
+    let _purchase = purchase.await;
+}
