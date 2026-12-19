@@ -1231,6 +1231,9 @@
           "family": "Item",
           "key": "candidate:item/349",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Rings"
         }
       },
       "semantics": {
