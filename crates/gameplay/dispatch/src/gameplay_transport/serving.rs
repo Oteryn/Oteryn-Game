@@ -1,4 +1,5 @@
 use super::*;
+use crate::durability::DurabilityError;
 
 /// Constructed only here after the listener and physical owner jobs have joined
 /// (or been dropped) and the shared input gate has drained. A disabled ready
@@ -10,6 +11,56 @@ fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV
     operator_event(&format!(
         "event=gameplay_owner_unavailable owner={owner} scope={scope}"
     ));
+}
+
+pub(super) async fn read_startup_owner<T>(
+    budget: &AdmissionRetryBudget<'_>,
+    mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
+) -> Result<T, DurabilityError> {
+    loop {
+        match read().await {
+            Err(error)
+                if checkout_outcome(&error).is_some()
+                    && budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await => {}
+            result => return result,
+        }
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[test]
+fn startup_owner_read_retries_busy_but_preserves_permanent_errors()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?
+        .block_on(async {
+            let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+            let mut attempts = 0;
+            let result = read_startup_owner(&budget, async || {
+                attempts += 1;
+                if attempts == 1 {
+                    Err(DurabilityError::RootNotReady)
+                } else {
+                    Ok(false)
+                }
+            })
+            .await;
+            assert!(matches!(result, Ok(false)));
+            assert_eq!(attempts, 2);
+
+            let mut attempts = 0;
+            let result = read_startup_owner(&budget, async || {
+                attempts += 1;
+                Err::<(), _>(DurabilityError::InvalidStoredState)
+            })
+            .await;
+            assert!(matches!(result, Err(DurabilityError::InvalidStoredState)));
+            assert_eq!(attempts, 1);
+        });
+    Ok(())
 }
 
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
@@ -81,11 +132,21 @@ pub async fn serve_gameplay(
     let game_reconnect_key = game_reconnect_key::GameReconnectKey::from_env()
         .map_err(|_| GameplayServeError::InvalidReconnectSigningKey)?
         .map(std::sync::Arc::new);
-    let platform_jail_enabled = owners
-        .root
-        .platform_jail_configured(owners.character, owners.world_id)
-        .await
-        .map_err(|_| GameplayServeError::OwnerUnavailable)?;
+    let scope = crate::foundation::RuntimeScopeRefV1::channel(owners.world_id, owners.channel_id);
+    let platform_jail_enabled = read_startup_owner(
+        &AdmissionRetryBudget::for_initial_read(owners.root),
+        async || {
+            owners
+                .root
+                .platform_jail_configured(owners.character, owners.world_id)
+                .await
+        },
+    )
+    .await
+    .map_err(|_| {
+        log_owner_unavailable("platform_jail_policy", scope);
+        GameplayServeError::OwnerUnavailable
+    })?;
     let authority = ComposedFreshAdmission {
         analytics_spool: owners.analytics_spool,
         server_motd: &config.server_motd,
@@ -189,7 +250,10 @@ pub async fn serve_gameplay(
     if let Some(map) = authority.bundle_map() {
         Box::pin(authority.restore_paid_quest_scene(map))
             .await
-            .ok_or(GameplayServeError::OwnerUnavailable)?;
+            .ok_or_else(|| {
+                log_owner_unavailable("paid_quest_scene", scope);
+                GameplayServeError::OwnerUnavailable
+            })?;
     }
     for template in owners.activity_templates {
         authority
