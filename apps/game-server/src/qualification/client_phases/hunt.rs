@@ -17,6 +17,13 @@ fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
 }
 
 pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
+    hunt_with_loot(client, None).await
+}
+
+pub(super) async fn hunt_with_loot(
+    client: &mut oteryn_dev_client::DevClientSession,
+    loot_definition: Option<std::num::NonZeroU32>,
+) -> TestResult<()> {
     use oteryn_dev_client::EntityKind;
     if !client
         .selected_capabilities()
@@ -42,6 +49,13 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
         })
         .copied()
         .ok_or("hunt route has no visible monster")?;
+    let existing_corpses: Vec<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.iter())
+        .filter(|entity| entity.kind == EntityKind::Corpse)
+        .map(|entity| entity.entity)
+        .collect();
     evidence(&format!(
         "mechanic=hunt state=attack_pending attacker_at={position:?} target_at={:?} target={:?}",
         target.position, target.entity
@@ -81,7 +95,9 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
             .world_entities()
             .and_then(|entities| {
                 entities.iter().find(|entry| {
-                    entry.kind == EntityKind::Corpse && entry.position == last_position
+                    entry.kind == EntityKind::Corpse
+                        && entry.position == last_position
+                        && !existing_corpses.contains(&entry.entity)
                 })
             })
             .copied()
@@ -124,7 +140,9 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
         .entries
         .clone();
     let mut picked = 0;
-    if let Some(item) = entries.first() {
+    if let Some(item) = entries.iter().find(|entry| {
+        loot_definition.is_none_or(|definition| entry.item_definition_ref == definition)
+    }) {
         let before = client
             .inventory()
             .ok_or("hunt backpack")?

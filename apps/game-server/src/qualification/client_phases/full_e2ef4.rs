@@ -712,28 +712,24 @@ async fn coins(
     use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
     let refs = coin_refs()?;
     if backpack_coins(client, refs)?[0] < 100 {
-        let hunt: TestResult = async {
-            let from = tile(client.world_spatial().actor_position)?;
-            let creature = if crate::node::qualification_operator_uid().is_some() {
-                gold_spawn(
-                    ["oteryn:creature.rat", "oteryn:creature.cave_rat"].map(|creature| {
-                        let distance = authored_spawn_path(world, from, spawns, creature)
-                            .map(|path| path.len());
-                        (creature, distance)
-                    }),
-                )
-            } else {
-                "oteryn:creature.rat"
-            };
+        let from = tile(client.world_spatial().actor_position)?;
+        let creature = if crate::node::qualification_operator_uid().is_some() {
+            gold_spawn(
+                ["oteryn:creature.rat", "oteryn:creature.cave_rat"].map(|creature| {
+                    let distance =
+                        authored_spawn_path(world, from, spawns, creature).map(|path| path.len());
+                    (creature, distance)
+                }),
+            )
+        } else {
+            "oteryn:creature.rat"
+        };
+        while backpack_coins(client, refs)?[0] < 100 {
             evidence(&format!(
                 "E2EF4_OBSERVATION E03 acquisition_target={creature}"
             ));
             travel_to_spawn(client, world, spawns, creature).await?;
-            client_hunt::hunt(client).await
-        }
-        .await;
-        if let Err(error) = hunt {
-            evidence(&format!("E2EF4_GAP E03 gold-acquisition: {error}"));
+            client_hunt::hunt_with_loot(client, Some(refs[0])).await?;
         }
         town(client, world).await?;
     }
