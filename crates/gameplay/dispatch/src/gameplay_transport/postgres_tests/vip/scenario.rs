@@ -272,8 +272,16 @@ pub(super) fn run_scenario() -> TestResult {
             let replay_authority = replay_root.open_character_authority(&seal).await.map_err(debug)?;
             let mut replay_owner = deps.owner(&h, &replay_authority);
             replay_owner.root = &replay_root;
+            let payload = named(1, "Unknown Friend");
+            let held = replay_root.issue_ready_semantic_pass().await?;
+            let attempt = replay_owner.vip_command(admitted, exhausted_id, 48, &payload);
+            assert!(
+                crate::gameplay_transport::detect_parked_command(attempt).await.is_err(),
+                "VIP receipt replay must park behind the busy holder",
+            );
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             let replayed = replay_owner
-                .vip_command(admitted, exhausted_id, 48, &named(1, "Unknown Friend"))
+                .vip_command(admitted, exhausted_id, 48, &payload)
                 .await
                 .ok_or("rate replay")?;
             assert_eq!(replayed, exhausted_bytes);
