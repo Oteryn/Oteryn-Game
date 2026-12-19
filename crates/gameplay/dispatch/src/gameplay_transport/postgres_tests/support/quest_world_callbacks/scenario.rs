@@ -2428,6 +2428,8 @@ fn scenario_case(
             // Senja’s trapped corridor damages the walker before the lever.
             _ if alawars_vault => Some(150),
             _ if koshei => Some(150),
+            // The trapped Senja corridor damages the walker before the lever.
+            _ if alawars_vault => Some(150),
             _ if magnolia || full_shards => Some(550),
             _ if phosphorus_field => Some(1_000),
             _ if light || phosphorus_fight => Some(300),
@@ -3712,6 +3714,7 @@ fn scenario_case(
             .await?;
         } else if alawars_vault {
             pin_scenario_future!(super::super::alawars_vault_journey_fixtures::exercise(
+                &deps,
                 &mut owner,
                 &mut admitted,
                 &h,

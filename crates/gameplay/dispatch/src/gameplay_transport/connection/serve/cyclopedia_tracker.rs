@@ -31,17 +31,26 @@ pub(super) async fn snapshot<A: FreshAdmissionAuthority>(
     Ok(1)
 }
 
-pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-) -> Result<(), ServeEnd> {
+pub(super) async fn collect<A: FreshAdmissionAuthority>(authority: &A, session: &mut ServeState) {
     let selected = session
         .selected_capabilities
         .domain_selected(wire::STATE_DOMAIN_CYCLOPEDIA_TRACKER);
     for tracker in authority
         .cyclopedia_tracker_refresh(session.admitted, selected)
         .await
+    {
+        let kind = usize::from(tracker.boss);
+        session.pending_cyclopedia_trackers[kind] = Some(tracker);
+    }
+}
+
+pub(super) async fn emit<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd> {
+    for tracker in std::mem::take(&mut session.pending_cyclopedia_trackers)
+        .into_iter()
+        .flatten()
     {
         let payload = wire::encode_snapshot(&tracker).ok_or_else(|| {
             command::disconnected("cyclopedia_tracker.refresh.encode_snapshot", "none")
