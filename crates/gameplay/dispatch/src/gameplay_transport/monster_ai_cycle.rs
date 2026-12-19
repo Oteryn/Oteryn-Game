@@ -44,6 +44,17 @@ impl Drop for NativeAiLastPhase<'_> {
     }
 }
 
+#[track_caller]
+fn spite_step_allows_cycle(result: Result<bool, KillDrainError>) -> bool {
+    match result {
+        Ok(drained) => drained,
+        Err(error) => {
+            error.report();
+            true
+        }
+    }
+}
+
 impl ChannelSpellStates {
     pub(super) fn next_monster_ai_due_us(&self, runtime: &ChannelRuntimeV1) -> u64 {
         self.encounter_phases
@@ -248,7 +259,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         #[cfg(test)]
         trace.set("ai_spite_due");
-        if !self.drive_spite_global_due(&permit, now.get()).await? {
+        if !spite_step_allows_cycle(self.drive_spite_global_due(&permit, now.get()).await) {
             return Ok(());
         }
         #[cfg(test)]
@@ -1673,6 +1684,18 @@ fn local_target_indices(
 mod tests {
     mod creature_step_tests;
     use super::*;
+    #[test]
+    fn spite_step_failure_allows_the_rest_of_the_monster_cycle() {
+        for error in [
+            crate::durability::DurabilityError::CommitRejected,
+            crate::durability::DurabilityError::CommitOutcomeUnknown,
+        ] {
+            assert!(spite_step_allows_cycle(Err(error.into())));
+        }
+        assert!(spite_step_allows_cycle(Ok(true)));
+        assert!(!spite_step_allows_cycle(Ok(false)));
+    }
+
     fn position(x: i32, floor: i16) -> MovementLocalPosition {
         MovementLocalPosition { x, y: 0, floor }
     }

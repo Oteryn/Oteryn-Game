@@ -1857,9 +1857,29 @@ pub(super) fn flag_busy(busy: HolderBusy) {
 
 #[track_caller]
 fn report_checkout_failure(error: &crate::durability::DurabilityError) {
+    use crate::durability::DurabilityError;
     let caller = std::panic::Location::caller();
+    let token = match error {
+        DurabilityError::AdmissionGameSessionLedgerExhausted => {
+            "ADMISSION_GAMESESSION_LEDGER_EXHAUSTED"
+        }
+        DurabilityError::SessionUseAuthorization(_) => "session_use_authorization",
+        DurabilityError::Unavailable => "unavailable",
+        DurabilityError::Database(_) => "database",
+        DurabilityError::Migration(_) => "migration",
+        DurabilityError::SchemaIncompatible(_) => "schema_incompatible",
+        DurabilityError::InvalidConfiguration => "invalid_configuration",
+        DurabilityError::RootNotReady => "root_not_ready",
+        DurabilityError::HolderBusy(_) => "holder_busy",
+        DurabilityError::RootPassDeadlineExceeded => "root_pass_deadline_exceeded",
+        DurabilityError::CommitRejected => "commit_rejected",
+        DurabilityError::CommitTransactionTimeout => "commit_transaction_timeout",
+        DurabilityError::CommitOutcomeUnknown => "commit_outcome_unknown",
+        DurabilityError::RootTaskFailed => "root_task_failed",
+        DurabilityError::InvalidStoredState => "invalid_stored_state",
+    };
     operator_event(&format!(
-        "event=holder_checkout_failed site={caller} error={error}"
+        "event=holder_checkout_failed site={caller} error={token}"
     ));
 }
 

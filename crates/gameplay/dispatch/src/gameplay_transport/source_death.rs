@@ -37,6 +37,7 @@ impl KillDrainError {
         }
     }
 
+    #[track_caller]
     pub(super) fn report(self) {
         super::report_checkout_failure(&self.into_durability());
     }
