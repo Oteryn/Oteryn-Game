@@ -438,6 +438,9 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     let window =
         qualification_npc_trade_window(&window_payload, client.selected_capabilities())
             .map_err(|e| format!("shop window: {e:?}"))?;
+    if window.open.map(|(npc, _)| npc) != Some(actor) {
+        return Err("trade window did not open for Sam".into());
+    }
     let (index, offer) = window
         .offers
         .iter()
