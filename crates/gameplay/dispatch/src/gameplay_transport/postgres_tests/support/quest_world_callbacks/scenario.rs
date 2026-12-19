@@ -2425,6 +2425,8 @@ fn scenario_case(
             demon_oak::NAME => Some(120),
             // Vascalir offers mission 02 only up to level five.
             _ if rookie_pile => Some(5),
+            // Senja’s trapped corridor damages the walker before the lever.
+            _ if alawars_vault => Some(150),
             _ if koshei => Some(150),
             _ if magnolia || full_shards => Some(550),
             _ if phosphorus_field => Some(1_000),
