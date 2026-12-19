@@ -11,8 +11,9 @@ inserted the same lines. A complete shard registration or quest definition pin t
 the longer insertion is kept once. Other lines are never deduplicated one by one: when git slides both insertions
 across a shared `}` line, each side's block is only valid whole. The same slide makes two entries
 appended to one JSON array an insert-only hunk; a `.json` result must still parse, or the file keeps
-its markers. Every other conflict keeps its markers and the merge stops for a person, as without the
-driver. It prints how many hunks it combined; `cargo fmt`, the registry validators and CI check the
+its markers. The Game server manifest can also combine a new feature next to a feature whose array
+gained members. Every other conflict keeps its markers and stops for a person. The driver prints
+how many hunks it combined; `cargo fmt`, the registry validators and CI check the
 result.
 GitHub's server-side merge ignores custom drivers; this is a local-merge aid only.
 """
@@ -23,6 +24,9 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
+
+GAME_SERVER_MANIFEST = "apps/game-server/Cargo.toml"
 
 
 def registration_prefix(shorter: list[str], longer: list[str]) -> bool:
@@ -40,8 +44,34 @@ def registration_prefix(shorter: list[str], longer: list[str]) -> bool:
     ) is not None
 
 
-def combine(merged: str, marker_size: int) -> tuple[str, int, int]:
-    """Resolves the pure-insertion hunks of a diff3 merge. Returns (text, combined, remaining)."""
+def merge_cargo_feature(
+    base: list[str], edited: list[str], appended: list[str]
+) -> list[str] | None:
+    if len(base) != 1 or len(edited) != 1 or appended[:1] != base:
+        return None
+    try:
+        original = tomllib.loads(base[0])
+        updated = tomllib.loads(edited[0])
+        adjacent = tomllib.loads("".join(appended[1:]))
+    except tomllib.TOMLDecodeError:
+        return None
+    if len(original) != 1 or original.keys() != updated.keys() or not adjacent or original.keys() & adjacent.keys():
+        return None
+    if not all(
+        isinstance(members, list) and all(isinstance(member, str) for member in members)
+        for features in (original, updated, adjacent)
+        for members in features.values()
+    ):
+        return None
+    feature = next(iter(original))
+    before, after = original[feature], updated[feature]
+    if len(after) <= len(before) or [member for member in after if member in before] != before:
+        return None
+    return edited + appended[1:]
+
+
+def combine(merged: str, marker_size: int, path: str = "") -> tuple[str, int, int]:
+    """Resolves additive hunks of a diff3 merge. Returns (text, combined, remaining)."""
     open_, base_, mid_, close_ = ("<" * marker_size, "|" * marker_size, "=" * marker_size, ">" * marker_size)
     out: list[str] = []
     combined = remaining = 0
@@ -70,7 +100,17 @@ def combine(merged: str, marker_size: int) -> tuple[str, int, int]:
             out.extend(lines[start:])  # Unterminated: leave it untouched for a person.
             remaining += 1
             break
-        if sections["base"]:
+        feature = None
+        if sections["base"] and path == GAME_SERVER_MANIFEST:
+            table = next((line.strip() for line in reversed(out) if line.lstrip().startswith("[")), "")
+            if table == "[features]":
+                feature = merge_cargo_feature(sections["base"], sections["ours"], sections["theirs"])
+                if feature is None:
+                    feature = merge_cargo_feature(sections["base"], sections["theirs"], sections["ours"])
+        if feature is not None:
+            out.extend(feature)
+            combined += 1
+        elif sections["base"]:
             out.extend(lines[start : j + 1])
             remaining += 1
         else:
@@ -106,16 +146,19 @@ def main(argv: list[str]) -> int:
         with open(ours, "wb") as handle:
             handle.write(result.stdout)
         return 1
-    text, combined, remaining = combine(merged, marker_size)
-    if combined and not remaining and path.endswith(".json"):
+    text, combined, remaining = combine(merged, marker_size, path)
+    if combined and not remaining:
         try:
-            json.loads(text)
+            if path.endswith(".json"):
+                json.loads(text)
+            elif path == GAME_SERVER_MANIFEST:
+                tomllib.loads(text)
         except ValueError:
             text, combined, remaining = merged, 0, 1
     with open(ours, "w", encoding="utf-8", newline="") as handle:
         handle.write(text)
     if combined:
-        print(f"oteryn-additive: {path}: combined {combined} insert-only hunk(s)", file=sys.stderr)
+        print(f"oteryn-additive: {path}: combined {combined} additive hunk(s)", file=sys.stderr)
     return 1 if remaining else 0
 
 
