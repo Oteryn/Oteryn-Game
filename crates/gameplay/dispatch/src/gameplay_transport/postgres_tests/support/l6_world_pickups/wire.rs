@@ -1,8 +1,8 @@
 //! Read the actual advertised map handle before sending literal command9.
 
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult, debug};
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
-use super::{AdmittedSession, ComposedFreshAdmission, TestResult, debug};
 
 use crate::foundation::{MessageType, decode_wire_envelope};
 
