@@ -1,0 +1,118 @@
+s2d05	274f8be760	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:67
+s2d05	ba9fbcc85b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/thieves_guild_journey.rs:5
+s2d05	69ed6d6015	OBSOLETE The full journey uses the current shared quest-contacts tracks instead of the retired authored-binding file and its local bounds.
+s2d05	e15ccfef9e	ON_BASE apps/client/src/bevy_shell/diagnostics/tests.rs:264
+s2d05	7a18198249	ON_BASE content/quests/world-callbacks/what-a-foolish-quest.json:173
+s2d05	b82c8bb7f6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/q115_thieves_guild_fixtures.rs:524
+s2d05	16d0ba3b33	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wrath_of_the_emperor_rewards.rs:7
+s2d05	1ae12ca0a6	ON_BASE apps/client/src/bevy_shell/game_ui/depot/tests.rs:474
+s2d05	a0ac49b13c	ON_BASE apps/client/tests/carried_equip_replay.rs:15
+s2d05	18f6abb9a7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q04_native_scene_capture.rs:18
+s2d05	b2f997d1aa	ON_BASE apps/client/src/features/0015-item-use/tests/q01_native_item_use.rs:317
+s2d05	63a5c495bf	ON_BASE apps/client/src/features/0225-boss-difficulty/tests/recorded_wire.rs:34
+s2d05	2a87ff92ec	ON_BASE apps/client/tests/native_scene_capture.rs:12
+s2d05	9d69b764bc	ON_BASE apps/client/src/features/0225-boss-difficulty/tests/recorded_wire.rs:153
+s2d05	951b6c6e61	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:804
+s2d05	5d50ebdc2f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q04_native_scene_capture.rs:309
+s2d05	f8eff62515	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:813
+s2d05	ea0aef8ab4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/carried_equip_qualification.rs:105
+s2d05	b6bb508ae4	FAILED Current TBI fixture has no equivalent admitted lease and production progression context setup. The old helper call depends on a different fixture admission shape.
+s2d05	67f7a5ce1a	PORTED 147f37c3b4936f0cb85bc9b5f3c131fce12797b7
+s2d05	ab5e8d2db4	OBSOLETE This removed a zero-XP call from the old seeded fixture. The base uses the journey's positive earn_level helper.
+s2d05	cee20dc852	PORTED 93307507274c9a64b0a25a7bde7db057fb438fc7
+s2d05	e7bc4f2c3e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:197
+s2d05	e425ae6f1f	OBSOLETE Base uses a single shared quest-contacts route for Dorian and has no duplicate authored journey callback family to disambiguate.
+s2d05	1f9403a338	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:696
+s2d05	b5473bc502	PORTED 36c51de7621c25f8d5af2c8776fe729d02baf604
+s2d05	2469f6fa36	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:717
+s2d05	d0ee978d40	FAILED Shared wire helper still expects Stale for a new command using a dropped item's old map handle. No verified current-wire outcome for that new command.
+s2d05	b5ed169ba5	FAILED Base journey positions directly at the chest. The native door approach and successful door USE remain unverified against the current fixture map.
+s2d05	92488e1597	OBSOLETE The old validator exemption was keyed to retired the-thieves-guild callback keys. The base admits shared quest-contacts transitions directly.
+s2d05	5934e17628	ON_BASE apps/game-server/migrations/4327_tbi_ticket_handin.sql:16
+s2d05	474b24eb65	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mount_taming/quest_objects.rs:416
+s2d05	f9bbc2ccce	FAILED Base walks onto the Hellgate trigger without the old door USE. The required placement and gate outcome remain unverified against the current fixture map.
+s2d05	b506563af3	OBSOLETE Old item-profile generator edits retained the existing staging custody profiles and have no independent behavior to port.
+s2d05	945997962a	ON_BASE content/quests/authored-bindings/secret-service-tbi.json:906
+s2d05	ed5f27839e	OBSOLETE Generated item, world and registry pins describe an earlier content tree and are superseded by the current pins.
+s2d05	6ecfed7e3a	PORTED 5f4d1d9b0e006ab72e9715f8e6544ef597a12b01
+s2d05	cfbee81825	FAILED Base claims the Technomancer beard from a physical corpse. Thais chest collection needs a verified current personal-reward fixture and wire path.
+s2d05	2a3102a28e	OBSOLETE The next source commit corrected the required reply to an ordinary acknowledged yes with no active topic.
+s2d05	501e7a4811	FAILED Base asserts a rejected terminal reply and checks durable completion count. Current post-completion NPC topic and reply behavior needs verification before changing that assertion.
+w09srv	38b078a00c	ON_BASE apps/game-server/tests/support/mail_postgres_cases.rs:490
+w09srv	826fdc9cee	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs:1177
+w09srv	7bc9a25a6b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/effects.rs:101
+w09srv	10a9582468	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:70
+w09srv	5e678bb202	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:45
+w09srv	23e35f7bbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:77
+w09srv	d5e7391181	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:48
+w09srv	5c7a56f9bf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:313
+w09srv	cea32ceedd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:77
+w09srv	c2dba4e2d3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/condition_persistence.rs:100
+w09srv	d3c68a691f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s7c_use_dispatch.rs:111
+w09srv	ce63fa2ae0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:1736
+w09srv	027a803f7f	FAILED Mounted Cube tests exercise a short holder checkout during USE and replay after reconnect. The specific first-logout-after-commit contender case is missing from the Cube suite.
+w09srv	ffa1880084	OBSOLETE Shared reader cleanup of the old, unmounted Cube logout test. The current Cube suite uses the mounted test fixtures.
+w09srv	76d6a789c6	ON_BASE crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1060
+w09srv	eb94a9cd0b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/composed_admission/release.rs:168
+w09srv	532d018e39	ON_BASE crates/gameplay/durability/src/durability/db_holder_wait_tests.rs:163
+w09srv	e523ec2ff1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/route.rs:381
+w09srv	5e7b2cb53f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_logout_reconciliation.rs:64
+w09srv	af52229b9c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/drome_cube_use.rs:488
+w09srv	afdef4d195	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:600
+srvint	764bc15fdd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/magic2_conjure.rs:117
+srvint	7d6c2cef6b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/composed_admission/release.rs:331
+srvint	53326fc9d9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/novelty_items.rs:149
+srvint	8c33601e5d	ON_BASE tools/qualification/node_boot/test_diagnostics.py:825
+srvint	1e41b0985a	ON_BASE tools/qualification/node_boot/test_diagnostics.py:1
+srvint	214238c588	ON_BASE tools/qualification/node_boot/test_diagnostics.py:825
+srvint	a7650444db	ON_BASE tools/qualification/node_boot/test_diagnostics.py:825
+srvint	23ada1365c	OBSOLETE Current catalyst rollback mapping and its regression cover the reworked typed settlement path.
+srvint	118c5bd553	ON_BASE apps/game-server/src/node/config.rs:1815
+srvint	a7e72d9abd	OBSOLETE Generated NPC project digest is superseded by the current NPC project digest.
+srvint	45bb71168d	OBSOLETE Generated NPC project digest is superseded by the current NPC project digest.
+srvint	dd64c62c1d	ON_BASE apps/game-server/src/qualification/client_phases/full_row_i14.rs:175
+srvint	d9f66f892e	OBSOLETE Generated NPC project digest is superseded by the current NPC project digest.
+srvint	1f23d65b15	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:157
+srvint	b8bad7193c	OBSOLETE Generated NPC project digest is superseded by the current NPC project digest.
+srvint	e5b01bbc73	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mod.rs:1508
+srvint	922d0277fc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_logout_reconciliation.rs:64
+srvint	6ebfbb7988	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_monster/pass_cost.rs:8
+srvint	c891b44902	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/novelty_items.rs:154
+srvint	f3dfd4a775	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/world_map_domain_tests.rs:390
+srvint	377665b69f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_monster/pass_cost.rs:114
+srvint	8535d62b93	OBSOLETE The base release loop owns deferred stages and holder retry budgets. The old release retry structure has been replaced.
+srvint	3869415208	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/full_world_e2e.rs:199
+srvint	0e9601f58a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/native_condition_relogin.rs:45
+srvint	276010f085	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/monk_shrines_fixtures.rs:238
+srvint	f6a54ba5ed	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/character_info_inbox_counter.rs:8
+srvint	5a0f1f1431	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/native_condition_relogin.rs:61
+srvint	ab45b748e5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/friend_profile.rs:18
+srvint	45e82ce62a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/spell_cooldowns.rs:65
+srvint	601597d21a	ON_BASE apps/game-server/src/qualification/client_phases/full_row_m11b.rs:65
+srvint	e477fc8911	OBSOLETE Current holder wait and deferred logout release replace the old dedicated shared-read retry.
+srvint	c5a7a651a0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/spell_cooldowns.rs:50
+srvint	6c8d23645f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/background_regression_tests.rs:298
+srvint	8dffe5184f	ON_BASE apps/game-server/src/lifted_tests/auto/w01b_spawn_timing.rs:7
+srvint	9eb93e4a98	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef3.rs:407
+srvint	f4cd5c7995	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/tests/admission_results.rs:390
+srvint	3a4355e8a2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/combat_projection.rs:12
+srvint	c725002452	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:7
+srvint	250f17d519	ON_BASE apps/game-server/src/qualification/client_phases/full_row_m11b.rs:74
+w15csrv	38b078a00c	ON_BASE apps/game-server/tests/support/mail_postgres_cases.rs:490
+w15csrv	7de856db0e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/ladder_semantic_holder.rs:22
+w15csrv	10a9582468	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:70
+w15csrv	32cd35ff13	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s7c_use_dispatch.rs:111
+w15csrv	5e678bb202	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:45
+w15csrv	e849d768cc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/ladder_semantic_holder.rs:22
+w15csrv	23e35f7bbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:77
+w15csrv	d5e7391181	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:48
+w15csrv	5c7a56f9bf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:313
+w15csrv	cea32ceedd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:77
+w15csrv	d3c68a691f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s7c_use_dispatch.rs:111
+w15csrv	a968fa7d21	ON_BASE apps/game-server/src/lifted_tests/auto/p04_delivery_reservation.rs:5
+w15csrv	bd3530580b	ON_BASE crates/gameplay/quests/src/quest/task_board_full_tests.rs:1566
+w15csrv	ee3e860bb1	ON_BASE crates/gameplay/social/src/premium/test_producer.rs:151
+w15csrv	2b05b6bcb9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/premium_overview.rs:113
+w15csrv	344afbf743	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_command.rs:111
+w15csrv	9f23721ee7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_command.rs:160
+w15csrv	9cb5232507	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/use_commit.rs:314
