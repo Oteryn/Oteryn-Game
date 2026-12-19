@@ -1850,6 +1850,21 @@ mod sees_tests {
     }
 
     #[test]
+    fn held_swing_preview_skips_the_clone_before_it_is_due() -> Result<(), &'static str> {
+        // Guard the cost of the per-attacker loop independently of machine speed.
+        let preview = include_str!("attack/drain.rs")
+            .split_once("fn swing_candidate_targets(")
+            .ok_or("swing preview")?
+            .1;
+        let before_clone = preview
+            .split_once("entry.clone()")
+            .ok_or("preview clone")?
+            .0;
+        assert!(before_clone.contains(".next_due("));
+        Ok(())
+    }
+
+    #[test]
     fn reference_window_bounds_the_held_target() {
         let caster = at(100, 100);
         assert!(sees(caster, at(108, 107)));

@@ -82,6 +82,25 @@ pub(super) mod test_faults {
         }
     }
 
+    /// Pauses the first two rune Item reads (revision lookup, cast reservation).
+    pub(in crate::gameplay_transport) type ReadBarrier = (
+        std::sync::atomic::AtomicUsize,
+        tokio::sync::Notify,
+        tokio::sync::Notify,
+    );
+    tokio::task_local! {
+        pub(in crate::gameplay_transport) static RUNE_READ_BARRIER: Arc<ReadBarrier>;
+    }
+
+    pub(in crate::gameplay_transport) async fn pause_rune_read() {
+        if let Ok(barrier) = RUNE_READ_BARRIER.try_with(Arc::clone)
+            && barrier.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2
+        {
+            barrier.1.notify_one();
+            barrier.2.notified().await;
+        }
+    }
+
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(in crate::gameplay_transport) enum Point {
         BeforeCommit,

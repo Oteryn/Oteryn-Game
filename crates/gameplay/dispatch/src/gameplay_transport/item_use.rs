@@ -1197,7 +1197,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard, held through the
         // item commit and its effect, so no spell stages or commits a successor of this actor's
         // state meanwhile. `None` is retryable with no side effect while the lane is fenced.
-        let mut permit = self
+        let permit = self
             .optional_spell_lane_permit()
             .await
             .ok_or(UseDisposition::Rejected)?;
@@ -1328,14 +1328,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // A busy holder is waited out without the Channel spell lane; the lane
+        // is retaken and this actor requalified before the read is retried.
+        let mut lane = Some(permit);
         let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
+            .read_use_inventory(fence, async |retake| {
+                if !retake {
+                    lane = None;
+                    return true;
+                }
+                lane = self.optional_spell_lane_permit().await;
+                if lane.is_none() {
+                    return false;
+                }
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                !states.is_dead(actor) && states.spell_idle(&runtime, actor, session)
+            })
             .await
             .map_err(|_| {
                 super::command_write::record_read_failed();
                 UseDisposition::Rejected
             })?;
+        let mut permit = lane.ok_or(UseDisposition::Rejected)?;
         let (source, equipped) = match source {
             UseSource::Handle(ItemKey::Instance(id)) => (id, false),
             UseSource::Handle(_) => return Err(UseDisposition::NothingToUse),

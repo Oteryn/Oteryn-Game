@@ -234,7 +234,6 @@ CHECKS = (
         "--check",
     ],
     ["python3", "tools/content-schema/world-object-authoring/crystal_delta_ground.py", "--check"],
-    ["python3", "tools/content-schema/world-object-authoring/crystal_ground.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/last_creep_arena.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/drift_watch_warrens.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/drift_watch_quarry.py", "--check"],
@@ -242,6 +241,7 @@ CHECKS = (
     ["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
+    ["python3", "tools/content-schema/world-object-authoring/crystal_ground.py", "--check"],
     ["python3", "tools/content-schema/world-object-authoring/crystal_npc_ground.py", "--check"],
     ["python3", "tools/world-bundle-compiler/convert_spawns.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/inquisition_wards.py", "--check"],
@@ -1372,11 +1372,11 @@ def main() -> int:
         run(["python3", native + name])
     run(["python3", native + "build_srx3_soul_war_death_events.py", "--refresh-native-pin"])
     run(["python3", "tools/content-schema/world-object-authoring/crystal_delta_ground.py"])
-    run(["python3", "tools/content-schema/world-object-authoring/crystal_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/crystal_spawn_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/alawar_static.py"])
     run(["python3", "tools/content-schema/world-object-authoring/blood_vestibule_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/cradle_arena_ground.py"])
+    run(["python3", "tools/content-schema/world-object-authoring/crystal_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/activity_static.py"])
     run(["python3", "tools/content-schema/world-authoring/quest_startup_bindings.py", "--apply"])
     run(["python3", "tools/content-schema/world-authoring/m01c_key_doors.py"])

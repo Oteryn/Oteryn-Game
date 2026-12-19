@@ -17,7 +17,9 @@ mod moved_step;
 #[cfg(test)]
 pub(super) use serve::check_mana_publication_while_spell_lane_is_held;
 #[cfg(test)]
-pub(super) use serve::regression_world_use_with_busy_holder;
+pub(super) use serve::{
+    ItemUseContention, regression_item_use_with_busy_holder, regression_world_use_with_busy_holder,
+};
 mod routing;
 pub(super) use routing::receipt::{original_wire, probed_wire};
 #[cfg(test)]

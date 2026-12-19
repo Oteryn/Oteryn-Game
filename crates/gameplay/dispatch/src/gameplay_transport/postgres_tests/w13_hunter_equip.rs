@@ -1,5 +1,6 @@
+//! W13 hunter fixture: a two-handed sword cannot displace the worn shield; a one-handed sword equips.
 use super::full_world_support::*;
-use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+use crate::gameplay_transport::connection::{AdmittedSession, IDLE_LIVENESS, serve_admitted};
 use oteryn_protocol_oteryn::{self as wire, item_view};
 use tokio::io::AsyncWriteExt as _;
 
@@ -10,15 +11,18 @@ const SHIELD: &str = "oteryn:item.tibia.i3425";
 
 #[test]
 fn w13_knight_equips_one_handed_fixture_sword_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
-    };
-    drop(admin);
+    }
     super::kill_reward_e2e_fixtures::scenario_thread::run("w13-hunter-equip", scenario)
 }
 
 fn scenario() -> TestResult {
-    world_scenario!("w13_hunter_equip", |h, request, seal, authority, world_id, native, world, cells, room, pin, deps, actor, session, owner, fence, admitted| {
+    world_scenario!("w13_hunter_equip", actor_capacity: 4, cast_facts: crate::spell::cast::CharacterCastFacts {
+        vocation: crate::spell::Vocation::Knight,
+        level: 200,
+        ..default_world_cast_facts()
+    }, |h, request, seal, authority, world_id, native, world, cells, room, pin, deps, actor, session, owner, fence, admitted| {
         let _ = (request, world_id, world, room, pin, actor, session, fence);
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
@@ -45,7 +49,7 @@ fn scenario() -> TestResult {
         ];
         caps.sort_unstable();
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &caps)
+            SelectedCapabilities::select(crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES, &caps)
                 .ok_or("W13 equipment selection")?;
         assert!(admitted.continuity.selected_capabilities.contains(item_view::CAPABILITY_ITEM_EQUIP_DROP_V1));
         let index = native.item_index().ok_or("active item index")?;
@@ -55,11 +59,10 @@ fn scenario() -> TestResult {
 
         let worn: Vec<(i16, String)> = sqlx::query_as("SELECT s.slot::smallint,i.definition_production_key FROM game_character_equipment_slots s JOIN game_item_instances i USING (item_instance_id) WHERE s.character_id=encode($1,'hex')::uuid ORDER BY s.slot")
             .bind(id(41).as_slice()).fetch_all(&h.pool).await?;
+        // Demonrage Sword reserves the occupied shield hand; the one-handed Relic Sword fits.
         assert_eq!(worn, [(5, RELIC_SWORD.into()), (6, SHIELD.into())]);
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        h.cleanup().await
+        eprintln!("POSTGRES_COMPLETED w13_hunter_equip");
+        Ok(())
     })
 }
 
@@ -120,9 +123,9 @@ async fn exercise(
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (_, result) = tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::join!(serve, drive)
-    })
-    .await?;
+    let (_, result) = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        super::fixture::join_two(serve, drive),
+    ).await?;
     result
 }

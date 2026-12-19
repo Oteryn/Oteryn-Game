@@ -132,9 +132,14 @@ pub(super) async fn inventory(
         }
         npc.key.clone()
     };
+    // A command without an item fence has no snapshot, as before; prepare
+    // refuses only when its rule needs the inventory.
+    let Some(expected) = command.item_fence else {
+        return Ok(None);
+    };
     let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
     let fence = read_npc_quest_fence(admission, command, &budget).await?;
-    if Some(fence.item_fence()) != command.item_fence {
+    if fence.item_fence() != expected {
         return Err(NpcReadRefusal::Stale);
     }
     let catalogue = admission
@@ -241,7 +246,10 @@ pub(super) async fn read_appearance(
         .await
         .map_err(NpcReadRefusal::Durability)?
         .ok_or(NpcReadRefusal::Stale)?;
-    if Some(fence.item_fence()) != command.item_fence {
+    if command
+        .item_fence
+        .is_some_and(|expected| expected != fence.item_fence())
+    {
         return Err(NpcReadRefusal::Stale);
     }
     let state = budget

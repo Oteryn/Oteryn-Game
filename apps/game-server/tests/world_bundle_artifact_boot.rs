@@ -125,8 +125,8 @@ fn compiled_town_bundle_loads_with_the_runtime_item_index() {
             use oteryn_game_server::map::boot::native_item_definition;
 
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            let out =
-                std::env::temp_dir().join(format!("wb-town-boot-{}.otwb", std::process::id()));
+            let dir = tempfile::TempDir::new().expect("town artifact directory");
+            let out = dir.path().join("town.otwb");
             let mut regions = std::fs::read_to_string(
                 root.join("tools/qualification/node_boot/town-regions.txt"),
             )
@@ -154,7 +154,7 @@ fn compiled_town_bundle_loads_with_the_runtime_item_index() {
             );
             let report: Value = serde_json::from_slice(&output.stdout).expect("compiler report");
             let data = std::fs::read(&out).expect("compiled town");
-            std::fs::remove_file(&out).expect("remove town artifact");
+            drop(dir);
             let key = "oteryn:world-object.tibia.i20661";
             let visited = oteryn_world_bundle::bundle::visit(&data, |_, _| Ok(()))
                 .expect("read town manifest");

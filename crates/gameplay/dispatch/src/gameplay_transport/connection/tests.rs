@@ -29,6 +29,9 @@ mod integrity;
 #[path = "tests/inventory_capacity_reread.rs"]
 mod inventory_capacity_reread;
 
+#[path = "tests/quick_loot_backpack_refresh.rs"]
+mod quick_loot_backpack_refresh;
+
 #[path = "tests/sidecar_header.rs"]
 mod sidecar_header;
 

@@ -59,6 +59,31 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Withholds the COMMIT reply of the Team Finder command with this id.
+    pub(super) static STALL_TEAM_FINDER_COMMIT: u64;
+}
+
+/// Commits a Team Finder transaction.
+pub(super) async fn commit(
+    tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    deadline: tokio::time::Instant,
+    _command_id: u64,
+) -> Result<(), DurabilityError> {
+    let commit = crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline);
+    #[cfg(test)]
+    if STALL_TEAM_FINDER_COMMIT
+        .try_with(|id| *id == _command_id)
+        .unwrap_or(false)
+    {
+        return crate::durability::with_stalled_commit_response(commit)
+            .await
+            .0;
+    }
+    commit.await
+}
+
 /// Computed in the original transaction, before a COMMIT reply can be lost.
 #[derive(Clone)]
 pub(super) struct TeamFinderNotice {

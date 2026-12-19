@@ -3181,6 +3181,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let item_fence=CurrentCharacterItemFence{character_id:fence.character_id,game_session_id:session,
                 connection_generation:fence.connection_generation,character_lease_generation:fence.character_lease_generation,
                 runtime_scope:fence.runtime_scope,scope_ownership_generation:fence.scope_ownership_generation};
+            // Ultimate Healing and Antidote read their Item rows without the Channel
+            // guards; the guarded span below re-proves the owner before any effect.
+            let detached_source=if legacy.is_some() && !animate
+                && matches!(spell.carrier,crate::spell::Carrier::Rune{item:3153|3160,..}) {
+                let (runtime,_,_)=guards.take().ok_or(DurabilityError::Unavailable)?;
+                Some(rune_item_cast::source_context(session,&runtime,room,content,spell))
+            }else{None};
             let mut tx=item_tx::begin_field_owner_transaction(holder,deadline).await?;
             if animate {
                 sqlx::query("SET LOCAL lock_timeout = '1ms'").execute(&mut **tx).await?;
@@ -3190,6 +3197,45 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 Ok(authority)=>authority,
                 Err(_) if animate && pending.is_none()=>return retry_read(),
                 Err(_)=>return Err(DurabilityError::Unavailable),
+            };
+            let mut detached_read=None;
+            let mut detached_promotion=None;
+            let mut detached_reservation=None;
+            if let Some(source)=detached_source {
+                detached_read=Some(super::super::spell_access_facts::read_owned_cast_facts_in_transaction(
+                    &mut tx,owner.root,owner.character,owner.holder,&item_fence,command,active,
+                ).await.map_err(|_|DurabilityError::Unavailable)?);
+                if pending.is_none(){
+                    detached_promotion=Some(crate::durability::character_promotion::read_durable_promotion(
+                        &mut tx,fence.character_id).await?);
+                }
+                let r=rune.as_ref().ok_or(DurabilityError::Unavailable)?;
+                let mut reservation=match source{
+                    Ok((definition,placement))=>rune_item_cast::reserve_at(&mut tx,&authority,content,r,&definition,&placement).await,
+                    Err(error)=>Err(error),
+                };
+                let runtime=owner.runtime.lock().await;
+                let states=owner.states.spell_states.lock().await;
+                if !runtime.owner_fence().is_ok_and(|scope|scope.is_current_for_scope(
+                    item_fence.runtime_scope,item_fence.scope_ownership_generation))
+                    || runtime.player_control_facts(actor,session).is_err()
+                    || runtime.content_pin().server_artifact_digest()!=content.source_digest() {
+                    return Err(DurabilityError::Unavailable);
+                }
+                if let Ok(reserved)=&reservation
+                    && !rune_item_cast::source_context(session,&runtime,room,content,spell)
+                        .is_ok_and(|(_,placement)|placement==reserved.consumption().caster_ground) {
+                    reservation=Err(item_tx::SpellItemError::Rejected("Rune caster placement changed during read"));
+                }
+                detached_reservation=Some(reservation.ok());
+                let objects=owner.door.lock().await;
+                // Preparation below re-resolves the original target under these guards;
+                // the transaction keeps the rune row locked.
+                *guards=Some((runtime,states,objects));
+            }
+            let qualify_detached=|runtime:&ChannelRuntimeV1,state:&PlayerSpellState,now:u64|{
+                detached_read.as_ref().map(|read|super::super::spell_access_facts::qualify_owned_cast_read(
+                    read,command,&item_fence,runtime,actor,state,active,*access,now).map_err(|_|DurabilityError::Unavailable))
             };
             let mut animate_read=if let Some(snapshot)=&animate_snapshot {
                 let rune=rune.as_ref().ok_or(DurabilityError::Unavailable)?;
@@ -3229,6 +3275,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let mut owned=if let Some(read)=&animate_read {
                     qualify_animate_owned(read,runtime,state)?
+                }else if let Some(owned)=qualify_detached(runtime,state,owner.owner_now().get()){
+                    owned?
                 }else{
                     load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
                         command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?
@@ -3246,15 +3294,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected())
                         });
                     }
-                    let promoted=match &animate_read{
-                        Some(read)=>read.promoted,
-                        None=>crate::durability::character_promotion::read_durable_promotion(&mut tx,fence.character_id).await?,
+                    let promoted=match (&animate_read,detached_promotion){
+                        (Some(read),_)=>read.promoted,
+                        (None,Some(promoted))=>promoted,
+                        (None,None)=>crate::durability::character_promotion::read_durable_promotion(&mut tx,fence.character_id).await?,
                     };
                     if states.apply_current_premium(runtime,actor,session,&owned,owner.owner_now().get(),promoted)
                         .map_err(|_|DurabilityError::Unavailable)? {
                         let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
                         owned=if let Some(read)=&animate_read{
                             qualify_animate_owned(read,runtime,state)?
+                        }else if let Some(owned)=qualify_detached(runtime,state,owner.owner_now().get()){
+                            owned?
                         }else{
                             load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
                                 command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?
@@ -3271,8 +3322,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             .tick_with_world(now,&world).map_err(|_|DurabilityError::Unavailable)?;
                         if changed {
                             let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
-                            owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,
-                                &item_fence,command,runtime,actor,state,active,*access,now.get()).await.map_err(|_|DurabilityError::Unavailable)?;
+                            owned=match qualify_detached(runtime,state,now.get()){
+                                Some(owned)=>owned?,
+                                None=>load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,
+                                    &item_fence,command,runtime,actor,state,active,*access,now.get()).await.map_err(|_|DurabilityError::Unavailable)?,
+                            };
                             owner.install_cast_proficiency(spell, &mut owned);
                         }
                     }
@@ -3282,7 +3336,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             Err(_)=>return retry_read(),
                         }
                     }else{match rune.as_ref(){
-                        Some(r)=>match rune_item_cast::reserve(&mut tx,&authority,runtime,room,content,spell,r).await {
+                        Some(r)=>match match &detached_reservation{
+                            Some(reserved)=>reserved.clone().ok_or(()),
+                            None=>rune_item_cast::reserve(&mut tx,&authority,runtime,room,content,spell,r).await.map_err(|_|()),
+                        } {
                             Ok(reserved)=>Some(reserved),
                             Err(_)=>{Box::pin(refusal_on_live_transaction(&mut tx)).await?;return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome{
                                 refusal_detail: None,
@@ -3447,6 +3504,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     let held;
                     let reservation=if let Some(read)=&animate_read{
                         read.rune.as_ref().ok()
+                    }else if let Some(reserved)=&detached_reservation{
+                        reserved.as_ref()
                     }else{
                         held=rune_item_cast::reserve(&mut tx,&authority,runtime,room,content,spell,rune).await.ok();
                         held.as_ref()

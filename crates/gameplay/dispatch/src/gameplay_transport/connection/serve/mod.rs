@@ -1128,6 +1128,160 @@ pub(crate) fn packed_trade_rejection() -> (crate::foundation::CommandStatus, Vec
     )
 }
 
+/// The input preflight and then one owning item read meet a busy holder.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(in crate::gameplay_transport) enum ItemUseContention {
+    InputOnly,
+    ContainerRead,
+    PotionRead,
+}
+
+/// Run the first item USE after readmission while another pass holds the
+/// PostgreSQL holder, then prove a second ordered command still passes ingress.
+#[cfg(test)]
+pub(in crate::gameplay_transport) async fn regression_item_use_with_busy_holder(
+    authority: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    stream: &mut tokio::io::DuplexStream,
+    item: crate::gameplay_transport::item_view::ItemKey,
+    contention: ItemUseContention,
+) -> Result<oteryn_protocol_oteryn::item_view::ItemHandle, Box<dyn std::error::Error>> {
+    use crate::gameplay_transport::{
+        composed_admission::HolderCheckoutProbe, item_ref_admission::USE_INVENTORY_CHECKOUT_PROBE,
+        loop_move::CONTAINER_USE_CHECKOUT_PROBE,
+    };
+    use oteryn_protocol_oteryn::world_object::{
+        COMMAND_TYPE_USE_INTENT, UseIntent, UseTarget, encode_item_use_intent,
+    };
+    use std::{cell::Cell, sync::Arc};
+
+    let actor = admitted.runtime_actor.ok_or("readmitted actor")?;
+    let baseline = authority
+        .observe(actor)
+        .await
+        .ok_or("readmitted position")?;
+    let mut session = setup::prepare(
+        stream,
+        &mut admitted,
+        authority,
+        IDLE_LIVENESS,
+        actor,
+        baseline,
+        integrity::Integrity::default(),
+    )
+    .await
+    .map_err(|_| "readmitted item USE setup")?;
+    let handle = session
+        .item_view
+        .as_ref()
+        .and_then(|view| view.table().handle(&item))
+        .ok_or("current item handle")?;
+    let intent = UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    };
+    let payload =
+        encode_item_use_intent(&intent).map_err(|error| format!("item USE payload: {error:?}"))?;
+    let frame = oteryn_protocol_oteryn::encode_client_command(
+        session.generation,
+        &oteryn_protocol_oteryn::ClientCommandValue {
+            command_id: session.commands.next_command_id(),
+            command_type: COMMAND_TYPE_USE_INTENT,
+            payload: &payload,
+        },
+    )?;
+    let input = inbound::receive(
+        stream,
+        authority,
+        &mut session,
+        poll::Next::Held(frame, false, tokio::time::Instant::now()),
+    )
+    .await
+    .map_err(|_| "receive readmitted item USE")?
+    .ok_or("missing readmitted item USE")?;
+    let held = authority.root.issue_ready_semantic_pass().await?;
+    let special = authority.use_drome_cube(
+        actor,
+        UseCommand {
+            game_session_id: session.admitted.game_session_id,
+            command_id: session.commands.next_command_id(),
+            item_fence: session.admitted.item_fence,
+        },
+        intent,
+        Some(item),
+    );
+    let decision = tokio::time::timeout(std::time::Duration::from_secs(5), special).await?;
+    assert!(
+        matches!(decision, Ok(None)),
+        "the plain item must bypass the Drome probes while the holder is busy"
+    );
+    let work = crate::durability::DurabilityRoot::with_holder_owner(command::execute(
+        stream,
+        authority,
+        &mut session,
+        input,
+    ));
+    let probe = Arc::new(HolderCheckoutProbe::default());
+    let container =
+        matches!(contention, ItemUseContention::ContainerRead).then(|| Arc::clone(&probe));
+    let potion = matches!(contention, ItemUseContention::PotionRead).then(|| Arc::clone(&probe));
+    // Hold through the real input preflight, then move contention to the
+    // owning item's read so unrelated command guards can proceed.
+    let work = command::PREFLIGHT_TEST_HOLDER.scope(
+        Cell::new(Some(held)),
+        CONTAINER_USE_CHECKOUT_PROBE.scope(
+            Cell::new(container),
+            USE_INVENTORY_CHECKOUT_PROBE.scope(Cell::new(potion), work),
+        ),
+    );
+    let outcome = if matches!(contention, ItemUseContention::InputOnly) {
+        work.await
+    } else {
+        let mut work = std::pin::pin!(work);
+        tokio::select! {
+            outcome = work.as_mut() => {
+                outcome.map_err(|end| format!("readmitted USE before item checkout: {:?}", end.finish(admitted)))?;
+                return Err("first USE resolved before the owning checkout was contended".into());
+            }
+            released = probe.contend(authority.root) => {
+                released?;
+                work.await
+            }
+        }
+    };
+    outcome.map_err(|end| format!("first readmitted item USE: {:?}", end.finish(admitted)))?;
+    // A second ordered command must still pass ingress on the same connection.
+    let follow_up = oteryn_protocol_oteryn::encode_client_command(
+        session.generation,
+        &oteryn_protocol_oteryn::ClientCommandValue {
+            command_id: session.commands.next_command_id(),
+            command_type: u32::MAX,
+            payload: &[],
+        },
+    )?;
+    let input = inbound::receive(
+        stream,
+        authority,
+        &mut session,
+        poll::Next::Held(follow_up, false, tokio::time::Instant::now()),
+    )
+    .await
+    .map_err(|_| "receive follow-up command")?
+    .ok_or("missing follow-up command")?;
+    command::execute(stream, authority, &mut session, input)
+        .await
+        .map_err(|end| {
+            format!(
+                "follow-up after readmitted item USE: {:?}",
+                end.finish(admitted)
+            )
+        })?;
+    Ok(handle)
+}
+
 /// Run the first live command while a background pass holds the PostgreSQL holder.
 #[cfg(test)]
 pub(in crate::gameplay_transport) async fn regression_world_use_with_busy_holder(
