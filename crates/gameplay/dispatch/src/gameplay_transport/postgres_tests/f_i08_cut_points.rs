@@ -19,25 +19,24 @@ use std::time::Duration;
 const PRIMAL_BAG: &str = "oteryn:item.tibia.i39546";
 
 // Crystal 201189f8 data/scripts/actions/items/reward_bags.lua:26-41,81-84
-// supplies the order and count. Canary 47dfd51f, same path:26-41, supplies
-// the weights (Crystal uses uniform selection).
+// supplies the order, the count and the uniform draw: one equal ticket each.
 const WEIGHTED_REWARDS: [(u32, u64); 14] = [
     (39147, 1_000),
     (39148, 1_000),
-    (39177, 5_000),
+    (39177, 1_000),
     (39149, 1_000),
-    (39150, 5_000),
-    (39180, 5_000),
-    (39151, 5_000),
-    (39152, 5_000),
-    (39183, 5_000),
-    (39153, 5_000),
-    (39154, 5_000),
-    (39186, 5_000),
-    (50149, 5_000),
+    (39150, 1_000),
+    (39180, 1_000),
+    (39151, 1_000),
+    (39152, 1_000),
+    (39183, 1_000),
+    (39153, 1_000),
+    (39154, 1_000),
+    (39186, 1_000),
+    (50149, 1_000),
     (50188, 1_000),
 ];
-const TOTAL_WEIGHT: u64 = 54_000;
+const TOTAL_WEIGHT: u64 = 14_000;
 
 #[test]
 fn primal_bag_use_mints_the_donor_reward_on_each_side_of_every_cut_point() -> TestResult {
