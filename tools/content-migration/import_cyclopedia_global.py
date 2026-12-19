@@ -192,14 +192,12 @@ def apply_overlay_weights(root, weights):
 
 def refresh_overlay_weights(root, weights):
     """Replay weight admissions while retaining the verified donor profile closure."""
-    import compose_monster_current_sources as composition
     import import_spell_families as spell_import
     import register_spell_families as registration
 
+    # The current-source and Creature overlays leave the Item provider unchanged.
+    # Creature shards can still describe the predecessor when this refresh runs.
     generated = spell_import.baseline_outputs(root)
-    baseline = dict(generated)
-    generated = registration.current_sources.outputs(root, generated)
-    generated = composition.compose(root, baseline, generated)
     # Validate the existing closure before changing its weight leaves or digest.
     registration.admit_overlay_profiles(root, generated)
     provider = json.loads(
