@@ -72,7 +72,7 @@ pub(super) enum Case {
     ClosedSuddenDeath,
     CrossFloor { detail: bool },
     EngencTraining,
-    IntenseHealingOwnSummon,
+    HealingOwnSummon(&'static str),
     MagnoliaDeathHealing,
     ParalyzeMonster,
     ParalyzePlayer,
@@ -300,7 +300,7 @@ async fn client_cast(
         if envelope.message_type() == MessageType::SnapshotChunk {
             let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
             for domain in domains {
-                if case == Case::IntenseHealingOwnSummon
+                if matches!(case, Case::HealingOwnSummon(_))
                     && domain.domain_id == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
                 {
                     use oteryn_protocol_oteryn::world_spatial_entities as wire;
@@ -416,7 +416,7 @@ async fn client_cast(
                 .await?;
             }
         }
-        Case::IntenseHealingOwnSummon => {
+        Case::HealingOwnSummon(_) => {
             assert!(
                 own_summon_visible,
                 "the admitted client must see the exact summon"
@@ -951,7 +951,7 @@ pub(super) async fn run_case_with_reward_holder(
         Case::ParalyzeMonster
             | Case::ParalyzePlayer
             | Case::ParalyzeEquippedPlayer { .. }
-            | Case::IntenseHealingOwnSummon
+            | Case::HealingOwnSummon(_)
             | Case::OffensiveRune(..)
             | Case::ClosedSuddenDeath
             | Case::MagnoliaDeathHealing
@@ -1110,7 +1110,7 @@ async fn run_fixture(
                     .set_test_creature_health(creature.actor, maximum / 2)
                     .map_err(debug)?;
             }
-            if case == Case::IntenseHealingOwnSummon {
+            if matches!(case, Case::HealingOwnSummon(_)) {
                 runtime
                     .set_test_creature_health(creature.actor, 1)
                     .map_err(debug)?;
@@ -1293,8 +1293,8 @@ async fn run_fixture(
     let offensive_key;
     let source_key = if case == Case::UnqualifiedSource {
         "oteryn:item.tibia.i3607"
-    } else if case == Case::IntenseHealingOwnSummon {
-        "oteryn:item.tibia.i3152"
+    } else if let Case::HealingOwnSummon(item) = case {
+        item
     } else if case == Case::EngencTraining {
         "oteryn:item.tibia.i17512"
     } else if matches!(

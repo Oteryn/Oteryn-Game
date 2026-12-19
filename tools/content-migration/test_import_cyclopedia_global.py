@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -174,6 +175,22 @@ class ClientWeightAdmission(unittest.TestCase):
                 ]["weight"]["value"],
                 10,
             )
+
+    def test_overlay_refresh_does_not_require_current_creature_shards(self):
+        import compose_monster_current_sources as composition
+        import register_spell_families as registration
+
+        with (
+            patch.object(composition, "compose", side_effect=ValueError("stale Creature shards")),
+            patch.object(cyclopedia, "apply_overlay_weights", return_value={}),
+            patch.object(Path, "write_text", autospec=True) as write,
+        ):
+            self.assertEqual(cyclopedia.refresh_overlay_weights(ROOT, cyclopedia.load_weights(ROOT)), {})
+
+        receipts = [ROOT / registration.COIN_PROFILES, ROOT / registration.DOOR_PROFILES]
+        self.assertEqual([call.args[0] for call in write.call_args_list], receipts)
+        for path, updated in (call.args for call in write.call_args_list):
+            self.assertEqual(json.loads(updated), json.loads(path.read_bytes()))
 
     def test_profile_weights_replace_known_weight_only(self):
         record = {
