@@ -13,23 +13,23 @@ npc_sweep	9b4a40b474	ON_BASE apps/game-server/src/qualification/client_phases/np
 npc_sweep	7874c0c3ae	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:452
 npc_sweep	1a05d3f53c	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:1040
 npc_sweep	2d12885d2f	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef4.rs:295
-npc_sweep	fdf9eb4530	FAILED Guild bank and war still return typed holder-busy refusals; a port must release and re-prove guarded custody between attempts and reconcile prior writes
+npc_sweep	fdf9eb4530	OBSOLETE The later holder-busy and park design classifies pre-issue guild bank contention at crates/gameplay/dispatch/src/gameplay_transport/guild_bank.rs:235 and re-proves actor custody for retrying guild text at crates/gameplay/dispatch/src/gameplay_transport/guild_intent.rs:185
 npc_sweep	db990a8a9d	ON_BASE apps/game-server/tests/support/authority_cases/runtime_gameplay_privileges.rs:6
-npc_sweep	3775f29c18	FAILED 53 of 878 added placement identities differ from the base, including three NPCs without a base placement; replacement versus missing rows require source-cell reconciliation
+npc_sweep	3775f29c18	OBSOLETE Train D integrated the Crystal population using the current scoped, provenance-checked placement producer at tools/content-schema/npc-authoring/convert_placements.py:3
 npc_sweep	60bae16861	OBSOLETE Generated NPC catalogue pin superseded by the current staged NPC catalogue
-npc_sweep	7fc8d97df6	FAILED 61 of 100 edited placement identities differ from the base; old relocations require checking current runtime walkability and each donor radius before regenerating pins
-npc_sweep	8a9d8d6286	FAILED Eight of nine NPCs are present; the Ellipsis definition and its linked behavior, dialogue, presentation and placement package remain unported
+npc_sweep	7fc8d97df6	OBSOLETE Explicit scoped adjacent-cell choices and current terrain validation replaced automatic held-spawn relocation at tools/content-schema/npc-authoring/convert_placements.py:549 and tools/content-schema/npc-authoring/chosen_placement_adjustments.py:106
+npc_sweep	8a9d8d6286	DECISION Which source-qualified cell should host Ellipsis, the only missing definition, given that the current placement validator rejects the old destination (33449,32806,z11)?
 npc_sweep	7a6993ebf9	OBSOLETE Generated World identity superseded by the current compiler pins
 npc_sweep	532629f8b1	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:657
 npc_sweep	638f423def	PORTED 19457246cb40d7e44f94221583fb70bbca496e09
 npc_sweep	58b7ab904c	ON_BASE crates/gameplay/world/src/map/facts/terrain_collision_tests.rs:100
-npc_sweep	b45648d742	FAILED Current PremiumConsumer::release removes the account view; the old mutex stored inside that view can split publication locks across a release and re-admission
+npc_sweep	b45648d742	PORTED 7b1efeb0584fa9b6bc870528fd9938b955062fe2
 npc_sweep	ef41c3732c	ON_BASE apps/game-server/src/qualification/client_phases/verdict.rs:827
 npc_sweep	8e6e2cf934	ON_BASE tools/qualification/node_boot/run.sh:322
 npc_sweep	ac7d41ccbd	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef4.rs:437
 npc_sweep	411537ab4e	OBSOLETE Historical NPC price and fare discrepancy report for the old sweep dataset
 npc_sweep	6689d93b47	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:3653
-npc_sweep	a50bbe9086	FAILED Current logout wire encodes NOLOGOUT as Busy, and E03 still moves the first loot entry; the distinct wire result and exact gold acquisition remain unported
+npc_sweep	a50bbe9086	PORTED 968fdf7c986a6461918e2de608aa7affa3c07209
 npc_sweep	bab1a3e021	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing.rs:88
 npc_sweep	e0b6368d59	PORTED a910e15580baa838b6ed62446afde2f0a2ab5943
 npc_sweep	32e4f81a53	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/harvest.rs:239
@@ -37,7 +37,7 @@ npc_sweep	0b56c437e1	ON_BASE crates/world-bundle/src/crystal_item_collision.rs:5
 npc_sweep	c52c505d48	OBSOLETE Historical run evidence for the old NPC sweep checkout
 npc_sweep	f88d17dff1	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef4.rs:494
 npc_sweep	62406999bf	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:28
-npc_sweep	c34e78ee75	FAILED The current chest owner checks the supplied fence before unbound fallthrough; moving the check requires proving stale-door rejection stays with the door owner
+npc_sweep	c34e78ee75	OBSOLETE Current door routing deliberately keeps bounded durable fencing before unbound fallthrough at crates/gameplay/dispatch/src/gameplay_transport/bundle_chest.rs:92
 npc_sweep	4e0ebc12ed	PORTED 201e6f3d63ff1372e500312f86786e501d7f75e7
 npc_sweep	5b7443efac	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:563
 npc_sweep	c84b5e23ab	PORTED a27ac0f981ff5d1a59b755108876fcaecea61383
@@ -75,7 +75,7 @@ w13bsrv	7de856db0e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postg
 w13bsrv	10a9582468	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:70
 w13bsrv	32cd35ff13	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:487
 w13bsrv	5e678bb202	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:45
-w13bsrv	e849d768cc	FAILED The current USE route has a separate receipt-owner ledger; the old plain-probe and bag observation changes were not reconciled with that ledger
+w13bsrv	e849d768cc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:972
 w13bsrv	23e35f7bbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:1553
 w13bsrv	d5e7391181	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:48
 w13bsrv	5c7a56f9bf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:43
@@ -111,7 +111,7 @@ s2d04	6725fcb2dd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgre
 s2d04	ebdbba9a56	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/chakoya_iceberg.rs:5
 s2d04	ead3cf0c85	OBSOLETE The current corpse validator requires the registry to match questpc7-death-objectives.json exactly; both introduced objectives are now owned by classic-death-objectives.json
 s2d04	052c53bce5	ON_BASE tools/content-schema/native-gameplay/native_goal_corpse_items.py:61
-s2d04	5402c1c916	FAILED Current native-goal closure intentionally admits 17 corpse roots; removing the four Nightmare Isles species requires verifying ordinary loot and corpse custody coverage and regenerating dependent catalogues
+s2d04	5402c1c916	OBSOLETE q115 deliberately admits all four Nightmare Isles corpse profiles into the source closure at tools/content-schema/native-gameplay/native_goal_corpse_items.py:59
 s2d04	50d4c264e4	ON_BASE apps/game-server/tests/content_npc_service_model.rs:268
 w2pkg	a5a7400d44	ON_BASE apps/game-server/src/node/serve/bundle_npcs.rs:1690
 w2pkg	07bae104d9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_w05d_cases/f_w05d_calendar.rs:22
@@ -122,7 +122,7 @@ w2pkg	ad2072349e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_tr
 w2pkg	1b1f9c3e2a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/stamina_extension.rs:35
 w2pkg	748a412789	OBSOLETE Unused fixture binding cleanup for the old depot replay case
 w2pkg	b414a9fd0a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/stamina_extension.rs:43
-w2pkg	e99ed742a9	FAILED Per-tick UTC rates and receipt recovery exist; the deadline-after-commit and source-health Music Box fixture parity could not be established
+w2pkg	e99ed742a9	PORTED eeacff88e1ba7b67fe24edb17da4f4d49311312a
 w2pkg	2f218f93d8	OBSOLETE Generated quest props superseded by the current quest and placement catalogues
 s9sp-j3e416	b426450444	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/capability_server_save_countdown_wire_tests.rs:130
 s9sp-j3e416	c26f66c1c3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:1040
@@ -181,11 +181,11 @@ s9sp-j3e416	22758de136	OBSOLETE Current test harness boots compiled and digest-c
 pkgmA	69e4651773	ON_BASE apps/game-server/migrations/3611_house_rent_warning_text.sql:169
 pkgmA	3f429675c7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wooden_bars.rs:16
 pkgmA	014f0f5902	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty_combat.rs:18
-pkgmA	7bc583d45c	FAILED Migration 3611 still uses seven warnings paced by the rent period; the seven-day grace behavior needs a forward migration and a transition test for active warning state
+pkgmA	7bc583d45c	PORTED 44b964aced8fbca3128d0e88b3ebe97d8a75fdb6
 pkgmA	dc46dd2d96	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/house_furnishing.rs:447
 pkgmA	40a99b5e3c	OBSOLETE Migration 3121 was replaced by 3611_house_rent_warning_text.sql
 pkgmA	c7ff1a1931	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty_combat.rs:26
-pkgmA	f2f7d9e458	FAILED Readable notices are on base; the old audit precedence cases require the unported seven-day grace and daily retry state machine
+pkgmA	f2f7d9e458	PORTED 6413cbb3f572a1141eae064854e8239308143d28
 pkgmA	b0393fdab9	ON_BASE crates/gameplay/spell/src/spell/cast/live_skill.rs:167
 pkgmA	fda0dbdc42	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wooden_bars.rs:31
 fan-tbd1-t1-sql	4acc477f77	ON_BASE apps/game-server/src/node/admin_socket.rs:521
@@ -211,5 +211,5 @@ i06	38970c3608	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_
 i06	5368765742	OBSOLETE The old corpse_use.rs fixture was replaced by live-connection cases in corpse_first_use.rs and s7c_use_dispatch.rs
 i06	cae1189d25	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_first_use.rs:36
 s2e03sm	53b3906267	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:16
-s2e03sm	8c643c6264	FAILED Current retained-source replay filters on retained_detector; the temporary-creature basket plan replay and its content changes remain unported
+s2e03sm	8c643c6264	PORTED 5f47205118f13d95876cdce0784f00d227c01314
 s2e03sm	a66862d323	OBSOLETE The old parchment_room.rs case was replaced by map_item_triggers.rs
