@@ -153,20 +153,26 @@ fn scenario() -> TestResult {
         let before: String=sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(owner.current_quest_fence(session).await.map_err(|_|"fence")?.ok_or("live")?.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
         sqlx::query("UPDATE game_world_reset_active SET reset_epoch=2 WHERE world_id=encode($1,'hex')::uuid").bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
         h.root.world_changes(world, 2).await?.ok_or("next day")?;
-        use crate::durability::DurabilityRoot;
-        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
-            .map_err(debug)?;
-        let mut list = std::pin::pin!(DurabilityRoot::with_holder_owner(
-            owner.observe_quest_log(d.actor, session, None)
-        ));
-        let first_poll = std::future::poll_fn(|cx| {
-            std::task::Poll::Ready(std::future::Future::poll(list.as_mut(), cx))
-        })
-        .await;
-        drop(held);
-        assert!(first_poll.is_pending(), "foreground quest List must wait for the holder");
-        let QuestLogObservation::Changed(next) = list.await else {
-            return Err("journal retained a retired save without a Character write".into());
+        let next = {
+            use crate::durability::DurabilityRoot;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+                .map_err(debug)?;
+            let mut list = std::pin::pin!(DurabilityRoot::with_holder_owner(
+                owner.observe_quest_log(d.actor, session, None)
+            ));
+            let first_poll = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(list.as_mut(), cx))
+            })
+            .await;
+            drop(held);
+            assert!(
+                first_poll.is_pending(),
+                "foreground quest List must wait for the holder"
+            );
+            let QuestLogObservation::Changed(next) = list.await else {
+                return Err("journal retained a retired save without a Character write".into());
+            };
+            next
         };
         assert!(next.version > first.version);
         assert!(

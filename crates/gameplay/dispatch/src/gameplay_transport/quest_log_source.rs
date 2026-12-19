@@ -2,8 +2,8 @@
 
 use super::quest_log::{QuestLogObservation, QuestLogSource};
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, ExactActorRef, GameSessionId};
-use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
 use crate::durability::quest_state::QuestStateCopy;
+use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
 use oteryn_gameplay_quests::quest::log::{QuestLogFacts, QuestLogState};
 use std::{
     collections::BTreeMap,
@@ -178,7 +178,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if scoped {
             // Foreground snapshots wait for the holder. Periodic polling can try again next tick.
-            let budget = since.is_none().then(|| AdmissionRetryBudget::for_command(self.root));
+            let budget = since
+                .is_none()
+                .then(|| AdmissionRetryBudget::for_command(self.root));
             let Ok(Some(epoch)) = read_journal(budget.as_ref(), async || {
                 self.root.active_world_event_epoch(self.world_id).await
             })
