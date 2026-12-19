@@ -275,6 +275,10 @@ pub(super) async fn exercise(
         super::questpc8_authored_programmes_fixtures::use_target(owner, admitted, command, &target).await?,
         UseDisposition::Rejected
     );
+    assert_eq!(progress(h, "stage").await?, 8, "the replay changes nothing");
+    let completed: Option<bool> = sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.winterlight_solstice'")
+        .bind(id(41).as_slice()).fetch_optional(&h.pool).await?;
+    assert_eq!(completed, Some(true), "the final USE completes the Quest state");
     eprintln!(
         "POSTGRES_WINTERLIGHT_PHYSICAL_COMPONENTS_DISGUISE_COLD_FOUR_FIRES_QUEEN_BASE_OUTFIT_PASS"
     );
