@@ -417,6 +417,26 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
+    def test_npc_only_selection_omits_secondary_world_stages(self):
+        stages = section('stage node_assigned_ready "$assignment_needs"', 'stage graceful_shutdown')
+        for groups, expected in (
+            ('npc_sweep', []),
+            ('npc_sweep,mp01', ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']),
+            ('', ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']),
+        ):
+            with self.subTest(groups=groups):
+                result = bash(
+                    'stage() { printf "%s\\n" "$1"; }\nif true; then\n'
+                    + stages + 'fi\n',
+                    {'NODE_BOOT_WORLD': '1', 'NODE_BOOT_D150_LEGACY': '0',
+                     'NODE_BOOT_KEEP_STACK': '0', 'NODE_BOOT_REUSE_STACK': '0',
+                     'node_boot_groups': groups},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('character_bootstrap', result.stdout.splitlines())
+                self.assertEqual([name for name in result.stdout.splitlines()
+                                  if name.startswith('pvp_')], expected)
+
     def test_all_groups_disable_the_unprovisioned_world_event_exporter(self):
         with tempfile.TemporaryDirectory() as work:
             pin = Path(work, 'pin.json')
