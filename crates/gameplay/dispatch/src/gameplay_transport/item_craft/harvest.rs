@@ -152,14 +152,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &self.states.spell_states,
             )
             .await;
-            if !runtime
-                .player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-                || states.is_dead(actor)
-                || pinned_index(&runtime, self.active_generation).is_none()
-            {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            }
             let facts = map.facts.pinned();
             let source = super::super::world_map::MapViewSource {
                 overlay: &map.overlay,
@@ -238,6 +230,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let watch = super::super::novelty_item_use::is_watch_id(before.appearance_id);
             if plan.is_none() && !watch {
                 return Ok(None);
+            }
+            if !runtime
+                .player_control_facts(actor, command.game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+                || states.is_dead(actor)
+                || pinned_index(&runtime, self.active_generation).is_none()
+            {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
             }
             if !watch && !states.spell_idle(&runtime, actor, command.game_session_id) {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
