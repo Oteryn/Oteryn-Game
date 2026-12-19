@@ -33,7 +33,7 @@ s2d05	474b24eb65	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mount_t
 s2d05	f9bbc2ccce	PORTED 33785c00c7b45a1f8776193865a44b6b203be37a
 s2d05	b506563af3	OBSOLETE Old item-profile generator edits retained the existing staging custody profiles and have no independent behavior to port.
 s2d05	945997962a	PORTED be1973a267474348f2eb08fa5245b27727aefba6
-s2d05	ed5f27839e	PORTED be1973a267474348f2eb08fa5245b27727aefba6
+s2d05	ed5f27839e	PORTED 4a5d52245143894d252e140657bf71b33856b2d7
 s2d05	6ecfed7e3a	PORTED 5f4d1d9b0e006ab72e9715f8e6544ef597a12b01
 s2d05	cfbee81825	PORTED ea7b14f3a0f31934394b767774de805db7c4ef33
 s2d05	2a3102a28e	OBSOLETE The next source commit corrected the required reply to an ordinary acknowledged yes with no active topic.
