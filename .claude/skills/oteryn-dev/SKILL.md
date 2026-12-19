@@ -133,4 +133,6 @@ The references point here instead of repeating these.
 - `scripts/main-health.sh [runs]` - last post-merge runs on `main` with the
   failing leaf jobs; run it before any merge round.
 - `scripts/dup-migrations.sh [ref]` - prints any migration number used twice
-  on `ref` (default `origin/main`); any output is a P0.
+  on `ref` (default `origin/main`), then each migration name (file name without
+  its number) used twice as `name: ...`; a new number line is a P0, a new name
+  line is a duplicate migration to remove.
