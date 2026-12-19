@@ -802,6 +802,36 @@ mod tests {
     }
 
     #[test]
+    fn extending_food_preserves_unprocessed_fed_deadlines() {
+        let mut state = actor(Vocation::Knight);
+        eat_food(&mut state, 6, 0).expect("eat");
+        run(&mut state, 0, 3, TickFacts::default());
+        assert_eq!(state.health, 101);
+        eat_food(&mut state, 6, 5_000).expect("extend food");
+        tick(&mut state, 6_000, TickFacts::default()).expect("delayed pass");
+        assert_eq!(state.health, 102);
+        assert_eq!(state.bed_rest_snapshot(6_000_000)[1], 6_000);
+    }
+
+    #[test]
+    fn reconnect_does_not_credit_disconnected_fed_time() {
+        use oteryn_simulation_determinism::SemanticTimeMicros;
+
+        let mut state = actor(Vocation::Knight);
+        eat_food(&mut state, 120, 0).expect("eat");
+        run(&mut state, 0, 3, TickFacts::default());
+        assert_eq!(state.health, 101);
+        state.detach();
+        state
+            .reattach(SemanticTimeMicros::from_micros(60_000_000))
+            .expect("reconnect");
+        run(&mut state, 60, 62, TickFacts::default());
+        assert_eq!(state.health, 101);
+        run(&mut state, 62, 63, TickFacts::default());
+        assert_eq!(state.health, 102);
+    }
+
+    #[test]
     fn delayed_clock_pass_cannot_be_replayed_to_credit_extra_seconds() {
         let mut state = actor(Vocation::Knight);
         run(&mut state, 0, 1, TickFacts::default());

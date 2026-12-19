@@ -85,8 +85,9 @@ pub(super) async fn resume_old_quote(
     {
         PurchaseRequestState::Answered(bytes) => bytes,
         PurchaseRequestState::Sent => {
+            let currency = platform_currency(binding.currency).ok()?;
             let answer =
-                request_platform_purchase(platform,&binding,&journal,*admitted.world_id.as_bytes(),"TIBIA_COIN",service.platform_kind()).await?;
+                request_platform_purchase(platform,&binding,&journal,*admitted.world_id.as_bytes(),currency,platform_unit(service,&binding)?.0).await?;
             retain_platform_answer(owner,&binding,&journal,&answer,Some(fence)).await.ok()?
         }
     };
@@ -114,6 +115,27 @@ pub(super) async fn resume_old_quote(
     })
 }
 
+/// The unit Platform issues for a service offer: Premium Time keeps its own unit, an
+/// offer in the Platform catalogue of the bound revision gets that catalogue's unit, and
+/// a pre-Platform revision keeps the ITEM grant keyed by the offer.
+pub(super) fn platform_unit(
+    service: StoreService,
+    binding: &rules::PurchaseStoreOffer,
+) -> Option<(&'static str, &str, &str)> {
+    if matches!(service, StoreService::PremiumTime { .. }) {
+        return Some(("PREMIUM_TIME", "oteryn.premium_time", "premium_time"));
+    }
+    let Some(unit) = super::platform_unit(&binding.catalog_revision, &binding.offer_key) else {
+        return Some(("ITEM", "oteryn.store.item_grant", binding.offer_key.as_str()));
+    };
+    let kind = match unit["unit_kind"].as_str()? {
+        "ITEM" => "ITEM",
+        "COSMETIC" => "COSMETIC",
+        _ => return None,
+    };
+    Some((kind, unit["product_id"].as_str()?, unit["grant_key"].as_str()?))
+}
+
 pub(super) async fn deliver(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     platform: &StorePlatform,
@@ -129,13 +151,9 @@ pub(super) async fn deliver(
         .read_intent(OperationKind::Deliver, &uuid_text(&operation_id))
         .await
         .ok()?;
-    let (product, grant) = if matches!(service, StoreService::PremiumTime { .. }) {
-        ("oteryn.premium_time", "premium_time")
-    } else {
-        ("oteryn.store.item_grant", binding.offer_key.as_str())
-    };
+    let (unit_kind, product, grant) = platform_unit(service, binding)?;
     if intent.quantity != Some(service.platform_quantity())
-        || intent.unit_kind != service.platform_kind()
+        || intent.unit_kind != unit_kind
         || intent.product_id != product
         || intent.product_version != "1"
         || intent.grant_key.as_deref() != Some(grant)

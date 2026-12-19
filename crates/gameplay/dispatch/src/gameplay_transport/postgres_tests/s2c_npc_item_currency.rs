@@ -1,4 +1,5 @@
-//! Item-currency trades through NPC_TALK and NPC_TRADE_INTENT on the admitted wire path.
+//! Item-currency NPC offers through NPC_TALK and NPC_TRADE_INTENT on the admitted wire path:
+//! a gold quote naming the item-currency slot is stale and moves neither gold nor tokens.
 use super::TestResult;
 use super::npc_shop_fixtures::{ShopScenario, scenario_for};
 

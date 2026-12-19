@@ -97,13 +97,18 @@ fn hireling_postgres_steward_native_stash_replay_and_revoked_acl() -> TestResult
     run_case(Case::Steward)
 }
 #[test]
+fn house_stash_rolled_back_commit_refuses_the_original_on_resume() -> TestResult {
+    run_case(Case::StewardCommitLoss { read_fails: false, rollback: true })
+}
+
+#[test]
 fn house_stash_post_commit_ack_loss_replays_once() -> TestResult {
-    run_case(Case::StewardCommitLoss { read_fails: false })
+    run_case(Case::StewardCommitLoss { read_fails: false, rollback: false })
 }
 
 #[test]
 fn house_stash_post_commit_probe_failure_resumes_once() -> TestResult {
-    run_case(Case::StewardCommitLoss { read_fails: true })
+    run_case(Case::StewardCommitLoss { read_fails: true, rollback: false })
 }
 
 #[test]
