@@ -10,3 +10,81 @@ stg-s9f	411b7a1b4e	ON_BASE tools/qualification/node_boot/run.sh:1454
 stg-s9f	8f070e51bc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/server_save_sweep.rs:14
 stg-s9f	41558f7be0	ON_BASE apps/game-server/migrations/4117_server_save_ground_sweep.sql:3
 stg-s9f	978bab7cb0	ON_BASE crates/gameplay/durability/src/durability/server_save_sweep.rs:513
+stg-s9f	49ae0ace6c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/soulpit/cadence.rs:239
+stg-s9f	636dbe5bac	ON_BASE apps/game-server/src/qualification/client_phases/mp/bots.rs:972
+stg-s9f	1d051ea3d6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/server_save_sweep_recovery.rs:30
+stg-s9f	5ef00e40f1	OBSOLETE The hotkey scenario now uses the shared events runner with the current admitted-session signature
+stg-s9f	ec8c21bd1e	ON_BASE apps/game-server/src/qualification/client_phases/mp/bots.rs:488
+stg-s9f	c076b3b324	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/server_save_sweep_projection.rs:10
+stg-s9f	f98428bcdd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/server_save_sweep_recovery.rs:593
+stg-s9f	a978bf05cf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/server_save_sweep_recovery.rs:377
+stg-s9f	41f08b2e6d	OBSOLETE Removes unrelated formatting from the historical commit
+stg-s9f	7204d3b8ed	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wire.rs:1332
+stg-s9f	1535cb542c	ON_BASE apps/game-server/tests/support/authority_cases/daily_world_variant_admission.rs:13
+stg-s9f	f536033390	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:15
+stg-s9f	d02eb6e554	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/seasonal_occurrences.rs:6
+stg-s9f	0f4955c623	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/step_personal_encounter.rs:40
+stg-s9f	058f82e0cb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/paid_travel.rs:502
+stg-s9f	8db0a0f7fb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/orc_king_greeting.rs:20
+stg-s9f	0d99bd23cf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/double_daily_rewards.rs:13
+stg-s9f	99a2097e99	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/travel_route_guards.rs:19
+stg-s9f	00023ffcba	ON_BASE crates/gameplay/durability/src/durability/npc_marriage.rs:361
+stg-s9f	b2a3e2a9a9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:2968
+stg-s9f	f6e6afeb7a	OBSOLETE The base settles discovery milestones in Charos's fenced NPC transaction from persisted complete areas
+stg-s9f	33162d9b29	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_trigger_pema.rs:14
+stg-s9f	00f673d652	ON_BASE tools/content-schema/native-gameplay/build_full_spell_artifact.py:48
+stg-s9f	157d77b43d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:22
+stg-s9f	6f4f96eecc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/seasonal_occurrences.rs:152
+stg-s9f	40feb3488a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/travel_route_guards.rs:253
+stg-s9f	00783b33e6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/step_personal_encounter.rs:200
+stg-s9f	88f6d61f3e	ON_BASE apps/game-server/src/node/serve/daily_world_changes.rs:50
+stg-s9f	1545f58285	PORTED 4f6d8990e3d53262fe9ee0245eb6539053a732f5
+stg-s9f	1aa459250c	ON_BASE apps/game-server/src/lifted_tests/auto/map_item_trigger_shrine.rs:12
+stg-s9f	778a5e655c	OBSOLETE Discovery-step grants were replaced by the fenced Charos quest reward transaction
+stg-s9f	fdf429bbf2	ON_BASE crates/gameplay/durability/src/durability/item_craft.rs:1223
+stg-s9f	204a3058c6	ON_BASE crates/gameplay/durability/src/durability/quest_state/writer.rs:2235
+stg-s9f	e3e7e7ba00	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:33
+stg-s9f	2b7bcd797f	ON_BASE apps/game-server/src/node/serve/bundle_npcs/seasonal.rs:141
+stg-s9f	943a742f3a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/carried_temporary_creature.rs:22
+stg-s9f	33a0d0b8eb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/exaltation_overload.rs:13
+stg-s9f	45eb9e8c38	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/step_personal_encounter.rs:140
+stg-s9f	47e1259c21	OBSOLETE The callback inventory now qualifies 2467 base callbacks and 2899 composed callbacks
+stg-s9f	9519ebe7ac	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/carried_temporary_creature.rs:44
+stg-s9f	94921d5140	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:917
+stg-s9f	b121dbc428	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:16
+stg-s9f	51cbdf0f9d	FAILED Paid spell settlement uses the base ruse path, but the source also adds October spell-driven Transcendence and its expiry case, which still require adaptation to the current combat owner
+stg-s9f	66b54d9112	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:55
+stg-s9f	38cb23fe89	OBSOLETE Historical branch prep targets superseded Sea Serpent and paid travel fixtures
+stg-s9f	059ccf41dd	ON_BASE apps/game-server/tests/support/authority_cases/daily_world_variant_admission.rs:67
+stg-s9f	a1e6cb1821	ON_BASE apps/game-server/migrations/4118_seasonal_occurrences.sql:286
+stg-s9f	d784f549c8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:88
+stg-s9f	ff90615255	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:48
+stg-s9f	945fa43a86	ON_BASE apps/game-server/src/lifted_tests/auto/daily_world_variant_projection.rs:134
+stg-s9f	b1bb5f4227	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:2733
+stg-s9f	6336b1e980	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:48
+stg-s9f	35ce2b6d1a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:77
+stg-s9f	9dee26ab7b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:77
+stg-s9f	7f3fab4769	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:1582
+stg-s9f	0b9fd54176	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:1452
+stg-s9f	0cfb9f3988	OBSOLETE Regenerates manifests for the historical spkg6 package
+stg-s9f	19c03519f5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_podium_dispatch.rs:229
+stg-s9f	2bc101a4db	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:1407
+stg-s9f	6929c40320	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:66
+stg-s9f	27803f8d9e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/orc_king_greeting.rs:127
+stg-s9f	3bda06efa6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:2757
+stg-s9f	03594d83a4	OBSOLETE The current seasonal NPC owner and Dreamer ring writer supersede the historical fixture and binding shape
+stg-s9f	483102cc50	ON_BASE crates/gameplay/world-change/src/daily.rs:609
+stg-s9f	6d4cc7d1f4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/carried_temporary_creature.rs:136
+stg-s9f	15ef406c58	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_podium_dispatch.rs:238
+stg-s9f	ab6bf08921	ON_BASE crates/gameplay/durability/src/durability/store/services.rs:573
+stg-s9f	03b9ef4e5c	ON_BASE apps/game-server/src/lifted_tests/auto/zebron_dice_bindings.rs:7
+stg-s9f	6a935fcb4d	ON_BASE crates/gameplay/durability/src/durability/daily_reward_effects.rs:52
+stg-s9f	c2a4bba675	OBSOLETE Generated prey-model outputs were specific to historical content package s9f
+stg-s9f	fa6005ba3a	OBSOLETE House ACL fences are already installed by migration 4116 on this base
+stg-s9f	714310f8d4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:850
+stg-s9f	456b72a5e2	ON_BASE apps/game-server/migrations/4118_seasonal_occurrences.sql:64
+stg-s9f	a37b37ec91	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:27
+stg-s9f	5e97bba056	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:39
+stg-s9f	6f1b36ad74	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_variant_passage.rs:12
+stg-s9f	3bcc31d581	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:113
+stg-s9f	eee73cb860	ON_BASE apps/game-server/tests/support/authority_cases/daily_world_variant_admission.rs:67
