@@ -76,18 +76,29 @@ impl PlayLink {
         {
             return;
         }
-        if let Some(query) = oteryn_client_ui::quest_log::tracker_query(&mut mailbox.quest, now) {
-            let busy = mailbox.quest.request_busy;
-            let refusal = mailbox.quest.state.refusal;
-            if Self::enqueue_quest_request(&self.commands, &mut mailbox, &query, now) {
-                mailbox.quest_automatic_pending = true;
-                mailbox.quest.request_busy = busy;
-                if query == QuestLogQuery::ListOnly {
-                    mailbox.quest.state.refusal = refusal;
-                }
-            } else {
-                mailbox.quest.tracker.command_failed();
+        let Some(request) = oteryn_client_ui::quest_log::tracker_request(&mut mailbox.quest, now) else {
+            return;
+        };
+        let busy = mailbox.quest.request_busy;
+        let refusal = mailbox.quest.state.refusal;
+        let (sent, keep_refusal) = match request {
+            oteryn_client_ui::quest_log::TrackerRequest::Query(query) => (
+                Self::enqueue_quest_request(&self.commands, &mut mailbox, &query, now),
+                matches!(
+                    query,
+                    QuestLogQuery::ListOnly | QuestLogQuery::FirstUnfinishedMission { .. }
+                ),
+            ),
+            oteryn_client_ui::quest_log::TrackerRequest::Missions(pairs) => (self.enqueue_mission_tracking(&mut mailbox, pairs), false),
+        };
+        if sent {
+            mailbox.quest_automatic_pending = true;
+            mailbox.quest.request_busy = busy;
+            if keep_refusal {
+                mailbox.quest.state.refusal = refusal;
             }
+        } else {
+            mailbox.quest.tracker.command_failed();
         }
     }
 

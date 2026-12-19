@@ -381,3 +381,27 @@ fn great_dragon_hoard_publishes_all_six_rewards_and_resets_the_hunt()
     assert!(changes.iter().any(|c| &c.track == claims && c.after == 10));
     Ok(())
 }
+
+#[test]
+fn frontier_prison_note_door_and_ztiss_confirmation() -> Result<(), Box<dyn std::error::Error>> {
+    let state = load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let callbacks = load_for(state.catalogue())?;
+    for suffix in ["hidden-note", "secret-door", "secret-door-return"] {
+        let key = format!("oteryn:quest-callback/new-frontier-prison-{suffix}");
+        assert!(callbacks.iter().any(|c| c.key == key), "{key}");
+    }
+    // Ztiss confirms the prison mission when the offer is accepted.
+    let confirmation = crate::quest::reward_callbacks::offered_for(state.catalogue())?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-reward/new-frontier/offer-accepted")
+        .ok_or("missing Ztiss confirmation")?;
+    assert_eq!(confirmation.npc, "oteryn:npc.ztiss");
+    assert_eq!(confirmation.topic, 4);
+    assert!(
+        confirmation
+            .storage
+            .iter()
+            .any(|s| s.track.ends_with("/mission08") && s.set == 2)
+    );
+    Ok(())
+}

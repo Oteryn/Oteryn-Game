@@ -175,6 +175,13 @@ impl PlayLink {
     pub fn analyser_resolve_items(&self) {
         resolve_items(&mut lock(&self.mailbox), &self.commands);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn analyser_resolve_pending_drops(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.analyser.pending_drop_groups.is_empty() {
+            resolve_items(&mut mailbox, &self.commands);
+        }
+    }
     pub fn analyser_select(&self, key: &str) -> bool {
         oteryn_client_ui::analyser::select_tool(
             &mut crate::play::mailbox::lock(&self.mailbox).analyser,

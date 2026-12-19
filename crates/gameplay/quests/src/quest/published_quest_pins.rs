@@ -1980,6 +1980,12 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"e7262552558e41f8213c5f4a8dd38f9b976f772606b06df3ba258b3fd545e0ec"),
         hash(b"b192b6a7b8470fcff0dd3385f370d569032e8a112d422493b316e83fd575af29"),
     ),
+    // The Braindeath chamber guardian is admitted at its source placement.
+    (
+        "oteryn:quest.authored.braindeath_quest",
+        hash(b"8d8ea321374b01ddba4e073076959274c1d7d5bf03bb32d73240a50ec871c227"),
+        hash(b"b2da1b7f1a0fbae576e73040d557c11fa87fd0a9c0659f3f0d2a56e004f4273d"),
+    ),
     // q115 Feaster of Souls rooms, levers and room-death credits. The q115 train 6 merge
     // with origin/staging 307fc909 adds the Zarganash callbacks (b1fc5f62f9a1, measured on
     // train 6 and on the merge); origin/staging's 522d59374b15 stays a predecessor.
@@ -2347,6 +2353,15 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
 
 // Exact successors and predecessors captured with quest_definition_hashes.
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
+    (
+        "oteryn:quest.bored_mini_world_change",
+        // S2 port B adds Wyda's herb exchange stages. The previous pin is
+        // origin/staging 831da7fde1's, both measured from the embedded loader.
+        hash(b"fdd442fa935b131c13ee941c9f04b7fcf879c8a3f9c401e41e33832351a72dcf"),
+        &[hash(
+            b"466517d30eb08ef8585399bfef3090383021881d877adecb80979ea170ddf2f1",
+        )],
+    ),
     (
         "oteryn:quest.dreamer_s_challenge_quest",
         hash(b"143bd41a54e12d4891dbd4ae49ec522be861f69474b6f187590303849591d4bd"),

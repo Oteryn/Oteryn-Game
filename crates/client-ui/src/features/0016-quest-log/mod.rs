@@ -21,7 +21,10 @@ mod tests;
 
 #[path = "state/tracker.rs"]
 mod tracker;
-pub use tracker::{QuestTracker, TrackerFilter, sync_tracker_search, tracker_lines, tracker_query};
+pub use tracker::{
+    QuestTracker, TrackerFilter, TrackerRequest, sync_tracker_search, tracker_lines, tracker_query,
+    tracker_request,
+};
 
 #[cfg(test)]
 #[path = "tests/tracker.rs"]

@@ -942,7 +942,8 @@ impl RewardCallback {
     fn value_only_guarded(&self) -> bool {
         // Repeatable source trades spend exact admitted inputs and produce a
         // native backpack MINT in the same fenced transaction.
-        self.recovery_item().is_some()
+        self.weighted_exchange.is_some()
+            || self.recovery_item().is_some()
             || self.corpse_transform().is_some()
             || temporal_payment::guarded(self)
             || super::world_contributions::ship_coal(self).is_some()
@@ -5174,6 +5175,12 @@ mod tests {
         for suffix in ["book", "epaulettes"] {
             let key = format!("oteryn:quest-reward/l2-battle-mage-{suffix}-complete");
             assert!(catalogue.transition(&key).is_some(), "{key}");
+            assert!(
+                catalogue
+                    .transition(&key)
+                    .is_some_and(|transition| transition.completes),
+                "either second addon completes the quest"
+            );
         }
         // The production catalogue at e2750951e, before the source hand-ins.
         let published = super::super::published_quest_pins::hash(

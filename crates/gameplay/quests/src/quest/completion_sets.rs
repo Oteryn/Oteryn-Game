@@ -785,6 +785,25 @@ pub(super) fn journey_predecessors(
 }
 
 impl QuestStateCatalogue {
+    /// Claim markers for journeys added after their chests were already live.
+    pub fn historical_mint_tracks(&self, quest: &str) -> impl Iterator<Item = (&str, String)> {
+        self.completion_sets
+            .get(quest)
+            .filter(|rule| rule.mint_only && !rule.required_progress.is_empty())
+            .into_iter()
+            .flat_map(|rule| &rule.groups)
+            .flatten()
+            .filter_map(|track| {
+                let source = track
+                    .strip_prefix("oteryn:quest-progress/")?
+                    .strip_suffix("/claimed")?;
+                Some((
+                    track.as_str(),
+                    format!("oteryn:reward-claim.{}", source.replace('/', ".")),
+                ))
+            })
+    }
+
     pub fn completion_tracks(&self, quest: &str) -> impl Iterator<Item = &str> {
         self.completion_sets
             .get(quest)
@@ -969,14 +988,24 @@ mod tests {
     }
 
     #[test]
+    fn minotaur_leather_requires_its_mint_receipt() -> Result<(), String> {
+        let claim = "oteryn:reward-claim.kv.minotaurleatherquest";
+        let transition = "oteryn:quest-transition/kv/minotaurleatherquest/chest";
+        assert_eq!(mint_transition_for_claim(claim)?, Some(transition));
+        assert_eq!(required_mint_claim(transition)?, Some(claim));
+        Ok(())
+    }
+
+    #[test]
     fn every_declared_set_requires_all_groups_in_any_order() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
         let catalogue = lowered.catalogue();
         // Devil Helmet and Dragon Corpse add two source claim sets; the q115 train 2
-        // Panpipe quest adds its one-group `kv/panpipe` set.
+        // Panpipe quest adds its one-group `kv/panpipe` set; Minotaur Leather adds
+        // its mint-only `kv/minotaurleatherquest` set.
         let shared = parse(SHARED_CLAIM_SETS)?;
-        assert_eq!(shared.len(), 37);
+        assert_eq!(shared.len(), 38);
         assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
         for quest in shared.keys() {
             let rule = &catalogue.completion_sets[quest];
@@ -1016,6 +1045,15 @@ mod tests {
                 assert_eq!(
                     rule.groups,
                     vec![vec!["oteryn:quest-progress/kv/panpipe/claimed".to_owned()]]
+                );
+            } else if quest == "oteryn:quest.minotaur_leather_quest" {
+                // The Minotaur Leather chest is the quest's only once-claim.
+                assert!(rule.mint_only);
+                assert_eq!(
+                    rule.groups,
+                    vec![vec![
+                        "oteryn:quest-progress/kv/minotaurleatherquest/claimed".to_owned()
+                    ]]
                 );
             } else if quest == "oteryn:quest.berserker_treasure_quest" {
                 assert!(rule.mint_only);
@@ -1101,6 +1139,31 @@ mod tests {
                 }
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn historical_mint_tracks_name_only_progress_gated_mint_claims() -> Result<(), String> {
+        let catalogue = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|e| format!("{e:?}"))?;
+        let catalogue = catalogue.catalogue();
+        let tracks: Vec<_> = catalogue
+            .historical_mint_tracks("oteryn:quest.skeleton_decoration_quest")
+            .collect();
+        assert_eq!(
+            tracks,
+            vec![(
+                "oteryn:quest-progress/quest/u8_0/shardsof_ancient_winters/tyrsung/claimed",
+                "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.tyrsung".to_owned(),
+            )]
+        );
+        // A mint-only set without required progress keeps its ordinary claim path.
+        assert_eq!(
+            catalogue
+                .historical_mint_tracks("oteryn:quest.panpipe_quest")
+                .count(),
+            0
+        );
         Ok(())
     }
 
