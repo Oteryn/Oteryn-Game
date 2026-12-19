@@ -5,9 +5,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::channel_content_pin::ChannelContentPin;
-use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
-};
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::map::{
     overlay::TilePos,
     view::{EntrySource, MapFacts, compose_tile},
@@ -196,7 +194,21 @@ async fn journey(h: &Harness) -> TestResult {
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             &offered,
-            &[3, 4, 6, 11, 12, 13, 14, 15, 16, 17, 18],
+            &[
+                3,
+                4,
+                6,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                117,
+                oteryn_protocol_oteryn::boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
+            ],
         )
         .ok_or("TBI journey capabilities")?;
     position(&owner, &admitted, start).await?;
@@ -813,6 +825,7 @@ fn world(
         (125, 122),
         (125, 121),
         (127, 124),
+        (125, 126), // Thais reward chest
     ];
     let project = source::project_regions(&root, &regions)?;
     let (registry, palette) = source::registry(&root, &project)?;
@@ -998,73 +1011,35 @@ async fn loot_beard(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    use crate::gameplay_transport::item_move::{ItemMoveStep, item_move};
-    use crate::gameplay_transport::item_view::{ItemKey, ItemViewError, SessionItemView};
-    use oteryn_protocol_oteryn::item_view::{
-        ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection,
-        encode_item_move_intent_for,
+    use oteryn_protocol_oteryn::boss_rewards::{
+        BossRewardStatus, COMMAND_TYPE_BOSS_REWARD_TAKE, TakeRequest, decode_collect_reply,
+        encode_take_request,
     };
-    let item: Vec<u8> = sqlx::query_scalar(
-        "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1 LIMIT 1",
-    ).bind(item_key(396)).fetch_one(&h.pool).await?;
-    let key = ItemKey::Instance(item.try_into().map_err(|_| "beard instance id")?);
-    let mut view = SessionItemView::resume(admitted.continuity.item_view).with_map_view();
-    let actor = admitted.runtime_actor.ok_or("actor")?;
-    let scope = owner.runtime.lock().await.binding().runtime_scope();
-    let bodies = h.root.read_item_loop_ground_for_scope(scope).await?;
-    let mut opened = false;
-    for body in bodies.into_iter().filter(|body| body.native_corpse) {
-        let corpse = ItemKey::Instance(body.item.item_instance_id);
-        let Some(observation) = owner.observe_item_target(actor, corpse).await else {
-            continue;
-        };
-        if matches!(&observation.target, crate::gameplay_transport::item_view::UseItemTarget::Corpse { contents, .. }
-            if contents.iter().any(|entry| entry.key == key))
-        {
-            let (_, delta) = view.open(corpse, observation).map_err(debug)?;
-            assert!(delta.is_some());
-            opened = true;
-            break;
-        }
-    }
-    assert!(opened, "the beard must be a reachable native corpse entry");
-    let handle = view
-        .map_view(&[key], |handles| {
-            handles.handle(&key).ok_or(ItemViewError::Encode)
-        })
-        .map_err(debug)?;
-    let selection = ItemMoveSelection::default();
-    let payload = encode_item_move_intent_for(
-        &ItemMoveIntent {
-            source: handle,
-            destination: ItemMoveDestination::MainBackpack,
-        },
-        selection,
+    // The Mad Technomancer is a reward boss. His physical corpse is empty.
+    let (death, ordinal): (Vec<u8>, i32) = sqlx::query_as(
+        "SELECT uuid_send(death_id), item_ordinal FROM game_boss_reward_items
+         WHERE character_id=encode($1,'hex')::uuid AND definition_production_key=$2
+         AND quantity=1 AND collected_transaction_id IS NULL AND NOT expired
+         LIMIT 2",
     )
+    .bind(id(41).as_slice())
+    .bind(item_key(396))
+    .fetch_optional(&h.pool)
+    .await?
+    .ok_or("missing personal Technomancer beard reward")?;
+    let chest = Position {
+        x: 32192,
+        y: 32292,
+        floor: -7,
+    };
+    position(owner, admitted, adjacent(owner, chest)?).await?;
+    let payload = encode_take_request(&TakeRequest {
+        death: death.try_into().map_err(|_| "Technomancer death id")?,
+        ordinal: u16::try_from(ordinal)?,
+    })
     .map_err(debug)?;
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(debug)?
-        .ok_or("loot fence")?
-        .item_fence();
-    let result = item_move(
-        owner,
-        admitted.runtime_actor.ok_or("actor")?,
-        UseCommand {
-            game_session_id: admitted.game_session_id,
-            command_id: 90000 + admitted.continuity.next_command_id,
-            item_fence: Some(fence),
-        },
-        &payload,
-        selection,
-        false,
-        &mut view,
-    )
-    .await;
-    assert!(
-        matches!(result, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),
-        "{result:?}"
-    );
+    let bytes = command(owner, admitted, COMMAND_TYPE_BOSS_REWARD_TAKE, payload).await?;
+    let reply = decode_collect_reply(&bytes).map_err(debug)?;
+    assert_eq!((reply.status, reply.moved), (BossRewardStatus::Ok, 1));
     Ok(())
 }
