@@ -1,8 +1,8 @@
 #[path = "qengine_rewards/cq29_quest_contacts.rs"]
 pub(super) mod cq29_quest_contacts;
 
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::TestResult;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::fixture::{Harness, debug};
 use super::kill_reward_e2e_fixtures::scenario_thread;
@@ -63,9 +63,17 @@ fn scenario_with_stack(name: &'static str, minimum_stack_bytes: usize) -> TestRe
             name,
             if name.starts_with("qengine-rewards-q115-") {
                 if name.ends_with("-mitmah") {
-                    Position { x: 34066, y: 31409, floor: -11 }
+                    Position {
+                        x: 34066,
+                        y: 31409,
+                        floor: -11,
+                    }
                 } else {
-                    Position { x: 34007, y: 31696, floor: -10 }
+                    Position {
+                        x: 34007,
+                        y: 31696,
+                        floor: -10,
+                    }
                 }
             } else if name == super::tower_defence_journey_fixtures::NAME {
                 super::tower_defence_journey_fixtures::START
@@ -83,7 +91,10 @@ fn scenario_with_stack(name: &'static str, minimum_stack_bytes: usize) -> TestRe
                 }
             } else if name.starts_with("questpc2-gnomus-ordnance#") {
                 let rules = oteryn_gameplay_quests::quest::world_callbacks::escort::rules()?;
-                *rules.first().and_then(|rule| rule.positions.first()).ok_or("escort endpoint")?
+                *rules
+                    .first()
+                    .and_then(|rule| rule.positions.first())
+                    .ok_or("escort endpoint")?
             } else if name == cq29_quest_contacts::THIEVES {
                 cq29_quest_contacts::VASE
             } else if matches!(
@@ -92,7 +103,10 @@ fn scenario_with_stack(name: &'static str, minimum_stack_bytes: usize) -> TestRe
                     | super::newhaven_gustavo_fixtures::PUBLISHED_SAVE
             ) {
                 super::newhaven_gustavo_fixtures::START
-            } else if matches!(name, "qengine-rewards-eroth-start" | "qengine-rewards-eroth-legacy") {
+            } else if matches!(
+                name,
+                "qengine-rewards-eroth-start" | "qengine-rewards-eroth-legacy"
+            ) {
                 EROTH_CRYSTAL
             } else if name == super::between_the_lines_fixtures::PHILLIP_SCENARIO {
                 super::between_the_lines_fixtures::PHILLIP
@@ -215,7 +229,10 @@ pub(super) async fn talk_outcome(
         },
     ))
     .await;
-    assert!(!outcome.unknown, "NPC command {id} ({text}) must have a known outcome");
+    assert!(
+        !outcome.unknown,
+        "NPC command {id} ({text}) must have a known outcome"
+    );
     Ok(outcome)
 }
 
@@ -303,8 +320,11 @@ fn offer_words(key: &str) -> &'static [&'static str] {
         | "l2-battle-mage-epaulettes-complete" => &["addon", "yes", "yes"],
         "l2-elementalist-start" | "l2-elementalist-base" => &["slime", "yes"],
         "l2-festive-mask-start" | "l2-festive-feather-start" => &["addons"],
-        "l3-demon-base" | "l3-demon-shield" | "l3-demon-helmet"
-        | "l3-demon-shield-complete" | "l3-demon-helmet-complete" => &["outfit", "yes"],
+        "l3-demon-base"
+        | "l3-demon-shield"
+        | "l3-demon-helmet"
+        | "l3-demon-shield-complete"
+        | "l3-demon-helmet-complete" => &["outfit", "yes"],
         "l4-nobleman-first-start" => &["addon", "yes", "dress", "yes", "yes"],
         "l4-nobleman-second-start" => &["addon", "yes", "hat", "yes", "yes"],
         "l4-nobleman-first" | "l4-nobleman-second" => &["addon"],
@@ -345,8 +365,10 @@ fn offer_words(key: &str) -> &'static [&'static str] {
         "l7-assassin-yarn" => &["10 spools of yarn"],
         "l11-makeshift-base" => &["salvage"],
         "l11-dream-warrior-task-base" | "l11-dream-warrior-undal-base" => &["talk"],
-        "l11-dream-warrior-first" | "l11-dream-warrior-second"
-        | "l11-dream-warrior-undal-first" | "l11-dream-warrior-undal-second" => &["addon", "yes", "yes"],
+        "l11-dream-warrior-first"
+        | "l11-dream-warrior-second"
+        | "l11-dream-warrior-undal-first"
+        | "l11-dream-warrior-undal-second" => &["addon", "yes", "yes"],
         "between-the-lines-phillip-accept" => &["book"],
         "l10-brotherhood-join" | "l10-nightmare-join" => &["join", "yes"],
         "l10-brotherhood-officer"
@@ -505,7 +527,9 @@ pub(super) async fn wire_reward_with_prefix_refusal(
     u64,
 )> {
     let greeting = match callback.npc.as_str() {
-        "oteryn:npc.alesar" | "oteryn:npc.baa_leal" | "oteryn:npc.gabel" | "oteryn:npc.malor" => "djanni'hah",
+        "oteryn:npc.alesar" | "oteryn:npc.baa_leal" | "oteryn:npc.gabel" | "oteryn:npc.malor" => {
+            "djanni'hah"
+        }
         "oteryn:npc.bo_ques" => "djanni'hah",
         "oteryn:npc.king_tibianus" => "Hail King!",
         "oteryn:npc.rata_mari" => "piedpiper",
@@ -551,7 +575,7 @@ pub(super) async fn wire_conversation(
     .await
 }
 
-async fn wire_conversation_with_prefix_refusal(
+pub(super) async fn wire_conversation_with_prefix_refusal(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     npc: EntityRef,
@@ -828,7 +852,12 @@ pub(super) async fn seed(
         .any(|quest| quest == SPIRIT_QUEST)
     {
         // The hand-in cases start after the separately qualified Crone quest.
-        tracks.push(canonical.track(SPIRIT_STAGE).cloned().ok_or("Spirit stage")?);
+        tracks.push(
+            canonical
+                .track(SPIRIT_STAGE)
+                .cloned()
+                .ok_or("Spirit stage")?,
+        );
         transitions.push(QuestTransition {
             world_change: None,
             key: spirit_completion.into(),
@@ -1025,8 +1054,14 @@ async fn capacity_refusal(
         item: "oteryn:item.tibia.i2854".into(),
         count: 1,
     };
-    super::quest_world_callbacks_fixtures::input_item(owner, fence.item_fence(), &bag_source, 300, true)
-        .await?;
+    super::quest_world_callbacks_fixtures::input_item(
+        owner,
+        fence.item_fence(),
+        &bag_source,
+        300,
+        true,
+    )
+    .await?;
     let bag:sqlx::types::Uuid=sqlx::query_scalar("SELECT i.item_instance_id FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key='oteryn:item.tibia.i2854' LIMIT 1").fetch_one(&h.pool).await?;
     let input:sqlx::types::Uuid=sqlx::query_scalar("SELECT i.item_instance_id FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key=$1 LIMIT 1").bind(&callback.take[0].item).fetch_one(&h.pool).await?;
     into_bag(owner, admitted, *input.as_bytes(), *bag.as_bytes(), 8000).await?;
@@ -1122,11 +1157,14 @@ pub(super) async fn exercise(
     }
     // Keep each route's future state out of this shared dispatcher's inline state.
     if name == super::s06_ripptor_fixtures::NAME {
-        return pin_reward_fixture!(super::s06_ripptor_fixtures::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::s06_ripptor_fixtures::exercise(owner, admitted, h))
+            .await;
     }
     if name == super::s06_frosty_sleighs_fixtures::UPGRADES {
-        return pin_reward_fixture!(super::s06_frosty_sleighs_fixtures::upgrades(owner, admitted, h))
-            .await;
+        return pin_reward_fixture!(super::s06_frosty_sleighs_fixtures::upgrades(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-q115-") {
         return pin_reward_fixture!(q115_ancient_aucar(owner, admitted, h, name)).await;
@@ -1177,7 +1215,10 @@ pub(super) async fn exercise(
         _ => None,
     } {
         return pin_reward_fixture!(super::vampire_hunter_journey::direct_dust(
-            owner, admitted, h, mission_stage,
+            owner,
+            admitted,
+            h,
+            mission_stage,
         ))
         .await;
     }
@@ -1188,7 +1229,10 @@ pub(super) async fn exercise(
         .await;
     }
     if name == "qengine-rewards-swamp-fever" {
-        return Box::pin(super::worldchg_swamp_fever_fixtures::exercise(owner, admitted, h)).await;
+        return Box::pin(super::worldchg_swamp_fever_fixtures::exercise(
+            owner, admitted, h,
+        ))
+        .await;
     }
     if name == "qengine-rewards-vampire-hunter" {
         return pin_reward_fixture!(super::vampire_hunter_journey::exercise(owner, admitted, h))
@@ -1210,7 +1254,10 @@ pub(super) async fn exercise(
         .await;
     }
     if name == super::horse_station_rental_fixtures::NAME {
-        return Box::pin(super::horse_station_rental_fixtures::exercise(owner, admitted, h)).await;
+        return Box::pin(super::horse_station_rental_fixtures::exercise(
+            owner, admitted, h,
+        ))
+        .await;
     }
     if name == "qengine-rewards-fibula-native-goals" {
         return pin_reward_fixture!(super::questpc6_native_goals_fixtures::exercise(
@@ -1272,10 +1319,14 @@ pub(super) async fn exercise(
     }
     if matches!(
         name,
-        super::corpse_decay_fixtures::BATCH_SCENARIO | super::corpse_decay_fixtures::POISON_SCENARIO
+        super::corpse_decay_fixtures::BATCH_SCENARIO
+            | super::corpse_decay_fixtures::POISON_SCENARIO
     ) {
         return pin_reward_fixture!(super::corpse_decay_fixtures::qualify_batch(
-            owner, admitted, h, name == super::corpse_decay_fixtures::POISON_SCENARIO
+            owner,
+            admitted,
+            h,
+            name == super::corpse_decay_fixtures::POISON_SCENARIO
         ))
         .await;
     }
@@ -1351,7 +1402,10 @@ pub(super) async fn exercise(
             "qengine-rewards-m23-last-creep-expired" => TrialScenario::Expired,
             _ => TrialScenario::Personal,
         };
-        return Box::pin(super::m23_last_creep_fixtures::exercise(owner, admitted, h, true, scenario)).await;
+        return Box::pin(super::m23_last_creep_fixtures::exercise(
+            owner, admitted, h, true, scenario,
+        ))
+        .await;
     }
     if name == "qengine-rewards-srvgap-disguise" {
         return pin_reward_fixture!(super::srvgap_quest_disguise_fixtures::exercise(
@@ -1402,9 +1456,10 @@ pub(super) async fn exercise(
         .await;
     }
     if name == "qengine-rewards-q115-inactive" {
-        return Box::pin(super::qengine_m01a_production_talk_fixtures::inactive_occurrence(
-            owner, admitted, h,
-        )).await;
+        return Box::pin(
+            super::qengine_m01a_production_talk_fixtures::inactive_occurrence(owner, admitted, h),
+        )
+        .await;
     }
     if name == "qengine-rewards-m01a-production-pirate-talk" {
         return pin_reward_fixture!(super::qengine_m01a_production_talk_fixtures::exercise(
@@ -1543,8 +1598,10 @@ pub(super) async fn exercise(
         return pin_reward_fixture!(forbidden_fruit(owner, admitted, h)).await;
     }
     if name == super::quest_live_progress_fixtures::CASE {
-        return Box::pin(super::quest_live_progress_fixtures::exercise(owner, admitted, h))
-            .await;
+        return Box::pin(super::quest_live_progress_fixtures::exercise(
+            owner, admitted, h,
+        ))
+        .await;
     }
     if name == "qengine-rewards-l13-rift-story" {
         return pin_reward_fixture!(super::qengine_endgame_stories_fixtures::rift(
@@ -1810,13 +1867,25 @@ pub(super) async fn exercise(
     let mut command = admitted.continuity.next_command_id;
     if key == "outfox-helmet" {
         for word in ["mission", "yes"] {
-            assert_eq!(talk(owner, admitted, npc, command, word).await?, NpcIntentDisposition::Ok);
+            assert_eq!(
+                talk(owner, admitted, npc, command, word).await?,
+                NpcIntentDisposition::Ok
+            );
             command += 1;
         }
-        let sessions = owner.states.quest_sessions.lock().map_err(|_| "quest sessions")?;
-        let copy = sessions.get(&admitted.game_session_id)
-            .and_then(|state| state.copy.as_ref()).ok_or("quest copy")?;
-        assert!(copy.meets_door_storage(41492), "Budrik opens the real Mining Helmet door");
+        let sessions = owner
+            .states
+            .quest_sessions
+            .lock()
+            .map_err(|_| "quest sessions")?;
+        let copy = sessions
+            .get(&admitted.game_session_id)
+            .and_then(|state| state.copy.as_ref())
+            .ok_or("quest copy")?;
+        assert!(
+            copy.meets_door_storage(41492),
+            "Budrik opens the real Mining Helmet door"
+        );
     }
     let offers = offer_words(key);
     for offer in offers {
@@ -1908,7 +1977,8 @@ pub(super) async fn exercise(
         assert_eq!(counts(h).await?, before);
         for s in &callback.storage {
             assert_eq!(
-                super::classic_quests_fixtures::progress(owner, admitted, authority, &s.track).await?,
+                super::classic_quests_fixtures::progress(owner, admitted, authority, &s.track)
+                    .await?,
                 if key == "outfox-helmet" { 1 } else { s.minimum }
             );
         }
@@ -2326,16 +2396,33 @@ pub(super) async fn exercise(
             .fetch_one(&h.pool)
         };
         if account_set {
-            assert_eq!(earned().await?, 1, "the other addon was already owned by the account");
-            let local_addon = callback.storage.iter().find(|state| !state.preserve)
+            assert_eq!(
+                earned().await?,
+                1,
+                "the other addon was already owned by the account"
+            );
+            let local_addon = callback
+                .storage
+                .iter()
+                .find(|state| !state.preserve)
                 .ok_or("local addon progress")?;
             super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-                h, owner, admitted, &[(local_addon.track.clone(), local_addon.minimum)], 151,
-            ).await?;
-            owner.refresh_quest_session(admitted.game_session_id, false).await;
+                h,
+                owner,
+                admitted,
+                &[(local_addon.track.clone(), local_addon.minimum)],
+                151,
+            )
+            .await?;
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
             let input = callback.take.first().ok_or("addon hand-in item")?;
-            let fence = owner.current_quest_fence(admitted.game_session_id)
-                .await.map_err(|_| "fence")?.ok_or("fence")?;
+            let fence = owner
+                .current_quest_fence(admitted.game_session_id)
+                .await
+                .map_err(|_| "fence")?
+                .ok_or("fence")?;
             super::quest_world_callbacks_fixtures::input_item(
                 owner,
                 fence.item_fence(),
@@ -2346,11 +2433,16 @@ pub(super) async fn exercise(
                 },
                 322,
                 true,
-            ).await?;
+            )
+            .await?;
             let before_retry = counts(h).await?;
             let (duplicate, _, _) = wire_reward(owner, admitted, npc, &callback, false).await?;
             assert_eq!(duplicate, NpcIntentDisposition::Rejected);
-            assert_eq!(counts(h).await?, before_retry, "an owned addon cannot charge again");
+            assert_eq!(
+                counts(h).await?,
+                before_retry,
+                "an owned addon cannot charge again"
+            );
             assert_eq!(earned().await?, 1);
             return Ok(());
         }
@@ -2366,7 +2458,11 @@ pub(super) async fn exercise(
         if key.starts_with("l1-wayfarer-") {
             let (refused, _, _) = wire_reward(owner, admitted, npc, &complement, false).await?;
             assert_eq!(refused, NpcIntentDisposition::Rejected);
-            assert_eq!(counts(h).await?, after, "the addon still needs its hand-in item");
+            assert_eq!(
+                counts(h).await?,
+                after,
+                "the addon still needs its hand-in item"
+            );
         }
         let input = complement.take.first().ok_or("complementary trade item")?;
         let fence = owner
@@ -2402,9 +2498,10 @@ pub(super) async fn exercise(
         assert_eq!(completed.1, after.1 + 1);
         let outfit = callback.outfit.as_ref().ok_or("addon outfit")?;
         assert!(catalogues.iter().any(|catalogue| {
-            catalogue.outfits.iter().any(|option| {
-                option.key == outfit.outfit && option.permitted_addons == 3
-            })
+            catalogue
+                .outfits
+                .iter()
+                .any(|option| option.key == outfit.outfit && option.permitted_addons == 3)
         }));
         let command = admitted.continuity.next_command_id;
         let _ = talk(owner, admitted, npc, command, "yes").await?;
@@ -2423,7 +2520,8 @@ pub(super) async fn exercise(
         assert_eq!(retained.3, after.3);
         for s in &callback.storage {
             assert_eq!(
-                super::classic_quests_fixtures::progress(owner, admitted, authority, &s.track).await?,
+                super::classic_quests_fixtures::progress(owner, admitted, authority, &s.track)
+                    .await?,
                 s.set
             );
         }
@@ -2448,10 +2546,19 @@ async fn eroth_legacy_save(
         "oteryn:quest-callback/elvenbane-mirror-crystal",
         "oteryn:quest-callback/to-blind-the-enemy/mirror",
     ] {
-        assert!(owner.callback_content().iter().any(|callback| callback.key == key));
+        assert!(
+            owner
+                .callback_content()
+                .iter()
+                .any(|callback| callback.key == key)
+        );
     }
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-        h, owner, admitted, &[(track.into(), 1)], 0xa5,
+        h,
+        owner,
+        admitted,
+        &[(track.into(), 1)],
+        0xa5,
     )
     .await?;
     let fence = owner
@@ -2513,11 +2620,17 @@ async fn eroth_crystal(
     );
     let map = owner.bundle_map().ok_or("Elvenbane map")?;
     let key = oteryn_world_bundle::bundle::placement_key(
-        EROTH_CRYSTAL.floor, EROTH_CRYSTAL.x, EROTH_CRYSTAL.y, 2,
+        EROTH_CRYSTAL.floor,
+        EROTH_CRYSTAL.x,
+        EROTH_CRYSTAL.y,
+        2,
     )
     .ok_or("crystal placement")?;
     assert!(map.facts.base_hidden(key));
-    let reset = map.facts.next_movement_decay_time().ok_or("crystal reset")?;
+    let reset = map
+        .facts
+        .next_movement_decay_time()
+        .ok_or("crystal reset")?;
     assert_eq!(map.facts.expire_movement_items(reset - 1), 0);
     assert_eq!(map.facts.expire_movement_items(reset), 1);
     assert!(!map.facts.base_hidden(key));
@@ -2674,13 +2787,20 @@ async fn forbidden_fruit(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &required)
             .ok_or("carried item view and USE capabilities")?;
-    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), required);
+    assert_eq!(
+        admitted.continuity.selected_capabilities.as_slice(),
+        required
+    );
     let mut ordinal = 99300;
     for _ in 0..2 {
         mint(owner, admitted, FRUIT, 1, &mut ordinal).await?;
     }
     use_native(owner, admitted, FRUIT, UseDisposition::Committed).await?;
-    assert_eq!(quantity(h, FRUIT).await?, 1, "exact replay consumes nothing");
+    assert_eq!(
+        quantity(h, FRUIT).await?,
+        1,
+        "exact replay consumes nothing"
+    );
     use_native(owner, admitted, FRUIT, UseDisposition::Rejected).await?;
     assert_eq!(quantity(h, FRUIT).await?, 1, "a second fruit is preserved");
     let grants: i64 = sqlx::query_scalar(
@@ -2715,13 +2835,22 @@ async fn q115_ancient_aucar(
 
     let session = admitted.game_session_id;
     let actor = admitted.runtime_actor.ok_or("combat actor")?;
-    let fence = owner.current_quest_fence(session).await.map_err(|_| "fence")?.ok_or("session")?;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|_| "fence")?
+        .ok_or("session")?;
     let character = Uuid::from_bytes(*fence.character_id.as_bytes());
-    let native = owner.active_generation.and_then(|generation| generation.native_gameplay()).ok_or("native")?;
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native")?;
     let catalogue = owner.quest_catalogue.as_ref().ok_or("quest catalogue")?;
     let addon = if name.ends_with("-mitmah") { 2 } else { 1 };
-    let transition = format!("oteryn:quest-transition/native-kills/m01c-ancient-aucar-addon{addon}");
-    let counter = oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &transition).ok_or("counter")?;
+    let transition =
+        format!("oteryn:quest-transition/native-kills/m01c-ancient-aucar-addon{addon}");
+    let counter = oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &transition)
+        .ok_or("counter")?;
     let reward = counter.outfit_reward.ok_or("reward")?;
     let grant = reward.outfit.grant_key(addon);
     let mut equipment = EquipmentSnapshot {
@@ -2737,7 +2866,9 @@ async fn q115_ancient_aucar(
         // Seed ordinary durable custody; the kill, consumption and grant use real owners.
         let world = Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes());
         let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
         let revision: String = sqlx::query_scalar("INSERT INTO game_character_equipment_state(character_id,revision)
             VALUES($1,1) ON CONFLICT(character_id) DO UPDATE SET revision=game_character_equipment_state.revision
             RETURNING revision::text").bind(character).fetch_one(&mut *tx).await?;
@@ -2750,31 +2881,58 @@ async fn q115_ancient_aucar(
                 VALUES($1,$2,$3,$4,game_character_uuid_v7())")
                 .bind(character).bind(i16::from(input.slot)).bind(item).bind(world).execute(&mut *tx).await?;
             equipment.items.push(EquippedItem {
-                tier: 0, slot: input.slot, item_instance_id: *item.as_bytes(),
-                definition: TypedDefinitionRef { family: "Item".into(), production_key: input.item.clone(), revision_ref: "definition-r1".into() },
-                quantity: 1, state_revision: 1, wear: None,
+                tier: 0,
+                slot: input.slot,
+                item_instance_id: *item.as_bytes(),
+                definition: TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: input.item.clone(),
+                    revision_ref: "definition-r1".into(),
+                },
+                quantity: 1,
+                state_revision: 1,
+                wear: None,
             });
         }
         tx.commit().await?;
     }
     {
         let mut runtime = owner.runtime.lock().await;
-        runtime.bind_attacker_lease(actor, session, CharacterLease::new(
-            CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-            fence.character_lease_generation,
-        ).map_err(debug)?).map_err(debug)?;
-        native.install_companion_policies(&mut runtime).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(
+                actor,
+                session,
+                CharacterLease::new(
+                    CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
         let attack = owner.states.attack.lock().await;
-        attack.kills().1.lock().map_err(|_| "capture cache")?
+        attack
+            .kills()
+            .1
+            .lock()
+            .map_err(|_| "capture cache")?
             .install_equipment(&runtime, actor, session, equipment);
     }
     use super::qengine_kill_stories_fixtures::{drain_deaths, queue_death};
     let target = queue_death(owner, admitted, counter.creature, 60_321).await?;
     if stale {
         let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-        sqlx::query("UPDATE game_character_equipment_state SET revision=revision+1 WHERE character_id=$1")
-            .bind(character).execute(&mut *tx).await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE game_character_equipment_state SET revision=revision+1 WHERE character_id=$1",
+        )
+        .bind(character)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
     }
     drain_deaths(owner, admitted, &[target]).await?;
@@ -2787,7 +2945,10 @@ async fn q115_ancient_aucar(
     if stale || name.ends_with("-unequipped") {
         assert_eq!((grants, consumed, deaths), (0, 0, 0));
     } else {
-        assert_eq!((grants, consumed, deaths), (1, i64::try_from(reward.consume_equipped.len())?, 1));
+        assert_eq!(
+            (grants, consumed, deaths),
+            (1, i64::try_from(reward.consume_equipped.len())?, 1)
+        );
     }
     Ok(())
 }
