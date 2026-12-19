@@ -118,7 +118,7 @@ w15csrv	9f23721ee7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_c
 w15csrv	9cb5232507	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/use_commit.rs:314
 b46-cmb-044	193eb2e5f9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack/equipped_offence.rs:439
 b46-cmb-044	67090517a5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/actor_spell_commit.rs:298
-b46-cmb-044	aad1626e1f	FAILED The current PvP impact drain still holds the Channel, spell, object, and attack guards across legality and settlement SQL. Detaching those reads requires adapting the current pending-impact and authority reproof path. Dispatch compilation and live contention tests were outside this worker’s test budget.
+b46-cmb-044	aad1626e1f	PORTED 05b1667ab4e47e51f16cf737cb815d32c2b97022
 b46-cmb-044	26b89f2d2a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack.rs:357
 b46-cmb-044	7e6d375831	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/pvp_live.rs:109
 b46-cmb-044	005159f0b2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack.rs:375
@@ -194,7 +194,7 @@ s2d01m	faf8b3f470	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgr
 b46-itm-034	b4908ee76e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/ranged_attack.rs:134
 b46-itm-034	fe67cc0f57	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack/ranged.rs:245
 b46-itm-034	af1e1a7369	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack.rs:206
-b46-itm-034	e00fd36587	FAILED The current ranged planner still passes guarded runtime and object state into the projectile and equipment transaction. The existing receipt recovery is present, but releasing those guards requires adapting the projectile snapshot, accepted-shot payment and reconciliation together. Dispatch compilation and live contention tests were outside this worker’s test budget.
+b46-itm-034	e00fd36587	PORTED 60ea29dcc647f624d680fb20e93bc2d155b5ffd8
 b46-itm-034	a69bd637dc	PORTED 557892603296b99853cf8bffdc7e6178e9516bb5
 s2d02	a4e19818d8	PORTED a6ca33e72b192eb3d3706d55f3c4a995c1342c64
 s2d02	7a8ef67aef	PORTED 80eb6ce2b07a1baaa2250e7c68e692fa00d68453
