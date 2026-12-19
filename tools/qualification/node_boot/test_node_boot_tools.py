@@ -876,6 +876,29 @@ class PgObserveTests(unittest.TestCase):
 
 
 class CloudRunSummaryTests(unittest.TestCase):
+    def test_port_allocator_preserves_overrides_and_skips_occupied_ports(self):
+        prepare = HERE.parent / "game_platform" / "prepare.py"
+        with socket.socket() as occupied, socket.socket() as explicit:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen()
+            explicit.bind(("127.0.0.1", 0))
+            override = str(explicit.getsockname()[1])
+            command = [sys.executable, str(prepare), "--select-ports"]
+            result = subprocess.run(command, env={"GAME_PLATFORM_NATIVE_PORT": override},
+                                    check=True, capture_output=True, text=True)
+            ports = dict(line.split("=") for line in result.stdout.splitlines())
+            self.assertEqual(ports["GAME_PLATFORM_NATIVE_PORT"], override)
+            self.assertEqual(len(ports), len(set(ports.values())))
+            self.assertNotIn(str(occupied.getsockname()[1]), ports.values())
+            for name, port in ports.items():
+                if name != "GAME_PLATFORM_NATIVE_PORT":
+                    with socket.socket() as probe:
+                        probe.bind(("127.0.0.1", int(port)))
+            conflict = subprocess.run(command, env={"NODE_BOOT_GAME_PORT": override,
+                                                      "NODE_BOOT_PVP_GAME_PORT": override},
+                                      capture_output=True, text=True)
+            self.assertNotEqual(conflict.returncode, 0)
+
     def test_cloud_uses_first_eligible_work_parent(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("select_work_parent()"):cloud.index("summarize()")]
