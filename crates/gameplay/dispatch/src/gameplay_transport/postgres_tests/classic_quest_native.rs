@@ -22,6 +22,11 @@ fn classic_quest_native_devil_helmet_sewer_and_rewards() -> TestResult {
 }
 
 #[test]
+fn classic_quest_native_ghoul_room_poison_passage_key_door_and_chests() -> TestResult {
+    super::classic_quest_native_fixtures::run("ghoul-room-journey")
+}
+
+#[test]
 fn classic_quest_native_dragon_corpse_tools_and_reward() -> TestResult {
     super::classic_quest_native_fixtures::run("corpse")
 }

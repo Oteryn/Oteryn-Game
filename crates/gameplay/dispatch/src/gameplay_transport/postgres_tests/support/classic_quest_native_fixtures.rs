@@ -54,6 +54,11 @@ const ELEPHANT_TUSK_CHEST: Position = p(32922, 32755, 7);
 const EXPLORER_BROOCH_BODY: Position = p(32636, 31873, 10);
 const GEOMANCER_ENTRY: Position = p(32418, 32017, 7);
 const GEOMANCER_CACHE: Position = p(32456, 32008, 13);
+const GHOUL_ROOM_KEY: Position = p(32509, 32181, 13);
+const GHOUL_ROOM_WELL: Position = p(32508, 32176, 13);
+const GHOUL_ROOM_ENTRY: Position = p(32507, 32175, 14);
+const GHOUL_ROOM_DOOR: Position = p(32506, 32175, 14);
+const GHOUL_ROOM_CHESTS: [Position; 2] = [p(32500, 32175, 14), p(32500, 32177, 14)];
 const GRIFFIN_SHIELD_CHESTS: [Position; 3] =
     [p(32498, 31721, 15), p(32500, 31721, 15), p(32503, 31724, 15)];
 const HEAVEN_BLOSSOM_BARREL: Position = p(33104, 32154, 8);
@@ -105,6 +110,7 @@ fn start(route: &str) -> TestResult<Position> {
         "elephant-tusk-journey" => p(32922, 32756, 7),
         "explorer-brooch-journey" => EXPLORER_BROOCH_START,
         "geomancer-journey" => p(GEOMANCER_ENTRY.x + 1, GEOMANCER_ENTRY.y, 7),
+        "ghoul-room-journey" => p(32498, 32213, 11),
         "heaven-blossom-journey" => HEAVEN_BLOSSOM_START,
         "hunter-outfits-journey" => p(32369, 32797, 10),
         "fanfare-journey" => p(FANFARE_HOUSE_DOOR.x, FANFARE_HOUSE_DOOR.y + 1, 7),
@@ -292,6 +298,7 @@ pub(super) fn world(
             (32390, 32008),
             (GEOMANCER_CACHE.x, GEOMANCER_CACHE.y),
         ],
+        "ghoul-room-journey" => &[(32498, 32213), (GHOUL_ROOM_KEY.x, GHOUL_ROOM_KEY.y)],
         "griffin-shield-journey" => &[
             (CRYSTAL_WAND_GATE.x, CRYSTAL_WAND_GATE.y),
             (GRIFFIN_SHIELD_CHESTS[2].x, GRIFFIN_SHIELD_CHESTS[2].y),
@@ -950,6 +957,7 @@ pub(super) async fn exercise(
         "elephant-tusk-journey" => elephant_tusk(owner, admitted, h).await?,
         "explorer-brooch-journey" => explorer_brooch(owner, admitted, h).await?,
         "geomancer-journey" => geomancer(owner, admitted, h).await?,
+        "ghoul-room-journey" => ghoul_room(owner, admitted, h).await?,
         "griffin-shield-journey" => griffin_shield(owner, admitted, h).await?,
         "heaven-blossom-journey" => heaven_blossom(owner, admitted, h).await?,
         "hunter-outfits-journey" => hunter_outfits(owner, admitted, h).await?,
@@ -1616,6 +1624,61 @@ async fn geomancer(
     .await?;
     // The cache is once per character through its claim receipt, not a quest track.
     assert_eq!(quest_tracks(h, QUEST).await?, entered);
+    Ok(())
+}
+
+async fn ghoul_room(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.ghoul_room_quest";
+    const ENTRY: [&str; 2] = [
+        "oteryn:quest-progress/chosen-source/ghoul_room_quest/s1",
+        "oteryn:quest-progress/chosen-source/ghoul_room_quest/s1/visited/entry",
+    ];
+    assert_eq!(quest_tracks(h, QUEST).await?, vec![]);
+    // The hole drops into the poison passage, whose far hole lands beside the key.
+    walk_to(owner, admitted, GHOUL_ROOM_KEY, 1).await?;
+    reward(owner, admitted, GHOUL_ROOM_KEY, 1).await?;
+    assert_minted(h, &["oteryn:item.tibia.i2969"]).await?;
+    assert_eq!(quest_tracks(h, QUEST).await?, vec![]);
+
+    walk_to(owner, admitted, p(GHOUL_ROOM_WELL.x, GHOUL_ROOM_WELL.y - 1, 13), 0).await?;
+    assert_eq!(
+        use_object(owner, admitted, GHOUL_ROOM_WELL, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        at(owner, admitted).await?,
+        p(GHOUL_ROOM_WELL.x, GHOUL_ROOM_WELL.y, 14)
+    );
+    step(owner, admitted, StepDirection::NorthWest).await?;
+    assert_eq!(at(owner, admitted).await?, GHOUL_ROOM_ENTRY);
+    let entered: Vec<_> = ENTRY.iter().map(|track| (track.to_string(), 1)).collect();
+    assert_eq!(quest_tracks(h, QUEST).await?, entered);
+
+    expect_step(owner, admitted, StepDirection::West, StepDisposition::Blocked).await?;
+    assert_eq!(
+        use_object(owner, admitted, GHOUL_ROOM_DOOR, 1).await?,
+        UseDisposition::Locked
+    );
+    use_carried_key(owner, admitted, h, GHOUL_ROOM_DOOR, 3600).await?;
+    step(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, GHOUL_ROOM_DOOR);
+    claim_in_order(owner, admitted, QUEST, &GHOUL_ROOM_CHESTS, 1, true).await?;
+    assert_minted(
+        h,
+        &[
+            "oteryn:item.tibia.i2969",
+            "oteryn:item.tibia.i3083",
+            "oteryn:item.tibia.i3093",
+        ],
+    )
+    .await?;
+    let mut tracks = entered;
+    tracks.extend(claimed(&["ghoulroom1", "ghoulroom2"]));
+    assert_eq!(quest_tracks(h, QUEST).await?, tracks);
     Ok(())
 }
 
