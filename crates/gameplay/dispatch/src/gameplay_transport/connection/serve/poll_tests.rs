@@ -290,6 +290,22 @@ fn gameplay_cadence_runs_after_join_without_vitals_or_optional_spell_features() 
         assert_eq!(session.admitted.continuity.vitals_revision, 0);
         assert!(session.spell_catalog.is_none());
         assert!(!session.selected_capabilities.contains(290));
+        // Only the Serene owner turn is under test: keep the probe and the other
+        // periodic refreshes out of the rotation so each advance selects Serene.
+        session.cadence = tokio::time::interval_at(
+            tokio::time::Instant::now() + Duration::from_secs(100),
+            IDLE_LIVENESS.interval,
+        );
+        for timer in [
+            &mut session.quest_log_refresh,
+            &mut session.chat_refresh,
+            &mut session.visibility_refresh,
+            &mut session.combat_refresh,
+            &mut session.npc_refresh,
+            &mut session.party_notice_refresh,
+        ] {
+            *timer = None;
+        }
 
         authority.vitals_unavailable.set(false);
         tokio::time::advance(SERENE_EVALUATION).await;
