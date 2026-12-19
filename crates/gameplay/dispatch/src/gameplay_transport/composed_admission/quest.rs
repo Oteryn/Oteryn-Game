@@ -31,28 +31,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .states
                         .command_ingress
                         .terrain_quest_controller(*session);
-                    if !(terrain.is_some() || entry.retry_at.is_some_and(|at| at <= now))
-                        || !matches!(runtime.house_player_for_session(*session), Ok(None))
-                    {
-                        // The generic quest owner admits Channel only. Preserve
-                        // the exact pending deadline/data while held in House;
-                        // a genuine return to Channel resumes this cadence.
-                        return None;
-                    }
+                    // The generic quest owner admits Channel only. Preserve
+                    // the exact pending deadline/data while held in House;
+                    // a genuine return to Channel resumes this cadence.
+                    let recover =
+                        cadence_refresh(terrain.is_some(), entry.retry_at, now).filter(|_| {
+                            matches!(runtime.house_player_for_session(*session), Ok(None))
+                        })?;
                     entry.retry_at = None;
-                    Some((*session, terrain))
+                    Some((*session, terrain, recover))
                 })
                 .collect(),
             Err(_) => return,
         };
         drop(runtime);
-        due.sort_by_key(|(session, _)| *session.as_bytes());
+        due.sort_by_key(|(session, _, _)| *session.as_bytes());
         let start = self.background_start("quest-refresh", due.len());
         let count = due.len();
         for index in (start..count).chain(0..start) {
-            let (session, terrain) = due[index];
+            let (session, terrain, recover) = due[index];
             self.background_unit("quest-refresh", index + 1, async {
-                self.refresh_quest_session(session, false).await;
+                if recover {
+                    self.recover_quest_session(session).await;
+                } else {
+                    self.refresh_quest_session(session, false).await;
+                }
                 let _ = super::super::quest_collections::settle_owed_collects(self, session).await;
                 if let Some(controller) = terrain {
                     self.retry_recovered_terrain_use(controller).await;
@@ -78,5 +81,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             entry.retry_at = Some(std::time::Instant::now() + QUEST_OBLIGATION_RETRY);
         }
+    }
+}
+
+/// `Some(recover)` when the owner cadence refreshes a session now: a terrain controller is
+/// queued or the retry backoff has passed. Taking the session clears its retry, so the refresh
+/// reads the Makeshift consume receipts (`recover`) whenever a retry was pending, due or not: a
+/// Makeshift use arms one before its consume ([`ComposedFreshAdmission::schedule_quest_refresh`]).
+fn cadence_refresh(
+    terrain: bool,
+    retry_at: Option<std::time::Instant>,
+    now: std::time::Instant,
+) -> Option<bool> {
+    (terrain || retry_at.is_some_and(|at| at <= now)).then_some(retry_at.is_some())
+}
+
+#[cfg(test)]
+mod cadence_tests {
+    use super::cadence_refresh;
+
+    #[test]
+    fn a_terrain_refresh_before_the_backoff_still_recovers_a_pending_makeshift_retry()
+    -> Result<(), &'static str> {
+        let now = std::time::Instant::now();
+        let later = now
+            .checked_add(std::time::Duration::from_secs(60))
+            .ok_or("instant")?;
+        // A queued terrain controller takes the session before its retry is due.
+        assert_eq!(cadence_refresh(true, Some(later), now), Some(true));
+        assert_eq!(cadence_refresh(true, Some(now), now), Some(true));
+        assert_eq!(cadence_refresh(false, Some(now), now), Some(true));
+        // Without a pending retry no Makeshift consume can be owed.
+        assert_eq!(cadence_refresh(true, None, now), Some(false));
+        assert_eq!(cadence_refresh(false, Some(later), now), None);
+        assert_eq!(cadence_refresh(false, None, now), None);
+        Ok(())
     }
 }

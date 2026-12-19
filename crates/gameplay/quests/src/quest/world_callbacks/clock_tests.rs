@@ -314,6 +314,48 @@ fn lions_rock_fountain_lowers_to_tibia_tales_and_uses_a_personal_clock() -> Resu
 }
 
 #[test]
+fn krailos_floating_flask_gives_shark_teeth_once_per_personal_day() -> Result<(), String> {
+    let callback = load()?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/authored-krailos-floating-green-flask")
+        .ok_or("floating green flask must be reachable from the shipped world registry")?;
+    assert_eq!(callback.quest, "oteryn:quest.krailos_quest");
+    let reward = callback
+        .effects
+        .item_reward
+        .as_ref()
+        .ok_or("shark teeth reward")?;
+    assert_eq!(
+        (reward.item.as_str(), reward.count),
+        ("oteryn:item.tibia.i22649", 1)
+    );
+    let transition = primary_transition(&callback)?;
+    let catalogue = extend_callbacks(
+        QuestStateCatalogue::new("krailos-flask-test", vec![], vec![])
+            .map_err(|e| format!("{e:?}"))?,
+        &[callback],
+    )?;
+    let now = 1_700_000_000;
+    let clock = transition.effects.last().ok_or("daily clock effect")?;
+    assert_eq!(clock.from, QuestComparison::ElapsedAtLeast(86_400));
+    let mut tracks = BTreeMap::from([(clock.track.clone(), now - 86_399)]);
+    assert_eq!(
+        catalogue.evaluate(&transition, &tracks, now),
+        Err(crate::quest::QuestRefusal::StageMismatch)
+    );
+    tracks.insert(clock.track.clone(), now - 86_400);
+    let changes = catalogue
+        .evaluate(&transition, &tracks, now)
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.track == clock.track && change.after == now)
+    );
+    Ok(())
+}
+
+#[test]
 fn lions_rock_fountain_pool_excludes_only_the_heart_for_noble_lion_owners() -> Result<(), String> {
     let callback = load()?
         .into_iter()

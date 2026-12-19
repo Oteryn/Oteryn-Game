@@ -47,6 +47,147 @@
               ]
             }
           }
+        },
+        {
+          "key": "herb_prompt",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "quest": "oteryn:quest.bored_mini_world_change",
+              "npc": "oteryn:npc.wyda",
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/chosen-source/bored_mini_world_change/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:75-125"
+              ],
+              "key": "oteryn:quest-reward/r4-d06-bored-wyda-herb-prompt",
+              "keywords": [
+                "blood herb",
+                "bloodherb"
+              ],
+              "topic": 0,
+              "next_topic": 2,
+              "reply": [
+                "Arrr... here we go again.... do you have a #$*§# blood herb for me?"
+              ]
+            }
+          }
+        },
+        {
+          "key": "herb_exchange",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "quest": "oteryn:quest.bored_mini_world_change",
+              "npc": "oteryn:npc.wyda",
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/chosen-source/bored_mini_world_change/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i3734",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:75-125"
+              ],
+              "key": "oteryn:quest-reward/r4-d06-bored-wyda-herb-exchange",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 2,
+              "next_topic": 0,
+              "reply": [],
+              "failure_reply": [
+                "No, you don't have any..."
+              ],
+              "failure_topic": 0,
+              "weighted_exchange": {
+                "world_change": "bored",
+                "outcomes": [
+                  {
+                    "weight": 70,
+                    "give": {
+                      "item": "oteryn:item.tibia.i3454",
+                      "count": 1
+                    },
+                    "reply": [
+                      "Thank you -SOOO- much! No, I really mean it! Really! Here, let me give you a reward..."
+                    ]
+                  },
+                  {
+                    "weight": 30,
+                    "give": {
+                      "item": "oteryn:item.tibia.i12617",
+                      "count": 1
+                    },
+                    "reply": [
+                      "Thank you -SOOO- much! No, I really mean it! Really! Ah, you know what, you can have this old thing..."
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "herb_decline",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "quest": "oteryn:quest.bored_mini_world_change",
+              "npc": "oteryn:npc.wyda",
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/chosen-source/bored_mini_world_change/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:75-125"
+              ],
+              "key": "oteryn:quest-reward/r4-d06-bored-wyda-herb-decline",
+              "keywords": [
+                "no"
+              ],
+              "topic": 2,
+              "next_topic": 0,
+              "reply": [
+                "I see."
+              ]
+            }
+          }
         }
       ]
     }

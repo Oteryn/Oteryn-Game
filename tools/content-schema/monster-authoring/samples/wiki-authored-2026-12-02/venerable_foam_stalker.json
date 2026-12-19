@@ -279,7 +279,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 3.2558,
           "skip_later_same_item_after_success": false
         },
         {
@@ -290,7 +290,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 100,
           "skip_later_same_item_after_success": false
         },
         {
@@ -301,7 +301,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 5.1163,
           "skip_later_same_item_after_success": false
         },
         {
@@ -312,7 +312,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 5.5814,
           "skip_later_same_item_after_success": false
         },
         {
@@ -323,7 +323,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 6.0465,
           "skip_later_same_item_after_success": false
         },
         {
@@ -334,7 +334,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 10.2326,
           "skip_later_same_item_after_success": false
         },
         {
@@ -345,7 +345,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 10.2326,
           "skip_later_same_item_after_success": false
         },
         {
@@ -356,7 +356,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 6.9767,
           "skip_later_same_item_after_success": false
         },
         {
@@ -367,7 +367,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 6.9767,
           "skip_later_same_item_after_success": false
         },
         {
@@ -378,7 +378,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 8.8372,
           "skip_later_same_item_after_success": false
         },
         {
@@ -389,7 +389,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 6.9767,
           "skip_later_same_item_after_success": false
         },
         {
@@ -400,7 +400,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 5.5814,
           "skip_later_same_item_after_success": false
         },
         {
@@ -411,7 +411,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 3.7209,
           "skip_later_same_item_after_success": false
         },
         {
@@ -422,7 +422,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 5.5814,
           "skip_later_same_item_after_success": false
         },
         {
@@ -433,7 +433,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 100,
           "skip_later_same_item_after_success": false
         },
         {
@@ -444,7 +444,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 6.0465,
           "skip_later_same_item_after_success": false
         },
         {
@@ -455,7 +455,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 3.2558,
           "skip_later_same_item_after_success": false
         },
         {
@@ -466,7 +466,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 6.5116,
           "skip_later_same_item_after_success": false
         },
         {
@@ -477,7 +477,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 7.4419,
           "skip_later_same_item_after_success": false
         },
         {
@@ -488,7 +488,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 0.9302,
           "skip_later_same_item_after_success": false
         }
       ],
@@ -933,7 +933,8 @@
       {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Black Pearl", "page_id": 3638, "revision_id": 1113960, "content_sha256": "b5f3c62add79e251a64b84faa108233f25b8ae4b1429d415843cb0db1d7edada"},
       {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "White Pearl", "page_id": 3447, "revision_id": 1113955, "content_sha256": "0fedc3b87f8a03757a3b45ffe78b0ab228df68daeba5deef6f25d78a1a741335"},
       {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Flotsam", "page_id": 98714, "revision_id": 1202962, "content_sha256": "dfb41fc7c226dc17e91ddab122e0cb94c026bc21b3de07bfb87c57e46959a2c7"},
-      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Mercenary Sword", "page_id": 17247, "revision_id": 1202793, "content_sha256": "180dfadfacf6cd7d32cc9c3eb533ee1e2c10eca1a839979aac101cfd92f3f7b6"}
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Mercenary Sword", "page_id": 17247, "revision_id": 1202793, "content_sha256": "180dfadfacf6cd7d32cc9c3eb533ee1e2c10eca1a839979aac101cfd92f3f7b6"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Venerable Foam Stalker", "page_id": 99084, "revision_id": 1217093, "content_sha256": "95ea157271e7bf4e3a230e3b63af45fa03cb3ac08bd1549c203363a3565bcd06"}
     ],
     "entries": [
       {"source_index": 0, "source_file": "Venerable Foam Stalker", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/identity", "resolution": "Oteryn identity allocated from the archived article title."},
@@ -1106,83 +1107,83 @@
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1175, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Oteryn authoring fallback (Global unverified). Registered per-entry loot algorithm."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 26, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 8, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 23, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 22, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 18, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 9, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 10, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 13, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 14, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 11, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 15, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 20, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 24, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 21, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 7, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 19, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 25, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 17, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/18/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/18/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/18/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 12, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/18/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/18/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/19/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/19/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/19/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 26, "source_file": "Loot Statistics:Venerable Foam Stalker", "source_line": 29, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/19/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/19/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."}
     ]
   },

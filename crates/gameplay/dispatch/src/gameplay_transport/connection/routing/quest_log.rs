@@ -8,7 +8,7 @@ use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::quest_log::{
     COMMAND_TYPE_QUEST_MISSION_TRACK, MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
-    QuestLogQuery, decode_quest_mission_track,
+    QuestLogQuery, QuestMissionTrackRefusal, decode_quest_mission_track,
 };
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -49,7 +49,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         if pairs.len() > limit {
             return Some(Dispatch::Reply(
                 crate::foundation::CommandStatus::Rejected,
-                Vec::new(),
+                QuestMissionTrackRefusal::TrackingCapReached { cap: limit as u32 }.encode(),
             ));
         }
         let Some(selection) = pairs
@@ -93,6 +93,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     oteryn_protocol_oteryn::personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
                 ),
             ) {
+                Some(payload) => {
+                    Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)
+                }
+                None => Dispatch::Unregistered,
+            },
+        ),
+        QuestLogQuery::FirstUnfinishedMission { quest_index } => Some(
+            match state.first_unfinished_mission(observation, *quest_index) {
                 Some(payload) => {
                     Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)
                 }
