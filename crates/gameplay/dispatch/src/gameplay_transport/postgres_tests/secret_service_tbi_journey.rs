@@ -854,8 +854,7 @@ fn world(
     assert!(visited.npcs.npcs.iter().any(|npc| {
         npc.key == "oteryn:npc.chester_kahs"
             && npc.placements.iter().any(|placement| {
-                (placement.x, placement.y, placement.floor)
-                    == (CHESTER.x, CHESTER.y, -CHESTER.floor)
+                (placement.x, placement.y, placement.floor) == (CHESTER.x, CHESTER.y, CHESTER.floor)
             })
     }));
     let base = crate::map::load(&compiled.bytes, &pins).map_err(debug)?;
