@@ -1577,6 +1577,11 @@ async fn field_scenario_inner(
     let rune_definition = inventory_definition(rune)?;
     let machete_definition = inventory_definition(machete_id)?;
     let destroy_definition = inventory_definition(3148)?;
+    let cast_position = SpellTargetPosition {
+        x: start.x + 1,
+        y: start.y,
+        floor: wire_start.floor,
+    };
     let casting = async {
         // Drop the endpoint on every return, including an early client error.
         // Otherwise join_two can retain that error while the server waits for EOF.
@@ -1628,11 +1633,6 @@ async fn field_scenario_inner(
         if player_field || matches!(scenario, Scenario::SelfHardcore | Scenario::SelfOpen) {
             wait_field_client(&mut client, std::time::Duration::from_secs(10)).await?;
         }
-        let cast_position = SpellTargetPosition {
-            x: start.x + 1,
-            y: start.y,
-            floor: wire_start.floor,
-        };
         let intent = UseIntent {
             target: UseTarget::Item(handle.ok_or("rune handle")?),
             use_with: None,
