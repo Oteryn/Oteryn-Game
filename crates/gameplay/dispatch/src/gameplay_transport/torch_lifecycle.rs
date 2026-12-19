@@ -97,21 +97,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .read_actor_position(actor)
                 .map_err(|_| ())?
                 .position();
-            // Ground custody stores the base digest. The Channel pin hashes the
-            // full textual map revision a second time.
-            let map_digest = if let Some(map) = self.bundle_map() {
-                use sha2::{Digest, Sha256};
-                let base = map.overlay.base();
-                let revision = crate::map::overlay::map_revision(base);
-                if <[u8; 32]>::from(Sha256::digest(revision.as_bytes()))
-                    != pin.map_revision_digest()
-                {
-                    return Ok(Some(UseOutcome::rejected()));
-                }
-                base.digest()
-            } else {
-                pin.map_revision_digest()
-            };
             TorchUse {
                 command: CommandRef::new(
                     command.game_session_id,
@@ -120,7 +105,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 item,
                 intent: encode_item_use_intent(intent).map_err(|_| ())?,
                 position,
-                map_digest,
+                // The current SQL owner checks the digest of the stored map revision.
+                map_digest: pin.map_revision_digest(),
                 frame_digest: pin.frame_binding_digest(),
                 content_digest: pin.server_artifact_digest(),
             }
