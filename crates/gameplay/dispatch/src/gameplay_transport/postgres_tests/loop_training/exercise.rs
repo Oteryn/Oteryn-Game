@@ -1405,7 +1405,7 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         drop(exercise_clock);
         if periodic_boundary {
             let edge = boundary.ok_or("opening boundary")?;
-            periodic_boundary_readback(&h, &owner, deps.actor, admitted, &schedule, edge).await?;
+            periodic_boundary_readback(&h, &owner, deps.actor, admitted, schedule, edge).await?;
             drop(owner);
             drop(authority);
             drop(seal);
