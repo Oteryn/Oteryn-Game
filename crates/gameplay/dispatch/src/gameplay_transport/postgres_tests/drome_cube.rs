@@ -21,16 +21,18 @@ use tokio::sync::Mutex;
 
 #[path = "drome_cube/cases.rs"]
 mod cases;
+#[path = "client_e2e/w09.rs"]
+mod client_e2e;
 #[path = "drome_cube/concoction_action_bar_cooldown.rs"]
 mod concoction_action_bar_cooldown;
 #[path = "drome_cube/fixture.rs"]
 mod fixture;
 #[path = "drome_cube/kooldown_aid.rs"]
 mod kooldown_aid;
+#[path = "drome_cube/logout.rs"]
+mod logout;
 #[path = "drome_cube/wire.rs"]
 mod wire;
-#[path = "client_e2e/w09.rs"]
-mod client_e2e;
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -39,6 +41,7 @@ enum Case {
     HandleReplay,
     ExistingStack,
     ConcurrentLastUnit,
+    Logout,
     KooldownAid,
     ActionBarCooldown,
     KooldownAidBusyReceipt,
@@ -83,6 +86,11 @@ fn drome_cube_tops_up_the_existing_output_stack_in_one_transaction() -> TestResu
 #[test]
 fn drome_cube_two_commands_compete_for_the_last_unit_without_a_second_reward() -> TestResult {
     scenario(Case::ConcurrentLastUnit)
+}
+
+#[test]
+fn drome_cube_first_logout_retries_a_contended_holder_after_committed_use() -> TestResult {
+    scenario(Case::Logout)
 }
 
 #[test]
