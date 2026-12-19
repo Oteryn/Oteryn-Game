@@ -84,6 +84,128 @@ pub(super) fn line(outcome: &crate::gameplay_transport::npc_command::NpcTalkOutc
         .unwrap_or_default()
 }
 
+// Poll the real command until its departure is frozen, then drop the future
+// as a disconnected stream would. The Character slot keeps the command
+// pending after the hold is visible.
+async fn drop_held_travel(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    intent: NpcTalkIntent,
+) -> TestResult {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+    let mut departure = std::pin::pin!(owner.npc_talk(actor, command, intent));
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        poll_fn(|cx| match departure.as_mut().poll(cx) {
+            Poll::Ready(_) => Poll::Ready(Err("departure completed before disconnect")),
+            Poll::Pending if owner.states.newhaven_travel.held(command.game_session_id) => {
+                Poll::Ready(Ok(()))
+            }
+            Poll::Pending => Poll::Pending,
+        }),
+    )
+    .await??;
+    Ok(())
+}
+
+// A fare refused while the stream was lost still releases the travel hold,
+// and the resumed stream replays the original NPC result.
+async fn reconcile_unaffordable_fare(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    npc: EntityRef,
+    original_disposition: NpcIntentDisposition,
+) -> TestResult {
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+    use oteryn_protocol_oteryn::{
+        decode_command_result, decode_wire_envelope, npc_service::decode_npc_intent_result,
+    };
+
+    let mut admitted = deps.admitted;
+    let session = admitted.game_session_id;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|_| "fare fence")?
+        .ok_or("fare session")?;
+    let ingress = &owner.states.command_ingress;
+    ingress.admit(session);
+    let mut stream = SessionCommandStream::open(Some(ingress), &admitted).ok_or("fare stream")?;
+    let original = admitted.continuity.next_command_id;
+    assert!(matches!(
+        stream
+            .begin(
+                original,
+                admitted.continuity.connection_generation,
+                admitted.continuity.server_sequence,
+                false
+            )
+            .map_err(debug)?,
+        CommandAction::Execute
+    ));
+    let blocked = owner.revision_sequencer.acquire(fence.character_id).await;
+    drop_held_travel(
+        owner,
+        deps.actor,
+        UseCommand {
+            game_session_id: session,
+            command_id: original,
+            item_fence: Some(fence.item_fence()),
+        },
+        NpcTalkIntent {
+            npc_actor: npc,
+            text: "yes".into(),
+        },
+    )
+    .await?;
+    drop(blocked);
+    admitted.continuity.next_command_id = stream.next_command_id();
+    drop(stream);
+
+    assert!(
+        owner
+            .reconcile_spells_before_control_loss(deps.actor, session)
+            .await
+    );
+    ingress
+        .recover_trade_continuity(&mut admitted)
+        .ok_or("refusal continuity")?;
+    assert!(ingress.resumable(&admitted));
+    admitted.continuity.connection_generation += 1;
+    let mut resumed = SessionCommandStream::open(Some(ingress), &admitted).ok_or("resumed fare")?;
+    let CommandAction::Replay(frame, _) = resumed
+        .begin(
+            original,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            false,
+        )
+        .map_err(debug)?
+    else {
+        return Err("refused fare did not replay its original result".into());
+    };
+    let envelope = decode_wire_envelope(&frame)?;
+    let result = decode_command_result(envelope.payload())?;
+    assert_eq!(
+        decode_npc_intent_result(result.payload).map_err(debug)?,
+        original_disposition
+    );
+    assert!(
+        !owner
+            .states
+            .newhaven_travel
+            .holds
+            .lock()
+            .map_err(|_| "travel holds")?
+            .contains_key(&session),
+        "refused fare must release the travel slot"
+    );
+    eprintln!("POSTGRES_CASE_COMPLETED lost_unaffordable_fare");
+    Ok(())
+}
+
 pub(super) fn scenario_with_reward_callback() -> TestResult {
     scenario(true)
 }
@@ -384,6 +506,21 @@ pub(super) fn scenario_with_client(
             line(&refused)
         );
         assert!(!refused.inventory_changed);
+        if !reward_fixture && !foreign_pin {
+            owner.clock_origin -= std::time::Duration::from_secs(1);
+            assert!(
+                line(&talk(&owner, &dependencies, npc, 53, "venore").await?).contains("170 gold")
+            );
+            owner.clock_origin -= std::time::Duration::from_secs(1);
+            Box::pin(reconcile_unaffordable_fare(
+                &owner,
+                &dependencies,
+                npc,
+                refused.disposition,
+            ))
+            .await?;
+            owner.states.command_ingress.forget(session);
+        }
         let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM game_newhaven_travel_receipts")
             .fetch_one(&h.pool)
             .await?;
@@ -445,8 +582,7 @@ pub(super) fn scenario_with_client(
             .ok_or("session")?;
         // A confirmation must wait for the Character slot without holding the runtime lock.
         let held_slot = owner.revision_sequencer.acquire(current.character_id).await;
-        let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-        let confirm_talk = owner.npc_talk(
+        let mut confirmation = Box::pin(owner.npc_talk(
             dependencies.actor,
             UseCommand {
                 game_session_id: session,
@@ -457,31 +593,7 @@ pub(super) fn scenario_with_client(
                 npc_actor: npc,
                 text: "yes".into(),
             },
-        );
-        let mut confirmation = Box::pin(
-            crate::gameplay_transport::newhaven_travel::PAID_CONFIRMATION_FENCE.scope(
-                barrier.clone(),
-                crate::durability::DurabilityRoot::with_holder_owner(confirm_talk),
-            ),
-        );
-        {
-            use std::future::Future;
-            tokio::select! {
-                _ = &mut confirmation => return Err("confirmation ended before its fence read".into()),
-                reached = tokio::time::timeout(std::time::Duration::from_secs(5), barrier.0.notified()) => reached?,
-            }
-            // Hold the gameplay fence's holder while the confirmation reads it.
-            let held_pass =
-                crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
-            barrier.1.notify_one();
-            let first = std::future::poll_fn(|cx| {
-                std::task::Poll::Ready(confirmation.as_mut().poll(cx))
-            })
-            .await;
-            assert!(first.is_pending(), "travel confirmation refused a busy gameplay fence");
-            assert!(dependencies.runtime.try_lock().is_ok());
-            held_pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        }
+        ));
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(100), &mut confirmation)
                 .await

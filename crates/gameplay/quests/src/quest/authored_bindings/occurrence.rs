@@ -187,15 +187,24 @@ pub fn wyda_blood_herb_opening(callback: &RewardCallback) -> bool {
         == Some(callback)
 }
 
-/// An authored Wyda turn-in for the Bored world change.
+/// Wyda's Blood Herb prompt, paid turn-in and decline under the Bored event quest.
 pub fn bored_witch_exchange(callback: &RewardCallback) -> bool {
     callback.quest == "oteryn:quest.bored_mini_world_change"
         && callback.npc == "oteryn:npc.wyda"
-        && callback
-            .weighted_exchange
-            .as_ref()
-            .and_then(|exchange| exchange.world_change.as_deref())
-            == Some("bored")
+        && match callback.key.as_str() {
+            "oteryn:quest-reward/r4-d06-bored-wyda-herb-exchange" => {
+                callback
+                    .weighted_exchange
+                    .as_ref()
+                    .and_then(|exchange| exchange.world_change.as_deref())
+                    == Some("bored")
+            }
+            "oteryn:quest-reward/r4-d06-bored-wyda-herb-prompt"
+            | "oteryn:quest-reward/r4-d06-bored-wyda-herb-decline" => {
+                callback.take.is_empty() && callback.give.is_none()
+            }
+            _ => false,
+        }
 }
 
 /// Do not advertise absent donor missions through the native NPC adapter.

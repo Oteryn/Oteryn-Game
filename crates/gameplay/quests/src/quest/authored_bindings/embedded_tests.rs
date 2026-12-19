@@ -666,8 +666,9 @@ mod main_native_contract {
         // The claims include three Devil Helmet markers and one Dragon Corpse marker;
         // the q115 train 2 Panpipe claim set adds its `kv/panpipe` marker and the
         // vintage its production track.
-        // The four cave journeys add five native chest claim tracks.
-        assert_eq!(additions.len(), 85 + 5);
+        // The four cave journeys add five native chest claim tracks, and the
+        // Minotaur Leather journey its `kv/minotaurleatherquest` claim marker.
+        assert_eq!(additions.len(), 85 + 5 + 1);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -724,7 +725,8 @@ mod main_native_contract {
         // two Stealth Ring and four Steel Helmet markers, the Strong Potions reward and the
         // Berserker Treasure white pearls.
         // The Nightmare pledges read the authored entrance and follower-report tracks.
-        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 8 + 2);
+        // q116 adds three secret-service package tracks and the Krailos flask clock track.
+        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 8 + 2 + 4);
         let dreamer_report = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7";
         assert_eq!(
             before.tracks.get(dreamer_report),

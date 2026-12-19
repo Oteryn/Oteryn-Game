@@ -384,30 +384,21 @@ fn great_dragon_hoard_publishes_all_six_rewards_and_resets_the_hunt()
 
 #[test]
 fn frontier_prison_note_door_and_ztiss_confirmation() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::quest::authored_bindings::{Bindings, Trigger as Authored};
     let state = load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
     let callbacks = load_for(state.catalogue())?;
     for suffix in ["hidden-note", "secret-door", "secret-door-return"] {
         let key = format!("oteryn:quest-callback/new-frontier-prison-{suffix}");
         assert!(callbacks.iter().any(|c| c.key == key), "{key}");
     }
-    // Crystal 201189f8 data-global/npc/ztiss.lua:85-94 confirms the poison on topic 4.
-    let bindings = Bindings::parse(include_bytes!(
-        "../../../../../../content/quests/authored-bindings/the-new-frontier.json"
-    ))?;
-    let confirmation = bindings
-        .quests
-        .iter()
-        .flat_map(|quest| &quest.stages)
-        .find(|stage| stage.key == "offer-accepted")
+    // Ztiss confirms the prison mission when the offer is accepted.
+    let confirmation = crate::quest::reward_callbacks::offered_for(state.catalogue())?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-reward/new-frontier/offer-accepted")
         .ok_or("missing Ztiss confirmation")?;
-    let Authored::NpcDialogue { callback, .. } = &confirmation.trigger else {
-        return Err("Ztiss confirmation is not a TALK binding".into());
-    };
-    assert_eq!(callback.npc, "oteryn:npc.ztiss");
-    assert_eq!(callback.topic, 4);
+    assert_eq!(confirmation.npc, "oteryn:npc.ztiss");
+    assert_eq!(confirmation.topic, 4);
     assert!(
-        callback
+        confirmation
             .storage
             .iter()
             .any(|s| s.track.ends_with("/mission08") && s.set == 2)

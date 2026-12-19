@@ -943,6 +943,18 @@ mod connection {
                             },
                         )
                     };
+                    let capped = |id: u64, cap: u8| {
+                        encode_command_result(
+                            1,
+                            id,
+                            id,
+                            CommandStatus::Rejected,
+                            &oteryn_protocol_oteryn::quest_log::QuestMissionTrackRefusal::TrackingCapReached {
+                                cap: u32::from(cap),
+                            }
+                            .encode(),
+                        )
+                    };
                     for (premium, limit) in [(false, 5), (true, 20)] {
                         authority.premium = premium;
                         let (end, frames) = serve(
@@ -951,7 +963,7 @@ mod connection {
                             &[track(1, limit + 1)?, track(2, limit)?],
                         )
                         .await?;
-                        assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
+                        assert!(frames.contains(&capped(1, limit)?));
                         assert!(frames.contains(&result(2, 2, CommandStatus::Accepted)));
                         let continuity = ended(end)?;
                         assert_eq!(continuity.quest_log.missions.len, usize::from(limit));
@@ -963,7 +975,7 @@ mod connection {
                             resumed.continuity.quest_log.missions = continuity.quest_log.missions;
                             let (end, frames) =
                                 serve(&authority, resumed, &[track(1, limit)?]).await?;
-                            assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
+                            assert!(frames.contains(&capped(1, 5)?));
                             assert_eq!(ended(end)?.quest_log.missions.len, usize::from(limit));
                             assert_eq!(serde_json::to_value(&*authority.saved.borrow())?, saved);
                         }
@@ -1682,4 +1694,55 @@ fn tracker_restores_quest_keys_and_rejects_stale_mission_revisions() {
         .push_str("-retired");
     continuity.restore(&journal, true, vec![stale]);
     assert_eq!(continuity.missions, TrackedMissions::NONE);
+}
+
+#[test]
+fn first_unfinished_mission_reads_one_listed_quest_without_changing_the_journal() {
+    use oteryn_protocol_oteryn::quest_log::decode_quest_mission_track;
+
+    let facts = Facts::with(&[(RATS_START, 1), (RATS_STAGE, 1)]);
+    let mut continuity = QuestLogContinuity::FRESH;
+    let (state, _) =
+        QuestLogState::snapshot(&mut continuity, changed(facts.clone(), 1), false, true)
+            .expect("snapshot");
+    let sent = state.sent.clone();
+    let view = state.view;
+    let version = state.version();
+    let bytes = state
+        .first_unfinished_mission(changed(facts.clone(), 1), RATS_INDEX)
+        .expect("listed quest");
+    assert_eq!(
+        decode_quest_mission_track(&bytes).expect("pairs"),
+        [TrackedMission {
+            quest_index: RATS_INDEX,
+            mission_index: 0,
+        }]
+    );
+    assert_eq!(state.sent, sent);
+    assert_eq!(state.view, view);
+    assert_eq!(state.version(), version);
+    // An unlisted quest, or a finished one, has no candidate.
+    assert!(
+        state
+            .first_unfinished_mission(changed(facts, 1), TOMB_INDEX)
+            .is_none()
+    );
+    let finished = Facts::with(&[(RATS_START, 1), (RATS_STAGE, 2)]);
+    let bytes = state
+        .first_unfinished_mission(changed(finished.clone(), 2), RATS_INDEX)
+        .expect("listed quest");
+    assert!(
+        decode_quest_mission_track(&bytes)
+            .expect("pairs")
+            .is_empty()
+    );
+    // Without the mission-tracking capability the lookup is unregistered.
+    let (legacy, _) =
+        QuestLogState::snapshot(&mut continuity, changed(finished.clone(), 3), false, false)
+            .expect("snapshot");
+    assert!(
+        legacy
+            .first_unfinished_mission(changed(finished, 3), RATS_INDEX)
+            .is_none()
+    );
 }

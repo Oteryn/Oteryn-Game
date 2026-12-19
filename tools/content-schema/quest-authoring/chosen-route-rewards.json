@@ -1021,7 +1021,6 @@
       "give": null,
       "outfit": null,
       "achievement": null,
-      "requires_premium": true,
       "reply": [
         "Bring me three nails and one piece of wood, and ask for a crate."
       ],
@@ -1085,7 +1084,6 @@
       },
       "outfit": null,
       "achievement": null,
-      "requires_premium": true,
       "reply": [
         "The marked crate is ready. Use the disguise to enter the maintenance tunnel."
       ],

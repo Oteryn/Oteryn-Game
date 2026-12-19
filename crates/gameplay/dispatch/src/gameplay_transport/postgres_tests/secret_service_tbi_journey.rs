@@ -295,15 +295,36 @@ async fn exercise(
                     continue;
                 }
                 position(owner, admitted, START).await?;
-                let words = std::iter::once("hi")
+                let words: Vec<&str> = std::iter::once("hi")
                     .chain(offer.take())
                     .chain(std::iter::once(callback.keywords[0].as_str()))
                     .collect();
+                let ticket_report = callback.key.ends_with("green-claw-report");
+                if ticket_report {
+                    // A rewritten ticket is not the Green Claw original.
+                    rewrite_ticket(h, true).await?;
+                    let (forged, _, _) = super::qengine_rewards_fixtures::wire_conversation(
+                        owner,
+                        admitted,
+                        chester,
+                        callback,
+                        false,
+                        words.clone(),
+                    )
+                    .await?;
+                    assert_eq!(forged, NpcIntentDisposition::Rejected);
+                    assert_progress(owner, admitted, h, phase, &held).await?;
+                    rewrite_ticket(h, false).await?;
+                }
                 let (outcome, _, _) = super::qengine_rewards_fixtures::wire_conversation(
                     owner, admitted, chester, callback, false, words,
                 )
                 .await?;
                 assert_eq!(outcome, NpcIntentDisposition::Ok, "{}", stage.key);
+                if ticket_report {
+                    // Chester retires the exact minted ticket with its text intact.
+                    assert_eq!(ticket_count(h, 2).await?, 1);
+                }
                 for amount in &callback.take {
                     change(&mut held, &amount.item, -i64::from(amount.count))?;
                 }
@@ -353,7 +374,6 @@ async fn exercise(
             Trigger::Collect { .. } => {
                 chest(owner, admitted, LOOT[0]).await?;
                 change(&mut held, &item_key(5956), 1)?;
-                green_claw_ticket_text_guard(h).await?;
                 phase += 1;
             }
             Trigger::StepIn { callback } => {
@@ -446,44 +466,6 @@ async fn exercise(
     Ok(())
 }
 
-/// Chester accepts only the exact Green Claw ticket the chest minted: the
-/// unchanged text, for his own hand-in. A rewritten text or another transition
-/// is refused by the carried-text guard (4329).
-async fn green_claw_ticket_text_guard(h: &Harness) -> TestResult {
-    const REPORT: &str = "oteryn:quest-reward/secret-service-tbi-green-claw-report";
-    let mut tx = h.pool.begin().await?;
-    let ticket: sqlx::types::Uuid = sqlx::query_scalar(
-        "SELECT item_instance_id FROM game_reward_claim_mint_receipts
-         WHERE claim_production_key=$1 AND root_text IS NOT NULL",
-    )
-    .bind("oteryn:reward-claim.quest.u8_1.secret_service.lottery_ticket")
-    .fetch_one(&mut *tx)
-    .await?;
-    let accepts = async |tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, transition: &str| {
-        sqlx::query_scalar::<_, bool>("SELECT game_quest_callback_accepts_authored_text($1,$2)")
-            .bind(transition)
-            .bind(ticket)
-            .fetch_one(&mut **tx)
-            .await
-    };
-    assert!(accepts(&mut tx, REPORT).await?, "the minted ticket is accepted");
-    assert!(
-        !accepts(&mut tx, "oteryn:quest-reward/an-interest-in-botany/s4").await?,
-        "the ticket text admits only Chester's hand-in"
-    );
-    // Rewrite the text without the item-text owner, then roll the probe back.
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE game_item_texts SET text=text||'.' WHERE item_instance_id=$1")
-        .bind(ticket)
-        .execute(&mut *tx)
-        .await?;
-    assert!(!accepts(&mut tx, REPORT).await?, "a rewritten ticket is refused");
-    tx.rollback().await?;
-    Ok(())
-}
-
 fn item_key(item: u16) -> String {
     format!("oteryn:item.tibia.i{item}")
 }
@@ -509,6 +491,48 @@ async fn assert_phase(h: &Harness, expected: i64) -> TestResult {
     .await?;
     assert_eq!(phase.unwrap_or_default(), expected);
     Ok(())
+}
+
+const TICKET_CLAIM: &str = "oteryn:reward-claim.quest.u8_1.secret_service.lottery_ticket";
+
+/// Rewrites the minted ticket's text, or restores it to the mint receipt's root text.
+async fn rewrite_ticket(h: &Harness, forged: bool) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let changed = sqlx::query(
+        "UPDATE game_item_texts t
+         SET text=CASE WHEN $2 THEN r.root_text || ' Signed, Chester.' ELSE r.root_text END,
+             text_revision=CASE WHEN $2 THEN 2 ELSE 1 END
+         FROM game_reward_claim_mint_receipts r, game_item_instances i
+         WHERE r.item_instance_id=t.item_instance_id AND i.item_instance_id=t.item_instance_id
+           AND r.claim_production_key=$1 AND i.lifecycle=1",
+    )
+    .bind(TICKET_CLAIM)
+    .bind(forged)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    assert_eq!(changed, 1);
+    tx.commit().await?;
+    assert_eq!(ticket_count(h, 1).await?, i64::from(!forged));
+    Ok(())
+}
+
+/// Counts minted tickets in `lifecycle` whose text still equals the root text.
+async fn ticket_count(h: &Harness, lifecycle: i16) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_instances i
+         JOIN game_item_texts t USING(item_instance_id)
+         JOIN game_reward_claim_mint_receipts r USING(item_instance_id)
+         WHERE r.claim_production_key=$1 AND i.lifecycle=$2
+           AND t.text_revision=1 AND t.text=r.root_text",
+    )
+    .bind(TICKET_CLAIM)
+    .bind(lifecycle)
+    .fetch_one(&h.pool)
+    .await?)
 }
 
 async fn assert_progress(

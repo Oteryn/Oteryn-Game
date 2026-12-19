@@ -28,7 +28,7 @@ use oteryn_protocol_oteryn::quest_log::{
     MAX_QUEST_LINE_BYTES, MAX_QUEST_LOG_QUERIES_PER_SECOND, MAX_TRACKED_MISSIONS,
     MAX_TRACKED_QUESTS, QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView,
     QuestMission, TrackedMission, encode_quest_log, encode_quest_log_missions,
-    worst_case_line_bytes,
+    encode_quest_mission_track, worst_case_line_bytes,
 };
 use tokio::time::{Duration, Instant};
 
@@ -457,6 +457,32 @@ impl QuestLogState {
         .ok()
     }
 
+    /// Tracker automation reads the first visible, unfinished mission of one listed quest
+    /// without changing the journal view, tracking or domain revision.
+    pub(super) fn first_unfinished_mission(
+        &self,
+        observation: QuestLogObservation,
+        quest_index: u32,
+    ) -> Option<Vec<u8>> {
+        let QuestLogObservation::Changed(source) = observation else {
+            return None;
+        };
+        let content = &*source.content.0;
+        if !self.mission_tracking || !content.is_listed(&*source.copy, quest_index) {
+            return None;
+        }
+        let line = content.line(&*source.copy, quest_index)?;
+        let pair = line
+            .missions
+            .iter()
+            .find(|mission| !mission.done)
+            .map(|mission| TrackedMission {
+                quest_index,
+                mission_index: mission.index,
+            });
+        encode_quest_mission_track(pair.as_slice()).ok()
+    }
+
     /// The domain 16 snapshot of a new connection: no view, the carried tracked quests, above
     /// every revision the session has seen.
     pub fn snapshot(
@@ -563,7 +589,7 @@ impl QuestLogState {
         let content = &*source.content.0;
         let (view, tracked) = match query {
             QuestLogQuery::List => (Some(RequestedView::List), continuity.tracked),
-            QuestLogQuery::ListOnly => return None,
+            QuestLogQuery::ListOnly | QuestLogQuery::FirstUnfinishedMission { .. } => return None,
             QuestLogQuery::Quest { quest_index } => {
                 if !content.is_listed(&*source.copy, *quest_index) {
                     return None;

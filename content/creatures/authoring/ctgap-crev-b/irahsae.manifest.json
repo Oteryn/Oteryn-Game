@@ -39,6 +39,14 @@
     {
       "repository": "https://github.com/Oteryn/Oteryn-Game",
       "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Loot Statistics:Irahsae",
+      "page_id": 99244,
+      "revision_id": 1170401,
+      "content_sha256": "9746d4056eb476494cba6237402d224520e3234fc83f86b62fe072a27f4af246"
     }
   ],
   "entries": [
@@ -832,14 +840,14 @@
       "destination": "/monster/loot/algorithm"
     },
     {
-      "source_index": 5,
-      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
-      "source_line": 890,
-      "source_field": "probability_percent",
+      "source_index": 6,
+      "source_file": "Loot Statistics:Irahsae",
+      "source_line": 7,
+      "source_field": "times/kills",
       "kind": "field",
       "status": "mapped",
-      "resolution": "Registrar fallback 0% without an applicable chance. Retains the Wiki item identity as a disabled entry. Global probability unverified.",
-      "destination": "/monster/loot/entries/0/probability_percent"
+      "destination": "/monster/loot/entries/0/probability_percent",
+      "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."
     },
     {
       "source_index": 5,

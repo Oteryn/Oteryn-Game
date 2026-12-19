@@ -133,19 +133,15 @@ pub(super) async fn exercise(
                     1
                 );
                 assert_eq!(source.required, if task == 1 { 300 } else { 150 });
-                let kills = if part == Part::Journey && repetition > 0 {
-                    // A repeat must reset the same character's counter. Set up
-                    // the penultimate checkpoint and earn the last credit live.
+                if part == Part::Journey && repetition > 0 {
+                    // A repeat resets the same character's counter, and the
+                    // second and third rounds earn every kill credit live.
                     assert_eq!(
                         value(owner, authority, quest::KILL_COUNTER_BASE + task).await?,
                         0
                     );
-                    seed_prior_hunt(h, owner, admitted, task, repetition, source.required - 1)
-                        .await?;
-                    1
-                } else {
-                    u32::try_from(source.required)?
-                };
+                }
+                let kills = u32::try_from(source.required)?;
                 let hunt_xp = experience(h).await?;
                 hunt_with_decay(
                     owner,

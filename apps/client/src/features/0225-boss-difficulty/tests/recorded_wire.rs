@@ -63,7 +63,6 @@ fn w21_recorded_wire_reaches_native_difficulty_controls() -> Result<(), Box<dyn 
     );
     outbox.boss_difficulty_initialize(true, capture.selected_capabilities.contains(&492));
 
-    let preview_request = capture.exchanges[1].request.clone();
     let mut retained_fields = None;
     let mut opened_context = None;
     for ((action, step), exchange) in [
@@ -82,29 +81,24 @@ fn w21_recorded_wire_reaches_native_difficulty_controls() -> Result<(), Box<dyn 
             outbox.boss_difficulty_initialize(true, capture.selected_capabilities.contains(&492));
             assert!(link.boss_difficulty_input(&open_key));
             fields = retained_fields.take().ok_or("preview context missing")?;
+            // The form sends its server context automatically: a fresh session that
+            // never opened a window sends nothing until it holds the stale context.
+            link.feature_form_submit(form, action, fields.clone());
+            assert!(commands.try_recv().is_err(), "fresh session without context");
+            crate::play::mailbox::lock(&link.mailbox).boss_difficulty.context = opened_context;
         }
         assert_eq!(exchange.step, step);
         link.feature_form_submit(form, action, fields);
-        assert_eq!((exchange.capability, exchange.command_type), (225, 431));
-        if step == "fresh-preview" {
-            // The current form owns its context. Transcribed fields from the old
-            // session cannot submit a stale preview. Replay the server refusal below.
-            assert_eq!(exchange.request, preview_request);
-            assert!(commands.try_recv().is_err());
-            assert!(!link.feature_form_view(form).pending);
-            assert_eq!(link.boss_difficulty_panel().context, None);
-        } else {
-            let PlayCommand::Feature(command) = commands.try_recv()? else {
-                return Err(format!("{step}: expected feature command").into());
-            };
-            assert_eq!((command.capability, command.kind), (225, 431));
-            assert_eq!(
-                (command.capability, command.kind),
-                (exchange.capability, exchange.command_type)
-            );
-            assert_eq!(command.payload, exchange.request, "{step}");
-            assert!(link.feature_form_view(form).pending, "{step}");
-        }
+        let PlayCommand::Feature(command) = commands.try_recv()? else {
+            return Err(format!("{step}: expected feature command").into());
+        };
+        assert_eq!((command.capability, command.kind), (225, 431));
+        assert_eq!(
+            (command.capability, command.kind),
+            (exchange.capability, exchange.command_type)
+        );
+        assert_eq!(command.payload, exchange.request, "{step}");
+        assert!(link.feature_form_view(form).pending, "{step}");
         assert_eq!(exchange.status, CommandStatus::Accepted as u32);
         outbox.boss_difficulty_result(&GatedCommandResult {
             command_id: exchange.command_id,
@@ -156,16 +150,19 @@ fn w21_recorded_wire_reaches_native_difficulty_controls() -> Result<(), Box<dyn 
                 retained_fields = Some(fields.clone());
             }
             "start" => {
+                // A NoAcceptedProfile refusal for the open context keeps the draft.
+                let Some(Reply::Window { context, .. }) = panel.reply else {
+                    return Err("start: expected the retained window".into());
+                };
+                assert_eq!(Some(context), opened_context);
                 assert_eq!(panel.context, opened_context);
-                assert!(matches!(
-                    panel.reply,
-                    Some(Reply::Window { context, selected_difficulty, .. })
-                        if Some(context) == opened_context && selected_difficulty == capture.difficulty
-                ));
-                let refusal = "Your character has no accepted boss difficulty profile";
-                assert_eq!(panel.feedback, Some(refusal));
-                assert!(view.text.contains(refusal));
-                assert_eq!(Some(&fields), retained_fields.as_ref());
+                assert!(
+                    view.text
+                        .contains("Your character has no accepted boss difficulty profile")
+                );
+                let retained = retained_fields.clone().ok_or("preview context missing")?;
+                assert_eq!(fields, retained);
+                fields = retained;
             }
             "cancel" => {
                 assert!(
@@ -183,10 +180,7 @@ fn w21_recorded_wire_reaches_native_difficulty_controls() -> Result<(), Box<dyn 
                     })
                 );
                 assert!(fields[1].is_empty());
-                assert!(
-                    view.text
-                        .contains("Open a new boss difficulty window first")
-                );
+                assert!(view.text.contains("Open a new boss difficulty window first"));
             }
             _ => return Err("unexpected recorded step".into()),
         }

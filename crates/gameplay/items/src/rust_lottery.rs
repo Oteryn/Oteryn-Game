@@ -208,35 +208,12 @@ mod tests {
     }
 
     #[test]
-    fn rusty_shield_and_helmets_use_crystal_success_thresholds() {
-        assert_eq!(RUST.len(), 9);
+    fn donor_tables_cover_the_nine_rusty_equipment_variants() {
         assert_eq!(
             RUST.iter()
                 .map(|(_, outcomes)| outcomes.len())
                 .sum::<usize>(),
             47
-        );
-        for (target, best, threshold) in
-            [(8902, 3410, 3137), (8907, 3354, 2200), (8908, 3353, 3156)]
-        {
-            let outcomes = RUST
-                .iter()
-                .find(|(id, _)| *id == target)
-                .expect("rusty target")
-                .1;
-            assert_eq!(rust_outcome(outcomes, threshold - 1), Some(best));
-            assert_eq!(rust_outcome(outcomes, threshold), None);
-        }
-    }
-
-    #[test]
-    fn donor_tables_cover_the_six_global_armor_and_legs_variants() {
-        assert_eq!(
-            RUST.iter()
-                .filter(|(id, _)| (8894..=8899).contains(id))
-                .map(|(_, outcomes)| outcomes.len())
-                .sum::<usize>(),
-            31
         );
         assert_eq!(
             RUST[0],

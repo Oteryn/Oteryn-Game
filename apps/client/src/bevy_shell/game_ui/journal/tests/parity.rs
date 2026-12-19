@@ -127,7 +127,7 @@ fn journal_sort_cycles_through_both_alphabetical_orders() -> Result {
 }
 
 #[test]
-fn tracker_automation_controls_are_hidden_in_mission_mode() -> Result {
+fn tracker_automation_controls_drive_mission_mode() -> Result {
     let (host, _commands, outbox) = host()?;
     let mut state = quest_state();
     state.mission_tracking = true;
@@ -151,15 +151,50 @@ fn tracker_automation_controls_are_hidden_in_mission_mode() -> Result {
     let world = app.world_mut();
     let mut text = world.query::<&Text>();
     assert!(text.iter(world).any(|text| text.0 == "Quest tracker"));
+    // Mission automation looks up the first unfinished mission of each new quest.
     assert!(
-        !text
-            .iter(world)
-            .any(|text| text.0.starts_with("Auto-track") || text.0.starts_with("Auto-untrack"))
+        text.iter(world)
+            .any(|text| text.0.starts_with("Auto-track"))
+    );
+    assert!(
+        text.iter(world)
+            .any(|text| text.0.starts_with("Auto-untrack"))
     );
     assert!(text.iter(world).any(|text| text.0 == count));
     let owner = world.get_non_send::<HostOwner>().ok_or("host owner")?;
     let panel = owner.play.as_ref().ok_or("play")?.link.quest_panel();
-    assert!(!panel.tracker.auto_add && !panel.tracker.auto_remove);
+    assert!(panel.tracker.auto_add && panel.tracker.auto_remove);
+    Ok(())
+}
+
+#[test]
+fn mission_lookup_reply_feeds_the_automated_mission_replacement() -> Result {
+    use oteryn_client_runtime::quest_log::{TrackedMission, encode_quest_mission_track};
+    use oteryn_client_ui::quest_log::TrackerRequest;
+
+    let (_host, _commands, outbox) = host()?;
+    let mut state = quest_state();
+    state.mission_tracking = true;
+    state.log.tracked.clear();
+    outbox.bevy_journal_quest_state(state);
+    let lookup = outbox.bevy_journal_mission_lookup_fixture(&[], 41);
+    assert_eq!(
+        lookup,
+        Some(TrackerRequest::Query(
+            QuestLogQuery::FirstUnfinishedMission { quest_index: 41 }
+        ))
+    );
+    let pair = TrackedMission {
+        quest_index: 41,
+        mission_index: 3,
+    };
+    let payload = encode_quest_mission_track(&[pair]).map_err(|_| "pair")?;
+    outbox.bevy_journal_quest_result(&result(payload));
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    assert_eq!(
+        outbox.bevy_journal_tracker_request(later),
+        Some(TrackerRequest::Missions(vec![pair]))
+    );
     Ok(())
 }
 

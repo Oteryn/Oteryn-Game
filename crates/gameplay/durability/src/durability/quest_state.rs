@@ -661,6 +661,29 @@ pub async fn admit_character_quest_state<G: grizzly::GrizzlyPremiumGate>(
     catalogue: Option<&Arc<QuestStateCatalogue>>,
     premium: &G,
 ) -> QuestAdmission {
+    admit_character_quest_state_with(
+        sequencer, root, authority, node, fence, catalogue, premium, true,
+    )
+    .await
+}
+
+/// [`admit_character_quest_state`] for a refresh: `makeshift_recovery` is false for a refresh
+/// that cannot follow a Makeshift consume, which then skips the consume-receipt read
+/// ([`request_pending_obligations`]).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the admission step forwards the transaction-scoped admission authority"
+)]
+pub async fn admit_character_quest_state_with<G: grizzly::GrizzlyPremiumGate>(
+    sequencer: &CharacterRevisionSequencer,
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterGameplayFence,
+    catalogue: Option<&Arc<QuestStateCatalogue>>,
+    premium: &G,
+    makeshift_recovery: bool,
+) -> QuestAdmission {
     let Ok(mut copy) = root
         .read_character_quest_state(authority, fence.character_id)
         .await
@@ -676,7 +699,15 @@ pub async fn admit_character_quest_state<G: grizzly::GrizzlyPremiumGate>(
         return QuestAdmission { copy: None, retry: false };
     }
     match request_pending_obligations(
-        sequencer, root, authority, node, fence, catalogue, premium, &mut copy,
+        sequencer,
+        root,
+        authority,
+        node,
+        fence,
+        catalogue,
+        premium,
+        &mut copy,
+        makeshift_recovery,
     )
     .await
     {
@@ -695,6 +726,8 @@ pub async fn admit_character_quest_state<G: grizzly::GrizzlyPremiumGate>(
 /// and apply each outcome to `copy`. `Some(true)` when an attempt failed without an outcome
 /// (retry after the backoff); `None` when a committed receipt would take `copy` over
 /// `QUESTSTATE0-RL-08` (the copy is then unusable). A refusal is final (§5.4).
+/// `makeshift_recovery` is true only for a refresh that may follow a Makeshift consume
+/// (admission, the retry cadence, a Makeshift use): only that refresh reads its consume receipts.
 #[allow(
     clippy::too_many_arguments,
     reason = "claim settlement forwards the existing transaction-scoped admission authority"
@@ -708,6 +741,7 @@ pub async fn request_pending_obligations<G: grizzly::GrizzlyPremiumGate>(
     catalogue: Option<&Arc<QuestStateCatalogue>>,
     premium: &G,
     copy: &mut QuestStateCopy,
+    makeshift_recovery: bool,
 ) -> Option<bool> {
     let Some(catalogue) = catalogue else {
         return Some(false);
@@ -757,8 +791,9 @@ pub async fn request_pending_obligations<G: grizzly::GrizzlyPremiumGate>(
             .copied()
             .unwrap_or(0)
     };
-    // One read covers both transitions, and only while one of them is still owed.
-    if keys.iter().all(|key| catalogue.transition(key).is_some()) && qualification(copy) < 3 {
+    // One read covers both transitions, and only on a refresh that may follow a consume while
+    // one of them is still owed.
+    if makeshift_recovery_due(makeshift_recovery, catalogue, copy) {
         match root
             .read_makeshift_consumes(authority, fence.character_id, keys)
             .await
@@ -807,6 +842,29 @@ pub async fn request_pending_obligations<G: grizzly::GrizzlyPremiumGate>(
         }
     }
     Some(retry)
+}
+
+/// Whether a refresh reads Makeshift's consume receipts: only when the refresh may follow a
+/// consume (`recover`), the catalogue serves both Makeshift transitions and the qualification
+/// cursor still owes one of them. Every other refresh skips the read.
+fn makeshift_recovery_due(
+    recover: bool,
+    catalogue: &QuestStateCatalogue,
+    copy: &QuestStateCopy,
+) -> bool {
+    use oteryn_gameplay_quests::quest::reward_callbacks::{
+        MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE, MAKESHIFT_QUALIFICATION,
+    };
+    recover
+        && [MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE]
+            .iter()
+            .all(|key| catalogue.transition(key).is_some())
+        && copy
+            .tracks()
+            .get(MAKESHIFT_QUALIFICATION)
+            .copied()
+            .unwrap_or(0)
+            < 3
 }
 
 /// Request every pending quest XP obligation of `copy` once (QUEST-GATE-0 §5.5), each in the

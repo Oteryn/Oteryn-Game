@@ -82,7 +82,29 @@ pub enum WaterFishing {
     ProjectedDesert,
     MechanicalSewer,
     MechanicalWater,
+    /// Crystal fishing.lua: a plain rod on stinking spent water draws the
+    /// baitless weighted table and leaves the water unchanged.
+    DirtyLoot,
     Spent,
+}
+
+/// The baitless dirty-water table draws out of 600 (CRAFT-1 C4b weights).
+pub const DIRTY_LOOT_DRAW: u32 = 600;
+
+fn dirty_water_loot(roll: u32) -> Option<u16> {
+    Some(match roll {
+        1..=3 => 281,
+        4..=26 => 12557,
+        27..=32 => 3026,
+        33..=46 => 3035,
+        47..=60 => 237,
+        61..=168 => 3119,
+        169..=276 => 3123,
+        277..=384 => 3264,
+        385..=492 => 3409,
+        493..=600 => 3578,
+        _ => return None,
+    })
 }
 
 impl WaterFishing {
@@ -100,6 +122,7 @@ impl WaterFishing {
             (9306, DESERT_FISHING_WATER) => MechanicalDesert,
             (3483 | 9306, 7236) => Ice,
             (3483 | 9306, 12561..=12563) => Dirty,
+            (3483, 12560) => DirtyLoot,
             (3483 | 9306, 12558..=12560) => Spent,
             (9306, 4609..=4614 | 4809..=4814 | 21314) => Spent,
             (9306, target) if in_sewer_water && MECHANICAL_FISHING_WATER.contains(&target) => {
@@ -125,6 +148,7 @@ impl WaterFishing {
         }
         let (after, yield_item) = match self {
             Ordinary | Spent => return None,
+            DirtyLoot => (12560, Some(dirty_water_loot(loot)?)),
             Ice => (
                 7237,
                 Some(match loot {
@@ -164,7 +188,7 @@ impl WaterFishing {
         Some(GatheringAttempt {
             after: Some(after),
             yield_item,
-            consumes_bait: true,
+            consumes_bait: self != DirtyLoot,
         })
     }
 
@@ -178,7 +202,7 @@ impl WaterFishing {
             Self::Dirty | Self::MechanicalSewer | Self::MechanicalWater => {
                 vec![(u32::from(target), 1_200_000)]
             }
-            Self::Ordinary | Self::Desert | Self::Spent => Vec::new(),
+            Self::Ordinary | Self::Desert | Self::DirtyLoot | Self::Spent => Vec::new(),
         }
     }
 }

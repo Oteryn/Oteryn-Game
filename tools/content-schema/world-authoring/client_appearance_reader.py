@@ -17,6 +17,7 @@ the pinned CrystalServer `items.xml` (README, "Terrain"): appearance ids equal s
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
 import client_map_reader as reader
@@ -98,8 +99,22 @@ def decode_object(raw: bytes) -> Appearance:
     )
 
 
+# Decoded files by content digest. One tool run decodes the same pinned file many times;
+# the values are frozen, and every caller gets its own dict. A file that fails to decode is
+# never stored, so it fails again on the next read.
+_DECODED: dict[bytes, dict[int, Appearance]] = {}
+
+
 def read_appearances(data: bytes) -> dict[int, Appearance]:
     """Every object appearance by id; an id that occurs twice fails closed."""
+    digest = hashlib.sha256(data).digest()
+    cached = _DECODED.get(digest)
+    if cached is None:
+        cached = _DECODED[digest] = _decode_appearances(data)
+    return dict(cached)
+
+
+def _decode_appearances(data: bytes) -> dict[int, Appearance]:
     found: dict[int, Appearance] = {}
     for number, wire, value in reader.fields(data):
         if number != OBJECT_FIELD:

@@ -369,7 +369,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(27655..=27657)
             )
         {
-            self.refresh_quest_session(request.command.game_session_id(), false)
+            self.recover_quest_session(request.command.game_session_id())
                 .await;
         }
         Ok(UseOutcome {
