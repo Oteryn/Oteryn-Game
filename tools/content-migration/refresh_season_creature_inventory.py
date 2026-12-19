@@ -21,6 +21,9 @@ def ctgap_inventory(root, rows, native):
     """Qualify the promoted cohort against the original Wiki authoring bundles."""
     from copy import deepcopy
 
+    import seasonal_raid_loot
+    from ordinary_corpse_cohort import item_ref as corpse_item_ref
+
     from ctgap_creature_admission import (
         SPELL_APPEARANCES,
         illusion_targets,
@@ -71,6 +74,13 @@ def ctgap_inventory(root, rows, native):
             native_profile = deepcopy(native_profile)
             native_profile["profile"]["details"]["corpse_item"] = deepcopy(
                 body["profile"]["details"]["corpse_item"]
+            )
+        if key[1] == seasonal_raid_loot.JESTER:
+            # The current Wiki-authored creature keeps its behavior. The native
+            # corpse owner binds the retained seasonal source body separately.
+            native_profile = deepcopy(native_profile)
+            native_profile["profile"]["details"]["corpse_item"] = corpse_item_ref(
+                seasonal_raid_loot.jester_corpse_id(root)
             )
         if species in KITS:
             expected = deepcopy(creature)

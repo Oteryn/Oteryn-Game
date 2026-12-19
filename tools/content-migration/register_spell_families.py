@@ -171,6 +171,7 @@ def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
     import questpc7_marsh_loot
     import questpc7_slug_loot
     import questpc7_smith_corpse_loot
+    import seasonal_raid_loot
     import world_change_loot_inputs
 
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
@@ -181,6 +182,7 @@ def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
         questpc7_slug_loot,
         questpc7_smith_corpse_loot,
         questpc7_hot_corpse_loot,
+        seasonal_raid_loot,
     ):
         overlay.apply(
             root, generated, item_path, NATIVE_MANIFEST, spell_import.canonical_bytes
@@ -2060,9 +2062,13 @@ def _outputs(
     apply_ctgap_creatures(root, generated)
 
     import quest_shared_boss_corpses
+    import seasonal_raid_loot
     import w4_content
 
     creatures = json.loads(generated[creature_path])
+    items = json.loads(generated[item_path])
+    seasonal_raid_loot.admit_jester_corpse(root, creatures, items, provider_order)
+    generated[item_path] = spell_import.canonical_bytes(items)
     w4_content.bind_native(root, creatures)
     quest_shared_boss_corpses.bind_asuri_princess_corpses(creatures)
     quest_corpse_profiles.bind_marapur_foam_stalker(creatures)
