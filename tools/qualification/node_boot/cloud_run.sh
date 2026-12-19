@@ -125,8 +125,12 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
-  NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
-    bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &
+  port_exports=$(python3 tools/qualification/game_platform/prepare.py --select-ports) \
+    || blocked listener_port_allocation_failed
+  mapfile -t ports <<< "$port_exports"
+  printf 'NODE_BOOT_PORTS %s\n' "${ports[*]}" > "$log"
+  env "${ports[@]}" NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
+    bash tools/qualification/node_boot/run.sh >> "$log" 2>&1 &
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
