@@ -12,32 +12,32 @@ s2d05	b2f997d1aa	ON_BASE apps/client/src/features/0015-item-use/tests/q01_native
 s2d05	63a5c495bf	ON_BASE apps/client/src/features/0225-boss-difficulty/tests/recorded_wire.rs:34
 s2d05	2a87ff92ec	ON_BASE apps/client/tests/native_scene_capture.rs:12
 s2d05	9d69b764bc	ON_BASE apps/client/src/features/0225-boss-difficulty/tests/recorded_wire.rs:153
-s2d05	951b6c6e61	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:804
+s2d05	951b6c6e61	PORTED 83bab64f92ef13efc86b615b6bbb662fa808aea4
 s2d05	5d50ebdc2f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q04_native_scene_capture.rs:309
 s2d05	f8eff62515	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:813
 s2d05	ea0aef8ab4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/carried_equip_qualification.rs:105
-s2d05	b6bb508ae4	FAILED Current TBI fixture has no equivalent admitted lease and production progression context setup. The old helper call depends on a different fixture admission shape.
+s2d05	b6bb508ae4	PORTED ee459ff4557f55b03f39198c1c1352912994355f
 s2d05	67f7a5ce1a	PORTED 147f37c3b4936f0cb85bc9b5f3c131fce12797b7
-s2d05	ab5e8d2db4	OBSOLETE This removed a zero-XP call from the old seeded fixture. The base uses the journey's positive earn_level helper.
+s2d05	ab5e8d2db4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/qengine_outfit_stories_fixtures.rs:405
 s2d05	cee20dc852	PORTED 93307507274c9a64b0a25a7bde7db057fb438fc7
-s2d05	e7bc4f2c3e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:197
+s2d05	e7bc4f2c3e	PORTED ebd397fe28b7c5f08df14734a4b702599c6ec4fe
 s2d05	e425ae6f1f	OBSOLETE Base uses a single shared quest-contacts route for Dorian and has no duplicate authored journey callback family to disambiguate.
 s2d05	1f9403a338	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:696
 s2d05	b5473bc502	PORTED 36c51de7621c25f8d5af2c8776fe729d02baf604
 s2d05	2469f6fa36	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:717
-s2d05	d0ee978d40	FAILED Shared wire helper still expects Stale for a new command using a dropped item's old map handle. No verified current-wire outcome for that new command.
-s2d05	b5ed169ba5	FAILED Base journey positions directly at the chest. The native door approach and successful door USE remain unverified against the current fixture map.
+s2d05	d0ee978d40	PORTED 284c2e60fd47b4e6250c84aa71f8d1b367ebef08
+s2d05	b5ed169ba5	PORTED 94886e7b0effd3443b455509890967121a7bdd82
 s2d05	92488e1597	OBSOLETE The old validator exemption was keyed to retired the-thieves-guild callback keys. The base admits shared quest-contacts transitions directly.
 s2d05	5934e17628	ON_BASE apps/game-server/migrations/4327_tbi_ticket_handin.sql:16
 s2d05	474b24eb65	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mount_taming/quest_objects.rs:416
-s2d05	f9bbc2ccce	FAILED Base walks onto the Hellgate trigger without the old door USE. The required placement and gate outcome remain unverified against the current fixture map.
+s2d05	f9bbc2ccce	PORTED 33785c00c7b45a1f8776193865a44b6b203be37a
 s2d05	b506563af3	OBSOLETE Old item-profile generator edits retained the existing staging custody profiles and have no independent behavior to port.
-s2d05	945997962a	ON_BASE content/quests/authored-bindings/secret-service-tbi.json:906
+s2d05	945997962a	FAILED Base lacks the native suspicious signet ring profile. Source and regression are ready, with the generated providers and pins pending.
 s2d05	ed5f27839e	OBSOLETE Generated item, world and registry pins describe an earlier content tree and are superseded by the current pins.
 s2d05	6ecfed7e3a	PORTED 5f4d1d9b0e006ab72e9715f8e6544ef597a12b01
-s2d05	cfbee81825	FAILED Base claims the Technomancer beard from a physical corpse. Thais chest collection needs a verified current personal-reward fixture and wire path.
+s2d05	cfbee81825	PORTED ea7b14f3a0f31934394b767774de805db7c4ef33
 s2d05	2a3102a28e	OBSOLETE The next source commit corrected the required reply to an ordinary acknowledged yes with no active topic.
-s2d05	501e7a4811	FAILED Base asserts a rejected terminal reply and checks durable completion count. Current post-completion NPC topic and reply behavior needs verification before changing that assertion.
+s2d05	501e7a4811	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:436
 w09srv	38b078a00c	ON_BASE apps/game-server/tests/support/mail_postgres_cases.rs:490
 w09srv	826fdc9cee	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs:1177
 w09srv	7bc9a25a6b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/effects.rs:101
@@ -50,7 +50,7 @@ w09srv	cea32ceedd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgr
 w09srv	c2dba4e2d3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/condition_persistence.rs:100
 w09srv	d3c68a691f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s7c_use_dispatch.rs:111
 w09srv	ce63fa2ae0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:1736
-w09srv	027a803f7f	FAILED Mounted Cube tests exercise a short holder checkout during USE and replay after reconnect. The specific first-logout-after-commit contender case is missing from the Cube suite.
+w09srv	027a803f7f	PORTED 58764bdec914d3ce484200e85df111f6980aa1eb
 w09srv	ffa1880084	OBSOLETE Shared reader cleanup of the old, unmounted Cube logout test. The current Cube suite uses the mounted test fixtures.
 w09srv	76d6a789c6	ON_BASE crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1060
 w09srv	eb94a9cd0b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/composed_admission/release.rs:168
@@ -116,3 +116,97 @@ w15csrv	2b05b6bcb9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/premi
 w15csrv	344afbf743	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_command.rs:111
 w15csrv	9f23721ee7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_command.rs:160
 w15csrv	9cb5232507	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/use_commit.rs:314
+b46-cmb-044	193eb2e5f9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack/equipped_offence.rs:439
+b46-cmb-044	67090517a5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/actor_spell_commit.rs:298
+b46-cmb-044	aad1626e1f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/pvp_live.rs:86
+b46-cmb-044	26b89f2d2a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack.rs:357
+b46-cmb-044	7e6d375831	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/pvp_live.rs:109
+b46-cmb-044	005159f0b2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack.rs:375
+b46-cmb-044	87ab159e82	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/pvp_live.rs:109
+b46-cmb-044	1bb0185b2e	ON_BASE crates/gameplay/durability/src/durability/pvp_live.rs:301
+b46-cmb-044	2c10276b07	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/pvp_live.rs:104
+s9sp-j28fea	b426450444	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/capability_server_save_countdown_wire_tests.rs:130
+s9sp-j28fea	c26f66c1c3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/poll.rs:168
+s9sp-j28fea	dc0f838ae6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:287
+s9sp-j28fea	40bca020ab	ON_BASE crates/protocol-oteryn/src/market_details.rs:106
+s9sp-j28fea	24312dcaf1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:70
+s9sp-j28fea	f1093ce8bb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/activity_runtime/switch_tests.rs:152
+s9sp-j28fea	d0dc847bf5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_inscription.rs:12
+s9sp-j28fea	c3af6d1965	ON_BASE crates/gameplay/durability/src/durability/item_imbuement.rs:512
+s9sp-j28fea	b893ab1629	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/capability_tests.rs:433
+s9sp-j28fea	23e2d95ab7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/analyser_catalogue.rs:55
+s9sp-j28fea	b6418aab33	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_board.rs:565
+s9sp-j28fea	ed935d6412	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/report_store_extensions.rs:178
+s9sp-j28fea	301a74885c	ON_BASE crates/protocol-oteryn/src/player_trade.rs:320
+s9sp-j28fea	c4405f68b5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:1044
+s9sp-j28fea	96b08ee4d7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/combat_occurrences.rs:127
+s9sp-j28fea	86434fcdbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/imbuement_details.rs:243
+s9sp-j28fea	e18e54f8e9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/analyser_hunt_fixtures.rs:241
+s9sp-j28fea	209cb67e29	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_login_looks.rs:38
+s9sp-j28fea	2868879a3d	ON_BASE crates/protocol-oteryn/src/stash/row.rs:28
+s9sp-j28fea	7d947ba7cc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/report_store_extensions.rs:38
+s9sp-j28fea	c1bd207918	ON_BASE crates/protocol-oteryn/src/task_board_full_tests.rs:93
+s9sp-j28fea	6e4a87f89d	ON_BASE crates/gameplay/durability/src/durability/npc_trade/shop_options.rs:254
+s9sp-j28fea	6deb61d3cd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/actor_movement.rs:2591
+s9sp-j28fea	9496e5ff4f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/stash_container_commit.rs:42
+s9sp-j28fea	637fbb1fd7	ON_BASE docs/contracts/protocol-oteryn/v1/imbuement-details-v1.md:49
+s9sp-j28fea	2dcc9fb666	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/store/tests.rs:380
+s9sp-j28fea	20a0f51ccb	ON_BASE apps/game-server/tests/support/authority_cases/npc_trade_postgres_cases.rs:58
+s9sp-j28fea	d9a0086031	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/combat_occurrences.rs:270
+s9sp-j28fea	2d415db3b1	ON_BASE apps/game-server/src/qualification/client_phases/mp/bots.rs:657
+s9sp-j28fea	92d5721820	ON_BASE docs/contracts/protocol-oteryn/v1/death-protection-v1.md:33
+s9sp-j28fea	19c79531d8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:567
+s9sp-j28fea	366655efbc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/market_fixtures.rs:1418
+s9sp-j28fea	88231b0330	ON_BASE tools/content-migration/test_authored_npc_item_profiles.py:47
+s9sp-j28fea	767f9e9b17	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/visibility_tests.rs:284
+s9sp-j28fea	5a875e4148	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mana_shield_remaining.rs:12
+s9sp-j28fea	5f78be8709	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/character_achievements.rs:24
+s9sp-j28fea	83dd4d948c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/container_view_tests.rs:1181
+s9sp-j28fea	d4e58b4512	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/bestiary_quick_loot.rs:12
+s9sp-j28fea	6c0862b609	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer_authority_tests.rs:468
+s9sp-j28fea	f294866c78	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/container_batch_cases.rs:9
+s9sp-j28fea	07195c1a91	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/actor_motion.rs:475
+s9sp-j28fea	2abfab20c3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/character_achievements.rs:24
+s9sp-j28fea	1cab3c6cbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission/wheel_capacity.rs:130
+s9sp-j28fea	582a42eb10	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:763
+s9sp-j28fea	f7ceb91c27	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/container_batch_cases.rs:9
+s9sp-j28fea	da6291f59c	ON_BASE apps/game-server/tests/support/account_achievement_postgres_cases.rs:871
+s9sp-j28fea	2327ed25dd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/container_view_tests.rs:1255
+s9sp-j28fea	2758d9fb1d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/visibility_tests.rs:349
+s9sp-j28fea	56bf411dab	ON_BASE crates/gameplay/dispatch/mechanics/0051-container_pages.mechanic:2
+s9sp-j28fea	3a81a21708	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:763
+s9sp-j28fea	b352e82dad	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/mod.rs:1023
+s9sp-j28fea	7ae1f5464d	ON_BASE crates/protocol-oteryn/src/world_object.rs:663
+s9sp-j28fea	8feaf43942	ON_BASE apps/game-server/tests/support/house_test_fixture.rs:22
+s9sp-j28fea	e5c79c2bd2	ON_BASE crates/gameplay/durability/src/durability/npc_trade.rs:1707
+b46-prg-038	ff69654d5e	PORTED b970d87c1793da6133b7a4d93f81acf485594d00
+b46-prg-038	3f33865ffe	OBSOLETE The later source revision splits Rapid Respawn eligibility from standalone Cyclopedia eligibility and supersedes the shared predicate.
+b46-prg-038	6cab979d05	PORTED b970d87c1793da6133b7a4d93f81acf485594d00
+b46-prg-038	54173121bd	PORTED b970d87c1793da6133b7a4d93f81acf485594d00
+b46-prg-038	50f7f2985d	PORTED b970d87c1793da6133b7a4d93f81acf485594d00
+b46-prg-038	b759558625	PORTED 54e265e87b653abe3f19673e20fe9be0215aa1e6
+s2d01m	558501f3bb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/demona_ring_journey.rs:33
+s2d01m	0689274aff	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/explorer_brooch_journey.rs:15
+s2d01m	4c6be4a55c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/naginata_quest_journey.rs:19
+s2d01m	bdbcb6433b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/alawars_vault_journey_fixtures.rs:250
+s2d01m	128f4b07ad	PORTED f55c750f2fd5043cd469c4c9451cec5f91cca851
+s2d01m	faf8b3f470	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/quest_world_callbacks/scenario.rs:3210
+b46-itm-034	b4908ee76e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/ranged_attack.rs:134
+b46-itm-034	fe67cc0f57	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack/ranged.rs:245
+b46-itm-034	af1e1a7369	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack.rs:206
+b46-itm-034	e00fd36587	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/ranged_attack.rs:93
+b46-itm-034	a69bd637dc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/ranged_attack.rs:266
+s2d02	a4e19818d8	PORTED a6ca33e72b192eb3d3706d55f3c4a995c1342c64
+s2d02	7a8ef67aef	PORTED 80eb6ce2b07a1baaa2250e7c68e692fa00d68453
+s2d02	5cdc6881a9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/grizzly_npc/questpc8_campaign.rs:190
+s2d02	bcf36b8f74	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/grizzly_npc/questpc8_campaign.rs:549
+knightspells	f6dba8f0b3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/find_fiend.rs:59
+knightspells	cc69998305	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/delayed_strikes.rs:63
+knightspells	f840da99a2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/monk_equipment.rs:157
+knightspells	b6c87286d3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/spell_aim_mode.rs:54
+s2c07	77c5aec777	PORTED e85ba5429b250dc06244c30460ea13a027d921d1
+s2c07	dc1b703b75	ON_BASE apps/game-server/tests/support/authority_cases/adm_raid_trigger.rs:159
+s2c07	d60aaacfb2	PORTED 9650cbcf553c77c9f0ddebaa674848bfdb403aa1
+hauction	6c5c05c90f	OBSOLETE The base already allocates house auction opening to migration 4251. Migration 3356 belongs to the old number space.
+hauction	4658efe0c2	ON_BASE apps/game-server/src/node/serve/house_auctions.rs:38
+hauction	42baed2c14	ON_BASE crates/gameplay/durability/src/durability/house_ownership/premium.rs:108
