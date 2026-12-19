@@ -886,7 +886,7 @@ pub(crate) async fn apply(
     {
         plan["temporary_creature_use"] = serde_json::json!({
             "source": use_.source,
-            "intent_sha256": format!("{:x}", Sha256::digest(&use_.intent)),
+            "intent_sha256": super::super::bazaar::hex(&Sha256::digest(&use_.intent)),
         });
     }
     let retained = admission
