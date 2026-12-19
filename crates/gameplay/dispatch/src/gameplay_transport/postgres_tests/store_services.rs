@@ -95,8 +95,31 @@ fn store_premium_time_registers_exact_platform_days_and_replays_without_regranti
     })
 }
 
+#[test]
+fn store_service_retry_settles_a_paid_hold_left_before_operation_binding() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-unbound-hold", || {
+        scenario(Scenario::UnboundHold { old_quote: false })
+    })
+}
+
+#[test]
+fn store_service_retry_after_a_catalogue_revision_change_delivers_the_paid_hold() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-unbound-old-quote", || {
+        scenario(Scenario::UnboundHold { old_quote: true })
+    })
+}
+
 enum Scenario {
     Wildcards,
+    UnboundHold { old_quote: bool },
     XpBoost,
     Blessings,
     Rollback,
@@ -212,6 +235,10 @@ fn scenario(scenario: Scenario) -> TestResult {
             Scenario::Wildcards => {
                 wildcards(&h, &owner, admitted).await?;
                 vec![100, 100, 25, 25]
+            }
+            Scenario::UnboundHold { old_quote } => {
+                unbound_hold(&h, &owner, admitted, &ledger, old_quote).await?;
+                vec![25]
             }
             Scenario::XpBoost => {
                 xp_boost(&h, &owner, admitted).await?;
@@ -372,6 +399,66 @@ async fn wildcards(
          FROM game_account_prey_wildcards",
     ).fetch_one(&h.pool).await?;
     assert_eq!(settled, (50, 4, 4, 4));
+    Ok(())
+}
+
+/// Platform debits and records its answer, but the reply is lost before Game binds the
+/// operation. The paid hold stays reserved without a receipt, and the retry of the same
+/// request replays the recorded answer, binds and credits exactly once with one debit.
+/// With `old_quote` the catalogue revision has changed before the retry, so the retained
+/// quote resumes through the old-quote path and still re-requests Platform in COINS.
+async fn unbound_hold(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    ledger: &Mutex<Ledger>,
+    old_quote: bool,
+) -> TestResult {
+    let payload = wire::encode_purchase_request(&wire::StorePurchaseRequest {
+        requested_name: None,
+        purchase_request_id: id(70),
+        offer_key: PACK_FIVE.into(),
+        catalog_revision: active_catalogue_revision().into(),
+        price: 25,
+        currency: "TIBIA_COIN".into(),
+    })
+    .map_err(debug)?;
+    ledger.lock().map_err(|_| "ledger poisoned")?.lose_next_debit_answer = true;
+    let (status, bytes) =
+        execute(owner, admitted, 1, wire::COMMAND_TYPE_STORE_PURCHASE, &payload).await;
+    let accepted = status == CommandStatus::Accepted
+        && wire::decode_purchase_result(&bytes)
+            .is_ok_and(|result| result.code == wire::StorePurchaseCode::Accepted);
+    assert!(!accepted, "a lost Platform answer is never reported as accepted");
+    let hold: (bool, i64, i64) = sqlx::query_as(
+        "SELECT p.operation_id IS NULL,(SELECT count(*) FROM store_delivery_receipts),
+                (SELECT count(*) FROM game_account_prey_wildcard_entries)
+         FROM game_store_service_purchases p WHERE p.purchase_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(70).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(hold, (true, 0, 0), "the paid hold stays unbound and uncredited");
+    assert_eq!(ledger.lock().map_err(|_| "ledger poisoned")?.debits, vec![25]);
+
+    let (status, bytes) = if old_quote {
+        execute_with_catalogue(owner, admitted, 2, &payload, |_| None).await
+    } else {
+        execute(owner, admitted, 2, wire::COMMAND_TYPE_STORE_PURCHASE, &payload).await
+    };
+    assert_eq!(status, CommandStatus::Accepted);
+    let result = wire::decode_purchase_result(&bytes).map_err(debug)?;
+    assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
+    let settled: (bool, i16, i64, i64) = sqlx::query_as(
+        "SELECT p.operation_id IS NOT NULL,w.balance,(SELECT count(*) FROM store_delivery_receipts),
+                (SELECT count(*) FROM store_receipt_outbox)
+         FROM game_store_service_purchases p CROSS JOIN game_account_prey_wildcards w
+         WHERE p.purchase_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(70).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(settled, (true, 5, 1, 1));
     Ok(())
 }
 

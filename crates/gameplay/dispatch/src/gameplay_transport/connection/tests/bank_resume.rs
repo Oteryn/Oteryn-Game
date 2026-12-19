@@ -162,6 +162,97 @@ fn pending_bank_ordinal_must_settle_before_a_replacement_stream_opens()
     })
 }
 
+/// A resumed client may resend the original Bank command ID as a Forge world open,
+/// well-formed or not. The original Bank outcome is replayed before any Forge
+/// refusal, and the replacement bytes never run.
+#[test]
+fn resumed_forge_replacement_replays_the_original_bank_outcome() -> Result<(), Box<dyn Error>> {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::session_ingress::{
+        CommandAction, SessionCommandStream, UseReceipt, WriteState,
+    };
+    use oteryn_protocol_oteryn::forge_world_open::{
+        COMMAND_TYPE_FORGE_WORLD_OPEN, FORGE_ITEM_TYPE_IDS, Request,
+    };
+    use oteryn_protocol_oteryn::npc_service::{
+        CAPABILITY_NPC_SERVICE_V1, NpcTalkIntent, encode_npc_talk_intent,
+    };
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+
+    let forge = Request {
+        x: 1,
+        y: 1,
+        z: 7,
+        stack_index: 0,
+        item_type_id: FORGE_ITEM_TYPE_IDS[0],
+    }
+    .encode();
+    for replacement in [forge.to_vec(), forge[..7].to_vec()] {
+        run_connection_test(move || async move {
+            let authority = RetainedBankOutcomeFixture {
+                commands: RefCell::default(),
+                replacement_steps: RefCell::default(),
+                receipt_reads: Cell::default(),
+                unknown: Cell::new(true),
+                ledger: Default::default(),
+                closed_gate: false,
+                guard_deferred: false,
+            };
+            let mut admitted = positioned()?;
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                &[OfferedCapability { id: CAPABILITY_NPC_SERVICE_V1, requires: &[] }],
+                &[CAPABILITY_NPC_SERVICE_V1],
+            )
+            .ok_or("Bank capability")?;
+            let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: EntityRef { identity: [7; 16], generation: 1 },
+                text: "yes".into(),
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let mut stream = SessionCommandStream::open(Some(&authority.ledger), &admitted)
+                .ok_or("original command stream")?;
+            assert!(matches!(
+                stream.begin_command(
+                    oteryn_protocol_oteryn::ClientCommandView {
+                        command_id: 1,
+                        command_type: COMMAND_TYPE_NPC_TALK_INTENT,
+                        payload: &payload,
+                    },
+                    &admitted,
+                    0,
+                    false,
+                ),
+                Ok(CommandAction::Execute)
+            ));
+            let original = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+            authority.ledger.remember_use_wire(original, &payload).ok_or("original Bank wire")?;
+            authority.ledger.set_use_receipt(original, Some(UseReceipt::BankTalk));
+            authority.ledger.record_write(original, WriteState::IssuedUnknown);
+            drop(stream);
+            authority.ledger.complete_npc(original, NpcIntentDisposition::Ok).ok_or("Bank receipt")?;
+            authority.ledger.recover_trade_continuity(&mut admitted).ok_or("Bank continuity")?;
+            admitted.continuity.connection_generation = RESUMED_GENERATION;
+
+            let mut frame = Vec::new();
+            scalar(&mut frame, 1, 1);
+            scalar(&mut frame, 2, u64::from(COMMAND_TYPE_FORGE_WORLD_OPEN));
+            bytes(&mut frame, 4, &replacement);
+            let (_, frames) =
+                drive_session(&authority, admitted, &[envelope(7, RESUMED_GENERATION, &frame)])
+                    .await?;
+            let reply = decode_wire_envelope(frames.last().ok_or("recovered Bank reply")?)?;
+            let reply = oteryn_protocol_oteryn::decode_command_result(reply.payload())?;
+            assert_eq!(reply.command_id, 1);
+            assert_eq!(reply.status, CommandStatus::DuplicateReplay);
+            assert_eq!(reply.payload, encode_npc_intent_result(NpcIntentDisposition::Ok));
+            assert!(authority.commands.borrow().is_empty());
+            assert_eq!(*authority.replacement_steps.borrow(), 0);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
 #[test]
 fn fresh_receipt_read_failure_sequences_refusal_and_keeps_stream() -> Result<(), Box<dyn Error>> {
     use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
