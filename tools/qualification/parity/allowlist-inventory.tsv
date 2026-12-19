@@ -41,7 +41,7 @@ formulas	sql-formula-37 C1-STATIC apps/game-server/migrations/2853_feroxa_semant
 formulas	sql-formula-38 C1-STATIC apps/game-server/migrations/3705_market_scoped_custody_proof.sql:3 game_market_complete
 formulas	sql-formula-39 C1-STATIC apps/game-server/migrations/4135_adm_g12_durable_owners.sql:617 game_house_staff_disposition_snapshot
 refusal	c1-refusal-01 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/condition_potions.rs:132 NoRoom
-refusal	c1-refusal-02 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/item_use.rs:1660 Full
+refusal	c1-refusal-02 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/item_use.rs:1675 Full
 refusal	c1-refusal-03 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/mining/mod.rs:238 Full
 refusal	use-04 T6 crates/gameplay/dispatch/src/gameplay_transport/item_use/soul_war_source.rs:437 UnitRefusal
 refusal	use-04 T6 crates/gameplay/dispatch/src/gameplay_transport/item_use/soul_war_source.rs:477 UnitRefusal
