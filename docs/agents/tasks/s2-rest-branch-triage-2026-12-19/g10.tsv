@@ -1,0 +1,48 @@
+s2d05m	274f8be760	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:67
+s2d05m	ba9fbcc85b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/thieves_guild_journey.rs:5
+s2d05m	69ed6d6015	OBSOLETE The chosen-stage authored binding was replaced by canonical Dorian quest-contact callbacks and native mission tracks.
+s2d05m	e15ccfef9e	ON_BASE apps/client/src/bevy_shell/diagnostics/tests.rs:264
+s2d05m	7a18198249	ON_BASE crates/gameplay/quests/src/quest/world_callbacks/per_use_reward.rs:18
+s2d05m	b82c8bb7f6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/q115_thieves_guild_fixtures.rs:524
+s2d05m	16d0ba3b33	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wrath_of_the_emperor_rewards.rs:7
+s2d05m	1ae12ca0a6	ON_BASE apps/client/src/bevy_shell/game_ui/depot/tests.rs:474
+s2d05m	a0ac49b13c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/carried_equip_qualification.rs:37
+s2d05m	18f6abb9a7	ON_BASE apps/client/src/features/0006-world-spatial-entities/tests/native_object_journey.rs:10
+s2d05m	b2f997d1aa	ON_BASE apps/client/src/features/0015-item-use/tests/q01_native_item_use.rs:14
+s2d05m	63a5c495bf	ON_BASE apps/client/src/features/0225-boss-difficulty/tests/recorded_wire.rs:34
+s2d05m	2a87ff92ec	ON_BASE apps/client/tests/native_scene_capture.rs:18
+s2d05m	9d69b764bc	ON_BASE apps/client/src/features/0225-boss-difficulty/tests/recorded_wire.rs:161
+s2d05m	951b6c6e61	PORTED db48b6f20
+s2d05m	5d50ebdc2f	PORTED 753e7f418
+s2d05m	f8eff62515	PORTED 791e63173e0613ee162040d6b472fde3d170981d
+s2d05m	ea0aef8ab4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/carried_equip_qualification.rs:105
+s2d05m	b6bb508ae4	PORTED b41d39e8ee7353632914f51aaebd7e8c885d0c22
+s2d05m	67f7a5ce1a	PORTED e362fd68c5538b42c7ada45d66914bc9f2d18363
+s2d05m	ab5e8d2db4	PORTED 8da18318b1a7ad28aaebf87f81a1d5298d013f89
+s2d05m	cee20dc852	PORTED c4130caa66b8a0cd482f770fac7ae252e6effd9a
+s2d05m	e7bc4f2c3e	PORTED 43f8b9c51edc02ca86e8a2b74300ce630b0f7670
+s2d05m	e425ae6f1f	OBSOLETE Canonical Thieves Guild contact callbacks replace the parallel chosen-stage dialogue route.
+s2d05m	1f9403a338	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:668
+s2d05m	b5473bc502	PORTED 1d0bdb6201b923bc0a30b1949ec78f66f7366a7f
+s2d05m	2469f6fa36	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:717
+s2d05m	92488e1597	OBSOLETE Shared mission tracks are owned by canonical callbacks instead of the parallel authored-binding namespace.
+s2d05m	5934e17628	ON_BASE apps/game-server/migrations/4327_tbi_ticket_handin.sql:3
+s2d05m	474b24eb65	OBSOLETE The parallel chosen-stage prop callbacks were replaced by the canonical Thieves Guild route.
+s2d05m	b506563af3	OBSOLETE This restoration undid profile overrides from the replaced chosen-stage journey.
+s2d05m	ed5f27839e	OBSOLETE Generated pins from an older content snapshot cannot replace the current source pins.
+f1pkgb	41558f7be0	ON_BASE apps/game-server/migrations/4117_server_save_ground_sweep.sql:3
+f1pkgb	a978bf05cf	ON_BASE crates/gameplay/durability/src/durability/spell_item_transaction.rs:3328
+f1pkgb	41f08b2e6d	OBSOLETE Current Item history verification keeps the server-save branch within receipt verification.
+f1pkgb	0d99bd23cf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/double_daily_rewards.rs:13
+f1pkgb	33a0d0b8eb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/exaltation_overload.rs:13
+f1pkgb	51cbdf0f9d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:3725
+s9sp-j18fea	c1bd207918	ON_BASE crates/protocol-oteryn/src/task_board_full_tests.rs:93
+s9sp-j18fea	2d415db3b1	ON_BASE apps/game-server/src/qualification/client_phases/mp/bots.rs:657
+s9sp-j18fea	92d5721820	ON_BASE crates/protocol-oteryn/src/death_protection.rs:531
+s9sp-j18fea	8feaf43942	ON_BASE apps/game-server/tests/support/house_test_fixture.rs:22
+s9sp-fb	c1bd207918	ON_BASE crates/protocol-oteryn/src/task_board_full_tests.rs:93
+s9sp-fb	2d415db3b1	ON_BASE apps/game-server/src/qualification/client_phases/mp/bots.rs:657
+s9sp-fb	92d5721820	ON_BASE crates/protocol-oteryn/src/death_protection.rs:531
+exaltdaily	0d99bd23cf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/double_daily_rewards.rs:13
+exaltdaily	33a0d0b8eb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/exaltation_overload.rs:13
+exaltdaily	51cbdf0f9d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:3725
