@@ -1,10 +1,9 @@
 //! Bounded DATA snapshot for actual source combat callbacks, inside their existing scope read.
 use super::{DurabilityError, DurabilityRoot, SoulWarState};
 use crate::durability::admission_journal::party_target_binding::{
-    CurrentVisibleActorObservation, current_visible_character_for_source_read_in_transaction,
-    observe_current_visible_actor_for_source_read,
+    CurrentVisibleActorObservation, observe_current_visible_actor_for_source_read,
 };
-use crate::durability::spell_item_transaction::{SpellItemScopeAuthority, check_scope_transaction};
+use crate::durability::spell_item_transaction::{SourceReadScope, SpellItemScopeAuthority};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_quests::quest::soul_war::TAINT_DURATION_SECONDS;
 use sqlx::{Postgres, Row, Transaction};
@@ -77,7 +76,13 @@ pub async fn read_current_soul_war_taints_in_transaction(
                 .ok_or(DurabilityError::Unavailable)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let facts = read_current_soul_war_taints_for_observations(tx, root, scope, &observations).await?;
+    let facts = read_current_soul_war_taints_for_observations(
+        tx,
+        root,
+        &scope.source_read_scope(),
+        &observations,
+    )
+    .await?;
     if runtime.owner_fence().is_err() || observations.iter().any(|o| !o.matches(runtime)) {
         return Err(DurabilityError::Unavailable);
     }
@@ -89,10 +94,11 @@ pub async fn read_current_soul_war_taints_in_transaction(
 pub(in crate::durability) async fn read_current_soul_war_taints_for_observations(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
-    scope: &SpellItemScopeAuthority,
+    scope: &SourceReadScope<'_>,
     observations: &[CurrentVisibleActorObservation],
 ) -> Result<Vec<CurrentSoulWarTaintFacts>, DurabilityError> {
-    check_scope_transaction(tx, scope)
+    scope
+        .check_transaction(tx)
         .await
         .map_err(|_| DurabilityError::Unavailable)?;
     if observations.is_empty() {
@@ -112,7 +118,8 @@ pub(in crate::durability) async fn read_current_soul_war_taints_for_observations
         }
         facts.extend(rows);
     }
-    check_scope_transaction(tx, scope)
+    scope
+        .check_transaction(tx)
         .await
         .map_err(|_| DurabilityError::Unavailable)?;
     Ok(facts)
@@ -121,7 +128,7 @@ pub(in crate::durability) async fn read_current_soul_war_taints_for_observations
 async fn read_work_page(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
-    scope: &SpellItemScopeAuthority,
+    scope: &SourceReadScope<'_>,
     observations: &[CurrentVisibleActorObservation],
     (observed_at_micros, sampled_at): (i64, Instant),
 ) -> Result<Vec<CurrentSoulWarTaintFacts>, DurabilityError> {
@@ -129,10 +136,10 @@ async fn read_work_page(
     let refuse = || DurabilityError::Unavailable;
     let mut characters = Vec::with_capacity(observations.len());
     for observed in observations {
-        let character =
-            current_visible_character_for_source_read_in_transaction(tx, root, scope, observed)
-                .await?
-                .ok_or_else(refuse)?;
+        let character = observed
+            .read_current_character_in_scope(tx, root, scope)
+            .await?
+            .ok_or_else(refuse)?;
         if characters.contains(&character) {
             return Err(refuse());
         }
@@ -192,8 +199,6 @@ async fn read_work_page(
             }),
         });
     }
-    check_scope_transaction(tx, scope)
-        .await
-        .map_err(|_| refuse())?;
+    scope.check_transaction(tx).await.map_err(|_| refuse())?;
     Ok(facts)
 }

@@ -910,15 +910,51 @@ impl SpellItemScopeAuthority {
     pub fn generation(&self) -> u64 {
         self.ownership_generation
     }
+    pub(super) fn source_read_scope(&self) -> SourceReadScope<'_> {
+        SourceReadScope {
+            physical_transaction: &self.physical_transaction,
+            runtime_scope: self.runtime_scope,
+            ownership_generation: self.ownership_generation,
+        }
+    }
 }
+
+/// A fenced transaction and runtime scope for reading source data.
+pub(super) struct SourceReadScope<'a> {
+    physical_transaction: &'a str,
+    runtime_scope: crate::foundation::RuntimeScopeRefV1,
+    ownership_generation: u64,
+}
+
+impl SourceReadScope<'_> {
+    pub(super) fn matches_scope(
+        &self,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> bool {
+        self.runtime_scope == scope && self.ownership_generation == generation
+    }
+
+    pub(super) async fn check_transaction(&self, tx: &mut Transaction<'_, Postgres>) -> Result<()> {
+        check_scope_transaction_id(tx, self.physical_transaction).await
+    }
+}
+
 pub async fn check_scope_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
 ) -> Result<()> {
+    check_scope_transaction_id(tx, &authority.physical_transaction).await
+}
+
+async fn check_scope_transaction_id(
+    tx: &mut Transaction<'_, Postgres>,
+    physical_transaction: &str,
+) -> Result<()> {
     let current: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
-    if current != authority.physical_transaction {
+    if current != physical_transaction {
         return Err(SpellItemError::Rejected(
             "scope authority belongs to another transaction",
         ));
@@ -1216,20 +1252,18 @@ pub async fn read_auto_attack_soul_war_taints(
     assert_scope_node_fence(tx, node, scope, generation)
         .await
         .map_err(|_| DurabilityError::Unavailable)?;
-    let physical_transaction = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+    let physical_transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
-    let authority = SpellItemScopeAuthority {
-        physical_transaction,
+    let read_scope = SourceReadScope {
+        physical_transaction: &physical_transaction,
         runtime_scope: scope,
-        world: *scope.world_id().as_bytes(),
-        channel: scope.channel_id().map(|channel| *channel.as_bytes()),
         ownership_generation: generation,
     };
     super::quest_state::soul_war::read_current_soul_war_taints_for_observations(
         tx,
         root,
-        &authority,
+        &read_scope,
         observations,
     )
     .await
