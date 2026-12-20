@@ -90,8 +90,9 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
         "NODE_BOOT_CONTROL_SOCKET",
         uuid_text(session.as_bytes()),
         "--profile",
-        "c05-exiva".into(),
-    ).await?;
+        "c05-exiva".to_owned(),
+    )
+    .await?;
     full_e2ef5::player_logout(&mut client).await?;
     drop(client);
     let fresh = connect_character(clients, 0xc8, 0).await?;
