@@ -114,7 +114,7 @@ async fn scenario(admin: String) -> TestResult {
     assert_eq!(controller.account_id, id(40));
 
     let payload = {
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         let query = owner.account_achievements(AccountAchievementsRequest {
             account_id: controller.account_id,
             page: 0,
