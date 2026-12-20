@@ -32,11 +32,11 @@ impl BossClockError {
     /// An ambiguous commit still requires retirement of the clock owner.
     pub fn retryable_activation(&self) -> bool {
         matches!(self, Self::Unavailable(error) if error.is_holder_unavailable()
-            || matches!(
-                error,
-                DurabilityError::Database(super::SqlxFailureClass::RetryableStatement)
-                    | DurabilityError::CommitTransactionTimeout
-            ))
+        || matches!(
+            error,
+            DurabilityError::Database(super::SqlxFailureClass::RetryableStatement)
+                | DurabilityError::CommitTransactionTimeout
+        ))
     }
 }
 
