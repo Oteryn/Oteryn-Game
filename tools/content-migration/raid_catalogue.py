@@ -1059,6 +1059,8 @@ def build_records(
             record["inactive_reasons"].append("calendar_firing_rule_unresolved")
         if key in HALLOWEEN:
             halloween_variant(record, facts)
+        if key in seasonal_raids.DAILY_KEYS:
+            seasonal_raids.daily_record(root, record, facts, sources, citation)
         if key.endswith("dryad_invasion"):
             source = sources["data-global/scripts/raids/world_changes/flower_month.lua"]
             record["sources"] = [citation(source, 1)]

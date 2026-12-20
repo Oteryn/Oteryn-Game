@@ -599,10 +599,13 @@ async fn prepare_spatial(
         .map(|plan| monk_equipment::geometry(plan, origin, facing_direction))
         .transpose()?
         .unwrap_or_default();
-    let mut candidates = if equipment_plan.is_some() {
-        equipment_geometry.iter().flatten().copied().collect()
-    } else {
-        area_candidates(geometry_parameters, origin, facing_direction)?
+    let wheel =
+        wheel_combat_footprint(spell, parameters, stage, position, origin, facing_direction)?;
+    let fixed_footprint = wheel.is_some();
+    let mut candidates = match wheel {
+        Some(tiles) => tiles,
+        None if equipment_plan.is_some() => equipment_geometry.iter().flatten().copied().collect(),
+        None => area_candidates(geometry_parameters, origin, facing_direction)?,
     };
     let mut field_positions = Vec::new();
     if is_field {
@@ -630,6 +633,7 @@ async fn prepare_spatial(
         },
         roster,
         spell.key == "candidate:spell/challenge",
+        fixed_footprint.then_some(&candidates),
     )?;
     let has_chain = parameters.get("chain").is_some();
     let override_chain = has_chain && parameters.get("target_filter").is_some();
@@ -875,6 +879,27 @@ struct TargetPhase {
     targets: Vec<NativeTargetFact>,
 }
 
+fn wheel_combat_footprint(
+    spell: &SpellDefinition,
+    parameters: &Value,
+    stage: u8,
+    caster: TilePosition,
+    origin: TilePosition,
+    facing: Direction,
+) -> Result<Option<BTreeSet<TilePosition>>, SpellCastDisposition> {
+    if !matches!(
+        &spell.execution,
+        Execution::NativeProfile(profile)
+            if profile.spell()["execution"]["native_behavior"]["key"] == "wheel_combat"
+                && parameters.get("chain").is_none()
+    ) {
+        return Ok(None);
+    }
+    crate::spell::native_combat::wheel_area_footprint(parameters, stage, caster, origin, facing)
+        .map(Some)
+        .map_err(|_| SpellCastDisposition::Rejected)
+}
+
 fn collect_targets(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
@@ -885,6 +910,7 @@ fn collect_targets(
         Option<GameSessionId>,
     )],
     challenge: bool,
+    footprint: Option<&BTreeSet<TilePosition>>,
 ) -> Result<TargetPhase, SpellCastDisposition> {
     let mut bindings = Vec::new();
     let mut attackable = BTreeSet::new();
@@ -894,6 +920,7 @@ fn collect_targets(
         if p.floor != position.floor
             || p.x.abs_diff(position.x) > MAX_SIGHT_DISTANCE
             || p.y.abs_diff(position.y) > MAX_SIGHT_DISTANCE
+            || footprint.is_some_and(|tiles| !tiles.contains(&p))
         {
             continue;
         }

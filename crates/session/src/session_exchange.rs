@@ -252,7 +252,7 @@ impl<S: SessionStream> Session<S> {
     }
 
     pub(super) fn ensure_usable(&self) -> Result<(), SessionError> {
-        if self.unusable {
+        if self.unusable || self.command_result_pending {
             Err(SessionError::SessionUnusable)
         } else {
             Ok(())
@@ -717,12 +717,64 @@ impl<S: SessionStream> Session<S> {
         acquire: Option<impl Fn() -> Option<G>>,
         exchange: Option<&ExchangeProgress>,
     ) -> Result<Option<ReceivedResult>, SessionError> {
-        let command_id = self.next_command_id;
-        // Consumed before the write: an attempted (possibly half-written) command's id is never
-        // reused.
-        self.next_command_id = command_id
-            .checked_add(1)
-            .ok_or(SessionError::CommandIdExhausted)?;
+        self.ensure_usable()?;
+        // If the caller drops this future, a partial frame or its reply can remain on the wire.
+        self.command_result_pending = true;
+        let result = self
+            .exchange_command_result(command_type, payload, acquire, exchange, None)
+            .await;
+        self.command_result_pending = false;
+        result
+    }
+
+    /// Qualification replay of the original USE bytes from an acknowledged command.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn replay_acknowledged_world_use(
+        &mut self,
+        command_id: u64,
+        payload: &[u8],
+    ) -> Result<DuplicateOutcome, SessionError> {
+        self.ensure_usable()?;
+        if !(self.first_command_id..self.next_command_id).contains(&command_id) {
+            return Err(SessionError::DuplicateForUnsentCommand { command_id });
+        }
+        self.command_result_pending = true;
+        let result = self
+            .exchange_command_result(
+                world_object::COMMAND_TYPE_USE_INTENT,
+                payload,
+                None::<fn() -> Option<()>>,
+                None,
+                Some(command_id),
+            )
+            .await;
+        self.command_result_pending = false;
+        let result = self
+            .poison_on_error(result)?
+            .ok_or(SessionError::SessionUnusable)?;
+        Ok(DuplicateOutcome {
+            command_id: result.command_id,
+            status: result.status,
+            server_sequence: result.server_sequence,
+            payload: result.payload,
+        })
+    }
+
+    async fn exchange_command_result<G>(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+        acquire: Option<impl Fn() -> Option<G>>,
+        exchange: Option<&ExchangeProgress>,
+        replay_id: Option<u64>,
+    ) -> Result<Option<ReceivedResult>, SessionError> {
+        let command_id = replay_id.unwrap_or(self.next_command_id);
+        // Consume a fresh ID before writing. An acknowledged replay uses its old ID.
+        if replay_id.is_none() {
+            self.next_command_id = command_id
+                .checked_add(1)
+                .ok_or(SessionError::CommandIdExhausted)?;
+        }
         let frame = self.encode_current_command(&ClientCommandValue {
             command_id,
             command_type,
@@ -761,7 +813,9 @@ impl<S: SessionStream> Session<S> {
         )
         .await?
         {
-            self.next_command_id = command_id;
+            if replay_id.is_none() {
+                self.next_command_id = command_id;
+            }
             return match denied {
                 FirstWriteDenied::Exchange => Err(SessionError::LogoutInterrupted { sent: false }),
                 FirstWriteDenied::Submission
@@ -801,6 +855,7 @@ impl<S: SessionStream> Session<S> {
                     Err(SessionError::MapResynchronized {
                         command_id: refused,
                     }) if refused == command_id
+                        && replay_id.is_none()
                         && command_type == world_object::COMMAND_TYPE_USE_INTENT =>
                     {
                         return Ok(Some(ReceivedResult {
@@ -824,21 +879,19 @@ impl<S: SessionStream> Session<S> {
                 continue;
             }
             let result = decode_command_result(&result_payload)?;
-            if matches!(
+            let duplicate = matches!(
                 result.status,
                 CommandStatus::DuplicateReplay | CommandStatus::DuplicateOutcomeExpired
-            ) {
-                // FND-02 §13.2: a duplicate names an already reserved lower CommandId and is
-                // never executed again, so it is only ever valid for a CommandId this session
-                // sent before the current one; the current command's own result is never a
-                // duplicate. It carries no delta and does not end the wait for the real result.
-                if result.command_id == command_id {
-                    return Err(SessionError::InconsistentCommandResult {
-                        command_id,
-                        status: result.status,
+            );
+            if result.command_id != command_id {
+                if !duplicate {
+                    return Err(SessionError::CommandIdMismatch {
+                        expected: command_id,
+                        actual: result.command_id,
                     });
                 }
-                if result.command_id < self.first_command_id || result.command_id > command_id {
+                // A retransmitted result for a different command is retained separately.
+                if !(self.first_command_id..self.next_command_id).contains(&result.command_id) {
                     return Err(SessionError::DuplicateForUnsentCommand {
                         command_id: result.command_id,
                     });
@@ -854,10 +907,10 @@ impl<S: SessionStream> Session<S> {
                 });
                 continue;
             }
-            if result.command_id != command_id {
-                return Err(SessionError::CommandIdMismatch {
-                    expected: command_id,
-                    actual: result.command_id,
+            if duplicate != replay_id.is_some() {
+                return Err(SessionError::InconsistentCommandResult {
+                    command_id,
+                    status: result.status,
                 });
             }
             return Ok(Some(ReceivedResult {

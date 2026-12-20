@@ -30,7 +30,7 @@ class SharedPhysicalAdmission(unittest.TestCase):
         replacements = Counter(
             row['effects']['transform']
             for row in document['callbacks']
-            if row['selector']['appearance'] in (17677, 17679)
+            if row['selector'].get('appearance') in (17677, 17679)
         )
         self.assertEqual(replacements, {17678: 6, 17680: 3})
         source = json.loads((profiles.ROOT / profiles.PROFILE).read_bytes())

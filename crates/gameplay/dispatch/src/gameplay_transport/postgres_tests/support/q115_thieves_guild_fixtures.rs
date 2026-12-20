@@ -51,7 +51,10 @@ pub(super) async fn exercise(
         .ok_or("USE capabilities")?;
     // The wall note owns Mission 08, so arrange its save directly, as the
     // Postman mailbox fixture does. The USE below earns its own fenced receipt.
-    let catalogue = owner.quest_catalogue.as_ref().ok_or("Thieves Guild catalogue")?;
+    let catalogue = owner
+        .quest_catalogue
+        .as_ref()
+        .ok_or("Thieves Guild catalogue")?;
     let definition = catalogue
         .definition_hash(&callback.quest)
         .ok_or("Thieves Guild definition")?;

@@ -21,6 +21,9 @@ def ctgap_inventory(root, rows, native):
     """Qualify the promoted cohort against the original Wiki authoring bundles."""
     from copy import deepcopy
 
+    import seasonal_raid_loot
+    from ordinary_corpse_cohort import item_ref as corpse_item_ref
+
     from ctgap_creature_admission import (
         SPELL_APPEARANCES,
         illusion_targets,
@@ -71,6 +74,13 @@ def ctgap_inventory(root, rows, native):
             native_profile = deepcopy(native_profile)
             native_profile["profile"]["details"]["corpse_item"] = deepcopy(
                 body["profile"]["details"]["corpse_item"]
+            )
+        if key[1] == seasonal_raid_loot.JESTER:
+            # The current Wiki-authored creature keeps its behavior. The native
+            # corpse owner binds the retained seasonal source body separately.
+            native_profile = deepcopy(native_profile)
+            native_profile["profile"]["details"]["corpse_item"] = corpse_item_ref(
+                seasonal_raid_loot.jester_corpse_id(root)
             )
         if species in KITS:
             expected = deepcopy(creature)
@@ -473,9 +483,11 @@ def generated(root):
         # Spring Into Life adds two active timed-hatch nest raids.
         len(raids) != 239 + 1 + 1 + 1 + 1 + 1 + 2
         or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 1 + 1 + 2 + 2
+        + len(raid_catalogue.seasonal_raids.DAILY_KEYS)
         or len(crystal_admissions) != 19
         or not crystal_admissions <= active_keys
         or hare not in active_keys
+        or not raid_catalogue.seasonal_raids.DAILY_KEYS.keys() <= active_keys
         or not held <= inactive
         or len(backpack_raid) != 1
         or not backpack_raid[0]["active"]

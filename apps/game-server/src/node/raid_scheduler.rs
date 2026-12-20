@@ -105,11 +105,16 @@ pub(crate) fn candidates(
 ) -> Result<Vec<RaidScheduleCandidate>, RaidError> {
     let mut records = catalogue
         .active()
-        // Bundle boot cannot finish a pending reset until its House metadata
-        // is qualified. Keep save-anchored raids out of its scheduler.
+        // Bundle boot keeps other post-save raids gated. The daily invasions
+        // use the durable scheduler's committed save and active bundle checks.
         .filter(|raid| {
             scheduler.bundle_digest.is_none()
                 || !matches!(raid.schedule, CatalogueSchedule::PostSave { .. })
+                || matches!(
+                    raid.key.as_str(),
+                    "oteryn:raid.raid.grynch_clan_goblin_invasion"
+                        | "oteryn:raid.raid.undead_jester_invasion"
+                )
         })
         .collect::<Vec<_>>();
     records.sort_by_key(|raid| source_order(raid));

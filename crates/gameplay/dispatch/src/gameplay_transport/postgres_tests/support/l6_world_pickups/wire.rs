@@ -1,8 +1,8 @@
 //! Read the actual advertised map handle before sending literal command9.
 
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult, debug};
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
-use super::{AdmittedSession, ComposedFreshAdmission, TestResult, debug};
 
 use crate::foundation::{MessageType, decode_wire_envelope};
 
@@ -137,9 +137,9 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn pickup_at(
             destination: ItemMoveDestination::MainBackpack,
         })
         .map_err(debug)?;
-        // Source pickups consume the authored placement handle. A dropped
-        // instance retains its identity when it moves into the backpack.
-        let next_move = if check_ruby_layers {
+        // A placement handle is consumed by pickup. A dropped instance keeps its
+        // handle in the backpack, where moving it to the same destination is idempotent.
+        let repeat = if check_ruby_layers {
             ItemMoveOutcome::Stale
         } else {
             ItemMoveOutcome::Moved
@@ -147,7 +147,7 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn pickup_at(
         for (id, expected) in [
             (first, ItemMoveOutcome::Moved),
             (first, ItemMoveOutcome::Moved),
-            (first + 1, next_move),
+            (first + 1, repeat),
         ] {
             let bytes = oteryn_protocol_oteryn::encode_client_command(
                 initial.continuity.connection_generation,
