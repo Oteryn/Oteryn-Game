@@ -1,4 +1,5 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
+use super::client_world::report_progress;
 use super::*;
 use oteryn_dev_client::{EntityDetail, ItemHandle};
 
@@ -67,7 +68,7 @@ pub(super) async fn hunt_with_loot(
     if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("hunt attack: {attack:?}").into());
     }
-    client_world::hunt_progress("hunt-attack-accepted");
+    report_progress("hunt-attack-accepted");
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     let mut lowest_health = 100;
     let mut last_position = target.position;
@@ -86,7 +87,7 @@ pub(super) async fn hunt_with_loot(
                         && health_percent < lowest_health
                     {
                         lowest_health = health_percent;
-                        client_world::hunt_progress("hunt-target-damaged");
+                        report_progress("hunt-target-damaged");
                     }
                 }
             }
@@ -115,7 +116,7 @@ pub(super) async fn hunt_with_loot(
     {
         return Err("hunt did not observe damage and target removal".into());
     }
-    client_world::hunt_progress("hunt-corpse-observed");
+    report_progress("hunt-corpse-observed");
     let handle = corpse_handle(corpse.detail)?;
     let used = client.use_item(handle).await?;
     if used.status != CommandStatus::Accepted

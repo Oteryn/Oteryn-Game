@@ -736,7 +736,10 @@ async fn coins(
         } else {
             "oteryn:creature.rat"
         };
-        while backpack_coins(client, refs)?[0] < 100 {
+        for _ in 0..40 {
+            if backpack_coins(client, refs)?[0] >= 100 {
+                break;
+            }
             evidence(&format!(
                 "E2EF4_OBSERVATION E03 acquisition_target={creature}"
             ));

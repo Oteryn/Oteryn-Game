@@ -55,7 +55,6 @@ def select_ports(environment, names=PORT_NAMES):
     return ports
 
 
-
 def portal_binary(work):
     metadata = json.loads((work / "portal-meta.json").read_text())
     # The artifact branch writes this path only after exact-producer verification.

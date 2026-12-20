@@ -238,6 +238,24 @@ class ConvertPlacementsTest(unittest.TestCase):
         route, = [row for row in json.loads(routes.read_text())
                   if row["key"] == "oteryn:service.travel.captain_max_calassa/liberty_bay"]
         self.assertEqual((route["x"], route["y"], route["floor"]), (32298, 32896, 6))
+
+    def test_ellipses_uses_the_pinned_crystal_spawn_center(self):
+        key = "oteryn:npc.ellipses"
+        row, = (
+            record["declaration"]
+            for record in self.records
+            if record["declaration"]["npc"] == key
+        )
+        self.assertEqual(row["cell"], {"x": 33449, "y": 32805, "floor": 11})
+        self.assertEqual(row["direction"], "north")
+        self.assertTrue(row["block_solid_contact"])
+        self.assertTrue(any(
+            source["revision"] == "201189f871d23597b82caf88fd611454a2ddefb8"
+            and source["source_row"] == "data-global/world/world-npc.xml"
+            and source["source_sha256"] == "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+            for source in row["provenance"]
+        ))
+
     def test_gnome_daily_contacts_use_the_pinned_crystal_cells(self):
         expected = {
             'a_dragon_lord': ((32273, 32629, 14), 3237),

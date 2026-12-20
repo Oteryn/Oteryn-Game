@@ -6,8 +6,110 @@ use sqlx::Executor;
 
 const HOUSE: &str = "oteryn:content.house.rent_test";
 
+async fn seed_due_rent(h: &Harness, hours_overdue: i32) -> TestResult {
+    sqlx::query(include_str!("../owned_house_fixture.sql"))
+        .bind(id(WORLD).as_slice())
+        .bind(HOUSE)
+        .bind(id(41).as_slice())
+        .execute(&h.pool)
+        .await?;
+    sqlx::query(
+        "UPDATE game_house_properties SET rent_gold=100,revision=revision+1,
+         paid_until=statement_timestamp()-make_interval(hours => $2) WHERE house_key=$1",
+    )
+    .bind(HOUSE)
+    .bind(hours_overdue)
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
 #[test]
-fn rent_payment_warning_and_seventh_warning_eviction_moves_items_to_inbox() -> TestResult {
+fn house_rent_after_released_eviction_reaches_current_tenure() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let h = Harness::create(admin, "house_rent_released").await?;
+        seed_due_rent(&h, 1).await?;
+        // A historical completed operation, including a prior tenure of the same character.
+        sqlx::query(
+            "INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,
+              ownership_revision,state,cause,noticed_at,due_at,frozen_at,drained_at,released_at,census_count,census_digest)
+             SELECT world_id,house_key,owner_character_id,ownership_generation,3,'EVICTION',
+              1,1,2,3,4,0,sha256(''::bytea) FROM game_house_properties WHERE house_key=$1",
+        ).bind(HOUSE).execute(&h.pool).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let advanced = h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?;
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_rent_inbox_letters WHERE house_key=$1")
+            .bind(HOUSE).fetch_one(&h.pool).await?;
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        assert_eq!((advanced,count),(true,1),"a released eviction cannot block rent");
+        println!("PG_MARKER rent after released eviction");
+        Ok(())
+    })
+}
+
+#[test]
+fn house_rent_expiry_supersedes_later_move_out_with_both_audits() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let h = Harness::create(admin, "house_rent_supersede").await?;
+        seed_due_rent(&h, 1).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        assert!(h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?);
+        expire_rent_fixture(&h).await?;
+        let notice: String = sqlx::query_scalar(
+            "INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,ownership_revision,state,noticed_at,due_at)
+             SELECT world_id,house_key,owner_character_id,ownership_generation,1,t,t+86400000
+             FROM game_house_properties CROSS JOIN LATERAL
+              (SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS t) NOW_MS
+             WHERE house_key=$1 RETURNING operation_id::text",
+        ).bind(HOUSE).fetch_one(&h.pool).await?;
+        assert!(h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?);
+        let proved: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_house_dispositions old
+             JOIN game_house_dispositions eviction USING(world_id,house_key)
+             JOIN game_house_disposition_audit_outbox cancelled ON cancelled.operation_id=old.operation_id
+             JOIN game_house_disposition_audit_outbox started ON started.operation_id=eviction.operation_id
+             WHERE old.operation_id=$1::uuid AND old.state=4
+              AND eviction.cause='EVICTION' AND eviction.state=1
+              AND old.written_xact_id=eviction.written_xact_id
+              AND old.written_xact_id=cancelled.written_xact_id AND eviction.written_xact_id=started.written_xact_id)",
+        ).bind(&notice).fetch_one(&h.pool).await?;
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        assert!(proved,"the later move-out must be superseded with both audits");
+        println!("PG_MARKER rent supersedes later move-out");
+        Ok(())
+    })
+}
+
+async fn expire_rent_fixture(h: &Harness) -> TestResult {
+    sqlx::query(
+        "WITH due AS (
+           UPDATE game_house_properties SET paid_until=statement_timestamp()-interval '168 hours',
+             revision=revision+1 WHERE house_key=$1 RETURNING world_id,house_key,paid_until
+         )
+         UPDATE game_house_rent_state s SET grace_until=due.paid_until+interval '168 hours',
+           next_rent_at=due.paid_until+interval '168 hours'
+         FROM due WHERE (s.world_id,s.house_key)=(due.world_id,due.house_key)",
+    )
+    .bind(HOUSE)
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+#[test]
+fn rent_payment_warning_and_grace_expiry_moves_items_to_inbox() -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -34,7 +136,7 @@ fn rent_payment_warning_and_seventh_warning_eviction_moves_items_to_inbox() -> T
         // the canonical owner row carries the property's receipt and the account holds its slot.
         sqlx::query("INSERT INTO game_account_housing_slots(account_id,world_id,house_key) VALUES($1::uuid,$2::uuid,$3)")
             .bind(&account).bind(&world).bind(HOUSE).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_house_rent_state VALUES($1::uuid,$2,0,statement_timestamp()-interval '1 day')")
+        sqlx::query("INSERT INTO game_house_rent_state(world_id,house_key,warnings,next_rent_at) VALUES($1::uuid,$2,0,statement_timestamp()-interval '1 day')")
             .bind(&world).bind(HOUSE).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES ($1::uuid,$2,'guest',$3::uuid),($1::uuid,$2,'subowner',$3::uuid),($1::uuid,$2,'door:1:2:3',$3::uuid)")
             .bind(&world).bind(HOUSE).bind(&character).execute(&mut *tx).await?;
@@ -72,26 +174,27 @@ fn rent_payment_warning_and_seventh_warning_eviction_moves_items_to_inbox() -> T
         assert!(h.root.advance_house_rent(&authority,&h.node,scope()?, 1).await?);
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT balance FROM game_account_bank_balances WHERE account_id=$1::uuid AND world_id=$2::uuid").bind(&account).bind(&world).fetch_one(&h.pool).await?,0);
 
-        // Seven failures send letters; the eighth creates EVICTION and its mover sends items to Inbox.
+        // The new arrears cycle sends one letter. Daily collection retries stay within grace.
         let mut tx=h.pool.begin().await?;tx.execute("SET LOCAL session_replication_role=replica").await?;
         let item:String=sqlx::query_scalar("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(game_character_uuid_v7(),$1::uuid,'Item','fixture:rent.item','r1',1,1,game_character_uuid_v7()) RETURNING item_instance_id::text").bind(&world).fetch_one(&mut *tx).await?;
         let placement:String=sqlx::query_scalar("SELECT game_character_uuid_v7()::text").fetch_one(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_house_interior_locations VALUES($1::uuid,$2::uuid,$3,'\\x01',1,$4::uuid)").bind(&item).bind(&world).bind(HOUSE).bind(&placement).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) VALUES($1::uuid,$2::uuid,$3,$4::uuid,$5::uuid,1)").bind(&item).bind(&world).bind(HOUSE).bind(&character).bind(&placement).execute(&mut *tx).await?;
         tx.commit().await?;
-        for expected in 1..=7_i16 {
-            sqlx::query("UPDATE game_house_properties SET paid_until=statement_timestamp()-interval '1 day',revision=revision+1 WHERE house_key=$1").bind(HOUSE).execute(&h.pool).await?;
-            sqlx::query("UPDATE game_house_rent_state SET next_rent_at=statement_timestamp()-interval '1 day' WHERE house_key=$1").bind(HOUSE).execute(&h.pool).await?;
-            assert!(h.root.advance_house_rent(&authority,&h.node,scope()?, 1).await?);
-            assert_eq!(sqlx::query_scalar::<_,i16>("SELECT warnings FROM game_house_rent_state WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?,expected);
-        }
-        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_rent_inbox_letters WHERE house_key=$1 AND warning=1").bind(HOUSE).fetch_one(&h.pool).await?,2,"warning ordinals may repeat in distinct rent cycles");
-        let letters_at_seven=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_rent_inbox_letters WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?;
-        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_dispositions WHERE house_key=$1 AND cause='EVICTION'").bind(HOUSE).fetch_one(&h.pool).await?,0,"seven warning cycles do not evict");
-        sqlx::query("UPDATE game_house_rent_state SET next_rent_at=statement_timestamp()-interval '2 days' WHERE house_key=$1").bind(HOUSE).execute(&h.pool).await?;
+        sqlx::query("UPDATE game_house_properties SET paid_until=statement_timestamp()-interval '1 day',revision=revision+1 WHERE house_key=$1").bind(HOUSE).execute(&h.pool).await?;
+        sqlx::query("UPDATE game_house_rent_state SET next_rent_at=statement_timestamp()-interval '1 day' WHERE house_key=$1").bind(HOUSE).execute(&h.pool).await?;
         assert!(h.root.advance_house_rent(&authority,&h.node,scope()?, 1).await?);
-        assert_eq!(sqlx::query_scalar::<_,i16>("SELECT warnings FROM game_house_rent_state WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?,7,"the terminal warning never violates the 0..7 check");
-        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_rent_inbox_letters WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?,letters_at_seven);
+        assert!(sqlx::query_scalar::<_,bool>("SELECT s.grace_until=p.paid_until+interval '168 hours' AND s.next_rent_at< s.grace_until FROM game_house_rent_state s JOIN game_house_properties p USING(world_id,house_key) WHERE s.house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?);
+        for _ in 0..7 {
+            sqlx::query("UPDATE game_house_rent_state SET next_rent_at=statement_timestamp()-interval '1 second' WHERE house_key=$1").bind(HOUSE).execute(&h.pool).await?;
+            assert!(h.root.advance_house_rent(&authority,&h.node,scope()?, 1).await?);
+            assert_eq!(sqlx::query_scalar::<_,i16>("SELECT warnings FROM game_house_rent_state WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?,1);
+            assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_dispositions WHERE house_key=$1 AND cause='EVICTION'").bind(HOUSE).fetch_one(&h.pool).await?,0);
+        }
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_rent_inbox_letters WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?,2,"one warning per arrears cycle");
+        sqlx::query("UPDATE game_house_rent_state SET next_rent_at=statement_timestamp()-interval '2 days', grace_until=statement_timestamp()-interval '1 second' WHERE house_key=$1").bind(HOUSE).execute(&h.pool).await?;
+        assert!(h.root.advance_house_rent(&authority,&h.node,scope()?, 1).await?);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_rent_inbox_letters WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?,2);
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_disposition_audit_outbox a JOIN game_house_dispositions d USING(operation_id) WHERE d.house_key=$1 AND d.cause='EVICTION' AND a.written_xact_id=d.written_xact_id").bind(HOUSE).fetch_one(&h.pool).await?,1,"eviction creation carries its own physical audit event");
         sqlx::query("UPDATE game_house_rent_state SET next_rent_at=statement_timestamp()-interval '2 days' WHERE house_key=$1").bind(HOUSE).execute(&h.pool).await?;
         assert!(h.root.advance_house_rent(&authority,&h.node,scope()?, 1).await?);
@@ -128,7 +231,7 @@ fn rent_payment_warning_and_seventh_warning_eviction_moves_items_to_inbox() -> T
             .bind(&world).bind(collision).bind(&character).bind(&account).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_house_ownership(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref) VALUES($1::uuid,$2,$3::uuid,1,game_character_uuid_v7())")
             .bind(&world).bind(collision).bind(&character).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_house_rent_state VALUES($1::uuid,$2,6,statement_timestamp()-interval '2 days')")
+        sqlx::query("INSERT INTO game_house_rent_state(world_id,house_key,warnings,next_rent_at,grace_until,grace_ownership_generation) VALUES($1::uuid,$2,1,statement_timestamp()-interval '2 days',statement_timestamp()-interval '2 days',1)")
             .bind(&world).bind(collision).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,ownership_revision,state,noticed_at,due_at,cause) VALUES($1::uuid,$2,$3::uuid,1,1,0,86400000,'MOVE_OUT')")
             .bind(&world).bind(collision).bind(&character).execute(&mut *tx).await?;
@@ -136,11 +239,11 @@ fn rent_payment_warning_and_seventh_warning_eviction_moves_items_to_inbox() -> T
             .bind(&world).bind(other).bind(&character).bind(&account).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_house_ownership(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref) VALUES($1::uuid,$2,$3::uuid,1,game_character_uuid_v7())")
             .bind(&world).bind(other).bind(&character).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_house_rent_state VALUES($1::uuid,$2,0,statement_timestamp()-interval '1 day')")
+        sqlx::query("INSERT INTO game_house_rent_state(world_id,house_key,warnings,next_rent_at) VALUES($1::uuid,$2,0,statement_timestamp()-interval '1 day')")
             .bind(&world).bind(other).execute(&mut *tx).await?;
         tx.commit().await?;
         assert!(h.root.advance_house_rent(&authority,&h.node,scope()?, 1).await?,"the colliding disposition is isolated per house");
-        assert_eq!(sqlx::query_scalar::<_,i16>("SELECT warnings FROM game_house_rent_state WHERE house_key=$1").bind(collision).fetch_one(&h.pool).await?,7);
+        assert_eq!(sqlx::query_scalar::<_,i16>("SELECT warnings FROM game_house_rent_state WHERE house_key=$1").bind(collision).fetch_one(&h.pool).await?,1);
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_dispositions WHERE house_key=$1").bind(collision).fetch_one(&h.pool).await?,1,"the live MOVE_OUT really collided with the attempted eviction");
         assert!(h.root.advance_house_rent(&authority,&h.node,scope()?, 1).await?,"the world pass continues with the next due house");
         assert_eq!(sqlx::query_scalar::<_,i16>("SELECT warnings FROM game_house_rent_state WHERE house_key=$1").bind(other).fetch_one(&h.pool).await?,1);
@@ -235,7 +338,7 @@ fn house_rent_arrears_after_reacquisition_creates_new_eviction() -> TestResult {
                     .execute(&mut *tx).await?;
                 sqlx::query("UPDATE game_house_properties SET rent_gold=100,paid_until=statement_timestamp()-interval '1 day' WHERE house_key=$1")
                     .bind(HOUSE).execute(&mut *tx).await?;
-                sqlx::query("INSERT INTO game_house_rent_state(world_id,house_key,warnings,next_rent_at) SELECT world_id,house_key,7,paid_until FROM game_house_properties WHERE house_key=$1")
+                sqlx::query("INSERT INTO game_house_rent_state(world_id,house_key,warnings,next_rent_at,grace_until,grace_ownership_generation) SELECT world_id,house_key,1,paid_until,paid_until,ownership_generation FROM game_house_properties WHERE house_key=$1")
                     .bind(HOUSE).execute(&mut *tx).await?;
                 tx.commit().await?;
                 seed_reacquired_house_history(&h).await?;

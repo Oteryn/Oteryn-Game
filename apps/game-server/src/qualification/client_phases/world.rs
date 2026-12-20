@@ -354,6 +354,10 @@ mod starter_inventory;
 #[path = "verdict.rs"]
 pub(crate) mod verdict;
 
+pub(super) fn report_progress(phase: &'static str) {
+    verdict::Harness::global().progress(phase);
+}
+
 #[path = "town_actions.rs"]
 mod town_actions;
 use town_actions::{
@@ -4040,10 +4044,6 @@ fn authored_spawn_path(
                 at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
             })
     })
-}
-
-pub(super) fn hunt_progress(phase: &'static str) {
-    verdict::Harness::global().progress(phase);
 }
 
 async fn travel_to_spawn(
