@@ -59,7 +59,7 @@ async fn say(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory missing")?;
-    let mut client = connect_character(clients, 0x63, 1).await?;
+    let mut client = full_row_s04c::connect_speaker(clients, "S04c.client", 0x63, 1).await?;
     let rooms = full_row_s04c::offered_rooms(&mut client).await?;
     let mut expected = format!("offered-rooms\t{rooms}\n");
     let mut note = |step: &str, status: CommandStatus, disposition: ChatDisposition, wait: u32, who: &str| {

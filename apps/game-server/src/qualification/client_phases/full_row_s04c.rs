@@ -26,6 +26,48 @@ const ROOMS: [ChatRoom; 4] = [
     ChatRoom::Advertising,
 ];
 
+pub(super) async fn connect_speaker(
+    clients: &SeamClients<'_>,
+    row: &str,
+    tag: u8,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    const LEVEL: u32 = 100;
+    character_prep::declare_seeded(
+        row,
+        "level-100-sorcerer",
+        "The journey verifies public chat for an eligible ordinary speaker.",
+    );
+    let mut client = connect_character(clients, tag, index).await?;
+    let original_session = client.join_snapshot().game_session_id;
+    request_fixture_control(
+        uuid_text(original_session.as_bytes()),
+        "--profile",
+        "sorcerer".into(),
+    ).await?;
+    logout(&mut client).await?;
+    drop(client);
+    let mut client = connect_character(clients, tag, index).await?;
+    if client.join_snapshot().game_session_id == original_session {
+        return Err("speaker preparation reused its original game session".into());
+    }
+    let level = full_e2ef7::player_level(&mut client).await?;
+    let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
+        "sorcerer",
+        level,
+        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
+        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
+    ).ok_or("speaker provisioned vocation has no authored vitals")?;
+    if level < LEVEL
+        || !client.actor_vitals().is_some_and(|vitals| {
+            vitals.max_health == max_health && vitals.max_mana == max_mana
+        })
+    {
+        return Err(format!("speaker preparation expected level >= {LEVEL} and maxima {max_health}/{max_mana}, observed level {level} and {:?}", client.actor_vitals()).into());
+    }
+    Ok(client)
+}
+
 pub(super) async fn offered_rooms(client: &mut DevClientSession) -> TestResult<String> {
     use oteryn_protocol_oteryn::chat::private_channel::PrivateChannelIntent;
 
@@ -125,7 +167,7 @@ fn same_chat_session(before: &[u8; 16], after: &[u8; 16]) -> bool {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_character(clients, 0xc4, 0).await?;
+    let mut client = connect_speaker(clients, "S04c.full", 0xc4, 0).await?;
     offered_rooms(&mut client).await?;
     for room in ROOMS {
         open(&mut client, room).await?;
