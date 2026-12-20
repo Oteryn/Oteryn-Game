@@ -235,6 +235,8 @@ fn test_app(link: crate::play::PlayLink) -> Result<App, Error> {
 async fn until(app: &mut App, mut ready: impl FnMut(&mut App) -> bool) -> Result<(), Error> {
     let bound = tokio::time::Instant::now() + Duration::from_secs(1);
     loop {
+        // Let the session publish on this runtime before Bevy runs the frame.
+        tokio::task::yield_now().await;
         app.update();
         if ready(app) {
             return Ok(());
@@ -242,7 +244,6 @@ async fn until(app: &mut App, mut ready: impl FnMut(&mut App) -> bool) -> Result
         if tokio::time::Instant::now() >= bound {
             return Err("authoritative container projection did not arrive".into());
         }
-        tokio::task::yield_now().await;
     }
 }
 

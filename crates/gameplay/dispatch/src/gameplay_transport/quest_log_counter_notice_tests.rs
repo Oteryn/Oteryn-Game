@@ -414,5 +414,6 @@ fn quest_log_counter_notice_ignores_capped_kill() -> TestResult {
         CopyTracks(tracks.clone()),
         CopyTracks(tracks),
         0,
+        None,
     )
 }
