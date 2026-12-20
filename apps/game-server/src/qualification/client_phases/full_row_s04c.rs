@@ -45,7 +45,11 @@ pub(super) async fn connect_speaker(
         "--profile",
         "sorcerer".into(),
     ).await?;
-    logout(&mut client).await?;
+    if client.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err("speaker preparation logout was refused".into());
+    }
     drop(client);
     let mut client = connect_character(clients, tag, index).await?;
     if client.join_snapshot().game_session_id == original_session {
