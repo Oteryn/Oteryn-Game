@@ -1,0 +1,146 @@
+name: Oteryn LCFA repair (isolated 10 players)
+on:
+  push:
+    branches: [capacity-lcfa-fix-20261220]
+    paths: [.github/workflows/oteryn-lcfa-fix.yml]
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oteryn-lcfa-fix
+  cancel-in-progress: false
+
+jobs:
+  repaired-game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+      ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
+      APPROVED_PREDECESSOR: 378213804c99260d1233bd41f32112f6951d53db
+      GAME_FIX_SHA: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
+      FULL_STACK_PREBUILT: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 32
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+          path: _platform
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
+          path: _gamefix
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Validate exact diagnostic-only successor
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/capacity-lcfa-fix-20261220
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$APPROVED_PREDECESSOR"
+          test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
+          [[ "$GAME_FIX_SHA" =~ ^[0-9a-f]{40}$ && "$GAME_FIX_SHA" != "$GITHUB_SHA" ]]
+          test "$(git -C _gamefix rev-parse HEAD)" = "$GAME_FIX_SHA"
+          test "$(git -C _gamefix rev-parse HEAD^)" = "$ASSETS_SHA"
+          git merge-base --is-ancestor "$ASSETS_SHA" HEAD
+          python3 - <<'PY'
+          import os, subprocess
+          approved = {
+              b".github/workflows/oteryn-lcfa-fix.yml",
+              b"tools/qualification/capacity/build_lcfa_overlay.sh",
+              b"tools/qualification/capacity/lcfa_probe.py",
+              b"tools/qualification/capacity/run_lcfa_repair.sh",
+              b"tools/qualification/capacity/test_lcfa_probe.py",
+          }
+          changed = set(subprocess.check_output(
+              ["git", "diff", "--name-only", "--no-renames", "-z",
+               os.environ["APPROVED_PREDECESSOR"], "HEAD"]).split(b"\0")) - {b""}
+          if changed != approved:
+              raise SystemExit("unexpected paths in isolated LCFA test harness")
+          product_approved = {
+              b"apps/game-server/tests/character_authority_postgres.rs",
+              b"crates/gameplay/durability/src/durability/account_characters_projection.rs",
+          }
+          changed_product = set(subprocess.check_output(
+              ["git", "-C", "_gamefix", "diff", "--name-only", "--no-renames", "-z",
+               os.environ["ASSETS_SHA"], "HEAD"]).split(b"\0")) - {b""}
+          if changed_product != product_approved:
+              raise SystemExit("unexpected paths in isolated LCFA binary candidate")
+          PY
+          bash -n tools/qualification/capacity/build_lcfa_overlay.sh
+          bash -n tools/qualification/capacity/run_lcfa_repair.sh
+          python3 -m unittest discover -s tools/qualification/capacity -p 'test_*.py'
+      - name: Reclaim hosted disk and allow swap for the existing Game release build
+        run: |
+          set -euo pipefail
+          sudo rm -rf -- /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 16G /mnt/oteryn-lcfa.swap
+          sudo chmod 600 /mnt/oteryn-lcfa.swap
+          sudo mkswap /mnt/oteryn-lcfa.swap
+          sudo swapon /mnt/oteryn-lcfa.swap
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: full-stack-images
+          run-id: "50648438774"
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/lcfa-images
+      - name: Build patched Game only from exact source over verified assets
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/lcfa-report"
+          (
+            cd _gamefix
+            bash "$GITHUB_WORKSPACE/tools/qualification/capacity/build_lcfa_overlay.sh" \
+              "$RUNNER_TEMP/lcfa-images/full-stack-images.tar.zst" "$GAME_FIX_SHA" \
+              apps/game-server/tests/character_authority_postgres.rs \
+              crates/gameplay/durability/src/durability/account_characters_projection.rs
+          )
+          {
+            printf 'patched_game=%s\nworld_inputs=%s\narchived_platform=%s\n' "$GAME_FIX_SHA" "$ASSETS_SHA" "$PLATFORM_SHA"
+            docker image inspect -f 'game_image={{.Id}}' "oteryn-full-stack-game:$GAME_FIX_SHA"
+            docker image inspect -f 'platform_image={{.Id}}' "oteryn-full-stack-portal:$PLATFORM_SHA"
+            printf 'targeted_postgres_regression=not_run_by_this_workflow\n'
+          } > "$RUNNER_TEMP/lcfa-report/build-provenance.txt"
+      - name: Build and verify lightweight headless driver
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo test --locked --jobs 2 -p oteryn-session --features capacity-diag \
+            generation_zero_join_unavailable_is_diagnostic_and_never_admits | tee "$RUNNER_TEMP/lcfa-session-tests.log"
+          grep -Eq 'test .+generation_zero_join_unavailable_is_diagnostic_and_never_admits .* ok' "$RUNNER_TEMP/lcfa-session-tests.log"
+          cargo test --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
+          cargo build --locked --release --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
+      - name: Verify real native joins and movement under 10-player load
+        env:
+          PLATFORM_SOURCE: ${{ github.workspace }}/_platform
+          GAME_PLATFORM_REF: ${{ env.PLATFORM_SHA }}
+          GAME_SOURCE_SHA: ${{ env.GAME_FIX_SHA }}
+          COMPOSE_PROJECT_NAME: ofs-capacity-lcfa-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          bash tools/qualification/capacity/run_lcfa_repair.sh \
+            "$PWD/target/release/examples/capacity_driver" "$RUNNER_TEMP/lcfa-report"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: oteryn-lcfa-fixed-ten
+          path: |
+            ${{ runner.temp }}/lcfa-report/build-provenance.txt
+            ${{ runner.temp }}/lcfa-report/result.txt
+            ${{ runner.temp }}/lcfa-report/stage.json
+            ${{ runner.temp }}/lcfa-report/stage-issuance.json
+            ${{ runner.temp }}/lcfa-report/lcfa-aggregate.txt
+            ${{ runner.temp }}/lcfa-report/game-events.txt
+          if-no-files-found: warn
