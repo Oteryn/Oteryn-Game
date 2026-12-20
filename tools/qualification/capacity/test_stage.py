@@ -143,6 +143,34 @@ class StageTest(unittest.TestCase):
         with self.assertRaises(stage.Refused):
             stage.verify_completed_ramp(sanitized, 20, 35)
 
+    def test_parking_rejects_transit_through_both_earlier_lane_endpoints(self):
+        plan = {"schema": "oteryn-capacity-newhaven-source-candidate/v1",
+                "game_map_source": "ca4a171c35e4e3715a3048a95e7ea4a5ac605b92",
+                "world_bundle_digest": stage.PINNED_NEWHAVEN, "floor": 7,
+                "entry": {"start": [32534, 32513], "steps": "EEESE",
+                          "authored_portal": [32538, 32514], "expected_landing": [32544, 32515]},
+                "lanes": [{"a": [32545, 32514], "b": [32545, 32513], "approach": "EN", "step": "N"},
+                          {"a": [32543, 32514], "b": [32543, 32513], "approach": "WN", "step": "N"}]}
+        result = stage.parse_parking_plan(plan, 2)
+        self.assertEqual(result["parking_paths"][1], [[32543, 32515, 7], [32543, 32514, 7]])
+        self.assertEqual(stage.parking_budget_seconds(result, 250), 32)
+        for blocked in ([32545, 32514], [32545, 32513]):
+            result2 = dict(plan, lanes=[plan["lanes"][0],
+                                       {"a": [32546, 32513], "b": [32546, 32512],
+                                        "approach": "NENE" if blocked[-1] == 32514 else "NNEE",
+                                        "step": "N"}])
+            with self.assertRaisesRegex(stage.Refused, "park_plan_transit"):
+                stage.parse_parking_plan(result2, 2)
+
+    def test_parking_marker_cannot_confuse_transit_with_liveness(self):
+        receipt = {"index": 2, "entry_steps": 5, "approach_steps": 49, "reciprocal_steps": 2,
+                   "elapsed_ms": 24000, "remaining_enrollment_ms": 100000}
+        self.assertEqual(stage.checked_parked_mark(receipt, 2, 49), receipt)
+        for broken in ({"reciprocal_steps": 0}, {"approach_steps": 48}, {"index": 1},
+                       {"remaining_enrollment_ms": 0}, {"elapsed_ms": True}):
+            with self.assertRaisesRegex(stage.Refused, "parked_receipt_mismatch"):
+                stage.checked_parked_mark(dict(receipt, **broken), 2, 49)
+
     def test_private_grant_replaced_atomically_with_private_mode(self):
         with tempfile.TemporaryDirectory() as work:
             p = Path(work) / "grant"

@@ -1,0 +1,78 @@
+name: Oteryn serial parking compile only
+on:
+  push:
+    branches:
+      - capacity-serial-parking-compile-20261220
+    paths:
+      - .github/workflows/oteryn-serial-parking-compile.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oteryn-serial-parking-compile-only
+  cancel-in-progress: false
+
+jobs:
+  verify-parking:
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-serial-parking-compile-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PINNED_BASE: acb09df7e6d3034add3df26df2cd759247f96161
+      PARKING_PATCH_SHA256: 44365e7571bb54df41ca1226cf3f339888e500ba0296484af7796f0538e15d79
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Check out this candidate only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check exact private-plan-free source on acb09df7
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          read -r head parent extra < <(git rev-list --parents -n 1 HEAD)
+          [[ "$head" == "$GITHUB_SHA" && "$parent" == "$PINNED_BASE" && -z "${extra:-}" ]]
+          payload="$RUNNER_TEMP/serial-parking-payload.sha256"
+          cat >"$payload" <<'SUMS'
+          203c5442177e053eaa344dc64f723f8272d46e9213999eaaa581934c32c9ee3f  tools/dev-client/examples/capacity_driver.rs
+          d2f63c93cb916c65ad1c95077ee1e4b899a67f154b284ba3c68fbce248c77f4f  tools/qualification/capacity/run_stage.sh
+          445bd64b0cd4ab4abc2918c18e49c1ccbbfc7a1af191c609a42ede8e8cb1c53e  tools/qualification/capacity/stage.py
+          537cb8c730588f13935c671f57389a5dbbcd635ac45435e6dc2a947e4d91a5ad  tools/qualification/capacity/test_stage.py
+          SUMS
+          expected="$RUNNER_TEMP/serial-parking-files.expected"
+          { awk '{print $2}' "$payload"; printf '%s\n' '.github/workflows/oteryn-serial-parking-compile.yml'; } |
+            LC_ALL=C sort >"$expected"
+          git diff --name-only --no-renames "$PINNED_BASE" HEAD | LC_ALL=C sort >"$RUNNER_TEMP/serial-parking-files.actual"
+          diff -u "$expected" "$RUNNER_TEMP/serial-parking-files.actual"
+          sha256sum --strict --check "$payload"
+          printf 'Serial parking patch SHA256: %s\n' "$PARKING_PATCH_SHA256"
+          sha256sum '.github/workflows/oteryn-serial-parking-compile.yml'
+
+      - name: Verify serial route contract without private lane data or a server
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/qualification/capacity/run_stage.sh
+          python3 -m unittest discover -s tools/qualification/capacity -p test_stage.py
+
+      - name: Compile the headless driver and run fixture-free Rust units
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 test --locked --jobs 2 -p oteryn-dev-client --example capacity_driver \
+            --features oteryn-session/capacity-diag | tee "$RUNNER_TEMP/serial-parking-driver-unit.log"
+          grep -qE '^test result: ok\. [1-9][0-9]* passed;' "$RUNNER_TEMP/serial-parking-driver-unit.log"
+          cargo +1.100.1 build --locked --jobs 2 -p oteryn-dev-client --example capacity_driver \
+            --features oteryn-session/capacity-diag
+
+      - name: Record compile-only scope
+        if: always()
+        shell: bash
+        run: |
+          printf 'Pinned base: %s\n\nSerial parking patch: %s\n\nCandidate: %s\n\nNo service was started.\n' \
+            "$PINNED_BASE" "$PARKING_PATCH_SHA256" "$GITHUB_SHA" >>"$GITHUB_STEP_SUMMARY"

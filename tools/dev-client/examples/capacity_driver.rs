@@ -2,6 +2,7 @@
 use oteryn_dev_client::{
     DevClientError, DevClientSession, JoinRequest, SessionError, connect_session_attempt,
 };
+use oteryn_protocol_oteryn::logout::LogoutResult;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection, StepDisposition};
 use oteryn_protocol_oteryn::{CharacterId, CommandStatus, FoundationProtocolError, MessageType};
 use rustls::pki_types::{CertificateDer, pem::PemObject};
@@ -46,6 +47,8 @@ struct WarmupConfig {
     bundle_digest: String,
     interval_seconds: u64,
     lanes: Vec<[[i32; 3]; 2]>,
+    #[serde(default)]
+    parking_paths: Option<Vec<Vec<[i32; 3]>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -151,10 +154,23 @@ struct Player {
     grant_file: PathBuf,
 }
 
+type RouteStep = (StepDirection, ActorPosition);
+
 struct RuntimeWarmup {
     digest: [u8; 32],
     cadence: Duration,
     lanes: Vec<WarmupLane>,
+    parking_paths: Option<Vec<Vec<RouteStep>>>,
+}
+
+#[derive(Serialize)]
+struct ParkedMark {
+    index: usize,
+    entry_steps: usize,
+    approach_steps: usize,
+    reciprocal_steps: usize,
+    elapsed_ms: u64,
+    remaining_enrollment_ms: u64,
 }
 
 struct Runtime {
@@ -194,6 +210,9 @@ struct Report {
     accepted_step_latency_ms: Vec<f64>,
     server_pacing_ms: Vec<u32>,
     warmup_accepted_steps: usize,
+    parking_players_verified: usize,
+    parking_steps_verified: usize,
+    clean_logout_count: usize,
     native_ramp_marks: Vec<RampMark>,
     native_ramp_failure: Option<&'static str>,
     players: Vec<PlayerReport>,
@@ -213,6 +232,9 @@ struct PlayerReport {
     server_accepted_before_failure: bool,
     attempted_steps: usize,
     warmup_accepted_steps: usize,
+    parking_steps_verified: usize,
+    parked: bool,
+    clean_logout: bool,
     server_replies: usize,
     refused_or_unmoved: usize,
     scheduler_lag_max_ms: f64,
@@ -234,6 +256,9 @@ impl PlayerReport {
             server_accepted_before_failure: false,
             attempted_steps: 0,
             warmup_accepted_steps: 0,
+            parking_steps_verified: 0,
+            parked: false,
+            clean_logout: false,
             server_replies: 0,
             refused_or_unmoved: 0,
             scheduler_lag_max_ms: 0.0,
@@ -291,6 +316,56 @@ fn configured_ramp(config: &Config) -> Result<Option<RuntimeRamp>, &'static str>
     }))
 }
 
+fn raw_position(at: ActorPosition) -> [i32; 3] {
+    [at.x, at.y, i32::from(at.floor)]
+}
+
+fn configured_parking(
+    paths: &[Vec<[i32; 3]>],
+    lanes: &[WarmupLane],
+) -> Result<Vec<Vec<RouteStep>>, &'static str> {
+    if paths.len() != lanes.len() {
+        return Err("parking_plan_count");
+    }
+    let mut previous_endpoints = BTreeSet::new();
+    let mut result = Vec::with_capacity(paths.len());
+    for (path, lane) in paths.iter().zip(lanes) {
+        let start = raw_position(NEWHAVEN_LANDING);
+        if path.is_empty()
+            || path.len() > 350
+            || path.last() != Some(&raw_position(lane.a))
+            || lane.a.floor != NEWHAVEN_LANDING.floor
+            || !((32506..=32634).contains(&lane.b.x) && (32405..=32522).contains(&lane.b.y))
+            || raw_position(lane.b) == start
+            || previous_endpoints.contains(&start)
+            || previous_endpoints.contains(&raw_position(lane.a))
+            || previous_endpoints.contains(&raw_position(lane.b))
+        {
+            return Err("parking_plan_lane_scope");
+        }
+        let mut current = start;
+        let mut steps = Vec::with_capacity(path.len());
+        let mut visited = BTreeSet::from([start]);
+        for &next in path {
+            if previous_endpoints.contains(&next)
+                || !visited.insert(next)
+                || next[2] != start[2]
+                || !(32506..=32634).contains(&next[0])
+                || !(32405..=32522).contains(&next[1])
+            {
+                return Err("parking_plan_scope_or_occupied");
+            }
+            let edge = WarmupLane::new([current, next]).ok_or("parking_plan_nonorthogonal_step")?;
+            steps.push((edge.there, edge.b));
+            current = next;
+        }
+        let _ = previous_endpoints.insert(raw_position(lane.a));
+        let _ = previous_endpoints.insert(raw_position(lane.b));
+        result.push(steps);
+    }
+    Ok(result)
+}
+
 fn configured_warmup(
     config: &Config,
 ) -> Result<Option<RuntimeWarmup>, &'static str> {
@@ -309,10 +384,19 @@ fn configured_warmup(
     }
     let lanes = warmup.lanes.iter().copied().map(WarmupLane::new)
         .collect::<Option<Vec<_>>>().ok_or("invalid_warmup_lane")?;
+    let parking_paths = if let Some(paths) = &warmup.parking_paths {
+        if digest != NEWHAVEN_BUNDLE || config.ramp.is_none() {
+            return Err("parking_plan_unpinned");
+        }
+        Some(configured_parking(paths, &lanes)?)
+    } else {
+        None
+    };
     Ok(Some(RuntimeWarmup {
         digest,
         cadence: Duration::from_secs(warmup.interval_seconds),
         lanes,
+        parking_paths,
     }))
 }
 
@@ -621,19 +705,21 @@ const NEWHAVEN_BUNDLE: [u8; 32] = [
     0x49, 0x09, 0xfc, 0x2d, 0x70, 0x1a, 0x22, 0x62, 0x47, 0xcc, 0xbd, 0xae, 0x62, 0x3d, 0xbf, 0x3e,
 ];
 const NEWHAVEN_SPAWN: ActorPosition = ActorPosition { x: 32534, y: 32513, floor: 7 };
+const NEWHAVEN_LANDING: ActorPosition = ActorPosition { x: 32544, y: 32515, floor: 7 };
 const NEWHAVEN_ENTRY: [(StepDirection, ActorPosition); 5] = [
     (StepDirection::East, ActorPosition { x: 32535, y: 32513, floor: 7 }),
     (StepDirection::East, ActorPosition { x: 32536, y: 32513, floor: 7 }),
     (StepDirection::East, ActorPosition { x: 32537, y: 32513, floor: 7 }),
     (StepDirection::South, ActorPosition { x: 32537, y: 32514, floor: 7 }),
     // This is a regular east STEP onto the authored portal, not a teleport command.
-    (StepDirection::East, ActorPosition { x: 32544, y: 32515, floor: 7 }),
+    (StepDirection::East, NEWHAVEN_LANDING),
 ];
 
 async fn probe_newhaven_entry(
     session: &mut DevClientSession,
     runtime: &Runtime,
     verified: &mut usize,
+    deadline: Instant,
 ) -> Result<(), &'static str> {
     let map = session.session_mut().world_map_snapshot().ok_or("newhaven_entry_wrong_bundle")?;
     if map.header.bundle_digest != NEWHAVEN_BUNDLE || map.header.origin != NEWHAVEN_SPAWN {
@@ -643,7 +729,7 @@ async fn probe_newhaven_entry(
         return Err("newhaven_entry_wrong_spawn");
     }
     for (direction, expected) in NEWHAVEN_ENTRY {
-        let until = (Instant::now() + STEP_TIMEOUT).min(runtime.admit_until);
+        let until = (Instant::now() + STEP_TIMEOUT).min(deadline);
         let reply = timeout_at(until, session.step(direction))
             .await.map_err(|_| "newhaven_entry_deadline")?
             .map_err(|_| "newhaven_entry_step_refused")?;
@@ -654,15 +740,121 @@ async fn probe_newhaven_entry(
             return Err("newhaven_entry_position_mismatch");
         }
         *verified += 1;
-        if *verified != NEWHAVEN_ENTRY.len() {
-            let wait = runtime.pace.max(Duration::from_millis(u64::from(reply.step_wait_ms) + 25));
-            timeout_at(runtime.admit_until, session.service_liveness(wait))
-                .await.map_err(|_| "newhaven_entry_deadline")?
-                .map_err(|_| "newhaven_entry_liveness")?;
-            let _ = session.take_events();
-        }
+        let wait = runtime.pace.max(Duration::from_millis(u64::from(reply.step_wait_ms) + 25));
+        timeout_at(deadline, session.service_liveness(wait))
+            .await.map_err(|_| "newhaven_entry_deadline")?
+            .map_err(|_| "newhaven_entry_liveness")?;
+        let _ = session.take_events();
     }
     Ok(())
+}
+
+async fn approach_step(
+    session: &mut DevClientSession,
+    runtime: &Runtime,
+    direction: StepDirection,
+    expected: ActorPosition,
+    deadline: Instant,
+) -> Result<(), &'static str> {
+    if Instant::now() >= deadline {
+        return Err("parking_deadline");
+    }
+    let at = session.world_spatial().actor_position;
+    let map = session.session_mut().world_map_snapshot().ok_or("parking_map_missing")?;
+    if map.header.bundle_digest != NEWHAVEN_BUNDLE || map.header.origin != at
+        || !map.tiles.iter().any(|tile| tile.position == expected && tile.ground_speed != 0)
+    {
+        return Err("parking_map_lane_unverified");
+    }
+    let reply = timeout_at((Instant::now() + STEP_TIMEOUT).min(deadline), session.step(direction))
+        .await.map_err(|_| "parking_deadline")?
+        .map_err(|error| if closed_connection(&error) { "parking_disconnect" } else { "parking_step_error" })?;
+    if !accepted_movement(reply.status, reply.disposition) {
+        return Err("parking_step_refused");
+    }
+    if session.world_spatial().actor_position != expected {
+        return Err("parking_position_mismatch");
+    }
+    let pause = runtime.pace.max(Duration::from_millis(u64::from(reply.step_wait_ms) + 25));
+    timeout_at(deadline, session.service_liveness(pause)).await.map_err(|_| "parking_deadline")?
+        .map_err(|error| if closed_connection(&error) { "parking_disconnect" } else { "parking_liveness_error" })?;
+    let _ = session.take_events();
+    Ok(())
+}
+
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+async fn park_player(
+    session: &mut DevClientSession,
+    runtime: &Runtime,
+    index: usize,
+    report: &mut PlayerReport,
+) -> Result<(), &'static str> {
+    let ramp = runtime.ramp.as_ref().ok_or("parking_ramp_missing")?;
+    let warmup = runtime.warmup.as_ref().ok_or("parking_warmup_missing")?;
+    let path = warmup.parking_paths.as_ref().and_then(|paths| paths.get(index))
+        .ok_or("parking_plan_count")?;
+    let lane = *warmup.lanes.get(index).ok_or("parking_plan_count")?;
+    if index != 0 && !ramp.progress_directory.join(format!("parked-{}.json", index - 1)).is_file() {
+        return Err("parking_transit_order_violation");
+    }
+    let start = Instant::now();
+    let deadline = (start + Duration::from_secs(path.len() as u64 + 25)).min(runtime.admit_until);
+    probe_newhaven_entry(session, runtime, &mut report.newhaven_entry_steps_verified, deadline).await?;
+    for &(direction, expected) in path {
+        approach_step(session, runtime, direction, expected, deadline).await?;
+        report.parking_steps_verified += 1;
+    }
+    for (direction, expected) in [(lane.there, lane.b), (lane.back, lane.a)] {
+        approach_step(session, runtime, direction, expected, deadline).await?;
+        report.parking_steps_verified += 1;
+    }
+    let mark = ParkedMark {
+        index,
+        entry_steps: report.newhaven_entry_steps_verified,
+        approach_steps: path.len(),
+        reciprocal_steps: 2,
+        elapsed_ms: millis(start.elapsed()),
+        remaining_enrollment_ms: millis(runtime.admit_until.saturating_duration_since(Instant::now())),
+    };
+    write_progress(&ramp.progress_directory, &format!("parked-{index}"), &mark)
+        .map_err(|_| "parking_progress_write_failed")?;
+    report.parked = true;
+    Ok(())
+}
+
+async fn clean_ramp_logout(session: &mut DevClientSession, index: usize) -> bool {
+    // Smooth only test-client cleanup load; keep live probes served while waiting.
+    let wait = Duration::from_millis(150 * index as u64);
+    if session.service_liveness(wait).await.is_err() {
+        return false;
+    }
+    let _ = session.take_events();
+    let deadline = Instant::now() + Duration::from_secs(75);
+    loop {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        let reply = match timeout_at(deadline, session.session_mut().logout()).await {
+            Ok(Ok(reply)) => reply,
+            _ => return false,
+        };
+        let pause = match reply.result {
+            Some(LogoutResult::Accepted) => return reply.status == CommandStatus::Accepted,
+            Some(LogoutResult::InFight { retry_after_ms }) => {
+                Duration::from_millis(u64::from(retry_after_ms).max(100))
+            }
+            Some(LogoutResult::Busy) => Duration::from_millis(200),
+            _ => return false,
+        };
+        let wait = pause.min(deadline.saturating_duration_since(Instant::now()));
+        if wait.is_zero() || session.service_liveness(wait).await.is_err() {
+            return false;
+        }
+        let _ = session.take_events();
+    }
 }
 
 async fn player_task(
@@ -722,11 +914,15 @@ async fn player_task(
     report.admitted = true;
     if runtime.newhaven_entry_probe {
         return match probe_newhaven_entry(
-            &mut session, &runtime, &mut report.newhaven_entry_steps_verified,
+            &mut session, &runtime, &mut report.newhaven_entry_steps_verified, runtime.admit_until,
         ).await {
             Ok(()) => report,
             Err(reason) => report.fail(reason),
         };
+    }
+    let parking = runtime.warmup.as_ref().is_some_and(|warmup| warmup.parking_paths.is_some());
+    if parking && let Err(reason) = park_player(&mut session, &runtime, index, &mut report).await {
+        return report.fail(reason);
     }
     if ready.send(index).await.is_err() {
         return report.fail("stage_not_started");
@@ -737,7 +933,15 @@ async fn player_task(
     let end = match wait_for_stage(&mut session, &mut gate, index, ramp_proof, warmup,
                                    &mut report.warmup_accepted_steps).await {
         Ok(Some(end)) => end,
-        Ok(None) => return report,
+        Ok(None) => {
+            if parking {
+                report.clean_logout = clean_ramp_logout(&mut session, index).await;
+                if !report.clean_logout {
+                    return report.fail("parking_cleanup_logout_unconfirmed");
+                }
+            }
+            return report;
+        }
         Err(code) => return report.fail(code),
     };
     let mut direction = index % DIRECTIONS.len();
@@ -798,9 +1002,9 @@ async fn player_task(
     report
 }
 
-fn write_ramp_mark(ramp: &RuntimeRamp, mark: &RampMark) -> Result<(), &'static str> {
-    let temp = ramp.progress_directory.join(format!("pending-{}.json", mark.threshold));
-    let target = ramp.progress_directory.join(format!("{}.json", mark.threshold));
+fn write_progress<T: Serialize>(directory: &Path, name: &str, mark: &T) -> Result<(), &'static str> {
+    let temp = directory.join(format!("pending-{name}.json"));
+    let target = directory.join(format!("{name}.json"));
     let mut file = fs::OpenOptions::new().create_new(true).write(true).open(&temp)
         .map_err(|_| "ramp_progress_write_failed")?;
     serde_json::to_writer(&mut file, mark).map_err(|_| "ramp_progress_write_failed")?;
@@ -914,7 +1118,7 @@ async fn run(config: Config) -> Result<Report, &'static str> {
             // Publish only after moving back to Waiting: enrollment for the next exact
             // prefix may begin as soon as the issuer sees the previous receipt.
             let _ = gate_tx.send(Gate::Waiting);
-            if let Err(code) = write_ramp_mark(ramp, &mark) {
+            if let Err(code) = write_progress(&ramp.progress_directory, &threshold.to_string(), &mark) {
                 ramp_failure = Some(code);
                 break;
             }
@@ -951,7 +1155,7 @@ async fn run(config: Config) -> Result<Report, &'static str> {
         .filter(|player| {
             matches!(
                 player.failure,
-                Some("unexpected_disconnect" | "pre_measurement_disconnect")
+                Some("unexpected_disconnect" | "pre_measurement_disconnect" | "parking_disconnect")
             )
         })
         .count();
@@ -1011,6 +1215,9 @@ async fn run(config: Config) -> Result<Report, &'static str> {
         accepted_step_latency_ms,
         server_pacing_ms,
         warmup_accepted_steps: results.iter().map(|p| p.warmup_accepted_steps).sum(),
+        parking_players_verified: results.iter().filter(|p| p.parked).count(),
+        parking_steps_verified: results.iter().map(|p| p.parking_steps_verified).sum(),
+        clean_logout_count: results.iter().filter(|p| p.clean_logout).count(),
         native_ramp_marks: ramp_marks,
         native_ramp_failure: ramp_failure,
         players: results,

@@ -333,6 +333,7 @@ def safe_receipt(data, requested):
     scalars = {"target", "measured_seconds", "min_concurrent_admitted", "unexpected_disconnects",
                "admitted", "planned_seconds", "command_attempts", "rejected_steps", "join_failures",
                "scheduler_lag_max_ms", "admission_failures", "failed_players", "warmup_accepted_steps",
+               "parking_players_verified", "parking_steps_verified", "clean_logout_count",
                "newhaven_entry_steps_verified"}
     arrays = {"accepted_steps_by_player", "accepted_step_latency_ms", "server_pacing_ms"}
     result = {"target": requested}
@@ -378,6 +379,11 @@ def safe_receipt(data, requested):
                        "warmup_actor_outside_lane", "warmup_map_missing", "warmup_map_lane_unverified",
                        "warmup_unexpected_landing", "warmup_step_protocol", "warmup_step_timeout",
                        "warmup_no_committed_movement", "ramp_wrong_server_route",
+                       "parking_deadline", "parking_map_missing", "parking_map_lane_unverified",
+                       "parking_step_error", "parking_step_refused", "parking_position_mismatch",
+                       "parking_liveness_error", "parking_disconnect", "parking_ramp_missing",
+                       "parking_warmup_missing", "parking_plan_count", "parking_transit_order_violation",
+                       "parking_progress_write_failed", "parking_cleanup_logout_unconfirmed",
                        "newhaven_entry_wrong_bundle", "newhaven_entry_wrong_spawn",
                        "newhaven_entry_step_refused", "newhaven_entry_position_mismatch",
                        "newhaven_entry_deadline", "newhaven_entry_liveness",
@@ -530,6 +536,108 @@ def warmup_manifest(path, requested):
     return data
 
 
+PINNED_NEWHAVEN = "400534beb7fde4cf8ae9593ed2a5e90c4909fc2d701a226247ccbdae623dbf3e"
+PINNED_PARK_PLAN = "3db623fb5a7fb6bb260f21786e3ce19c8dbb0d035db2695fdef7701ef5ecf4f2"
+NEWHAVEN_LANDING = (32544, 32515)
+CARDINAL = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}
+
+
+def checked_position(value):
+    if (not isinstance(value, (list, tuple)) or len(value) != 2
+            or any(type(coord) is not int for coord in value)
+            or not 32506 <= value[0] <= 32634 or not 32405 <= value[1] <= 32522):
+        raise Refused("park_plan_coordinate")
+    return tuple(value)
+
+
+def move_position(current, direction):
+    if direction not in CARDINAL:
+        raise Refused("park_plan_direction")
+    dx, dy = CARDINAL[direction]
+    return checked_position((current[0] + dx, current[1] + dy))
+
+
+def parse_parking_plan(data, requested):
+    if (data.get("schema") != "oteryn-capacity-newhaven-source-candidate/v1"
+            or data.get("game_map_source") != "ca4a171c35e4e3715a3048a95e7ea4a5ac605b92"
+            or data.get("world_bundle_digest") != PINNED_NEWHAVEN or data.get("floor") != 7):
+        raise Refused("park_plan_wrong_bundle")
+    if data.get("entry") != {"start": [32534, 32513], "steps": "EEESE",
+                              "authored_portal": [32538, 32514], "expected_landing": [32544, 32515]}:
+        raise Refused("park_plan_wrong_entry")
+    routes = data.get("lanes")
+    if not isinstance(routes, list) or not requested <= len(routes) <= 250:
+        raise Refused("park_plan_scope")
+    paths, lanes, occupied = [], [], set()
+    for route in routes[:requested]:
+        if not isinstance(route, dict) or set(route) != {"a", "b", "approach", "step"}:
+            raise Refused("park_plan_route_shape")
+        a, b = map(checked_position, (route["a"], route["b"]))
+        walk, step = route["approach"], route["step"]
+        if (not isinstance(walk, str) or not 1 <= len(walk) <= 350 or not isinstance(step, str)
+                or len(step) != 1 or move_position(a, step) != b
+                or a in occupied or b in occupied or NEWHAVEN_LANDING in (a, b)):
+            raise Refused("park_plan_lane")
+        current, visited, path = NEWHAVEN_LANDING, {NEWHAVEN_LANDING}, []
+        for direction in walk:
+            current = move_position(current, direction)
+            if current in occupied or current in visited:
+                raise Refused("park_plan_transit")
+            visited.add(current)
+            path.append([*current, 7])
+        if current != a:
+            raise Refused("park_plan_endpoint")
+        occupied.update((a, b))
+        paths.append(path)
+        lanes.append([[*a, 7], [*b, 7]])
+    return {"bundle_digest": PINNED_NEWHAVEN, "interval_seconds": 240,
+            "lanes": lanes, "parking_paths": paths}
+
+
+def parking_manifest(path, requested):
+    with path.open("rb") as handle:
+        raw = handle.read(786_433)
+    if len(raw) > 786_432 or hashlib.sha256(raw).hexdigest() != PINNED_PARK_PLAN:
+        raise Refused("park_plan_size_or_hash")
+    return parse_parking_plan(body_json(raw, "park_plan_json"), requested)
+
+
+def checked_parked_mark(data, index, walk_steps):
+    fixed = {"index": index, "entry_steps": 5, "approach_steps": walk_steps,
+             "reciprocal_steps": 2}
+    timing = {"elapsed_ms", "remaining_enrollment_ms"}
+    if (not isinstance(data, dict) or set(data) != set(fixed) | timing
+            or any(type(data.get(k)) is not int or data[k] != expected for k, expected in fixed.items())
+            or any(type(data.get(k)) is not int or data[k] <= 0 for k in timing)):
+        raise Refused("parked_receipt_mismatch")
+    return data
+
+
+def wait_parked_mark(directory, index, steps, deadline, driver):
+    path = directory / f"parked-{index}.json"
+    while time.monotonic() < deadline:
+        try:
+            with path.open("rb") as handle:
+                body = handle.read(4097)
+        except FileNotFoundError:
+            if driver.poll() is not None:
+                raise Refused("parking_driver_exited_before_receipt")
+            time.sleep(0.1)
+            continue
+        if len(body) > 4096:
+            raise Refused("parked_receipt_size")
+        return checked_parked_mark(body_json(body, "parked_receipt_json"), index, steps)
+    raise Refused("parking_enrollment_deadline")
+
+
+def parking_budget_seconds(warmup, requested_pace_ms):
+    steps = sum(len(path) + 7 for path in warmup["parking_paths"])
+    # The 205 ms observed server pace is not a timeout. Budget the configured
+    # floor plus ACK/projection overhead, plus a native activation margin per player.
+    per_step = max(400, requested_pace_ms + 150)
+    return (steps * per_step + 999) // 1000 + 12 * len(warmup["parking_paths"])
+
+
 def run(args):
     fixture, accounts, client = fixture_inputs(args.work, args.stage)
     ca = args.work / "config/ca.pem"
@@ -549,7 +657,9 @@ def run(args):
         }
         if args.newhaven_entry_probe:
             payload["newhaven_entry_probe"] = True
-        if args.warmup_lanes is not None:
+        if args.parking is not None:
+            payload["warmup"] = args.parking
+        elif args.warmup_lanes is not None:
             payload["warmup"] = warmup_manifest(args.warmup_lanes, args.stage)
         progress = private / "ramp"
         if args.native_ramp:
@@ -587,7 +697,20 @@ def run(args):
                 gates = ramp_thresholds(args.stage) if args.native_ramp else (args.stage,)
                 with ThreadPoolExecutor(max_workers=args.auth_workers) as pool:
                     for threshold in gates:
-                        results = Counter(pool.map(issue, range(first, threshold)))
+                        if args.parking is None:
+                            results = Counter(pool.map(issue, range(first, threshold)))
+                        else:
+                            results = Counter()
+                            for index in range(first, threshold):
+                                # Reserve and exchange only one real grant, then wait for its
+                                # authoritative park receipt before enrolling the next account.
+                                outcome = issue(index)
+                                results[outcome] += 1
+                                if outcome != "issued":
+                                    break
+                                mark = wait_parked_mark(progress, index, len(args.parking["parking_paths"][index]),
+                                                        begin + args.admission_timeout, driver)
+                                print(json.dumps({"parking_progress": mark}), file=sys.stderr, flush=True)
                         if results.get("issued", 0) != threshold - first:
                             print(json.dumps({"stage": threshold, "issuance": dict(results)}), file=sys.stderr)
                             raise Refused("ramp_or_stage_issuance_incomplete")
@@ -597,7 +720,8 @@ def run(args):
                             marks.append(mark)
                             print(json.dumps({"native_ramp_milestone": mark}), file=sys.stderr, flush=True)
                         first = threshold
-                tail = 20 if args.native_ramp else args.measured_seconds + 20
+                # The cohort proof is complete before staggered normal Logout.
+                tail = 130 if args.parking is not None else (20 if args.native_ramp else args.measured_seconds + 20)
                 code = driver.wait(timeout=max(5.0, args.admission_timeout + tail
                                                - (time.monotonic() - begin)))
                 report = receipt()
@@ -608,6 +732,13 @@ def run(args):
                         verify_completed_ramp(report, args.stage, args.ramp_hold_seconds)
                         if report["native_ramp_marks"] != marks:
                             raise Refused("ramp_receipt_progress_mismatch")
+                        if args.parking is not None:
+                            expected = {"parking_players_verified": args.stage,
+                                        "parking_steps_verified": sum(len(path) + 2 for path in args.parking["parking_paths"]),
+                                        "clean_logout_count": args.stage}
+                            if any(type(report.get(key)) is not int or report[key] != value
+                                   for key, value in expected.items()):
+                                raise Refused("parking_final_receipt_incomplete")
                     else:
                         verify_completed_stage(report, args.stage, args.measured_seconds)
                 print(json.dumps(report))
@@ -642,6 +773,9 @@ def main():
     parser.add_argument("--warmup-lanes", type=Path, help=(
         "Optional pinned manifest of already verified reciprocal edges, one per local fixture player."
     ))
+    parser.add_argument("--park-plan", type=Path, help=(
+        "Pinned Newhaven route/parking manifest. Exactly one admitted actor is in transit at a time."
+    ))
     parser.add_argument("--native-ramp", action="store_true", help=(
         "Prove live World/Channel admissions at exact 10/20/50/100/250 gates; do not score movement."
     ))
@@ -655,19 +789,26 @@ def main():
     parser.add_argument("--measured-seconds", type=int, default=120)
     parser.add_argument("--step-delay-ms", type=int, default=250)
     args = parser.parse_args()
-    if args.newhaven_entry_probe and (args.stage != 1 or args.native_ramp or args.warmup_lanes):
+    if args.newhaven_entry_probe and (args.stage != 1 or args.native_ramp or args.warmup_lanes or args.park_plan):
         parser.error("Newhaven preflight is exclusive to stage 1")
-    if args.warmup_lanes is not None and not args.native_ramp:
-        parser.error("warm-up manifest is supported only in native login ramp")
+    if (args.warmup_lanes is not None or args.park_plan is not None) and not args.native_ramp:
+        parser.error("position plans are supported only in native login ramp")
+    if args.warmup_lanes is not None and args.park_plan is not None:
+        parser.error("choose either a park plan or an externally preverified lane manifest")
     if args.native_ramp and (
         args.stage not in RAMP_THRESHOLDS or not 20 <= args.ramp_hold_seconds <= 120
-        or (args.stage >= 100 and args.warmup_lanes is None)
+        or (args.stage >= 100 and args.park_plan is None)
     ):
-        parser.error("native ramp requires an approved threshold and verified movement lanes for 100/250")
+        parser.error("native ramp requires an approved threshold and ordered parking routes for 100/250")
+    try:
+        args.parking = parking_manifest(args.park_plan, args.stage) if args.park_plan is not None else None
+    except (Refused, OSError):
+        parser.error("invalid pinned Newhaven parking plan")
+    extra_boot = parking_budget_seconds(args.parking, args.step_delay_ms) if args.parking is not None else 0
     hold_budget = len(ramp_thresholds(args.stage)) * (args.ramp_hold_seconds + 3) if args.native_ramp else 0
     if args.admission_timeout is None:
-        args.admission_timeout = args.stage * 14 + 150 + hold_budget
-    pacing_floor = (4 * args.stage - 1) * args.auth_spacing_ms / 1000 + hold_budget
+        args.admission_timeout = args.stage * 14 + 150 + hold_budget + extra_boot
+    pacing_floor = (4 * args.stage - 1) * args.auth_spacing_ms / 1000 + hold_budget + extra_boot
     if args.admission_timeout < pacing_floor + 15:
         parser.error("admission deadline cannot fit paced identity requests and login completion")
     if not (10 <= args.admission_timeout <= 21600 and 10 <= args.measured_seconds <= 600
