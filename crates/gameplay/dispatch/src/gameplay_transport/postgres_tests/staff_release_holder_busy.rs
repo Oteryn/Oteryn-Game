@@ -87,19 +87,28 @@ fn unpublished_join_loss_survives_a_busy_recovery_window() -> TestResult {
 
 #[test]
 fn staff_release_poll_waits_for_busy_holder_on_lost_session_postgres() -> TestResult {
+    run_scenario(std::time::Duration::from_millis(150))
+}
+
+#[test]
+fn staff_release_poll_waits_through_lifecycle_holder_contention_postgres() -> TestResult {
+    run_scenario(std::time::Duration::from_millis(1_500))
+}
+
+fn run_scenario(hold_duration: std::time::Duration) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|e| e.to_string()))?
+        .spawn(move || scenario(hold_duration).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "staff release holder fixture panicked")??;
     Ok(())
 }
 
-fn scenario() -> TestResult {
-    run(async |admin| {
+fn scenario(hold_duration: std::time::Duration) -> TestResult {
+    run(async move |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "staff_release_holder_busy", true, false)
                 .await?;
@@ -133,10 +142,10 @@ fn scenario() -> TestResult {
             ControlLossResult::Recorded
         );
         // Another owner's pass holds the single holder when the poll starts and
-        // returns it well inside the command holder window.
+        // returns it within the lifecycle holder window.
         let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
         let (polled, ()) = tokio::join!(owner.release_staff_session(deps.admitted), async {
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            tokio::time::sleep(hold_duration).await;
             drop(holder);
         });
         assert_eq!(
