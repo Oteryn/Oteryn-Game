@@ -593,7 +593,7 @@ async fn imbuement_journey(
     let mut required = recipe
         .materials
         .iter()
-        .map(|&(key, count)| Ok((character_prep::item_id(key)?, u32::from(count))))
+        .map(|&(key, count)| Ok((character_prep::item_id(key)?, count)))
         .collect::<TestResult<Vec<_>>>()?;
     let sword = provisioning::item_reference(&index, 3264)?;
     if !entries(client)?

@@ -12,11 +12,12 @@ category = "tool"
 release-role = "tool-only"
 
 [features]
-qualification = ["oteryn-session/test-support"]
+qualification = ["dep:oteryn-error-codes", "oteryn-session/test-support"]
 
 [dependencies]
 oteryn-client-runtime = { version = "=0.1.0", path = "../../crates/client-runtime" }
 oteryn-client-ui = { version = "=0.1.0", path = "../../crates/client-ui" }
+oteryn-error-codes = { version = "=0.1.0", path = "../../crates/error-codes", optional = true }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../crates/protocol-oteryn" }
 oteryn-session = { version = "=0.1.0", path = "../../crates/session" }
 oteryn-session-tcp = { version = "=0.1.0", path = "../../crates/session-tcp" }

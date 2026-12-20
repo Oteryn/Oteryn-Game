@@ -651,7 +651,16 @@ fn read_damage_evidence(
     let mut armor_blocked = None;
     for line in reader.lines() {
         let line = line?;
-        let Some(fields) = line.strip_prefix(marker) else {
+        let fields = line.strip_prefix(marker).or_else(|| {
+            let expected = marker.strip_prefix("SEAM_EVIDENCE c12_base_damage ")?;
+            let (prefix, fields) =
+                line.split_once(" module=gameplay_transport event=c12_base_damage ")?;
+            if !prefix.starts_with("oteryn-game-server ts=") {
+                return None;
+            }
+            fields.strip_prefix(expected)
+        });
+        let Some(fields) = fields else {
             continue;
         };
         let (before, after) = fields
@@ -762,6 +771,15 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
     };
     assert_eq!(
         read_damage_evidence(sample(54).as_bytes(), marker, 800, false)?.committed,
+        40
+    );
+    let structured = sample(54).replacen(
+        marker,
+        "oteryn-game-server ts=1 level=warn module=gameplay_transport event=c12_base_damage ",
+        1,
+    );
+    assert_eq!(
+        read_damage_evidence(structured.as_bytes(), marker, 800, false)?.committed,
         40
     );
     assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false).is_err());

@@ -52,6 +52,11 @@ impl Check {
     }
 }
 
+const SEEDED_BAGS: [(&str, u32, &str, &str); 2] = [
+    (I08, 39546, "PRIMAL_BAG", "primal-bag"),
+    (I13, 43895, "BAG_YOU_COVET", "bag-you-covet"),
+];
+
 pub(super) async fn run(
     observations: TestResult<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -59,10 +64,6 @@ pub(super) async fn run(
     covet: bool,
     starter_seconds: f64,
 ) -> TestResult<DevClientSession> {
-    let bags = [
-        (I08, primal, 39546, "PRIMAL_BAG", "primal-bag"),
-        (I13, covet, 43895, "BAG_YOU_COVET", "bag-you-covet"),
-    ];
     let mut mining = Check::new(I12, "obtain-pick-and-shiny-stone");
     let mut ring = Check::new(I15, "obtain-energy-ring");
     let mut client = match observations {
@@ -71,7 +72,7 @@ pub(super) async fn run(
             Ok(client) => client,
             Err(rejoin) => {
                 let detail = format!("starter={error}; recovery-admission={rejoin}");
-                for (row, _, _, _, _) in bags {
+                for (row, _, _, _) in SEEDED_BAGS {
                     Check::new(row, "seed-use-and-reload-bag").finish(Err(detail.clone().into()));
                 }
                 mining.finish(Err(detail.clone().into()));
@@ -80,7 +81,7 @@ pub(super) async fn run(
             }
         },
     };
-    for (row, used, id, constant, prerequisite) in bags {
+    for ((row, id, constant, prerequisite), used) in SEEDED_BAGS.into_iter().zip([primal, covet]) {
         if used {
             evidence(&format!(
                 "e2e_all scenario={row}.full status=PASS seconds={starter_seconds:.3} evidence=use-consume-pinned-reward-fresh-admission-quantities"

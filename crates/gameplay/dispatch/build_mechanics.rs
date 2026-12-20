@@ -143,7 +143,8 @@ fn validate(mechanics: &[Mechanic]) -> Result<(), String> {
 
 // Cargo build-script directives are emitted on standard output.
 pub(super) fn emit_cargo_directive(key: &str, value: impl std::fmt::Display) {
-    println!("cargo:{key}={value}");
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout().lock(), "cargo:{key}={value}");
 }
 
 pub(super) fn generate(root: &Path, out: &Path) -> Result<(), Box<dyn std::error::Error>> {

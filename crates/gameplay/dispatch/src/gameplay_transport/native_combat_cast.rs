@@ -1125,14 +1125,30 @@ impl PreparedNativeCombatCast {
                     .count();
                 let target = super::format_connection_trace(damage.target.placement_identity());
                 let generation = damage.target.actor_local_generation();
-                eprintln!(
-                    "SEAM_EVIDENCE c12_base_damage session={session} command={command} target={target} generation={generation} before={} after={} critical={} element=physical committed={committed} committed_hits={committed_hits} augment_bps={} armor_blocked={}",
-                    evidence.before,
-                    evidence.after,
-                    evidence.critical,
-                    evidence.augment_bps,
-                    evidence.armor_blocked,
-                );
+                use oteryn_error_codes::{FieldValue, Level, Line};
+                let line = Line::new(Level::Warn, "gameplay_transport", "c12_base_damage")
+                    .field("session", FieldValue::Token(&session))
+                    .field("command", FieldValue::U64(command))
+                    .field("target", FieldValue::Token(&target))
+                    .field("generation", FieldValue::U64(generation))
+                    .field("before", FieldValue::Owned(evidence.before.to_string()))
+                    .field("after", FieldValue::Owned(evidence.after.to_string()))
+                    .field(
+                        "critical",
+                        FieldValue::Token(if evidence.critical { "true" } else { "false" }),
+                    )
+                    .field("element", FieldValue::Token("physical"))
+                    .field("committed", FieldValue::Owned(committed.to_string()))
+                    .field("committed_hits", FieldValue::U64(committed_hits as u64))
+                    .field(
+                        "augment_bps",
+                        FieldValue::U64(u64::from(evidence.augment_bps)),
+                    )
+                    .field(
+                        "armor_blocked",
+                        FieldValue::Owned(evidence.armor_blocked.to_string()),
+                    );
+                oteryn_error_codes::emit("oteryn-game-server", &line);
             }
         }
         if result.applied {

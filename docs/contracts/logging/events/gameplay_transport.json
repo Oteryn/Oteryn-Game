@@ -146,6 +146,27 @@
       "note": "#3547: boss activity command ended without a reply; stage names the closed exit site. Native handoff failures also include a fixed cause token. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "c12_base_damage",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command",
+        "target",
+        "generation",
+        "before",
+        "after",
+        "critical",
+        "element",
+        "committed",
+        "committed_hits",
+        "augment_bps",
+        "armor_blocked"
+      ],
+      "codes": [],
+      "note": "Qualification evidence for a committed physical spell hit."
+    },
+    {
       "event": "charm_guard_recovered",
       "level": "warn",
       "span": false,
@@ -1329,6 +1350,19 @@
       ],
       "codes": [],
       "note": "The first definite frame or I/O failure on a published gameplay transport."
+    },
+    {
+      "event": "use_command_unresolved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "reason",
+        "command_id",
+        "source"
+      ],
+      "codes": [],
+      "note": "A USE result could not be resolved by its current owner."
     },
     {
       "event": "use_relocation_published",

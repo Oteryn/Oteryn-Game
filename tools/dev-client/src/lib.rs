@@ -324,6 +324,8 @@ async fn connect_session_inner(
     capture: Option<WireCapture>,
     appearance_items: Option<oteryn_session::AppearanceItemDictionary<'_>>,
 ) -> Result<DevClientSession, ConnectSessionError> {
+    #[cfg(feature = "qualification")]
+    oteryn_session::install_qualification_frame_trace(trace_flushed_frame);
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -370,6 +372,8 @@ pub async fn resume_session(
     previous: oteryn_session::RecoveryState,
     recovery: oteryn_session::Recovery<'_>,
 ) -> Result<DevClientSession, DevClientError> {
+    #[cfg(feature = "qualification")]
+    oteryn_session::install_qualification_frame_trace(trace_flushed_frame);
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(transport)
         .await
@@ -385,6 +389,18 @@ pub async fn resume_session(
     .await
     .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
     Ok(DevClientSession { session, started })
+}
+
+#[cfg(feature = "qualification")]
+fn trace_flushed_frame(generation: u64, bytes: usize, detail: std::fmt::Arguments<'_>) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    oteryn_error_codes::emit(
+        "oteryn-dev-client",
+        &Line::new(Level::Warn, "session", "qualification_client_frame")
+            .field("generation", FieldValue::U64(generation))
+            .field("bytes", FieldValue::U64(bytes as u64))
+            .detail(&detail.to_string()),
+    );
 }
 
 pub use oteryn_session::{Recovery, RecoveryState};

@@ -54,8 +54,6 @@ pub mod fluid;
 pub mod gourmet;
 pub mod mining;
 pub mod mount_taming;
-#[cfg(test)]
-mod parameter_limit_tests;
 pub mod proficiency_catalyst;
 pub mod proficiency_orb;
 pub mod promotion_scroll;
@@ -1606,3 +1604,6 @@ fn flask_definition(request: &ItemUseRequest) -> Option<&TypedDefinitionRef> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod parameter_limit_tests;

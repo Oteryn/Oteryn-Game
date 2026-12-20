@@ -83,22 +83,21 @@ pub(super) async fn hunt_with_loot(
     let corpse = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
-            if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event {
-                if let Some(updated) = delta
+            if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event
+                && let Some(updated) = delta
                     .value
                     .update
                     .iter()
                     .find(|entry| entry.entity == target.entity)
+            {
+                last_position = updated.position;
+                if let EntityDetail::Actor { health_percent, .. }
+                | EntityDetail::ActorWithIcons { health_percent, .. } = updated.detail
                 {
-                    last_position = updated.position;
-                    if let EntityDetail::Actor { health_percent, .. }
-                    | EntityDetail::ActorWithIcons { health_percent, .. } = updated.detail
-                    {
-                        damaged |= health_percent < 100;
-                        if health_percent < lowest_health {
-                            lowest_health = health_percent;
-                            report_progress("hunt-target-damaged");
-                        }
+                    damaged |= health_percent < 100;
+                    if health_percent < lowest_health {
+                        lowest_health = health_percent;
+                        report_progress("hunt-target-damaged");
                     }
                 }
             }

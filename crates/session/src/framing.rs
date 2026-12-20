@@ -128,19 +128,27 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     Ok(())
 }
 
+type QualificationFrameTrace = fn(u64, usize, std::fmt::Arguments<'_>);
+
+static QUALIFICATION_FRAME_TRACE: std::sync::OnceLock<QualificationFrameTrace> =
+    std::sync::OnceLock::new();
+
+/// Install the qualification caller's sink for opt-in, payload-free frame metadata.
+#[cfg(feature = "test-support")]
+pub fn install_qualification_frame_trace(trace: QualificationFrameTrace) {
+    let _ = QUALIFICATION_FRAME_TRACE.set(trace);
+}
+
 pub(super) fn frame_trace_enabled() -> bool {
-    std::env::var_os("OTERYN_QUALIFICATION_TRACE_CLIENT_FRAMES").as_deref()
-        == Some(std::ffi::OsStr::new("1"))
+    QUALIFICATION_FRAME_TRACE.get().is_some()
+        && std::env::var_os("OTERYN_QUALIFICATION_TRACE_CLIENT_FRAMES").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
 }
 
 pub(super) fn trace_flushed_frame(generation: u64, bytes: usize, detail: std::fmt::Arguments<'_>) {
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    eprintln!(
-        "QUALIFICATION_CLIENT_FRAME ts={timestamp} generation={generation} bytes={bytes} {detail}"
-    );
+    if let Some(trace) = QUALIFICATION_FRAME_TRACE.get() {
+        trace(generation, bytes, detail);
+    }
 }
 
 pub(super) fn command_trace_validation(

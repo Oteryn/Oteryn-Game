@@ -3963,9 +3963,26 @@ mod tests {
         // xdecay adds 201 distinct Items against staging 1ba2acf1cc:
         // 208 original primary keys minus five already in SRX-1 and two held lamp forms.
         // W4 adds i48397 and i48402. Cradle adds i2184 alongside the retained i42075.
+        // Seasonal raids add i349 and the four Undead Jester corpse forms i18238-i18241.
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 2 + 7 + 1 + 23 + 3 + 7 + 201 + 3
+            10_818
+                + admitted.len()
+                + 9
+                + 2
+                + 2
+                + 3
+                + 10
+                + 29
+                + 2
+                + 7
+                + 1
+                + 23
+                + 3
+                + 7
+                + 201
+                + 3
+                + 5
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
