@@ -2399,17 +2399,13 @@ pub(super) async fn prepare_client_capture(
         return Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into());
     }
     let mut client = prepare_c12_monk(dedicated_clients).await?;
-    character_prep::grant_premium(&client).await?;
-    eprintln!("FIXTURE C12 Premium grant applied once for the dedicated Monk");
-    character_prep::grant_item(&client, ADVENTURERS_STONE, 1).await?;
-    evidence("FIXTURE C12 item=16277 count=1 purpose=guild-travel");
+    require_current_premium(client.session_mut()).await?;
     let coins = pema_planned_price()?.div_ceil(CRYSTAL_COIN_VALUE);
-    character_prep::grant_item(&client, CRYSTAL_COIN, u32::try_from(coins)?).await?;
-    evidence(&format!(
-        "FIXTURE C12 item={CRYSTAL_COIN} count={coins} purpose=purchase-gold"
-    ));
-    character_prep::grant_item(&client, GREATER_PROFICIENCY_CATALYST, 1).await?;
-    eprintln!("FIXTURE C12.client Greater Proficiency Catalyst 51589 granted once");
+    character_prep::grant_items(&client, &[
+        (ADVENTURERS_STONE, 1),
+        (CRYSTAL_COIN, u32::try_from(coins)?),
+        (GREATER_PROFICIENCY_CATALYST, 1),
+    ]).await?;
     client = fresh_c12_admission(client, dedicated_clients).await?;
     verify_seeded_monk(&mut client).await?;
     let definition = item_ref()?;
@@ -2671,19 +2667,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             "item 50271 must first enter the dedicated Monk's backpack through the purchase".into(),
         );
     }
-    character_prep::grant_premium(&client).await?;
-    eprintln!("FIXTURE C12 Premium grant applied once for the dedicated Monk");
-    character_prep::grant_item(&client, MANA_POTION, 12).await?;
-    evidence("FIXTURE C12 item=268 count=12 purpose=restore-cast-mana");
-    character_prep::grant_item(&client, ADVENTURERS_STONE, 1).await?;
-    evidence("FIXTURE C12 item=16277 count=1 purpose=guild-travel");
-    character_prep::grant_item(&client, GREATER_PROFICIENCY_CATALYST, 1).await?;
-    eprintln!("FIXTURE C12 Greater Proficiency Catalyst 51589 granted once");
+    require_current_premium(client.session_mut()).await?;
     let coins = pema_planned_price()?.div_ceil(CRYSTAL_COIN_VALUE);
-    character_prep::grant_item(&client, CRYSTAL_COIN, u32::try_from(coins)?).await?;
-    evidence(&format!(
-        "FIXTURE C12 item={CRYSTAL_COIN} count={coins} purpose=purchase-gold"
-    ));
+    character_prep::grant_items(&client, &[
+        (MANA_POTION, 12),
+        (ADVENTURERS_STONE, 1),
+        (GREATER_PROFICIENCY_CATALYST, 1),
+        (CRYSTAL_COIN, u32::try_from(coins)?),
+    ]).await?;
     client = fresh_c12_admission(client, clients).await?;
     verify_seeded_monk(&mut client).await?;
     let use_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
