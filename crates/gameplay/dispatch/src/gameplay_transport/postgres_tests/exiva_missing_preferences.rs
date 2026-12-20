@@ -28,7 +28,7 @@ fn scenario() -> TestResult {
          _room,
          _pin,
          _deps,
-         _actor,
+         actor,
          session,
          owner,
          fence,
