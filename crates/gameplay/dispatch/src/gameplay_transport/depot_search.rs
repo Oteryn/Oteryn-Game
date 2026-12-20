@@ -226,6 +226,7 @@ pub(super) async fn execute(
         let Some(amount) = retrieval_amount(row.quantity, all) else {
             return Ok(rejected());
         };
+        let weights = NativeItemWeights(native).for_admission(owner);
         let receipt = owner
             .root
             .stash_conversion(
@@ -250,10 +251,11 @@ pub(super) async fn execute(
                     access_refusal: None,
                 },
                 native,
-                &NativeItemWeights(native).for_admission(owner),
-            )
-            .await;
-        return match receipt {
+                &weights,
+            );
+        #[cfg(test)]
+        let receipt = super::stash::commit_fault::observe(command, receipt);
+        return match receipt.await {
             Ok(receipt) => Ok(stash_retrieval(receipt.outcome, amount)),
             Err(error @ (DurabilityError::CommitOutcomeUnknown
                         | DurabilityError::CommitTransactionTimeout)) => Err(error),
