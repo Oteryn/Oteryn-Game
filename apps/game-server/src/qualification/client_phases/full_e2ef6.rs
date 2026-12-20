@@ -1443,13 +1443,14 @@ fn death_frame(payload: &[u8]) -> TestResult<Vec<(i64, String)>> {
 }
 
 // Handles are admission-local. Compare exact definitions/counts/subtypes and slots.
-fn custody(inventory: &CharacterInventory) -> Vec<(u8, u32, u32, u32)> {
+fn custody(inventory: &CharacterInventory) -> Vec<(u8, u32, u32, u32, u16)> {
     let item = |slot, entry: &items::ItemEntry| {
         (
             slot,
             entry.item_definition_ref.get(),
             entry.count.get(),
             entry.sub_type,
+            entry.appearance_id,
         )
     };
     let mut result = Vec::new();
@@ -1926,6 +1927,7 @@ async fn buy_amulet(
     npc: oteryn_dev_client::EntityRef,
     definition: NonZeroU32,
 ) -> TestResult {
+    use super::client_row_c20b::{AMULET_PRICE, require_amulet_price};
     use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as wire;
     service_talk(client, npc, "hi").await?;
@@ -1983,25 +1985,6 @@ async fn buy_amulet(
         .into());
     }
     Ok(())
-}
-
-// Crystal 201189f8 data-global/npc/eremo.lua:227 lists this 50,000 gold offer.
-const AMULET_PRICE: u32 = 50_000;
-
-fn require_amulet_price(price: u32) -> TestResult {
-    if price != AMULET_PRICE {
-        return Err(format!(
-            "Eremo advertised {price} gold for the Amulet of Loss, expected {AMULET_PRICE}"
-        )
-        .into());
-    }
-    Ok(())
-}
-
-#[test]
-fn c20b_rejects_wrong_quote_even_if_the_debit_would_be_correct() {
-    assert!(require_amulet_price(49_999).is_err());
-    assert!(require_amulet_price(50_000).is_ok());
 }
 
 async fn item_loss(
@@ -2686,13 +2669,24 @@ async fn blessing_death(
         let mut attacker = connect_character(clients, 0xa5, 0).await?;
         let fight: TestResult = async {
             earn_death_prerequisites(&mut attacker, world, spawns, 8, 0).await?;
+            let (prior, _, _) = client_row_c20c::read_protection(&mut client).await?;
+            let prior = prior.0.ok_or("Twist PvP prerequisite has no preceding PvE death receipt")?;
             let (before, after) = observed_pvp_death(&mut client, &mut attacker, world, spawns).await?;
             let regular = vec![WISDOM.2.to_owned()];
             if after.0 >= before.0 || blessings(&mut client).await? != regular {
                 return Err(format!("Twist PvP must lose XP, consume only Twist and retain Wisdom: before={before:?} after={after:?}").into());
             }
+            let (protection, _, _) = client_row_c20c::read_protection(&mut client).await?;
+            let receipt = protection.0.as_ref().ok_or("Twist PvP protection receipt missing")?;
+            if receipt.occurrence == prior.occurrence || receipt.consumed != [TWIST.2] {
+                return Err(format!("Twist PvP did not produce a new Twist-only receipt: {receipt:?}").into());
+            }
             row.pass("twist-pvp-consumes-only-twist", (&regular, before, after));
             saved_blessings(&mut client, clients, 1, 0xa6, &regular, after).await?;
+            let (fresh, _, _) = client_row_c20c::read_protection(&mut client).await?;
+            if fresh != protection {
+                return Err("fresh admission did not retain the exact Twist PvP protection receipt".into());
+            }
             row.pass("twist-relog", (&regular, after));
             Ok(())
         }.await;
@@ -2903,6 +2897,9 @@ mod tests {
         assert_ne!(custody(&before), custody(&after));
         after = before.clone();
         after.entries[0].sub_type = 1;
+        assert_ne!(custody(&before), custody(&after));
+        after = before.clone();
+        after.entries[0].appearance_id = 2853;
         assert_ne!(custody(&before), custody(&after));
         after = before.clone();
         after.entries.remove(0);

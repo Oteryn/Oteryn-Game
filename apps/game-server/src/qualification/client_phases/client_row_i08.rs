@@ -40,9 +40,9 @@ async fn use_bag<S: SessionStream>(
         if tokio::time::Instant::now() >= deadline {
             return Err("I08 Primal Bag inventory delta timeout".into());
         }
-        session
-            .service_next_frame(Duration::from_millis(20))
-            .await?;
+        tokio::time::timeout_at(deadline, session.service_idle_frame())
+            .await
+            .map_err(|_| "I08 Primal Bag inventory delta timeout")??;
     }
 }
 

@@ -77,3 +77,22 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         evidence(&format!("C20b client capture error={error}"));
     }
 }
+
+// Crystal 201189f8 data-global/npc/eremo.lua:227 lists this 50,000 gold offer.
+pub(super) const AMULET_PRICE: u32 = 50_000;
+
+pub(super) fn require_amulet_price(price: u32) -> TestResult {
+    if price != AMULET_PRICE {
+        return Err(format!(
+            "Eremo advertised {price} gold for the Amulet of Loss, expected {AMULET_PRICE}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+#[test]
+fn c20b_rejects_wrong_quote_even_if_the_debit_would_be_correct() {
+    assert!(require_amulet_price(49_999).is_err());
+    assert!(require_amulet_price(50_000).is_ok());
+}
