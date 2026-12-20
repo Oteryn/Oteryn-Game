@@ -1,7 +1,7 @@
-use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 //! I17c real dispatch, committed custody reload and replay for each durable transition.
 use super::TestResult;
 use super::hotkey_equip_fixtures::{ScenarioMode, swap_scenario};
+use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 
 #[test]
 fn hotkey_swap_postgres_two_hander_displaces_both_hands() -> TestResult {
