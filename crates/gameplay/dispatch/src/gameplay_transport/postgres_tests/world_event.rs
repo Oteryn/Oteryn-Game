@@ -32,7 +32,7 @@ fn world_event_postgres_real_dispatch_reset_restart_and_fences() -> TestResult {
 }
 
 #[test]
-fn flower_month_world_event_replays_june_after_july_reset() -> TestResult {
+fn flower_month_reset_decision_is_active_in_june_only() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }

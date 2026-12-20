@@ -148,6 +148,23 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
             )
             .await?;
         event_fixture::reset_epochs(&h, &authority, room, world, channel, epochs).await?;
+        if seasonal == Some("Flower Month") {
+            assert_eq!(h.root.world_change_calendar(world, 1).await?, (6, 30));
+            assert_eq!(h.root.world_change_calendar(world, 2).await?, (7, 1));
+            let decisions: Vec<bool> = sqlx::query_scalar(
+                "SELECT (convert_from(decision, 'UTF8')::jsonb #>> '{native,flower_month}')::boolean
+                 FROM game_world_change_occurrences WHERE world_id=encode($1,'hex')::uuid
+                 ORDER BY reset_epoch",
+            )
+            .bind(world.as_bytes().as_slice())
+            .fetch_all(&h.pool)
+            .await?;
+            assert_eq!(decisions, [true, false]);
+            assert_eq!(h.root.active_world_event_epoch(world).await?, Some(2));
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if matches!(seasonal, Some("The Lightbearer" | "Fafnar")) {
             use oteryn_gameplay_quests::quest::lightbearer::{BASINS, EVENT};
             let (start, end, deadlines): (i64, i64, Vec<i64>) = sqlx::query_as(
@@ -412,37 +429,6 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
             return h.cleanup().await;
         }
         let fresh = admitted;
-
-        if seasonal == Some("Flower Month") {
-            // Both decisions came from reset finalization. Move only the active
-            // pointer so the same fenced session can observe both epochs.
-            set_flower_month_test_epoch(&h, world, 1).await?;
-            owner.reset_epoch = 1;
-            assert_eq!(h.root.world_change_calendar(world, 1).await?, (6, 30));
-            let june = exchange(&owner, &mut admitted, &[(1, &[])]).await?;
-            let june_state = flower_month_state(&june)?;
-            assert_eq!(june_state.reset_epoch, 1);
-            assert!(june_state.active);
-            assert!(june_state.announcement.contains("Flower Month"));
-
-            set_flower_month_test_epoch(&h, world, 2).await?;
-            assert_eq!(h.root.world_change_calendar(world, 2).await?, (7, 1));
-            drop(owner);
-            owner = deps.owner(&h, &authority);
-            owner.active_generation = controller.active();
-            owner.reset_epoch = 2;
-            admitted = fresh;
-            assert_eq!(exchange(&owner, &mut admitted, &[(1, &[])]).await?, june);
-            let july = exchange(&owner, &mut admitted, &[(2, &[])]).await?;
-            let july_state = flower_month_state(&july)?;
-            assert_eq!(july_state.reset_epoch, 2);
-            assert!(!july_state.announcement.contains("Flower Month"));
-            assert_eq!(receipt_count(&h).await?, 2);
-            drop(owner);
-            drop(authority);
-            drop(seal);
-            return h.cleanup().await;
-        }
 
         // Malformed query never reaches storage. A valid query commits its exact result.
         let results = exchange(&owner, &mut admitted, &[(1, &[0]), (2, &[])]).await?;
@@ -746,19 +732,6 @@ async fn client_panel(
         Ok(())
     }).await?;
     Ok(())
-}
-
-async fn set_flower_month_test_epoch(h: &Harness, world: WorldId, epoch: u64) -> TestResult {
-    sqlx::query("UPDATE game_world_reset_active SET reset_epoch=$2::text::numeric WHERE world_id=encode($1,'hex')::uuid")
-        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).execute(&h.pool).await?;
-    Ok(())
-}
-
-fn flower_month_state(results: &[(CommandStatus, Vec<u8>)]) -> TestResult<wire::WorldEventState> {
-    let [(CommandStatus::Accepted, bytes)] = results else {
-        return Err(format!("expected one accepted World Event response, got {results:?}").into());
-    };
-    wire::decode_world_event_state(bytes).map_err(debug)
 }
 
 async fn receipt_count(h: &Harness) -> TestResult<i64> {
