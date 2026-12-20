@@ -234,11 +234,28 @@ async fn spawn(
     ExactActorRef,
     oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
 )> {
+    spawn_with_health(owner, actor, key, dx, Some(100)).await
+}
+
+async fn spawn_with_health(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    key: &str,
+    dx: i32,
+    maximum_health: Option<i64>,
+) -> TestResult<(
+    ExactActorRef,
+    oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+)> {
     let mut runtime = owner.runtime.lock().await;
     let from = runtime
         .read_actor_position(actor)
         .map_err(debug)?
         .position();
+    let maximum_health = match maximum_health {
+        Some(maximum_health) => maximum_health,
+        None => runtime.companion_policy(key).map_err(debug)?.maximum_health,
+    };
     let target = runtime
         .admit_source_pinned_lab_creature(
             crate::foundation::MovementLocalPosition {
@@ -247,7 +264,7 @@ async fn spawn(
                 floor: from.floor,
             },
             key,
-            100,
+            maximum_health,
         )
         .map_err(debug)?;
     let visible = runtime.visible_entities();

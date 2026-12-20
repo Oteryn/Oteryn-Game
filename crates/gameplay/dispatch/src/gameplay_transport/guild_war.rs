@@ -120,12 +120,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 wire::encode_guild_war_result(&result)
                     .map_or(GuildReply::Unavailable, GuildReply::Payload)
             }
-            Err(crate::durability::guild::GuildError::Unavailable(error))
-                if error.is_holder_unavailable() =>
-            {
-                GuildReply::Rejected
+            // A busy holder may have prevented a replay from seeing its receipt.
+            Err(crate::durability::guild::GuildError::Unavailable(error)) => {
+                if error.is_holder_unavailable() {
+                    super::command_write::record_prewrite_read_error(&error);
+                }
+                GuildReply::Unavailable
             }
-            Err(crate::durability::guild::GuildError::Unavailable(_)) => GuildReply::Unavailable,
             Err(_) => GuildReply::Rejected,
         }
     }

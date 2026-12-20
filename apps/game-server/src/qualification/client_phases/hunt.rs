@@ -1,4 +1,5 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
+use super::client_world::report_progress;
 use super::*;
 use oteryn_dev_client::{EntityDetail, ItemHandle};
 
@@ -17,6 +18,13 @@ fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
 }
 
 pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
+    hunt_with_loot(client, None).await
+}
+
+pub(super) async fn hunt_with_loot(
+    client: &mut oteryn_dev_client::DevClientSession,
+    loot_definition: Option<std::num::NonZeroU32>,
+) -> TestResult<()> {
     use oteryn_dev_client::EntityKind;
     if !client
         .selected_capabilities()
@@ -42,13 +50,17 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
         })
         .copied()
         .ok_or("hunt route has no visible monster")?;
-    let corpses: std::collections::BTreeSet<_> = client
+    let existing_corpses: std::collections::BTreeSet<_> = client
         .world_entities()
         .into_iter()
         .flat_map(|entities| entities.iter())
         .filter(|entity| entity.kind == EntityKind::Corpse)
         .map(|entity| entity.entity)
         .collect();
+    evidence(&format!(
+        "mechanic=hunt state=attack_pending attacker_at={position:?} target_at={:?} target={:?}",
+        target.position, target.entity
+    ));
     client.take_events();
     let attack = client
         .session_mut()
@@ -59,11 +71,12 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
     {
         return Err(format!("hunt attack: {attack:?}").into());
     }
-    verdict::Harness::global().progress("hunt-attack-accepted");
+    report_progress("hunt-attack-accepted");
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     let mut damaged = false;
     let mut lowest_health = match target.detail {
-        EntityDetail::Actor { health_percent, .. } => health_percent,
+        EntityDetail::Actor { health_percent, .. }
+        | EntityDetail::ActorWithIcons { health_percent, .. } => health_percent,
         _ => 100,
     };
     let mut last_position = target.position;
@@ -78,11 +91,13 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
                     .find(|entry| entry.entity == target.entity)
                 {
                     last_position = updated.position;
-                    if let EntityDetail::Actor { health_percent, .. } = updated.detail {
+                    if let EntityDetail::Actor { health_percent, .. }
+                    | EntityDetail::ActorWithIcons { health_percent, .. } = updated.detail
+                    {
                         damaged |= health_percent < 100;
                         if health_percent < lowest_health {
                             lowest_health = health_percent;
-                            verdict::Harness::global().progress("hunt-target-damaged");
+                            report_progress("hunt-target-damaged");
                         }
                     }
                 }
@@ -94,7 +109,7 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
                 entities.iter().find(|entry| {
                     entry.kind == EntityKind::Corpse
                         && entry.position == last_position
-                        && !corpses.contains(&entry.entity)
+                        && !existing_corpses.contains(&entry.entity)
                 })
             })
             .copied()
@@ -112,7 +127,7 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
     {
         return Err("hunt did not observe damage and target removal".into());
     }
-    verdict::Harness::global().progress("hunt-corpse-observed");
+    report_progress("hunt-corpse-observed");
     let handle = corpse_handle(corpse.detail)?;
     let used = client.use_item(handle).await?;
     if used.status != CommandStatus::Accepted
@@ -137,7 +152,9 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
         .entries
         .clone();
     let mut picked = 0;
-    if let Some(item) = entries.first() {
+    if let Some(item) = entries.iter().find(|entry| {
+        loot_definition.is_none_or(|definition| entry.item_definition_ref == definition)
+    }) {
         let before = client
             .inventory()
             .ok_or("hunt backpack")?

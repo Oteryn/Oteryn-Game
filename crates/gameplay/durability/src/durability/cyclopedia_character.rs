@@ -282,7 +282,7 @@ impl DurabilityRoot {
                             stored => stored,
                         }
                     } else {
-                        &vocation
+                        vocation.as_str()
                     };
                     extension.vocation_id = Some(vocation_id(vocation)
                         .ok_or_else(|| sqlx::Error::Decode("stored cyclopedia vocation".into()))?);

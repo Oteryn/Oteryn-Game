@@ -143,6 +143,27 @@ async fn exercise(
         )
         .await;
     assert!(lost.is_err());
+    let command_ref = crate::foundation::CommandRef::new(
+        session,
+        crate::foundation::CommandId::new(command.command_id).map_err(debug)?,
+    );
+    let wire =
+        oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(debug)?;
+    for (ingress, matched) in [(wire, true), (vec![0], false)] {
+        assert_eq!(
+            owner
+                .root
+                .reconcile_quest_carried_use(
+                    owner.character,
+                    fence.character_id,
+                    command_ref,
+                    ingress,
+                )
+                .await
+                .map_err(debug)?,
+            Some(matched),
+        );
+    }
     assert_eq!(
         owner
             .runtime

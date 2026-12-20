@@ -340,6 +340,29 @@ class KnobTests(unittest.TestCase):
             result = self.knobs(NODE_BOOT_PVP_GAME_PORT=port)
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
+    def test_port_allocator_preserves_overrides_and_skips_occupied_ports(self):
+        prepare = HERE.parent / "game_platform" / "prepare.py"
+        with socket.socket() as occupied, socket.socket() as explicit:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen()
+            explicit.bind(("127.0.0.1", 0))
+            override = str(explicit.getsockname()[1])
+            command = [sys.executable, str(prepare), "--select-ports"]
+            result = subprocess.run(command, env={"GAME_PLATFORM_NATIVE_PORT": override},
+                                    check=True, capture_output=True, text=True)
+            ports = dict(line.split("=") for line in result.stdout.splitlines())
+            self.assertEqual(ports["GAME_PLATFORM_NATIVE_PORT"], override)
+            self.assertEqual(len(ports), len(set(ports.values())))
+            self.assertNotIn(str(occupied.getsockname()[1]), ports.values())
+            for name, port in ports.items():
+                if name != "GAME_PLATFORM_NATIVE_PORT":
+                    with socket.socket() as probe:
+                        probe.bind(("127.0.0.1", int(port)))
+            conflict = subprocess.run(command, env={"NODE_BOOT_GAME_PORT": override,
+                                                      "NODE_BOOT_PVP_GAME_PORT": override},
+                                      capture_output=True, text=True)
+            self.assertNotEqual(conflict.returncode, 0)
+
     def test_pvp_auto_port_is_allocated_by_the_real_listener(self):
         script = 'set -Eeuo pipefail\n' + KNOBS + 'printf "%s" "$PVP_GAME_PORT"\n'
         result = bash(script, {'NODE_BOOT_GAME_PORT': '65535'})
@@ -417,6 +440,26 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
+    def test_npc_only_selection_omits_secondary_world_stages(self):
+        stages = section('stage node_assigned_ready "$assignment_needs"', 'stage graceful_shutdown')
+        for groups, expected in (
+            ('npc_sweep', []),
+            ('npc_sweep,mp01', ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']),
+            ('', ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']),
+        ):
+            with self.subTest(groups=groups):
+                result = bash(
+                    'stage() { printf "%s\\n" "$1"; }\nif true; then\n'
+                    + stages + 'fi\n',
+                    {'NODE_BOOT_WORLD': '1', 'NODE_BOOT_D150_LEGACY': '0',
+                     'NODE_BOOT_KEEP_STACK': '0', 'NODE_BOOT_REUSE_STACK': '0',
+                     'node_boot_groups': groups},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('character_bootstrap', result.stdout.splitlines())
+                self.assertEqual([name for name in result.stdout.splitlines()
+                                  if name.startswith('pvp_')], expected)
+
     def test_all_groups_disable_the_unprovisioned_world_event_exporter(self):
         with tempfile.TemporaryDirectory() as work:
             pin = Path(work, 'pin.json')

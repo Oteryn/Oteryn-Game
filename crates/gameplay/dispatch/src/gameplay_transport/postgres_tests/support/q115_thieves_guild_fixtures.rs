@@ -222,14 +222,14 @@ const NURIK: &str = "oteryn:npc.nurik";
 const PERCYBALD: &str = "oteryn:npc.percybald";
 const SNAKE_EYE: &str = "oteryn:npc.snake_eye";
 const NPCS: [(&str, Position); 10] = [
-    (DORIAN, at(32318, 32209, -8)),
-    (OSWALD, at(32381, 32220, -7)),
-    (HERBERT, at(32332, 32839, -7)),
+    (AHMET, at(33126, 32810, -6)),
+    (BERT, at(32340, 32206, -6)),
     (CARINA, at(33015, 32048, -6)),
     (CHANTALLE, at(32363, 32792, -7)),
-    (BERT, at(32340, 32206, -6)),
-    (AHMET, at(33126, 32810, -6)),
+    (DORIAN, at(32318, 32209, -8)),
+    (HERBERT, at(32332, 32839, -7)),
     (NURIK, at(32931, 32071, -8)),
+    (OSWALD, at(32381, 32220, -7)),
     (PERCYBALD, at(32380, 31786, -7)),
     (SNAKE_EYE, at(32657, 32189, -8)),
 ];
@@ -576,6 +576,8 @@ pub(super) async fn journey(
         false,
     )
     .await?;
+    // The fixture drop bypasses the normal movement dispatcher.
+    owner.states.loop_ground.invalidate();
     expect(h, 1, &[(3044, 0)]).await?;
     super::annihilator_route_fixtures::step(
         owner,

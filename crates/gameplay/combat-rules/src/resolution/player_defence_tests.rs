@@ -58,7 +58,7 @@ fn defence_draws_within_its_bounds_and_never_below_zero() {
 }
 
 #[test]
-fn hand_defence_uses_base_value_when_extra_defence_is_omitted() {
+fn weapon_only_defence_uses_base_value() {
     let world = oteryn_protocol_oteryn::WorldId::decode(&[
         1, 144, 0, 0, 0, 8, 112, 0, 128, 0, 0, 0, 0, 0, 0, 8,
     ])
@@ -70,6 +70,7 @@ fn hand_defence_uses_base_value_when_extra_defence_is_omitted() {
             world, &manifest,
         );
     for (key, value, skill_index) in [
+        ("oteryn:item.tibia.i3264", 12, 2),
         ("oteryn:item.tibia.i10392", 22, 2),
         ("oteryn:item.tibia.i10406", 15, 3),
         ("oteryn:item.tibia.i21176", 18, 3),

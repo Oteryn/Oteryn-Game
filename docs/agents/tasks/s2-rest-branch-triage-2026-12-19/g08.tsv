@@ -1,0 +1,215 @@
+npc_sweep	fd36340759	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_forge.rs:25
+npc_sweep	2a7cef4458	ON_BASE tools/qualification/node_boot/run.sh:247
+npc_sweep	d4a15a4104	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:386
+npc_sweep	6581081b06	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:1557
+npc_sweep	c4344c706f	ON_BASE tools/qualification/node_boot/run.sh:322
+npc_sweep	352707fd42	OBSOLETE F4 recovery requires Platform-issued admission grants on the current qualification path (full_e2ef4.rs:126)
+npc_sweep	61928f2796	ON_BASE tools/qualification/node_boot/run.sh:988
+npc_sweep	b09f05310b	ON_BASE tools/qualification/node_boot/run.sh:992
+npc_sweep	4fd4f63af2	OBSOLETE The source branch later restored Rat-based E03 acquisition in full_e2ef4.rs
+npc_sweep	d3685ffa22	PORTED 5ee22afdc3b6fe1210201e364a4f52e4a5c6bfe9
+npc_sweep	d29b995534	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mod.rs:2060
+npc_sweep	9b4a40b474	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:920
+npc_sweep	7874c0c3ae	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:452
+npc_sweep	1a05d3f53c	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:1040
+npc_sweep	2d12885d2f	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef4.rs:295
+npc_sweep	fdf9eb4530	OBSOLETE The later holder-busy and park design classifies pre-issue guild bank contention at crates/gameplay/dispatch/src/gameplay_transport/guild_bank.rs:235 and re-proves actor custody for retrying guild text at crates/gameplay/dispatch/src/gameplay_transport/guild_intent.rs:185
+npc_sweep	db990a8a9d	ON_BASE apps/game-server/tests/support/authority_cases/runtime_gameplay_privileges.rs:6
+npc_sweep	3775f29c18	OBSOLETE Train D integrated the Crystal population using the current scoped, provenance-checked placement producer at tools/content-schema/npc-authoring/convert_placements.py:3
+npc_sweep	60bae16861	OBSOLETE Generated NPC catalogue pin superseded by the current staged NPC catalogue
+npc_sweep	7fc8d97df6	OBSOLETE Explicit scoped adjacent-cell choices and current terrain validation replaced automatic held-spawn relocation at tools/content-schema/npc-authoring/convert_placements.py:549 and tools/content-schema/npc-authoring/chosen_placement_adjustments.py:106
+npc_sweep	8a9d8d6286	PORTED d8c48947065f38f42bcfd7dde8511d608cae69f5 Crystal donor (33449,32805,z11) chosen (33449,32805,z11) regression coverage for oteryn:npc.ellipses
+npc_sweep	7a6993ebf9	OBSOLETE Generated World identity superseded by the current compiler pins
+npc_sweep	532629f8b1	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:657
+npc_sweep	638f423def	PORTED 19457246cb40d7e44f94221583fb70bbca496e09
+npc_sweep	58b7ab904c	ON_BASE crates/gameplay/world/src/map/facts/terrain_collision_tests.rs:100
+npc_sweep	b45648d742	PORTED 7b1efeb0584fa9b6bc870528fd9938b955062fe2
+npc_sweep	ef41c3732c	ON_BASE apps/game-server/src/qualification/client_phases/verdict.rs:827
+npc_sweep	8e6e2cf934	ON_BASE tools/qualification/node_boot/run.sh:322
+npc_sweep	ac7d41ccbd	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef4.rs:437
+npc_sweep	411537ab4e	OBSOLETE Historical NPC price and fare discrepancy report for the old sweep dataset
+npc_sweep	6689d93b47	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:3653
+npc_sweep	a50bbe9086	PORTED 968fdf7c986a6461918e2de608aa7affa3c07209
+npc_sweep	bab1a3e021	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing.rs:88
+npc_sweep	e0b6368d59	PORTED a910e15580baa838b6ed62446afde2f0a2ab5943
+npc_sweep	32e4f81a53	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/harvest.rs:239
+npc_sweep	0b56c437e1	ON_BASE crates/world-bundle/src/crystal_item_collision.rs:5
+npc_sweep	c52c505d48	OBSOLETE Historical run evidence for the old NPC sweep checkout
+npc_sweep	f88d17dff1	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef4.rs:494
+npc_sweep	62406999bf	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:28
+npc_sweep	c34e78ee75	OBSOLETE Current door routing deliberately keeps bounded durable fencing before unbound fallthrough at crates/gameplay/dispatch/src/gameplay_transport/bundle_chest.rs:92
+npc_sweep	4e0ebc12ed	PORTED 201e6f3d63ff1372e500312f86786e501d7f75e7
+npc_sweep	5b7443efac	ON_BASE apps/game-server/src/qualification/client_phases/npc_sweep.rs:563
+npc_sweep	c84b5e23ab	PORTED a27ac0f981ff5d1a59b755108876fcaecea61383
+npc_sweep	35ea445970	ON_BASE tools/content-schema/world-authoring/test_dawnport_ground.py:1
+npc_sweep	bc4a6625c6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:386
+npc_sweep	fc50b48cf4	ON_BASE tools/content-schema/world-authoring/test_dawnport_ground.py:14
+npc_sweep	d9517bebde	ON_BASE apps/game-server/tests/world_bundle_artifact_boot.rs:16
+npc_sweep	d24dc50557	OBSOLETE Generated walkability catalogues and World pins reflect the current World inputs
+npc_sweep	19261925de	PORTED 010a2ccdd88064bc382d03e28c15d1655c3da5f5
+s2c03	0812b39fb1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/food_first_feed.rs:22
+s2c03	044eb7f25d	ON_BASE crates/client-ui/src/features/0007-chat/view.rs:466
+s2c03	c8f1f0c6cd	ON_BASE crates/gameplay/items/src/rust_lottery.rs:67
+s2c03	60fc85f2c7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/exercise.rs:391
+s2c03	115e2bdf38	ON_BASE crates/gameplay/durability/src/durability/item_use.rs:1077
+s2c03	ad89b48a3b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope.rs:628
+s2c03	474511348e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_live.rs:49
+s2c03	d4abfa35d1	ON_BASE tools/world-bundle-compiler/src/compile.rs:510
+s2c03	c1a0cba3b2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/torch_lifecycle.rs:31
+s2c03	15de828ea1	PORTED 8979c0f9c9f718c9ce5397ddb5375058b532805a
+s2c03	1764b48fa0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_spell_areas.rs:18
+s2c03	c1e72112fc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_spell_areas.rs:77
+s2c03	eee37deab1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/monster_spell_areas.rs:214
+s2c03	d749dcecf1	PORTED 45a9e99dde06974436e1132f849d4573533a8963
+s2c03	a3ca5b9ad4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mount_taming/music_box_cues.rs:9
+s2c03	7cec616a2f	ON_BASE crates/gameplay/npc/src/npc_command.rs:124
+s2c03	b2f545d20b	ON_BASE apps/game-server/migrations/4324_dispenser_overflow.sql:3
+s2c03	1991582426	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/delayed_strikes.rs:78
+s2c03	09e3cd14e1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/delayed_strikes.rs:63
+s2c03	316e2e880b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/world_contributions.rs:7
+s2c03	328ed3ec7e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_skinning.rs:40
+s2c03	0c28045d87	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks/annihilator.rs:58
+s2c03	06daa2bb4e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q115_lord_retro_outfit.rs:17
+w13bsrv	38b078a00c	ON_BASE apps/game-server/tests/support/mail_postgres_cases.rs:490
+w13bsrv	7de856db0e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w10_primal_lever.rs:38
+w13bsrv	10a9582468	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:70
+w13bsrv	32cd35ff13	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:487
+w13bsrv	5e678bb202	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:45
+w13bsrv	e849d768cc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:972
+w13bsrv	23e35f7bbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:1553
+w13bsrv	d5e7391181	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:48
+w13bsrv	5c7a56f9bf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot_relog.rs:43
+w13bsrv	cea32ceedd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quick_loot.rs:77
+w13bsrv	d3c68a691f	OBSOLETE Module-path repair for the previous Cube checkout retry implementation
+w13bsrv	a968fa7d21	ON_BASE apps/game-server/src/lifted_tests/auto/p04_delivery_reservation.rs:5
+w13bsrv	bd3530580b	ON_BASE crates/gameplay/quests/src/quest/task_board_full_tests.rs:1566
+w13bsrv	e6182998c2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w13_melee_cadence.rs:9
+w13bsrv	ea343b27a8	OBSOLETE The current Daily Boost route replaced DailyBoostRefusal and its bespoke command branch
+w13bsrv	4a67375d4e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack.rs:611
+w13bsrv	c6c6091d80	OBSOLETE Old DailyBoostRefusal enum is gone and current wire contract uses the unavailable disposition
+w13bsrv	9463a96ff8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/client_e2e/daily_boost.rs:27
+w13bsrv	d82ef989dc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w13_hunter_equip.rs:12
+w13bsrv	d5bf7f9e14	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/listener.rs:761
+w13bsrv	8107eb00c4	OBSOLETE Fresh admission now repairs spells before acceptance; the old test would wait for acceptance before unblocking repair
+s2d04	b2141a7128	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/venore_daily_tasks_quest_journey.rs:5
+s2d04	abb30643b8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/quest_container_chests_fixtures.rs:1807
+s2d04	ff99aa136c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/target_move.rs:144
+s2d04	1b8a964466	ON_BASE apps/game-server/src/qualification/client_phases/full_row_m08.rs:541
+s2d04	7f7283d51d	ON_BASE apps/game-server/src/qualification/client_phases/full_row_g30.rs:132
+s2d04	4ca65bf144	ON_BASE apps/game-server/src/qualification/client_phases/full_row_s15a.rs:63
+s2d04	8f2d42360a	ON_BASE crates/gameplay/quests/src/quest/fire_feathered_native.rs:127
+s2d04	8677ab944d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/premium_claim_journeys.rs:33
+s2d04	4fe1f933e6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/small_ruby_journey.rs:5
+s2d04	63765fc98e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/cook_journey_fixtures.rs:345
+s2d04	2f78ae5509	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/new_horizons_journey.rs:4
+s2d04	3fd2319c5e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/podzilla_rathleton.rs:12
+s2d04	0e95907ccc	ON_BASE crates/gameplay/quests/src/quest/world_callbacks/cq07_source_tests.rs:386
+s2d04	31ee5adf55	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/classic_quest_journeys.rs:33
+s2d04	8b2ab36b13	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_completion_slices.rs:25
+s2d04	067e913905	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_server_journeys.rs:72
+s2d04	6725fcb2dd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_169_175_bindings.rs:156
+s2d04	ebdbba9a56	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/chakoya_iceberg.rs:5
+s2d04	ead3cf0c85	OBSOLETE The current corpse validator requires the registry to match questpc7-death-objectives.json exactly; both introduced objectives are now owned by classic-death-objectives.json
+s2d04	052c53bce5	ON_BASE tools/content-schema/native-gameplay/native_goal_corpse_items.py:61
+s2d04	5402c1c916	OBSOLETE q115 deliberately admits all four Nightmare Isles corpse profiles into the source closure at tools/content-schema/native-gameplay/native_goal_corpse_items.py:59
+s2d04	50d4c264e4	ON_BASE apps/game-server/tests/content_npc_service_model.rs:268
+w2pkg	a5a7400d44	ON_BASE apps/game-server/src/node/serve/bundle_npcs.rs:1690
+w2pkg	07bae104d9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_w05d_cases/f_w05d_calendar.rs:22
+w2pkg	6d26c874f3	ON_BASE apps/game-server/src/node/serve/bundle_npcs.rs:1713
+w2pkg	76d9d2104d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mount_taming/wire.rs:27
+w2pkg	90b374b745	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/depot_search.rs:114
+w2pkg	ad2072349e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/exercise.rs:391
+w2pkg	1b1f9c3e2a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/stamina_extension.rs:35
+w2pkg	748a412789	OBSOLETE Unused fixture binding cleanup for the old depot replay case
+w2pkg	b414a9fd0a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/stamina_extension.rs:43
+w2pkg	e99ed742a9	PORTED eeacff88e1ba7b67fe24edb17da4f4d49311312a
+w2pkg	2f218f93d8	OBSOLETE Generated quest props superseded by the current quest and placement catalogues
+s9sp-j3e416	b426450444	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/capability_server_save_countdown_wire_tests.rs:130
+s9sp-j3e416	c26f66c1c3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:1040
+s9sp-j3e416	dc0f838ae6	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:287
+s9sp-j3e416	40bca020ab	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/market_details.rs:30
+s9sp-j3e416	24312dcaf1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:70
+s9sp-j3e416	f1093ce8bb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/activity_runtime/switch_tests.rs:152
+s9sp-j3e416	d0dc847bf5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_inscription.rs:12
+s9sp-j3e416	c3af6d1965	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/imbuement_details.rs:5
+s9sp-j3e416	b893ab1629	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/capability_tests.rs:433
+s9sp-j3e416	23e2d95ab7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/analyser_hunt.rs:5
+s9sp-j3e416	b6418aab33	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_board.rs:565
+s9sp-j3e416	ed935d6412	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/report_store_extensions.rs:178
+s9sp-j3e416	301a74885c	ON_BASE crates/protocol-oteryn/src/player_trade_tests.rs:191
+s9sp-j3e416	c4405f68b5	OBSOLETE House notice refresh uses the integrated activity and House custody path
+s9sp-j3e416	96b08ee4d7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/combat_occurrences.rs:127
+s9sp-j3e416	86434fcdbb	ON_BASE crates/protocol-oteryn/src/imbuement_details_tests.rs:51
+s9sp-j3e416	e18e54f8e9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/analyser_hunt.rs:315
+s9sp-j3e416	209cb67e29	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_login_looks.rs:31
+s9sp-j3e416	2868879a3d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch.rs:421
+s9sp-j3e416	7d947ba7cc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/store/browse.rs:46
+s9sp-j3e416	c1bd207918	ON_BASE crates/protocol-oteryn/src/task_board_full_tests.rs:118
+s9sp-j3e416	6e4a87f89d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/npc_shop.rs:67
+s9sp-j3e416	6deb61d3cd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/actor_movement.rs:2591
+s9sp-j3e416	9496e5ff4f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch.rs:493
+s9sp-j3e416	637fbb1fd7	ON_BASE docs/contracts/protocol-oteryn/v1/imbuement-details-v1.md:49
+s9sp-j3e416	2dcc9fb666	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/store/tests.rs:380
+s9sp-j3e416	20a0f51ccb	ON_BASE apps/game-server/tests/support/authority_cases/npc_trade_postgres_cases.rs:770
+s9sp-j3e416	d9a0086031	ON_BASE apps/game-server/migrations/3060_character_combat_occurrences.sql:22
+s9sp-j3e416	2d415db3b1	ON_BASE apps/game-server/src/qualification/client_phases/mp/bots.rs:657
+s9sp-j3e416	92d5721820	ON_BASE crates/protocol-oteryn/src/death_protection.rs:540
+s9sp-j3e416	19c79531d8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward.rs:568
+s9sp-j3e416	366655efbc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/market_fixtures.rs:1363
+s9sp-j3e416	88231b0330	ON_BASE tools/content-migration/test_authored_npc_item_profiles.py:39
+s9sp-j3e416	767f9e9b17	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/visibility_tests.rs:284
+s9sp-j3e416	5a875e4148	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:143
+s9sp-j3e416	5f78be8709	ON_BASE crates/gameplay/durability/src/durability/cyclopedia_character/achievements.rs:8
+s9sp-j3e416	83dd4d948c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/parameter_spell.rs:26
+s9sp-j3e416	d4e58b4512	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/bestiary_quick_loot.rs:12
+s9sp-j3e416	6c0862b609	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer_authority_tests.rs:468
+s9sp-j3e416	f294866c78	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/depot_dispatch/container_batch_cases.rs:17
+s9sp-j3e416	07195c1a91	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/actor_motion.rs:459
+s9sp-j3e416	2abfab20c3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/character_achievements.rs:14
+s9sp-j3e416	1cab3c6cbb	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission/wheel_capacity.rs:134
+s9sp-j3e416	582a42eb10	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:763
+s9sp-j3e416	f7ceb91c27	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/outbound.rs:652
+s9sp-j3e416	da6291f59c	ON_BASE apps/game-server/tests/support/account_achievement_postgres_cases.rs:871
+s9sp-j3e416	2327ed25dd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/container_view.rs:120
+s9sp-j3e416	2758d9fb1d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/player_status.rs:76
+s9sp-j3e416	56bf411dab	ON_BASE crates/gameplay/dispatch/mechanics/0041-spell_parameters.mechanic:1
+s9sp-j3e416	3a81a21708	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/capabilities.rs:166
+s9sp-j3e416	b352e82dad	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/mod.rs:1047
+s9sp-j3e416	7ae1f5464d	ON_BASE crates/protocol-oteryn/src/world_object.rs:663
+s9sp-j3e416	8feaf43942	ON_BASE apps/game-server/tests/support/house_test_fixture.rs:22
+s9sp-j3e416	22758de136	OBSOLETE Current test harness boots compiled and digest-checked source World artifacts; old patch also removes the NOLOGOUT assertion
+pkgmA	69e4651773	ON_BASE apps/game-server/migrations/3611_house_rent_warning_text.sql:169
+pkgmA	3f429675c7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wooden_bars.rs:16
+pkgmA	014f0f5902	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty_combat.rs:18
+pkgmA	7bc583d45c	PORTED 44b964aced8fbca3128d0e88b3ebe97d8a75fdb6
+pkgmA	dc46dd2d96	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/house_furnishing.rs:447
+pkgmA	40a99b5e3c	OBSOLETE Migration 3121 was replaced by 3611_house_rent_warning_text.sql
+pkgmA	c7ff1a1931	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loyalty_combat.rs:26
+pkgmA	f2f7d9e458	PORTED 6413cbb3f572a1141eae064854e8239308143d28
+pkgmA	b0393fdab9	ON_BASE crates/gameplay/spell/src/spell/cast/live_skill.rs:167
+pkgmA	fda0dbdc42	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/wooden_bars.rs:31
+fan-tbd1-t1-sql	4acc477f77	ON_BASE apps/game-server/src/node/admin_socket.rs:521
+fan-tbd1-t1-sql	5603dde32c	ON_BASE apps/game-server/migrations/3673_offline_world_admin.sql:249
+fan-tbd1-t1-sql	2ffec2e008	ON_BASE apps/game-server/migrations/3673_offline_world_admin.sql:139
+fan-tbd1-t1-sql	44f9cca169	ON_BASE apps/game-server/migrations/3673_offline_world_admin.sql:608
+fan-tbd1-t1-sql	7261e6b51a	OBSOLETE Generated ADM contract lock superseded by the integrated contract revision
+fan-tbd1-t1-sql	16364f98c2	ON_BASE apps/game-server/tests/support/authority_cases/admin_identity_reservation.rs:14
+b46-itm-048	ad52159b4d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/actor_spell_source_native_vitals_tests.rs:748
+b46-itm-048	36669470e4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/pvp_publication_regressions.rs:58
+b46-itm-048	30749d656b	OBSOLETE The old field-entry Ruse design was replaced by present-condition tick handling and protection-charge preservation in player_field.rs and pvp_publication_regressions.rs
+b46-itm-048	ab4eb1ae9d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/pvp_publication_regressions.rs:53
+b46-itm-048	6c359023ce	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/field_runes.rs:129
+s2d02m	a4e19818d8	PORTED beb144cd133ad0fffc7601ea45ff144c050c4da8
+s2d02m	7a8ef67aef	PORTED 47cc0b55a759db6a98d6daed03a32ee2c7fd79b2
+s2d02m	5cdc6881a9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/grizzly_npc/questpc8_campaign.rs:168
+s2d02m	bcf36b8f74	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/grizzly_npc/questpc8_campaign.rs:192
+b46-wld-005	c4575ee2bb	ON_BASE crates/gameplay/dispatch/src/lifted_tests/spell_magnitude_owner_tests/monster_reflection.rs:12
+b46-wld-005	476c79965a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srx3_soul_war_auto.rs:16
+b46-wld-005	894ebd2f6f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srx3_soul_war_auto.rs:21
+b46-wld-005	05c07e0d2b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/pvp_live_fixtures.rs:429
+i06	38970c3608	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s7c_use_dispatch.rs:1266
+i06	5368765742	OBSOLETE The old corpse_use.rs fixture was replaced by live-connection cases in corpse_first_use.rs and s7c_use_dispatch.rs
+i06	cae1189d25	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_first_use.rs:36
+s2e03sm	53b3906267	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:16
+s2e03sm	8c643c6264	PORTED 5f47205118f13d95876cdce0784f00d227c01314
+s2e03sm	a66862d323	OBSOLETE The old parchment_room.rs case was replaced by map_item_triggers.rs

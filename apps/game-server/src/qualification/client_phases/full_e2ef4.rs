@@ -122,19 +122,20 @@ pub(super) async fn run(
                     .await;
                 if !arrived {
                     // An interrupted command or frame cannot be resumed by another row.
+                    previous_session = Some(active.join_snapshot().game_session_id);
                     *client = None;
                     walked
                 } else if walked.is_err() {
                     walked
                 } else {
-                    row!(@journey client, row, watch, active, $journey $(, $arg)*)
+                    row!(@journey client, row, watch, active, previous_session, $journey $(, $arg)*)
                 }
             } else {
                 Err("F4 primary session missing".into())
             };
-            finish_row(client, row, result).await;
+            finish_row(client, &mut previous_session, row, result).await;
         }};
-        (@journey $client:ident, $row:ident, $watch:ident, $active:ident, $journey:ident $(, $arg:expr)*) => {{
+        (@journey $client:ident, $row:ident, $watch:ident, $active:ident, $previous:ident, $journey:ident $(, $arg:expr)*) => {{
             let mut completed = false;
             let result = $watch
                 .bound(
@@ -149,6 +150,7 @@ pub(super) async fn run(
                 .await;
             if !completed {
                 // An interrupted command or frame cannot be resumed by another row.
+                $previous = Some($active.join_snapshot().game_session_id);
                 *$client = None;
             }
             result
@@ -161,11 +163,11 @@ pub(super) async fn run(
             {
                 Err(error)
             } else if let Some(active) = client.as_mut() {
-                row!(@journey client, row, watch, active, $journey $(, $arg)*)
+                row!(@journey client, row, watch, active, previous_session, $journey $(, $arg)*)
             } else {
                 Err("F4 primary session missing".into())
             };
-            finish_row(client, row, result).await;
+            finish_row(client, &mut previous_session, row, result).await;
         }};
     }
     {
@@ -176,13 +178,14 @@ pub(super) async fn run(
             let (result, completed) = shop_row(&mut row, active, world, npcs).await;
             if !completed {
                 // An interrupted command or frame cannot be resumed by another row.
+                previous_session = Some(active.join_snapshot().game_session_id);
                 *client = None;
             }
             result
         } else {
-            Err("F4 primary session missing".into())
+            Err("recovery admission unavailable: prior session closed; Platform-issued grant input is absent; source:apps/game-server/src/qualification.rs:2720".into())
         };
-        finish_row(client, row, result).await;
+        finish_row(client, &mut previous_session, row, result).await;
     }
     row!("E03", E03, coins, world, spawns);
     row!("E04", E04, trade, clients, world, spawns);
@@ -193,7 +196,8 @@ pub(super) async fn run(
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
     if crate::node::qualification_operator_uid().is_some()
-        && let Err(error) = recover_primary(client, clients, &mut previous_session, "lifecycle").await
+        && let Err(error) =
+            recover_primary(client, clients, &mut previous_session, "lifecycle").await
     {
         evidence(&format!("E2EF4_GAP lifecycle recovery admission: {error}"));
         return;
@@ -217,7 +221,7 @@ async fn recover_primary(
 ) -> TestResult {
     if client.is_none() {
         if crate::node::qualification_operator_uid().is_none() {
-            return Err("F4 recovery needs the original Platform admission route".into());
+            return Err(platform_admission_gap());
         }
         let predecessor = previous.ok_or("F4 recovery has no predecessor session")?;
         let fresh = connect_world(clients, 0x89).await?;
@@ -245,7 +249,9 @@ async fn recover_primary(
         })
         .await??;
         if !replaced {
-            return Err("F4 recovery did not advance the interrupted character's lease generation".into());
+            return Err(
+                "F4 recovery did not advance the interrupted character's lease generation".into(),
+            );
         }
         evidence(&format!(
             "E2EF4_OBSERVATION {row} recovery=fresh-reference-admission lease_generation=advanced"
@@ -272,13 +278,13 @@ async fn approach_position(
     other: TilePos,
     world: &BundleWorld,
 ) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let purpose = format!("peer approach to a tile adjacent to {other:?}");
+    f4_walk_to(client, world, &purpose, |at| {
         at != other
             && at.floor == other.floor
             && at.x.abs_diff(other.x).max(at.y.abs_diff(other.y)) <= 1
     })
-    .ok_or("real-peer approach route unavailable")?;
-    walk(client, world, &path).await
+    .await
 }
 
 fn inventory_units(client: &DevClientSession) -> TestResult<BTreeMap<u32, u64>> {
@@ -326,10 +332,22 @@ async fn relog(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Test
 }
 
 async fn locker(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        near_locker(world, at)
+    f4_walk_to(client, world, "depot locker", |at| near_locker(world, at)).await
+}
+
+async fn f4_walk_to(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    purpose: &str,
+    goal: impl Fn(TilePos) -> bool,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = find_route(from, goal, |at, direction| {
+        destination(world, at, direction)
     })
-    .ok_or("no reachable production depot locker")?;
+    .map_err(|visited| {
+        format!("F4 {purpose}: no route from {from:?} in {visited} reachable World tiles")
+    })?;
     walk(client, world, &path).await
 }
 
@@ -489,9 +507,8 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     }
     row.pass("greet", "native-conversation-open-for-Sam");
     let window_payload = super::client_row_e01::open_trade(client, actor).await?;
-    let window =
-        qualification_npc_trade_window(&window_payload, client.selected_capabilities())
-            .map_err(|e| format!("shop window: {e:?}"))?;
+    let window = qualification_npc_trade_window(&window_payload, client.selected_capabilities())
+        .map_err(|e| format!("shop window: {e:?}"))?;
     if window.open.map(|(npc, _)| npc) != Some(actor) {
         return Err("trade window did not open for Sam".into());
     }
@@ -543,15 +560,26 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
         quantity: 1,
         expected_unit_price: offer.unit_price,
     };
+    let payload = wire::encode_npc_trade_intent(&purchase)
+        .map_err(|error| format!("buy intent encoding: {error:?}"))?;
     // Sam's cheapest reversible offer can be a non-stackable weapon.
     for unit in 1..=quantity {
-        let result = runtime::buy(client.session_mut(), &purchase).await?;
-        if result != wire::NpcIntentDisposition::Ok {
-            return Err(format!(
-                "buy: Sam refused {result:?} on unit {unit}/{quantity} of definition {definition} at {} gold",
-                offer.unit_price
+        let reply = client
+            .session_mut()
+            .gated_command(
+                wire::CAPABILITY_NPC_SERVICE_V1,
+                wire::COMMAND_TYPE_NPC_TRADE_INTENT,
+                &payload,
             )
-            .into());
+            .await?;
+        let disposition = wire::decode_npc_intent_result(&reply.payload);
+        if reply.status != CommandStatus::Accepted
+            || disposition != Ok(wire::NpcIntentDisposition::Ok)
+        {
+            return Err(format!(
+                "buy: Sam refused status={:?} disposition={disposition:?} unit={unit}/{quantity} offer_index={index} definition={definition} unit_price={}",
+                reply.status, offer.unit_price
+            ).into());
         }
     }
     let after_buy = wait_shop_delta(
@@ -683,6 +711,14 @@ fn exchange_counts(
     Some(after)
 }
 
+fn gold_spawn(creatures: impl IntoIterator<Item = (&'static str, Option<usize>)>) -> &'static str {
+    creatures
+        .into_iter()
+        .filter_map(|(creature, distance)| distance.map(|distance| (creature, distance)))
+        .min_by_key(|&(_, distance)| distance)
+        .map_or("oteryn:creature.rat", |(creature, _)| creature)
+}
+
 async fn coins(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -692,21 +728,37 @@ async fn coins(
     use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
     let refs = coin_refs()?;
     if backpack_coins(client, refs)?[0] < 100 {
+        let from = tile(client.world_spatial().actor_position)?;
         let creature = if crate::node::qualification_operator_uid().is_some() {
-            "oteryn:creature.cave_rat"
+            gold_spawn(
+                ["oteryn:creature.rat", "oteryn:creature.cave_rat"].map(|creature| {
+                    let distance =
+                        authored_spawn_path(world, from, spawns, creature).map(|path| path.len());
+                    (creature, distance)
+                }),
+            )
         } else {
             "oteryn:creature.rat"
         };
         let hunt: TestResult = async {
-            evidence(&format!("E2EF4_OBSERVATION E03 acquisition_target={creature}"));
-            travel_to_spawn(client, world, spawns, creature).await?;
-            client_hunt::hunt(client).await
+            for _ in 0..40 {
+                if backpack_coins(client, refs)?[0] >= 100 {
+                    break;
+                }
+                evidence(&format!(
+                    "E2EF4_OBSERVATION E03 acquisition_target={creature}"
+                ));
+                travel_to_spawn(client, world, spawns, creature).await?;
+                client_hunt::hunt_with_loot(client, Some(refs[0])).await?;
+            }
+            Ok(())
         }
         .await;
-        if let Err(error) = hunt {
+        if let Err(error) = &hunt {
             evidence(&format!("E2EF4_GAP E03 gold-acquisition: {error}"));
         }
-        town(client, world).await?;
+        let returned = town(client, world).await;
+        hunt.and(returned)?;
     }
     let mut before = backpack_coins(client, refs)?;
     let sources = [refs[0], refs[1], refs[1], refs[2]];
@@ -1698,7 +1750,8 @@ async fn logout_peer(
         .tile(tile(position)?.x, tile(position)?.y, tile(position)?.floor)
         .is_some_and(|t| t.protection_zone())
     {
-        let (_, cleanup, attempts, busy_timed_out) = super::fixture_logout_retrying_busy(&mut peer).await?;
+        let (_, cleanup, attempts, busy_timed_out) =
+            super::fixture_logout_retrying_busy(&mut peer).await?;
         return Err(format!("logout peer is not on authored PZ tile: cleanup={cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
     let session = peer.join_snapshot().game_session_id;
@@ -1729,12 +1782,32 @@ async fn logout_peer(
         });
         if let Some(path) = no_logout {
             walk(&mut peer, world, &path).await?;
-            let response = peer.session_mut().logout().await?;
-            if response.status != CommandStatus::Rejected || response.result.is_some() {
-                return Err(format!("nologout: expected rejection with no result, observed {response:?}").into());
+            use oteryn_protocol_oteryn::{
+                logout::LogoutResult,
+                zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, NO_LOGOUT_MESSAGE, ServerMessage},
+            };
+            if !peer.selected_capabilities().contains(CAPABILITY_ZONES_NOLOGOUT_V1) {
+                return Err("nologout: the server notice capability was not selected".into());
             }
-            peer.service_liveness(Duration::from_millis(25)).await?;
-            row.pass("nologout", "authored-no-logout-rejected-and-session-live");
+            peer.take_events();
+            let response = peer.session_mut().logout().await?;
+            if response.status != CommandStatus::Rejected || response.result != Some(LogoutResult::Busy) {
+                return Err(format!("nologout: expected the native refusal, observed {response:?}").into());
+            }
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if peer.take_events().iter().any(|event| {
+                        matches!(event, oteryn_dev_client::SessionEvent::ServerMessage(delta)
+                            if matches!(&delta.value, ServerMessage::StatusText(text) if text == NO_LOGOUT_MESSAGE))
+                    }) {
+                        return TestResult::Ok(());
+                    }
+                    peer.service_liveness(Duration::from_millis(25)).await?;
+                }
+            })
+            .await
+            .map_err(|_| "nologout: no matching server notice after the refusal")??;
+            row.pass("nologout", "authored-no-logout-server-notice-and-session-live");
         } else {
             evidence("E2EF4_GAP S09 nologout: no reachable authored NOLOGOUT tile; source:crates/gameplay/dispatch/src/gameplay_transport/logout.rs:153");
         }
@@ -2132,7 +2205,15 @@ fn exact_party_share(raw: &[i64], expected: i64) -> bool {
     expected > 0 && raw == [expected; 2]
 }
 
-async fn finish_row(client: &mut Option<DevClientSession>, row: Row, result: TestResult) {
+async fn finish_row(
+    client: &mut Option<DevClientSession>,
+    previous: &mut Option<oteryn_protocol_oteryn::GameSessionId>,
+    row: Row,
+    result: TestResult,
+) {
+    if let Some(primary) = client.as_ref() {
+        *previous = Some(primary.join_snapshot().game_session_id);
+    }
     verify_primary(client, &result, async |primary| {
         if let Err(error) = primary.service_liveness(Duration::from_millis(25)).await {
             evidence(&format!("E2EF4_GAP primary-session {error}"));
@@ -2164,6 +2245,18 @@ fn require_platform_admission(result: TestResult) -> TestResult {
 #[cfg(test)]
 mod review_regressions {
     use super::*;
+
+    #[test]
+    fn e03_picks_the_nearer_reachable_gold_spawn() {
+        let rat = "oteryn:creature.rat";
+        let cave_rat = "oteryn:creature.cave_rat";
+        assert_eq!(
+            gold_spawn([(rat, Some(217)), (cave_rat, Some(64))]),
+            cave_rat
+        );
+        assert_eq!(gold_spawn([(rat, Some(217)), (cave_rat, None)]), rat);
+        assert_eq!(gold_spawn([(rat, None), (cave_rat, Some(64))]), cave_rat);
+    }
 
     #[test]
     fn review_equal_but_wrong_party_share_fails() -> TestResult {

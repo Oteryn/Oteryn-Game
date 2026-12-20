@@ -2,7 +2,9 @@
 use super::{DurabilityError, DurabilityRoot, SoulWarState};
 use crate::durability::spell_item_transaction::{SpellItemScopeAuthority, check_scope_transaction};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_gameplay_quests::quest::soul_war::TAINT_DURATION_SECONDS;
 use sqlx::{Postgres, Row, Transaction};
+use std::time::Instant;
 
 /// A current read result, not admission, damage or Quest-transition authority.
 #[derive(Debug, Clone, Copy)]
@@ -15,6 +17,35 @@ pub struct CurrentSoulWarTaintFacts {
     pub defeated_bosses: u8,
     pub observed_at_seconds: i64,
     pub first_taint_at: Option<i64>,
+    sampled_at: Instant,
+    remaining_micros: Option<i128>,
+}
+
+impl CurrentSoulWarTaintFacts {
+    /// Evaluate the sampled count at use time, including time spent waiting after the read.
+    pub fn count_at_use(self) -> u8 {
+        live_count(
+            self.count,
+            self.remaining_micros,
+            self.sampled_at.elapsed().as_micros(),
+        )
+    }
+}
+
+fn live_count(count: u8, remaining: Option<i128>, elapsed: u128) -> u8 {
+    if remaining.is_some_and(|limit| limit <= 0 || elapsed >= limit as u128) {
+        0
+    } else {
+        count
+    }
+}
+
+#[test]
+fn detached_taints_expire_at_database_deadline() {
+    assert_eq!(live_count(3, Some(401), 400), 3);
+    assert_eq!(live_count(3, Some(401), 401), 0);
+    assert_eq!(live_count(3, Some(-1), 0), 0);
+    assert_eq!(live_count(0, None, 401), 0);
 }
 
 /// Read the exact current source census through bounded 64-actor work pages.
@@ -57,14 +88,17 @@ pub async fn read_current_soul_war_taints_in_transaction(
     if actors.is_empty() {
         return Ok(Vec::new());
     }
+    // Include time in transit with the observation so a delayed reply cannot
+    // extend the life of a taint.
+    let sampled_at = Instant::now();
     let observed: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
             .fetch_one(&mut **tx)
             .await?;
     let mut facts = Vec::with_capacity(actors.len());
     let mut characters = std::collections::BTreeSet::new();
     for page in actors.chunks(64) {
-        let rows = read_work_page(tx, root, scope, runtime, page, observed).await?;
+        let rows = read_work_page(tx, root, scope, runtime, page, (observed, sampled_at)).await?;
         if rows.iter().any(|row| !characters.insert(row.character)) {
             return Err(DurabilityError::Unavailable);
         }
@@ -85,7 +119,7 @@ async fn read_work_page(
     scope: &SpellItemScopeAuthority,
     runtime: &ChannelRuntimeV1,
     actors: &[(ExactActorRef, GameSessionId)],
-    observed_at_seconds: i64,
+    (observed_at_micros, sampled_at): (i64, Instant),
 ) -> Result<Vec<CurrentSoulWarTaintFacts>, DurabilityError> {
     let refuse = || DurabilityError::Unavailable;
     if actors.len() > 64
@@ -142,7 +176,7 @@ async fn read_work_page(
          coalesce(s.defeated_bosses,0)::smallint AS defeated_bosses,s.first_taint_at, \
          coalesce(s.megalomania_completed,false) AS megalomania_completed,coalesce(s.final_reward_claimed,false) AS final_reward_claimed \
          FROM requested CROSS JOIN observed LEFT JOIN game_character_soul_war s ON s.character_id=requested.character::uuid ORDER BY requested.ordinal"
-    ).bind(keys).bind(observed_at_seconds).fetch_all(&mut **tx).await?;
+    ).bind(keys).bind(observed_at_micros.div_euclid(1_000_000)).fetch_all(&mut **tx).await?;
     if rows.len() != actors.len() {
         return Err(DurabilityError::InvalidStoredState);
     }
@@ -172,6 +206,11 @@ async fn read_work_page(
             defeated_bosses: state.defeated_bosses,
             observed_at_seconds: observed,
             first_taint_at: state.first_taint_at,
+            sampled_at,
+            remaining_micros: state.first_taint_at.map(|start| {
+                (i128::from(start) + i128::from(TAINT_DURATION_SECONDS)) * 1_000_000
+                    - i128::from(observed_at_micros)
+            }),
         });
     }
     check_scope_transaction(tx, scope)

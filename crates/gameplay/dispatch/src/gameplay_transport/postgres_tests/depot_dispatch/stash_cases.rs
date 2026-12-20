@@ -758,6 +758,25 @@ pub(super) async fn exercise(
             .selected_capabilities
             .contains(CAPABILITY_STASH_V1)
     );
+    let loss = crate::foundation::ControlLossMark {
+        epoch: 1,
+        grace_deadline: 100,
+    };
+    owner.runtime.lock().await.record_control_loss(actor, admitted.game_session_id, loss).map_err(debug)?;
+    let browse = owner.stash(
+        actor,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 1000,
+            item_fence: Some(fence),
+        },
+        StashIntent { page: 0, action: StashAction::Browse },
+        None,
+        true,
+    ).await.ok_or("control-loss stash refusal")?;
+    assert_eq!(browse.outcome, StashOutcome::Rejected);
+    owner.runtime.lock().await.restore_control(actor, admitted.game_session_id, 1).map_err(debug)?;
+
     if suspended {
         use crate::gameplay_transport::item_view::ItemKey;
         let command = |command_id| UseCommand {

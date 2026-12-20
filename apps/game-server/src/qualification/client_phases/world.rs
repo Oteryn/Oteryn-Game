@@ -354,6 +354,10 @@ mod starter_inventory;
 #[path = "verdict.rs"]
 pub(crate) mod verdict;
 
+pub(super) fn report_progress(phase: &'static str) {
+    verdict::Harness::global().progress(phase);
+}
+
 #[path = "town_actions.rs"]
 mod town_actions;
 use town_actions::{

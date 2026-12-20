@@ -568,27 +568,42 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
         let (body, stale_reason) = split_command_refusal_detail(&stale).map_err(debug)?;
         assert!(body.is_empty());
 
-        let mut busy_reason = None;
+        let invalid_successor =
+            wire::encode_guildhall_leadership(wire::GuildhallLeadershipIntent {
+                successor: seed::sid(99, 1),
+                ..request
+            })
+            .map_err(debug)?;
+        use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration};
+        let (registered, mut registrations) = tokio::sync::mpsc::unbounded_channel();
+        let drive = admitted_wire_fixtures::drive(&owner, &mut leader, async |peer| {
+            let ready = peer.send(peer.next, kind, &[]).await?;
+            assert_eq!(
+                split_command_refusal_detail(&ready).map_err(debug)?.1,
+                Some(RefusalDetail::InvalidRequest),
+            );
+            let held = owner.root.issue_ready_semantic_pass().await?;
+            let command = peer.next;
+            let (status, denial) = {
+                let pending = peer.send_result(command, kind, &invalid_successor);
+                let mut pending = std::pin::pin!(pending);
+                tokio::select! {
+                    result = &mut pending => return Err(format!("Guildhall replied before the holder returned: {result:?}").into()),
+                    registration = registrations.recv() => {
+                        assert_eq!(registration, Some(RopeHolderRegistration::Command));
+                    }
+                }
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                pending.await?
+            };
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(guild_wire::decode_guild_intent_result(&denial).map_err(debug)?.code, 2);
+            assert_eq!(peer.send(command, kind, &invalid_successor).await?, denial);
+            Ok(())
+        });
         tokio::time::timeout(
             std::time::Duration::from_secs(15),
-            admitted_wire_fixtures::drive(&owner, &mut leader, async |peer| {
-                // A reply establishes that the connection has joined before
-                // we take the holder away from the real resignation writer.
-                let ready = peer.send(peer.next, kind, &[]).await?;
-                assert_eq!(
-                    split_command_refusal_detail(&ready).map_err(debug)?.1,
-                    Some(RefusalDetail::InvalidRequest),
-                );
-                let held = owner.root.issue_ready_semantic_pass().await?;
-                let command = peer.next;
-                let busy = peer.send(command, kind, &request_bytes).await?;
-                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-                let (body, reason) = split_command_refusal_detail(&busy).map_err(debug)?;
-                assert!(body.is_empty());
-                busy_reason = reason;
-                assert_eq!(peer.send(command, kind, &request_bytes).await?, busy);
-                Ok(())
-            }),
+            ROPE_HOLDER_REGISTRATIONS.scope(registered, drive),
         )
         .await??;
         let unchanged: String = sqlx::query_scalar(
@@ -598,18 +613,6 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(unchanged, revision);
-        let invalid_successor =
-            wire::encode_guildhall_leadership(wire::GuildhallLeadershipIntent {
-                successor: seed::sid(99, 1),
-                ..request
-            })
-            .map_err(debug)?;
-        let next = leader.continuity.next_command_id;
-        let (status, denial) =
-            exchange(&owner, &mut leader, next, kind, &invalid_successor).await?;
-        assert_eq!(status, CommandStatus::Accepted);
-        let denial = guild_wire::decode_guild_intent_result(&denial).map_err(debug)?;
-        assert_eq!(denial.code, 2);
         if ending == 5 {
             let payload = super::guild_wire_fixtures::lost_ack(&owner, leader, kind, &request_bytes, &h.pool, "game_guild_operations").await?;
             assert_eq!(guild_wire::decode_guild_intent_result(&payload).map_err(debug)?.code, 1);
@@ -667,13 +670,7 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
         let old_bank:i64=sqlx::query_scalar("SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid").bind(id(40).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(old_bank, 400);
         if ending == 2 {
-            assert_eq!(
-                [stale_reason, busy_reason],
-                [
-                    Some(RefusalDetail::AuthorityChanged),
-                    Some(RefusalDetail::Busy)
-                ],
-            );
+            assert_eq!(stale_reason, Some(RefusalDetail::AuthorityChanged));
             bank_command(
                 &owner,
                 &mut members[0],
@@ -847,13 +844,12 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
         );
         assert_eq!(access(&h, target).await?, None);
         assert_eq!(
-            [stale_reason, busy_reason, acl_reason],
+            [stale_reason, acl_reason],
             [
                 Some(RefusalDetail::AuthorityChanged),
-                Some(RefusalDetail::Busy),
                 Some(RefusalDetail::AccessDenied),
             ],
-            "stale Guildhall fence, busy Guildhall holder, House ACL permission",
+            "stale Guildhall fence and House ACL permission",
         );
         // The owner can still edit at the original revision.
         let request = acl_request(1);

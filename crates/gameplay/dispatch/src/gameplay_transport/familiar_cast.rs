@@ -1444,7 +1444,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Some(SpellCastOutcome {
                     disposition,
-                    vitals: None,
+                    ..SpellCastOutcome::rejected()
                 });
             }
             let Some(settings) = source

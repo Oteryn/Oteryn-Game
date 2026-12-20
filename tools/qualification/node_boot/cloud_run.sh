@@ -66,6 +66,7 @@ summarize() {
   if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^[^|]+\.client\|FAIL\|' <<< "$rows"; then
     result=NODE_BOOT_FAIL
   fi
+  grep -aE '^NODE_BOOT_PORTS ([A-Z_]+=[0-9]+ ?)+$' "$log" | sort -u || true
   printf 'CLOUD_RUN group=%s result=%s seconds=%s\nROWS-BEGIN\n' "$group" "$result" "$seconds"
   [[ -z "$rows" ]] || printf '%s\n' "$rows"
   printf 'ROWS-END\n'
@@ -125,8 +126,12 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
-  NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
-    bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &
+  port_exports=$(python3 tools/qualification/game_platform/prepare.py --select-ports) \
+    || blocked listener_port_allocation_failed
+  mapfile -t ports <<< "$port_exports"
+  printf 'NODE_BOOT_PORTS %s\n' "${ports[*]}" > "$log"
+  env "${ports[@]}" NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
+    bash tools/qualification/node_boot/run.sh >> "$log" 2>&1 &
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=

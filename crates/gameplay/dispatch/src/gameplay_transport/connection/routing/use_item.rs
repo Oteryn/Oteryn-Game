@@ -335,6 +335,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         {
             return Ok(Dispatch::Use(outcome));
         }
+        let definition = match intent.target {
+            UseTarget::ItemByDefinition(definition) => Some(definition),
+            _ => source.and_then(|key| {
+                item_view.as_ref().and_then(|view| view.projected_definition(key))
+                    .or_else(|| container_views.as_ref().and_then(|views| views.projected_definition(key)))
+            }),
+        };
         // The Cube and Kooldown preflights use Channel custody. Named-House
         // item uses continue to the House owner after the shared trade check.
         if !admitted.item_fence.is_some_and(|fence| {
@@ -342,7 +349,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 fence.runtime_scope,
                 crate::foundation::RuntimeScopeRefV1::Instance { .. }
             )
-        }) {
+        }) && match definition {
+            Some(definition) => authority.drome_use_candidate(definition).await,
+            None => true,
+        } {
             let receipt = ledger.zip(reference);
             if let Some((ledger, reference)) = receipt {
                 ledger.set_use_receipt(
@@ -1017,9 +1027,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 // BAGS-WIRE-1: with capability 14 a container in reach opens in a new view,
                 // and one out of reach is TOO_FAR; anything else takes the corpse path.
                 let container = match (key, &*container_views) {
-                    (Some(key), Some(_)) if !projected_non_container => authority.observe_container_with_house_capacity(actor, admitted.item_fence, key, admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2)).await,
+                    (Some(key), Some(_)) if !projected_non_container => {
+                        super::container_view::observe_for_command(authority, actor, admitted, key).await
+                    }
                     _ => None,
                 };
+                if transport::pending_holder_busy() {
+                    // The command loop will retry the original read after checkout.
+                    // A contended House observation cannot authorize the fallback.
+                    return Err(not_issued);
+                }
                 let carried_entry = projected_non_container
                     || matches!(container, Some(ContainerObservation::NotAContainer));
                 let container = container.filter(|observation| {
