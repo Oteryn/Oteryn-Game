@@ -834,57 +834,64 @@ async fn lost_reply(
         )
         .map_err(debug)?;
         write_frame(&mut client, &frame).await?;
-        if deadline {
-            client_fault.reached().await?;
-        }
-        // Observe durable commit without consuming the command result, then drop the connection.
-        loop {
-            let receipt = if stash {
-                use oteryn_protocol_oteryn::stash::{StashAction, decode_stash_intent};
-                let intent: Option<Vec<u8>> = sqlx::query_scalar(
-                    "SELECT o.intent FROM game_character_stash_operations o
-                     JOIN game_character_stash_entries e USING(transaction_id)
-                     WHERE o.game_session_id=encode($1,'hex')::uuid AND o.command_id=$2::text::numeric
-                       AND o.command_type=$3 AND o.wire_intent=$4 AND o.primary_receipt
-                       AND o.created_xact_id=e.created_xact_id AND e.quantity_after=0",
-                )
-                .bind(session.as_bytes().as_slice())
-                .bind(command_id.to_string())
-                .bind(i64::from(wire::COMMAND_TYPE_DEPOT_SEARCH))
-                .bind(payload_ref)
-                .fetch_optional(&h.pool)
-                .await?;
-                if let Some(intent) = intent {
-                    let StashAction::Withdraw { amount, .. } =
-                        decode_stash_intent(&intent).map_err(debug)?.action
-                    else {
-                        return Err("depot receipt did not withdraw from stash".into());
-                    };
-                    Some(i64::from(amount))
-                } else {
-                    None
-                }
-            } else {
-                sqlx::query_scalar::<_, i64>(
-                    "SELECT retrieved FROM game_depot_search_retrieve_receipts
-                     WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
-                )
-                .bind(session.as_bytes().as_slice())
-                .bind(command_id.to_string())
-                .fetch_optional(&h.pool)
-                .await?
-            };
-            if let Some(retained) = receipt {
-                assert_eq!(retained, i64::from(quantity));
-                break;
+        let received = async {
+            if deadline {
+                client_fault.reached().await.map_err(|_| "stash commit fault was not reached")?;
             }
-            tokio::task::yield_now().await;
-        }
+            // Observe durable commit without consuming the command result, then drop the connection.
+            loop {
+                let receipt = if stash {
+                    use oteryn_protocol_oteryn::stash::{StashAction, decode_stash_intent};
+                    let intent: Option<Vec<u8>> = sqlx::query_scalar(
+                        "SELECT o.intent FROM game_character_stash_operations o
+                         JOIN game_character_stash_entries e USING(transaction_id)
+                         WHERE o.game_session_id=encode($1,'hex')::uuid AND o.command_id=$2::text::numeric
+                           AND o.command_type=$3 AND o.wire_intent=$4
+                           AND o.batch_ordinal=0 AND o.container_ordinal=0
+                           AND o.created_xact_id=e.created_xact_id AND e.quantity_after=0",
+                    )
+                    .bind(session.as_bytes().as_slice())
+                    .bind(command_id.to_string())
+                    .bind(i64::from(wire::COMMAND_TYPE_DEPOT_SEARCH))
+                    .bind(payload_ref)
+                    .fetch_optional(&h.pool)
+                    .await?;
+                    if let Some(intent) = intent {
+                        let StashAction::Withdraw { amount, .. } =
+                            decode_stash_intent(&intent).map_err(debug)?.action
+                        else {
+                            return Err("depot receipt did not withdraw from stash".into());
+                        };
+                        Some(i64::from(amount))
+                    } else {
+                        None
+                    }
+                } else {
+                    sqlx::query_scalar::<_, i64>(
+                        "SELECT retrieved FROM game_depot_search_retrieve_receipts
+                         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+                    )
+                    .bind(session.as_bytes().as_slice())
+                    .bind(command_id.to_string())
+                    .fetch_optional(&h.pool)
+                    .await?
+                };
+                if let Some(retained) = receipt {
+                    assert_eq!(retained, i64::from(quantity));
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            if deadline {
+                super::maintain_ready(owner.root).await?;
+            }
+            Ok::<(), Box<dyn std::error::Error>>(())
+        }.await;
         drop(client);
         if deadline {
             client_fault.release();
         }
-        Ok::<(), Box<dyn std::error::Error>>(())
+        received
     };
     let (ended, client_result) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
