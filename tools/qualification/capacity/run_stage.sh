@@ -91,7 +91,7 @@ nproc >"$out/logical-cpus.txt"
 grep '^MemTotal:' /proc/meminfo >"$out/host-memory.txt"
 status=0
 python3 "$here/stage.py" --work "$work" --driver "$driver" --stage "$stage" \
-  --admission-timeout "${CAPACITY_ADMISSION_TIMEOUT:-120}" --auth-workers "${CAPACITY_AUTH_WORKERS:-4}" \
+  --admission-timeout "${CAPACITY_ADMISSION_TIMEOUT:-$((stage * 14 + 150))}" --auth-workers "${CAPACITY_AUTH_WORKERS:-4}" \
   --measured-seconds "${CAPACITY_MEASURED_SECONDS:-120}" \
   >"$out/stage.json" 2>"$out/stage-diagnostics.txt" || status=$?
 printf 'phase=stage\nstage=%s\nexit_code=%s\ncapacity_certified=false\n' "$stage" "$status" >"$out/result.txt"

@@ -255,11 +255,11 @@ def main() -> None:
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--world-id", required=True)
     parser.add_argument("--count", type=int, required=True)
-    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--workers", type=int, choices=(1,), default=1)
     parser.add_argument("compose", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    if not 1 <= args.count <= 1500 or not 1 <= args.workers <= 8:
-        parser.error("count must be 1..1500 and workers 1..8")
+    if not 1 <= args.count <= 1500:
+        parser.error("count must be 1..1500")
     command = args.compose[1:] if args.compose[:1] == ["--"] else args.compose
     try:
         from compose_fixture import bootstrap_intent
@@ -271,8 +271,8 @@ def main() -> None:
             verify_scope(command, meta, database)
             plan = load_plan(args.work, meta, args.count)
             rows = plan["accounts"]
-            # Limit in-flight work to a single bounded batch. If a batch fails,
-            # the same plan can be retried through the idempotent authority.
+            # Each commit advances the issuer's global source-revision floor.
+            # Do not let a newer bootstrap operation overtake an older one.
             started = time.monotonic()
             with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
                 for offset in range(0, len(rows), args.workers):

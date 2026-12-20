@@ -15,7 +15,8 @@ require landing anything on main or staging.
 - The only Rust target compiled here is the headless client example; neither
   runtime is rebuilt. Both databases are disposable and project-scoped.
 - Provisioning uses the existing Platform and Game operator authority.
-  OAuth, character roster, ticket, Gateway and session use the normal path.
+  Fixture bootstraps are serial because Game tracks a global issuer revision
+  floor. OAuth, character roster, ticket, Gateway and session use the normal path.
   All network URLs must be loopback fixture endpoints. Secrets never go
   into command lines or published results. The cleanup trap only tears
   down the nonce-owned project via the existing full-stack runner.

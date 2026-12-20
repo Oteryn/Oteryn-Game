@@ -180,6 +180,21 @@ class Session:
             raise Refused(step + "_transport") from None
 
 
+def roster_ready(owner, character_id, world):
+    # The v1 URL namespace carries roster payload protocol 2 at the pinned Platform.
+    roster = owner.get("characters")
+    if not isinstance(roster, list) or type(owner.get("protocol_version")) is not int or owner["protocol_version"] != 2:
+        raise Refused("roster_shape")
+    if not roster:
+        return False
+    if not any(
+        isinstance(c, dict) and c.get("character_id") == character_id
+        and c.get("world_id") == world and c.get("availability") == "AVAILABLE" for c in roster
+    ):
+        raise Refused("character_not_available")
+    return True
+
+
 def grant_for(account, fixture, ca, client_id, pacer):
     portal, gateway, world, channel, game_port = fixture
     session = Session(ca, pacer)
@@ -222,17 +237,7 @@ def grant_for(account, fixture, ca, client_id, pacer):
             if failure.status != 503 or poll == 3:
                 raise
         else:
-            owner = body_json(owner_response, "roster_json")
-            roster = owner.get("characters")
-            if not isinstance(roster, list) or owner.get("protocol_version") != 1:
-                raise Refused("roster_shape")
-            if roster:
-                if not any(
-                    isinstance(c, dict) and c.get("character_id") == account["characterId"]
-                    and c.get("world_id") == world and c.get("availability") == "AVAILABLE"
-                    for c in roster
-                ):
-                    raise Refused("character_not_available")
+            if roster_ready(body_json(owner_response, "roster_json"), account["characterId"], world):
                 break
             if poll == 3:
                 raise Refused("character_roster_empty")
@@ -345,9 +350,44 @@ def safe_receipt(data, requested):
         if type(data[key]) is not bool:
             raise Refused("driver_receipt_flag")
         result[key] = data[key]
+    if "players" in data:
+        failures = Counter()
+        players = data["players"]
+        if not isinstance(players, list) or len(players) > requested:
+            raise Refused("driver_players_shape")
+        for player in players:
+            if not isinstance(player, dict):
+                raise Refused("driver_player_shape")
+            reason = player.get("failure")
+            if reason is None:
+                continue
+            allowed = {"grant_deadline", "malformed_grant_file", "grant_file_unreadable",
+                       "admission_failed", "admission_deadline", "stage_not_started",
+                       "unexpected_disconnect", "step_transport_or_protocol_error",
+                       "step_reply_timeout", "liveness_error", "task_aborted"}
+            failures[reason if isinstance(reason, str) and reason in allowed else "other"] += 1
+        result["player_failure_counts"] = dict(failures)
     if result["target"] != requested:
         raise Refused("driver_receipt_target")
     return result
+
+
+def verify_completed_stage(receipt, requested, seconds):
+    counters = ("unexpected_disconnects", "admission_failures", "failed_players")
+    cohort = ("target", "admitted", "min_concurrent_admitted")
+    accepted = receipt.get("accepted_steps_by_player")
+    latencies = receipt.get("accepted_step_latency_ms")
+    pacing = receipt.get("server_pacing_ms")
+    if (
+        receipt.get("passed") is not True or receipt.get("measured_seconds") != seconds
+        or any(type(receipt.get(key)) is not int or receipt[key] != requested for key in cohort)
+        or any(type(receipt.get(key)) is not int or receipt[key] != 0 for key in counters)
+        or not isinstance(accepted, list) or len(accepted) != requested
+        or any(type(value) is not int or value < 1 for value in accepted)
+        or not isinstance(latencies, list) or not isinstance(pacing, list)
+        or not len(latencies) == len(pacing) == sum(accepted)
+    ):
+        raise Refused("driver_incomplete_pass_receipt")
 
 
 def run(args):
@@ -396,7 +436,10 @@ def run(args):
                                                - (time.monotonic() - begin)))
                 output.seek(0)
                 data = body_json(output.read(), "driver_receipt_invalid")
-                print(json.dumps(safe_receipt(data, args.stage)))
+                receipt = safe_receipt(data, args.stage)
+                if code == 0:
+                    verify_completed_stage(receipt, args.stage, args.measured_seconds)
+                print(json.dumps(receipt))
                 return code if code >= 0 else 1
             finally:
                 if driver.poll() is None:
@@ -414,11 +457,16 @@ def main():
     parser.add_argument("--driver", type=Path, required=True)
     parser.add_argument("--stage", type=int, choices=STAGES, required=True)
     parser.add_argument("--auth-workers", type=int, choices=range(1, 17), default=4)
-    parser.add_argument("--admission-timeout", type=int, default=120)
+    parser.add_argument("--admission-timeout", type=int)
     parser.add_argument("--auth-spacing-ms", type=int, default=3300)
     parser.add_argument("--measured-seconds", type=int, default=120)
     parser.add_argument("--step-delay-ms", type=int, default=250)
     args = parser.parse_args()
+    if args.admission_timeout is None:
+        args.admission_timeout = args.stage * 14 + 150
+    pacing_floor = (4 * args.stage - 1) * args.auth_spacing_ms / 1000
+    if args.admission_timeout < pacing_floor + 15:
+        parser.error("admission deadline cannot fit paced identity requests and login completion")
     if not (10 <= args.admission_timeout <= 21600 and 10 <= args.measured_seconds <= 600
             and 100 <= args.step_delay_ms <= 5000 and 3300 <= args.auth_spacing_ms <= 30000):
         parser.error("test timing outside supported limits")

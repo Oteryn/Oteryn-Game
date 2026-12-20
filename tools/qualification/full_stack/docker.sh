@@ -349,7 +349,7 @@ up() {
       && [[ "${FULL_STACK_IMAGES:-}" == ghcr || "${FULL_STACK_PREBUILT:-0}" == 1 ]] \
       || fail 'Capacity provisioning requires an isolated prebuilt project'
     python3 "$here/capacity_fixtures.py" --work "$FULL_STACK_WORK" \
-      --world-id "$WORLD_ID" --count "$FULL_STACK_CAPACITY_ACCOUNTS" --workers 2 \
+      --world-id "$WORLD_ID" --count "$FULL_STACK_CAPACITY_ACCOUNTS" --workers 1 \
       -- "${compose_command[@]}"
   fi
   if [[ "${FULL_STACK_IMAGES:-}" == ghcr ]]; then

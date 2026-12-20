@@ -15,7 +15,7 @@ permissions:
   actions: read
 concurrency:
   group: oteryn-capacity-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/capacity-pilot-20261220' }}
 
 jobs:
   movement:
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 16
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Oteryn/Oteryn-Platform
@@ -59,6 +59,15 @@ jobs:
           bash -n tools/qualification/capacity/run_stage.sh
           bash -n tools/qualification/full_stack/docker.sh
           python3 -m unittest discover -s tools/qualification/capacity -p 'test_*.py'
+      - name: Choose the requested cohort
+        id: cohort
+        env:
+          REQUESTED_COUNT: ${{ inputs.player_count }}
+        run: |
+          set -euo pipefail
+          count="${REQUESTED_COUNT:-$(<tools/qualification/capacity/stage.txt)}"
+          [[ "$count" =~ ^(1|10|20|50|100|250|500|750|1000|1250|1500)$ ]]
+          echo "count=$count" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: full-stack-images
@@ -82,7 +91,7 @@ jobs:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           GAME_PLATFORM_REF: ${{ env.PLATFORM_SHA }}
           COMPOSE_PROJECT_NAME: ofs-capacity-${{ github.run_id }}-${{ github.run_attempt }}
-          PLAYER_COUNT: ${{ inputs.player_count || '10' }}
+          PLAYER_COUNT: ${{ steps.cohort.outputs.count }}
         run: |
           set -euo pipefail
           [[ "$PLAYER_COUNT" =~ ^(1|10|20|50|100|250|500|750|1000|1250|1500)$ ]]
@@ -93,6 +102,6 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-capacity-movement-${{ inputs.player_count || '10' }}
+          name: oteryn-capacity-movement-${{ steps.cohort.outputs.count }}
           path: ${{ runner.temp }}/capacity
           if-no-files-found: warn

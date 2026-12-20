@@ -54,6 +54,35 @@ class StageTest(unittest.TestCase):
         with self.assertRaises(stage.Refused):
             stage.checked_grant(data, "x", "w", "c", 8)
 
+    def test_roster_url_v1_requires_payload_version_two(self):
+        character = {"character_id": "expected-character", "world_id": "expected-world",
+                     "availability": "AVAILABLE"}
+        body = {"protocol_version": 2, "characters": [character]}
+        self.assertTrue(stage.roster_ready(body, "expected-character", "expected-world"))
+        self.assertFalse(stage.roster_ready(dict(body, characters=[]), "expected-character", "expected-world"))
+        with self.assertRaises(stage.Refused):
+            stage.roster_ready(dict(body, protocol_version=1), "expected-character", "expected-world")
+        with self.assertRaises(stage.Refused):
+            stage.roster_ready(body, "unexpected-character", "expected-world")
+
+    def test_driver_report_counts_failures_without_raw_fields(self):
+        data = {"target": 3, "players": [{"failure": "step_reply_timeout"}, {"failure": "private text"},
+                                         {"failure": None}]}
+        result = stage.safe_receipt(data, 3)
+        self.assertEqual(result["player_failure_counts"], {"step_reply_timeout": 1, "other": 1})
+        self.assertNotIn("players", result)
+
+    def test_exit_zero_is_not_a_complete_capacity_receipt(self):
+        with self.assertRaises(stage.Refused):
+            stage.verify_completed_stage({"target": 10, "passed": True}, 10, 120)
+        receipt = {"target": 1, "admitted": 1, "min_concurrent_admitted": 1, "measured_seconds": 120,
+                   "unexpected_disconnects": 0, "admission_failures": 0, "failed_players": 0,
+                   "accepted_steps_by_player": [2], "accepted_step_latency_ms": [7.0, 9.0],
+                   "server_pacing_ms": [0, 4], "passed": True}
+        stage.verify_completed_stage(receipt, 1, 120)
+        with self.assertRaises(stage.Refused):
+            stage.verify_completed_stage(dict(receipt, accepted_step_latency_ms=[7.0]), 1, 120)
+
     def test_private_grant_replaced_atomically_with_private_mode(self):
         with tempfile.TemporaryDirectory() as work:
             p = Path(work) / "grant"

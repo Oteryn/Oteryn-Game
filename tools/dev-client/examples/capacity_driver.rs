@@ -344,12 +344,8 @@ async fn player_task(
     while Instant::now() < end {
         let start = Instant::now();
         report.attempted_steps += 1;
-        match timeout_at(
-            (start + STEP_TIMEOUT).min(end),
-            session.step(DIRECTIONS[direction]),
-        )
-        .await
-        {
+        let step_deadline = (start + STEP_TIMEOUT).min(end);
+        match timeout_at(step_deadline, session.step(DIRECTIONS[direction])).await {
             Ok(Ok(reply)) => {
                 if Instant::now() >= end {
                     break;
@@ -375,7 +371,7 @@ async fn player_task(
             }
             Ok(Err(err)) if closed_connection(&err) => return report.fail("unexpected_disconnect"),
             Ok(Err(_)) => return report.fail("step_transport_or_protocol_error"),
-            Err(_) if Instant::now() >= end => break,
+            Err(_) if step_deadline == end => break,
             Err(_) => return report.fail("step_reply_timeout"),
         }
         let _ = session.take_events();
