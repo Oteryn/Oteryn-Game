@@ -182,6 +182,22 @@ impl Peer {
         }
     }
 
+    // Only the LostNotice case of team_finder_members/cases.rs calls this; f_s14c_refusals.rs
+    // includes this file with a stub LostNotice case.
+    #[allow(dead_code)]
+    pub(super) async fn expect_no_more_notices(&mut self) -> TestResult {
+        loop {
+            let frame = match read_frame(&mut self.stream).await {
+                Ok(frame) => frame,
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(error.into()),
+            };
+            self.capture_notice(&decode_wire_envelope(&frame).map_err(debug)?)?;
+        }
+        assert!(self.notices.is_empty(), "receipt recovery repeated a notice");
+        Ok(())
+    }
+
     pub(super) async fn shutdown(&mut self) -> TestResult {
         self.stream.shutdown().await?;
         Ok(())
@@ -332,7 +348,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
     owner.active_generation = Some(active);
     owner.premium_coordinator = Some(&premium);
     let mut supported = vec![6, 7, 21, 42, 200, 232];
-    if case == Case::Notices {
+    if matches!(case, Case::Notices | Case::LostNotice) {
         supported.extend([92, CAPABILITY_SERVER_MESSAGE_CATEGORY_V1]);
     }
     for (session, (_, account, _)) in admitted.iter_mut().zip(identities) {
@@ -492,9 +508,24 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
     // before bringing up the next connection, then keep all peers connected.
     let (start1, wait1) = tokio::sync::oneshot::channel();
     let (start2, wait2) = tokio::sync::oneshot::channel();
+    let (lost_tx, lost_rx) = tokio::sync::oneshot::channel();
     let serve1 = async move {
         let _ = wait1.await;
-        serve_admitted(&mut server1, second, owner_ref, IDLE_LIVENESS).await
+        let serve = serve_admitted(&mut server1, second, owner_ref, IDLE_LIVENESS);
+        let end = if case == Case::LostNotice {
+            // The member's browse query is command 1; its join request is command 2.
+            crate::gameplay_transport::team_finder_leader::STALL_TEAM_FINDER_COMMIT
+                .scope(2, serve)
+                .await
+        } else {
+            serve.await
+        };
+        // Close the member stream before recovery so its pending command ends.
+        drop(server1);
+        if let ConnectionEnd::AdmittedThenDisconnected(lost) = &end {
+            let _ = lost_tx.send(*lost);
+        }
+        end
     };
     let serve2 = async move {
         let _ = wait2.await;
@@ -516,6 +547,8 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
         peers[2].snapshot().await?;
         if case == Case::Lapse {
             super::cases::lapse(h, &owner, || expire(leader), peers).await
+        } else if case == Case::LostNotice {
+            super::cases::drive_lost_notice(h, &owner, &characters, peers, lost_rx).await
         } else {
             super::cases::drive(h, &owner, &characters, case, peers, || expire(applicant)).await
         }

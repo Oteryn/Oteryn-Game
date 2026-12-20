@@ -910,15 +910,51 @@ impl SpellItemScopeAuthority {
     pub fn generation(&self) -> u64 {
         self.ownership_generation
     }
+    pub(super) fn source_read_scope(&self) -> SourceReadScope<'_> {
+        SourceReadScope {
+            physical_transaction: &self.physical_transaction,
+            runtime_scope: self.runtime_scope,
+            ownership_generation: self.ownership_generation,
+        }
+    }
 }
+
+/// A fenced transaction and runtime scope for reading source data.
+pub(super) struct SourceReadScope<'a> {
+    physical_transaction: &'a str,
+    runtime_scope: crate::foundation::RuntimeScopeRefV1,
+    ownership_generation: u64,
+}
+
+impl SourceReadScope<'_> {
+    pub(super) fn matches_scope(
+        &self,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> bool {
+        self.runtime_scope == scope && self.ownership_generation == generation
+    }
+
+    pub(super) async fn check_transaction(&self, tx: &mut Transaction<'_, Postgres>) -> Result<()> {
+        check_scope_transaction_id(tx, self.physical_transaction).await
+    }
+}
+
 pub async fn check_scope_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
 ) -> Result<()> {
+    check_scope_transaction_id(tx, &authority.physical_transaction).await
+}
+
+async fn check_scope_transaction_id(
+    tx: &mut Transaction<'_, Postgres>,
+    physical_transaction: &str,
+) -> Result<()> {
     let current: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
-    if current != authority.physical_transaction {
+    if current != physical_transaction {
         return Err(SpellItemError::Rejected(
             "scope authority belongs to another transaction",
         ));
@@ -1171,6 +1207,19 @@ async fn lock_scope_fence_in_transaction(
     scope: crate::foundation::RuntimeScopeRefV1,
     generation: u64,
 ) -> Result<String> {
+    assert_scope_node_fence(tx, node, scope, generation).await?;
+    lock_ground_scope(tx, scope).await?;
+    Ok(sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
+async fn assert_scope_node_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+) -> Result<()> {
     super::db::lock_admission_relations(tx).await?;
     let ownership = crate::foundation::ScopeOwnershipGeneration::new(generation)
         .map_err(|_| SpellItemError::Rejected("scope generation"))?;
@@ -1180,10 +1229,44 @@ async fn lock_scope_fence_in_transaction(
             "current timer scope/node authority",
         ));
     }
-    lock_ground_scope(tx, scope).await?;
-    Ok(sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+    Ok(())
+}
+
+/// The auto-attack taint lookup needs the current recovery, runtime scope and
+/// session fences. It returns only DATA and takes neither the spell lane nor
+/// the Ground/item lock, so it can run before the Channel runtime is locked.
+pub async fn read_auto_attack_soul_war_taints(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    observations: &[super::admission_journal::party_target_binding::CurrentVisibleActorObservation],
+) -> std::result::Result<Vec<super::quest_state::soul_war::CurrentSoulWarTaintFacts>, DurabilityError>
+{
+    let record = recovery
+        .record_for(root)
+        .map_err(|_| DurabilityError::Unavailable)?;
+    assert_recovery_fence(tx, &record).await?;
+    assert_scope_node_fence(tx, node, scope, generation)
+        .await
+        .map_err(|_| DurabilityError::Unavailable)?;
+    let physical_transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
-        .await?)
+        .await?;
+    let read_scope = SourceReadScope {
+        physical_transaction: &physical_transaction,
+        runtime_scope: scope,
+        ownership_generation: generation,
+    };
+    super::quest_state::soul_war::read_current_soul_war_taints_for_observations(
+        tx,
+        root,
+        &read_scope,
+        observations,
+    )
+    .await
 }
 
 /// Ground DATA from a scoped read. The transaction stays inside this

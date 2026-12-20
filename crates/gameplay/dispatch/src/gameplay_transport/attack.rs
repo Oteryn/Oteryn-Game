@@ -1850,8 +1850,22 @@ mod sees_tests {
     }
 
     #[test]
-    fn held_creature_selection_skips_player_census_and_early_previews() -> Result<(), &'static str>
-    {
+    fn held_swing_preview_skips_the_clone_before_it_is_due() -> Result<(), &'static str> {
+        // Guard the cost of the per-attacker loop independently of machine speed.
+        let preview = include_str!("attack/drain.rs")
+            .split_once("fn swing_candidate_targets(")
+            .ok_or("swing preview")?
+            .1;
+        let before_clone = preview
+            .split_once("entry.clone()")
+            .ok_or("preview clone")?
+            .0;
+        assert!(before_clone.contains(".next_due("));
+        Ok(())
+    }
+
+    #[test]
+    fn held_creature_selection_skips_player_census() -> Result<(), &'static str> {
         // Guard the cost of the per-attacker loop independently of machine speed.
         let facts = include_str!("attack.rs")
             .split_once("fn target_facts(")
@@ -1863,15 +1877,6 @@ mod sees_tests {
             .0;
         assert!(before_players.contains("contains_live_creature(target)"));
         assert!(before_players.contains("let attackable_kind = if creature"));
-        let preview = include_str!("attack/drain.rs")
-            .split_once("fn swing_candidate_targets(")
-            .ok_or("swing preview")?
-            .1;
-        let before_clone = preview
-            .split_once("entry.clone()")
-            .ok_or("preview clone")?
-            .0;
-        assert!(before_clone.contains(".next_due("));
         Ok(())
     }
 

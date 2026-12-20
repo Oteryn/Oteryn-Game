@@ -626,13 +626,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         };
         #[cfg(test)]
-        if let Ok(barrier) =
-            super::newhaven_travel::PAID_CONFIRMATION_FENCE.try_with(std::sync::Arc::clone)
-        {
+        if let Ok(barrier) = super::PAID_CONFIRMATION_FENCE.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        // A busy holder at the confirmation fence keeps the quote for a retry
+        // instead of refusing a still-current paid passage.
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
         let current = match budget
             .retry_command_guard(async || self.current_quest_fence_durable(session).await)
             .await
@@ -648,21 +648,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         crate::durability::DurabilityError::RootPassDeadlineExceeded
                     ) =>
             {
-                if let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock() {
-                    prompts.entry(session).or_insert(prompt);
-                }
                 let mut reply = npc_command::NpcConversations::reply_with_state(
                     intent,
                     "I cannot check your request right now. Please try again.".into(),
                     NpcConversationState::Confirming,
                 );
                 reply.disposition = NpcIntentDisposition::RateLimited;
+                if let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock() {
+                    prompts.entry(session).or_insert(prompt);
+                }
                 return reply;
             }
-            Err(_) => return refusal(intent, TravelRefusal::UnavailableRoute),
+            Err(_) => return npc_command::NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
         };
+        drop(budget);
         let Some(request) = self
-            .paid_travel_request(actor, command, intent, &prompt, current)
+            .paid_travel_request(actor, command, intent, &prompt, current.character_id)
             .await
         else {
             return refusal(intent, TravelRefusal::UnavailableRoute);
@@ -761,7 +762,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         intent: &NpcTalkIntent,
         prompt: &Prompt,
-        current: crate::durability::character_progression::CurrentCharacterGameplayFence,
+        character_id: crate::domain::CharacterId,
     ) -> Option<PaidTravelRequest> {
         let derive = |slot: u8| {
             super::super::npc_trade_command::derived(
@@ -777,7 +778,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let diversion = haunted
             && self
                 .root
-                .haunted_travel_diversion(current.character_id, occurrence.as_bytes())
+                .haunted_travel_diversion(character_id, occurrence.as_bytes())
                 .await
                 .ok()?;
         let runtime = self.runtime.lock().await;
@@ -838,7 +839,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let native = self.active_generation?.native_gameplay()?;
         let stored = self
             .root
-            .read_character_backpack(self.character, current.character_id)
+            .read_character_backpack(self.character, character_id)
             .await
             .ok()?;
         let backpack = super::super::item_ref_admission::generation_item_facts(

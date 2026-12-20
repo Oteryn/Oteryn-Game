@@ -2454,3 +2454,86 @@ fn transcendence_owner_installs_stage_three_avatar_after_offense()
         .map_err(|_| "Transcendence owner test panicked")??;
     Ok(())
 }
+
+#[test]
+fn momentum_periodic_turn_shortens_spell_and_secondary_deadlines() -> Result<(), &'static str> {
+    use crate::gameplay_transport::actor_spell::{ChannelSpellStates, tests::FACTS};
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+    use oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
+
+    let mut owner = owner();
+    let native = crate::content::qualified_native_gameplay_test_state(owner.room.compiled())
+        .map_err(|_| "pinned spell book")?;
+    let book = native.spell_book();
+    let long = book.spells.first().ok_or("long spell")?.key.as_str();
+    let short = book.spells.get(1).ok_or("short spell")?.key.as_str();
+    let (actor, session) = (owner.player, owner.session);
+    let mut states = ChannelSpellStates::default();
+    states
+        .initialize(&owner.runtime, actor, session, FACTS, (0, 0), at(T0))
+        .ok_or("player state")?;
+    states
+        .get_mut(&owner.runtime, actor, session)
+        .ok_or("current player")?
+        .install_equipped_offence(EquippedOffence {
+            helmet_tier: crate::domain::forge::ItemTier::MAX,
+            ..Default::default()
+        });
+    let tick = |states: &mut ChannelSpellStates, owner: &mut Owner, now| {
+        owner
+            .attack
+            .tick_momentum(&owner.runtime, states, (actor, session), now, true, |_| {
+                Some(0)
+            });
+    };
+    let groups = [
+        "attack",
+        "healing",
+        "support",
+        "special",
+        "focus",
+        STAIRHOP_COOLDOWN_KEY,
+    ];
+    owner
+        .attack
+        .record_hit_taken(&owner.runtime, actor, session, at(T0));
+    tick(&mut states, &mut owner, at(T0));
+    let now = at(T0 + 2_000_000);
+    let deadline = at(now.get() + 5_000_000);
+    let state = states
+        .get_mut(&owner.runtime, actor, session)
+        .ok_or("current player")?;
+    state.cooldowns.spells.insert(long.into(), deadline);
+    state
+        .cooldowns
+        .spells
+        .insert(short.into(), at(now.get() + 1_000_000));
+    for group in groups {
+        state.cooldowns.groups.insert(group.into(), deadline);
+    }
+    tick(&mut states, &mut owner, now);
+    let cooldowns = states
+        .get(&owner.runtime, actor, session)
+        .ok_or("current player")?
+        .cooldowns
+        .clone();
+    assert_eq!(cooldowns.spells[long], at(now.get() + 3_000_000));
+    assert_eq!(cooldowns.spells[short], now);
+    for group in ["focus", "special"] {
+        assert_eq!(cooldowns.groups[group], at(now.get() + 3_000_000));
+    }
+    for group in ["attack", "healing", "support", STAIRHOP_COOLDOWN_KEY] {
+        assert_eq!(cooldowns.groups[group], at(now.get() + 5_000_000));
+    }
+    for repeated in [now, at(now.get() + 1_000_000)] {
+        tick(&mut states, &mut owner, repeated);
+        assert_eq!(
+            states
+                .get(&owner.runtime, actor, session)
+                .ok_or("current player")?
+                .cooldowns,
+            cooldowns
+        );
+    }
+    Ok(())
+}

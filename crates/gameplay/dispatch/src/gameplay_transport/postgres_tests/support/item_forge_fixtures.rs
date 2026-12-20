@@ -217,6 +217,35 @@ async fn dust_cap(
     Ok(())
 }
 
+/// An underfunded conversion behind a held semantic pass waits for that pass
+/// and then reports the ordinary refusal without changing any balance.
+async fn busy_holder(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    let holder = h.root.issue_ready_semantic_pass().await?;
+    let (held, reply) = tokio::join!(
+        holder.run(|_, _| Box::pin(async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            Ok(())
+        })),
+        owner.item_forge(
+            *admitted,
+            admitted.continuity.next_command_id,
+            request(Operation::DustToSlivers, 120),
+            None,
+        ),
+    );
+    held?;
+    let reply: Value = serde_json::from_slice(&reply.ok_or("missing Forge reply")?)?;
+    assert_eq!(reply["reason"], "INSUFFICIENT_DUST");
+    assert_eq!(reply["applied"], false);
+    assert_eq!(balances(h).await?, (59, 100, 0, 0));
+    eprintln!("FORGE_UNDERFUNDED_BUSY_HOLDER_CHECKED");
+    Ok(())
+}
+
 async fn refusals(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,

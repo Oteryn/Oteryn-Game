@@ -72,6 +72,7 @@ pub(super) enum Case {
     ClosedSuddenDeath,
     CrossFloor { detail: bool },
     EngencTraining,
+    /// A healing rune (source item key) used on the caster's own summon.
     HealingOwnSummon(&'static str),
     MagnoliaDeathHealing,
     ParalyzeMonster,
@@ -1293,8 +1294,8 @@ async fn run_fixture(
     let offensive_key;
     let source_key = if case == Case::UnqualifiedSource {
         "oteryn:item.tibia.i3607"
-    } else if let Case::HealingOwnSummon(item) = case {
-        item
+    } else if let Case::HealingOwnSummon(source_key) = case {
+        source_key
     } else if case == Case::EngencTraining {
         "oteryn:item.tibia.i17512"
     } else if matches!(

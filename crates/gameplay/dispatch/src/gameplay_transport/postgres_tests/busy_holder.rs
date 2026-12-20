@@ -658,3 +658,78 @@ fn achievement_page_waits_for_busy_holder_postgres() -> TestResult {
         })
     })
 }
+
+#[test]
+fn quest_callback_resume_waits_for_the_grizzly_lookup_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quest-callback-busy-holder", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(
+                admin,
+                "quest_callback_busy_holder",
+                true,
+                false,
+            )
+            .await?;
+            println!("POSTGRES_STARTED quest_callback_busy_holder");
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let dependencies = Dependencies::new()?;
+            let owner = dependencies.owner(&h, &authority);
+            let mut admitted = dependencies.admitted;
+            let busy = hold_holder(&h.root, Duration::from_millis(1_250))?;
+
+            let playable = owner.prepare_quest_callback_resume(&mut admitted).await;
+
+            busy.await??;
+            assert!(
+                playable,
+                "a returning holder must allow the first Grizzly visit lookup"
+            );
+            drop(owner);
+            drop(seal);
+            println!("POSTGRES_COMPLETED quest_callback_busy_holder");
+            h.cleanup().await
+        })
+    })
+}
+
+#[test]
+fn ground_projection_waits_for_a_busy_holder_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ground-projection-busy-holder", || {
+        run(async |admin| {
+            let h =
+                Harness::create_with_admission_seed(admin, "ground_projection_busy", true, false)
+                    .await?;
+            println!("POSTGRES_STARTED ground_projection_busy");
+            let fence = super::fixture::fence(1)?;
+            let busy = |error: &crate::durability::DurabilityError| {
+                crate::gameplay_transport::checkout_outcome(error)
+            };
+            let read = crate::gameplay_transport::loop_move::projection_read(
+                || h.root.read_item_loop_ground_for_scope(fence.runtime_scope),
+                busy,
+            );
+            assert!(priority_handoff(&h.root, async { read.await.is_some() }).await?);
+            let attempts = std::cell::Cell::new(0);
+            let rejected = crate::gameplay_transport::loop_move::projection_read(
+                || {
+                    attempts.set(attempts.get() + 1);
+                    std::future::ready(Err::<(), _>(
+                        crate::durability::DurabilityError::CommitRejected,
+                    ))
+                },
+                busy,
+            )
+            .await;
+            assert!(rejected.is_none());
+            assert_eq!(attempts.get(), 1);
+            println!("POSTGRES_COMPLETED ground_projection_busy");
+            h.cleanup().await
+        })
+    })
+}

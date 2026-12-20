@@ -72,6 +72,8 @@ enum Case {
     WaitForLane,
     #[allow(dead_code)]
     Lapse,
+    #[allow(dead_code)]
+    LostNotice,
 }
 
 #[test]
@@ -186,6 +188,18 @@ mod cases {
         _peers: [Peer; 3],
     ) -> TestResult {
         Err("the Premium lapse case is driven by team_finder_members".into())
+    }
+
+    // The shared fixture branches to this only for its own LostNotice case.
+    #[allow(dead_code)]
+    pub(super) async fn drive_lost_notice(
+        _h: &Harness,
+        _owner: &ComposedFreshAdmission<'_, '_, '_>,
+        _characters: &[[u8; 16]],
+        _peers: [Peer; 3],
+        _lost: tokio::sync::oneshot::Receiver<crate::gameplay_transport::connection::AdmittedSession>,
+    ) -> TestResult {
+        Err("the lost-notice case is driven by team_finder_members".into())
     }
 
     pub(super) async fn drive(

@@ -152,7 +152,15 @@ pub(super) enum ProfileProgress {
     Complete,
 }
 
-const PROFILES_PER_PASS: usize = 32;
+pub(super) const PROFILES_PER_PASS: usize = 32;
+
+// Holds a profile pass right after its real holder checkout so a test can queue
+// a foreground admission behind it.
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PROFILE_CHECKOUT_BARRIER:
+        Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
 
 pub(super) fn native_think_root(native: &NativeGameplayState) -> GameplayDecisionRoot {
     let seed = native.source_digest();
@@ -370,6 +378,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         native_owner_turn(room, "profile_checkout", "acquired");
+        #[cfg(test)]
+        if let Ok(barrier) = PROFILE_CHECKOUT_BARRIER.try_with(Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let (next_due, proposals, native_actors, progress) = {
             let mut context = (
                 self,

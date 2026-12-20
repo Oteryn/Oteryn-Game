@@ -4566,6 +4566,10 @@ impl KillSettle for DurableKillSettle<'_, '_, '_, '_> {
 }
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static FORGE_LOOT_CHECKOUT: Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+#[cfg(test)]
+tokio::task_local! {
     pub(super) static SOULPIT_ANIMUS_CHECKOUT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
@@ -5308,6 +5312,13 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     );
                 }
                 if !loot_table.entries.is_empty() {
+                    #[cfg(test)]
+                    if let Ok(barrier) = FORGE_LOOT_CHECKOUT.try_with(Arc::clone) {
+                        barrier.0.notify_one();
+                        barrier.1.notified().await;
+                    }
+                    // A busy holder fails fast here: this settle holds the Channel
+                    // spell lane, so the kill is requeued and retried by the next drain.
                     let active = admission
                         .root
                         .wealth_duplex_active(admission.character, self.fence.character_id)

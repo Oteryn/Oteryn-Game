@@ -1,6 +1,103 @@
 use super::*;
 
 #[test]
+fn healing_and_dispel_rune_use_selects_exact_player_targets() -> Result<(), String> {
+    let mut scene = crate::gameplay_transport::wire_position::test_scene::source_scene()?;
+    let mut other_session = *scene.session.as_bytes();
+    other_session[15] ^= 1;
+    let other_session =
+        crate::foundation::GameSessionId::decode(&other_session).map_err(|e| format!("{e:?}"))?;
+    let reservation = scene
+        .runtime
+        .reserve_fresh_session(other_session)
+        .map_err(|e| format!("{e:?}"))?;
+    let other = scene
+        .runtime
+        .commit_fresh_session(reservation)
+        .map_err(|e| format!("{e:?}"))?;
+    scene
+        .runtime
+        .initialize_first_entry_position(other)
+        .map_err(|e| format!("{e:?}"))?;
+    let players = scene.runtime.visible_entities().players;
+    let player_ref = |actor| {
+        players
+            .iter()
+            .find(|p| p.actor == actor)
+            .map(|p| EntityRef {
+                identity: p.actor.placement_identity(),
+                generation: p.generation,
+            })
+            .ok_or("visible player")
+    };
+    let caster = player_ref(scene.actor)?;
+    let other = player_ref(other)?;
+    let stale = EntityRef {
+        generation: other.generation + 1,
+        ..other
+    };
+    let frame = crate::gameplay_transport::wire_position::WirePositionFrame::from_pin(
+        Some(&scene.room),
+        scene.room.movement_cells(),
+        scene.runtime.content_pin(),
+        scene.runtime.map_revision_digest(),
+    )
+    .ok_or("sealed Source frame")?;
+    // Intense Healing stays self-only; Ultimate Healing and Antidote are
+    // friendly entity runes for any visible player (`player_support_rune`).
+    for (item, requested, allowed) in [
+        (3152, caster, true),
+        (3152, other, false),
+        (3160, caster, true),
+        (3160, other, true),
+        (3160, stale, false),
+        (3153, caster, true),
+        (3153, other, true),
+        (3153, stale, false),
+    ] {
+        let spell = scene
+            .book
+            .rune(item)
+            .ok_or_else(|| format!("native rune {item}"))?;
+        let intent = UseIntent {
+            target: UseTarget::Item(
+                oteryn_protocol_oteryn::item_view::ItemHandle::new(1).ok_or("handle")?,
+            ),
+            use_with: Some(requested),
+            use_with_position: None,
+            use_with_map_item: None,
+        };
+        let selected = target(
+            &scene.runtime,
+            scene.actor,
+            spell,
+            intent,
+            scene.fence,
+            frame,
+            |_| true,
+        )
+        .map(|(mapped, legacy)| (mapped, legacy.creature))
+        .map_err(|refusal| refusal.disposition);
+        assert_eq!(
+            selected,
+            if allowed {
+                Ok((SpellTarget::AttackTarget, Some(requested)))
+            } else {
+                Err(UseDisposition::TargetIllegal)
+            },
+            "rune {item}, self target {}, other {}",
+            requested == caster,
+            requested == other
+        );
+        assert!(
+            oteryn_gameplay_spell_rules::dispatch_plans::rune_use::direct_rune(spell),
+            "rune {item} must pass legacy USE carrier admission"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn offensive_rune_use_preserves_the_exact_player_from_entity_and_tile() -> Result<(), String> {
     let mut scene = crate::gameplay_transport::wire_position::test_scene::source_scene()?;
     let spell = scene.book.rune(3179).ok_or("activated Stalagmite Rune")?;

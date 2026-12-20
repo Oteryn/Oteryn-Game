@@ -20,6 +20,8 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 #[derive(Default)]
 pub(in crate::gameplay_transport::connection::serve) struct SlowSerene {
     clock_ms: Cell<u64>,
+    vitals_unavailable: Cell<bool>,
+    lethal: Cell<bool>,
     serene_ticks: Cell<usize>,
     steps: Cell<usize>,
     server_message: Cell<bool>,
@@ -42,6 +44,9 @@ impl FreshAdmissionAuthority for SlowSerene {
         _actor: ExactActorRef,
         _session: GameSessionId,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
+        if self.vitals_unavailable.get() {
+            return None;
+        }
         Some((
             1,
             actor_spell::ActorVitals {
@@ -66,7 +71,19 @@ impl FreshAdmissionAuthority for SlowSerene {
         self.serene_ticks.set(self.serene_ticks.get() + 1);
         // Paused time models an owner read longer than its existing one-second cadence.
         tokio::time::sleep(SERENE_EVALUATION * 2).await;
-        None
+        self.lethal.get().then_some((
+            2,
+            actor_spell::ActorVitals {
+                health: 0,
+                max_health: 185,
+                mana: 90,
+                max_mana: 90,
+                soul: 100,
+                harmony: 2,
+                serene: false,
+                death_occurrence_id: None,
+            },
+        ))
     }
 
     async fn paced_step(
@@ -249,6 +266,75 @@ async fn live_clock() -> TestResult {
     assert!(authority.serene_ticks.get() >= 3);
     assert!(authority.steps.get() >= 3);
     Ok(())
+}
+
+#[test]
+fn gameplay_cadence_runs_after_join_without_vitals_or_optional_spell_features() -> TestResult {
+    run(|| async {
+        let authority = SlowSerene::default();
+        authority.vitals_unavailable.set(true);
+        let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let mut admitted = admitted()?;
+        let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+        let mut session = setup::prepare(
+            &mut server,
+            &mut admitted,
+            &authority,
+            IDLE_LIVENESS,
+            actor,
+            observation(),
+            integrity::Integrity::default(),
+        )
+        .await
+        .map_err(|_| "prepare without join vitals")?;
+        assert_eq!(session.admitted.continuity.vitals_revision, 0);
+        assert!(session.spell_catalog.is_none());
+        assert!(!session.selected_capabilities.contains(290));
+        // Only the Serene owner turn is under test: keep the probe and the other
+        // periodic refreshes out of the rotation so each advance selects Serene.
+        session.cadence = tokio::time::interval_at(
+            tokio::time::Instant::now() + Duration::from_secs(100),
+            IDLE_LIVENESS.interval,
+        );
+        for timer in [
+            &mut session.quest_log_refresh,
+            &mut session.chat_refresh,
+            &mut session.visibility_refresh,
+            &mut session.combat_refresh,
+            &mut session.npc_refresh,
+            &mut session.party_notice_refresh,
+        ] {
+            *timer = None;
+        }
+
+        authority.vitals_unavailable.set(false);
+        tokio::time::advance(SERENE_EVALUATION).await;
+        let selected = next(&mut server, &authority, &mut session).await;
+        assert!(
+            matches!(selected, Next::Serene),
+            "the gameplay owner must get its periodic turn without a vitals snapshot"
+        );
+        super::inbound::receive(&mut server, &authority, &mut session, selected)
+            .await
+            .map_err(|_| "recovered vitals must keep the connection live")?;
+        assert_eq!(authority.serene_ticks.get(), 1);
+        assert_eq!(session.admitted.continuity.vitals_revision, 0);
+
+        // A death before vitals are seeded cannot be delta-published. It must
+        // end the session for readmission instead of being dropped each turn.
+        authority.lethal.set(true);
+        tokio::time::advance(SERENE_EVALUATION).await;
+        let selected = next(&mut server, &authority, &mut session).await;
+        assert!(matches!(selected, Next::Serene));
+        assert!(
+            super::inbound::receive(&mut server, &authority, &mut session, selected)
+                .await
+                .is_err(),
+            "an unseeded lethal revision must end the session, not be dropped"
+        );
+        assert_eq!(authority.serene_ticks.get(), 2);
+        Ok(())
+    })
 }
 
 #[test]

@@ -87,7 +87,8 @@ fn fsboot_spite_global_bundle_frame_postgres() -> TestResult {
                     .await
                     .ok_or("Global spell lane")?;
 
-                let create_due = registered + 14_000_000;
+                let interval_us = 14_000_000;
+                let create_due = registered + interval_us;
                 assert_create_rejected(h, &owner, &permit, create_due, "absent binding").await?;
 
                 let assignment = h
@@ -121,6 +122,7 @@ fn fsboot_spite_global_bundle_frame_postgres() -> TestResult {
                 );
                 runtime_sql.rollback().await?;
                 assert_eq!(sqlx::query(stale).execute(&h.pool).await?.rows_affected(), 1);
+                let create_due = create_due + interval_us;
                 assert_create_rejected(h, &owner, &permit, create_due, "stale binding").await?;
 
                 let foreign_world = crate::foundation::WorldId::decode(&super::fixture::id(99))
@@ -150,9 +152,11 @@ fn fsboot_spite_global_bundle_frame_postgres() -> TestResult {
                 .execute(&h.pool)
                 .await?;
                 assert_eq!(changed.rows_affected(), 1);
+                let create_due = create_due + interval_us;
                 assert_create_rejected(h, &owner, &permit, create_due, "foreign frame").await?;
                 publish().await?;
 
+                let create_due = create_due + interval_us;
                 eprintln!("FSBOOT_SPITE_COLD_BUNDLE_CREATE_REACHED");
                 assert!(
                     owner
@@ -223,6 +227,13 @@ async fn assert_create_rejected(
     assert_eq!(
         receipts, 0,
         "{reason}: deferred rejection rolls back create"
+    );
+    assert!(
+        owner
+            .drive_spite_global_due(permit, create_due)
+            .await
+            .map_err(debug)?,
+        "{reason}: another owner turn at the same deadline must not retry the rejected fire"
     );
     Ok(())
 }

@@ -631,6 +631,66 @@ pub(super) async fn take_corpse_entry(
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static USE_INVENTORY_CHECKOUT_PROBE:
+        std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The USE inventory read retries a contended holder instead of refusing the
+    /// command. `outside_lane(false)` releases the caller's Channel spell lane
+    /// before each holder wait and `outside_lane(true)` retakes and requalifies
+    /// it after; a `false` answer ends the retry with the busy result.
+    pub(super) async fn read_use_inventory(
+        &self,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        mut outside_lane: impl AsyncFnMut(bool) -> bool,
+    ) -> Result<
+        crate::durability::item_use::ItemUseInventory,
+        crate::durability::item_use::ItemUseError,
+    > {
+        #[cfg(test)]
+        let probe = USE_INVENTORY_CHECKOUT_PROBE
+            .try_with(std::cell::Cell::take)
+            .ok()
+            .flatten();
+        #[cfg(test)]
+        if let Some(probe) = &probe {
+            probe.pause().await;
+        }
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let result = self
+                .root
+                .read_item_use_inventory(self.character, self.holder, fence)
+                .await;
+            if !matches!(
+                &result,
+                Err(crate::durability::item_use::ItemUseError::Unavailable(error))
+                    if error.is_holder_unavailable()
+                        || matches!(error, crate::durability::DurabilityError::RootPassDeadlineExceeded)
+            ) {
+                return result;
+            }
+            #[cfg(test)]
+            if matches!(&result, Err(crate::durability::item_use::ItemUseError::Unavailable(error)) if error.is_holder_unavailable())
+                && let Some(probe) = &probe
+            {
+                probe.blocked();
+            }
+            if !outside_lane(false).await
+                || !budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+                || !outside_lane(true).await
+            {
+                return result;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+tokio::task_local! {
     pub(super) static BEFORE_CARRIED_INVENTORY_READ: std::cell::RefCell<Option<(
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,

@@ -61,6 +61,7 @@ def test_account_create(page, work, origin):
 
     page.goto(link)
     verify = page.locator('main form[action*="/verify-email"]')
+    verify.locator('[name="password"]').fill(password)
     verify.locator('button[type="submit"]').click()
     expect(page.get_by_role("status")).to_have_text("Your e-mail has been verified.")
     sign_in(page, email, password)

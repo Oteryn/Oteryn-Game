@@ -49,6 +49,7 @@ enum Case {
     GrenadeFacing { negotiated: bool },
     GrenadeHeld { distance: i32, position_cast: bool },
     GrenadeSelfOrigin,
+    GrenadeTargetTile,
     Pz,
     StageZero,
     Outburst(u8),
@@ -172,6 +173,11 @@ fn delayed_strikes_postgres_grenade_resolves_held_target_and_cursor() -> TestRes
 #[test]
 fn delayed_strikes_postgres_grenade_self_origin_places_caster_timer() -> TestResult {
     grenade(Case::GrenadeSelfOrigin, "grenade_self_origin")
+}
+
+#[test]
+fn delayed_strikes_postgres_grenade_stays_on_the_selected_targets_tile() -> TestResult {
+    grenade(Case::GrenadeTargetTile, "delayed_grenade_target")
 }
 
 fn grenade(case: Case, tag: &'static str) -> TestResult {
@@ -422,7 +428,10 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             y: -10,
             floor: -7,
         },
-        Case::GrenadeFacing { .. } | Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin => crate::content::NativeEntryStart {
+        Case::GrenadeFacing { .. }
+        | Case::GrenadeHeld { .. }
+        | Case::GrenadeSelfOrigin
+        | Case::GrenadeTargetTile => crate::content::NativeEntryStart {
             // Thalom has clear ground six cells east.
             x: -10,
             y: -9,
@@ -565,6 +574,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             | Case::GrenadeFacing { .. }
             | Case::GrenadeHeld { .. }
             | Case::GrenadeSelfOrigin
+            | Case::GrenadeTargetTile
             | Case::Pz
             | Case::Outburst(_)
             | Case::Empowerment
@@ -682,6 +692,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             Case::GrenadeFacing { .. } => 4,
             Case::GrenadeHeld { distance, .. } => distance,
             Case::GrenadeSelfOrigin => 6,
+            Case::GrenadeTargetTile => 4,
             _ => match plan.tag {
                 "monk_flurry" | "monk_takedown" => 2,
                 _ => 1,
@@ -721,6 +732,10 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin) {
             spawns.push((p.x + 3, p.y, p.floor));
         }
+        if plan.case == Case::GrenadeTargetTile {
+            // A witness beside the planted tile proves where the blast lands.
+            spawns.push((primary.x + 1, primary.y, primary.floor));
+        }
         if plan.case == Case::ShieldBash {
             spawns.push((p.x + 2, p.y, p.floor));
         }
@@ -750,7 +765,9 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                         generation: row.generation,
                     },
                 ));
-            } else if plan.case == Case::EchoCorners || plan.tag == "monk_takedown" {
+            } else if matches!(plan.case, Case::EchoCorners | Case::GrenadeTargetTile)
+                || plan.tag == "monk_takedown"
+            {
                 corners.push((row.actor, at));
             } else if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin | Case::ShieldBash) {
                 held_target = Some((
@@ -888,7 +905,10 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .mana;
         let hold_target = matches!(
             plan.case,
-            Case::GrenadeFacing { .. } | Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin
+            Case::GrenadeFacing { .. }
+                | Case::GrenadeHeld { .. }
+                | Case::GrenadeSelfOrigin
+                | Case::GrenadeTargetTile
         );
         if plan.case == Case::GrenadeBlocked || hold_target {
             let caster = crate::foundation::MovementLocalPosition {
@@ -946,6 +966,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                     (wire_position(aimed), Some(aimed))
                 }
                 Case::GrenadeSelfOrigin => (actor_spell::SpellTarget::SelfOrigin, Some(caster)),
+                Case::GrenadeTargetTile => (actor_spell::SpellTarget::AttackTarget, Some(position)),
                 _ => (actor_spell::SpellTarget::AttackTarget, Some(caster)),
             };
             let intent = actor_spell::SpellCastIntent {
@@ -1013,6 +1034,62 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 states.spell_timers.as_ref().map_or(0, |t| t.payloads.len()),
                 usize::from(expected_marker.is_some())
             );
+            drop(states);
+            drop(runtime);
+            if plan.case == Case::GrenadeTargetTile {
+                let &[(witness, _)] = corners.as_slice() else {
+                    return Err("expected one rat beside the planted marker".into());
+                };
+                let health = u64::try_from(RAT_HEALTH)?;
+                {
+                    // The selected rat walks away after the grenade is planted.
+                    let mut runtime = deps.runtime.lock().await;
+                    let context = runtime.encounter_position_context();
+                    let (carrier, continuity) = runtime.encounter_parts_mut();
+                    let old = carrier.read_position(continuity, target.0).map_err(debug)?;
+                    carrier
+                        .compare_commit_position(
+                            continuity,
+                            old,
+                            context,
+                            crate::domain::carrier_values::LocalPosition {
+                                x: position.x - 3,
+                                y: position.y,
+                                floor: position.floor,
+                            },
+                        )
+                        .map_err(debug)?;
+                }
+                owner.clock_origin = owner
+                    .clock_origin
+                    .checked_sub(Duration::from_secs(2))
+                    .ok_or("clock")?;
+                let early = owner.drain_native_ai_timers().await.map_err(debug)?;
+                assert!(early.receipts.is_empty(), "no detonation before three seconds");
+                assert_eq!(
+                    deps.runtime.lock().await.live_creature_health(witness),
+                    Some(health)
+                );
+                owner.clock_origin = owner
+                    .clock_origin
+                    .checked_sub(Duration::from_millis(1100))
+                    .ok_or("clock")?;
+                let due = owner.drain_native_ai_timers().await.map_err(debug)?;
+                assert!(due.blocked.is_none());
+                assert_eq!(due.receipts.len(), 1);
+                let runtime = deps.runtime.lock().await;
+                assert_eq!(
+                    runtime.live_creature_health(target),
+                    Some(health),
+                    "the grenade does not follow the selected rat"
+                );
+                assert!(
+                    runtime
+                        .live_creature_health(witness)
+                        .is_some_and(|hp| hp < health),
+                    "the blast hits a creature beside the original tile"
+                );
+            }
             continue;
         }
         let harmony_charges = match plan.case {
