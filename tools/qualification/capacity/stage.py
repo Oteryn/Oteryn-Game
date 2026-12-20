@@ -379,7 +379,10 @@ def safe_receipt(data, requested):
                        "warmup_unexpected_landing", "warmup_step_protocol", "warmup_step_timeout",
                        "warmup_no_committed_movement", "ramp_wrong_server_route",
                        "newhaven_entry_wrong_bundle", "newhaven_entry_wrong_spawn",
-                       "newhaven_entry_step_refused", "newhaven_entry_position_mismatch",
+                       "newhaven_entry_step_blocked", "newhaven_entry_step_too_early",
+                       "newhaven_entry_step_rejected", "newhaven_entry_step_status_mismatch",
+                       "newhaven_entry_wire_refused", "newhaven_entry_map_resynchronized",
+                       "newhaven_entry_step_transport_or_protocol", "newhaven_entry_position_mismatch",
                        "newhaven_entry_deadline", "newhaven_entry_liveness",
                        "ramp_unexpected_extra_player", "ramp_fresh_probe_missing"}
             failures[reason if isinstance(reason, str) and reason in allowed else "other"] += 1

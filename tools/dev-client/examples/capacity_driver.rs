@@ -616,6 +616,9 @@ fn entry_messages(error: &DevClientError, server_accepted: bool) -> (Option<u32>
     }
 }
 
+// The stock full-stack Game uses legacy/no-receipt pacing. Match the generous
+// existing qualification fallback (qualification.rs: STEP_PACE) for this probe only.
+const NEWHAVEN_PROBE_STEP_FLOOR: Duration = Duration::from_millis(700);
 const NEWHAVEN_BUNDLE: [u8; 32] = [
     0x40, 0x05, 0x34, 0xbe, 0xb7, 0xfd, 0xe4, 0xcf, 0x8a, 0xe9, 0x59, 0x3e, 0xd2, 0xa5, 0xe9, 0x0c,
     0x49, 0x09, 0xfc, 0x2d, 0x70, 0x1a, 0x22, 0x62, 0x47, 0xcc, 0xbd, 0xae, 0x62, 0x3d, 0xbf, 0x3e,
@@ -646,16 +649,32 @@ async fn probe_newhaven_entry(
         let until = (Instant::now() + STEP_TIMEOUT).min(runtime.admit_until);
         let reply = timeout_at(until, session.step(direction))
             .await.map_err(|_| "newhaven_entry_deadline")?
-            .map_err(|_| "newhaven_entry_step_refused")?;
+            .map_err(|err| match underlying_error(&err) {
+                DevClientError::Session(SessionError::MapResynchronized { .. }) => {
+                    "newhaven_entry_map_resynchronized"
+                }
+                DevClientError::Session(SessionError::CommandRefused { .. }) => {
+                    "newhaven_entry_wire_refused"
+                }
+                _ => "newhaven_entry_step_transport_or_protocol",
+            })?;
         if !accepted_movement(reply.status, reply.disposition) {
-            return Err("newhaven_entry_step_refused");
+            return Err(match reply.disposition {
+                StepDisposition::Blocked => "newhaven_entry_step_blocked",
+                StepDisposition::TooEarly => "newhaven_entry_step_too_early",
+                StepDisposition::Rejected => "newhaven_entry_step_rejected",
+                StepDisposition::Moved => "newhaven_entry_step_status_mismatch",
+            });
         }
         if session.world_spatial().actor_position != expected {
             return Err("newhaven_entry_position_mismatch");
         }
         *verified += 1;
         if *verified != NEWHAVEN_ENTRY.len() {
-            let wait = runtime.pace.max(Duration::from_millis(u64::from(reply.step_wait_ms) + 25));
+            let wait = runtime
+                .pace
+                .max(NEWHAVEN_PROBE_STEP_FLOOR)
+                .max(Duration::from_millis(u64::from(reply.step_wait_ms) + 25));
             timeout_at(runtime.admit_until, session.service_liveness(wait))
                 .await.map_err(|_| "newhaven_entry_deadline")?
                 .map_err(|_| "newhaven_entry_liveness")?;

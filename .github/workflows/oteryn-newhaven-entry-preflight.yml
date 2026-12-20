@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      PREFLIGHT_PARENT: b8f0a464a7e145ce87b84312cdec506b11e305c0
+      PREFLIGHT_PARENT: acb09df7e6d3034add3df26df2cd759247f96161
       GAME_SOURCE_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
       GAME_PLATFORM_REF: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       WORLD_BUNDLE_SHA: 400534beb7fde4cf8ae9593ed2a5e90c4909fc2d701a226247ccbdae623dbf3e
@@ -54,7 +54,6 @@ jobs:
           expected="$(printf '%s\n' \
             .github/workflows/oteryn-newhaven-entry-preflight.yml \
             tools/dev-client/examples/capacity_driver.rs \
-            tools/qualification/capacity/run_stage.sh \
             tools/qualification/capacity/stage.py | LC_ALL=C sort)"
           actual="$(git diff --name-only --no-renames "$PREFLIGHT_PARENT" HEAD | LC_ALL=C sort)"
           test "$actual" = "$expected"
@@ -131,7 +130,10 @@ jobs:
           }.items() if type(raw.get(k)) is int and 0 <= raw[k] <= bound}
           safe_failures = {
               "newhaven_entry_wrong_bundle", "newhaven_entry_wrong_spawn",
-              "newhaven_entry_step_refused", "newhaven_entry_position_mismatch",
+              "newhaven_entry_step_blocked", "newhaven_entry_step_too_early",
+              "newhaven_entry_step_rejected", "newhaven_entry_step_status_mismatch",
+              "newhaven_entry_wire_refused", "newhaven_entry_map_resynchronized",
+              "newhaven_entry_step_transport_or_protocol", "newhaven_entry_position_mismatch",
               "newhaven_entry_deadline", "newhaven_entry_liveness",
               "game_bootstrap_join_unavailable", "game_admit_timeout", "game_snapshot_timeout",
           }
