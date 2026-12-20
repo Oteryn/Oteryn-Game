@@ -39,6 +39,79 @@ async fn set(client: &mut LiveClient, id: u64, state: ExpertFightModes) -> TestR
     Ok(())
 }
 
+pub(super) async fn context_retry(
+    client: &mut LiveClient,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    pool: &sqlx::PgPool,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+
+    async fn assert_refusal(
+        client: &mut LiveClient,
+        id: u64,
+        expert: ExpertMode,
+        expected: RefusalDetail,
+        expected_base: &[u8],
+    ) -> TestResult {
+        let result = command_observing(
+            client,
+            id,
+            COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+            &encode_expert_fight_modes(&modes(expert)),
+            |frame| {
+                if frame.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(frame.payload()).map_err(debug)?;
+                    assert_eq!(result.status, CommandStatus::Rejected);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        assert_eq!(
+            split_command_refusal_detail(&result).map_err(debug)?,
+            (expected_base, Some(expected)),
+        );
+        Ok(())
+    }
+
+    let holder = crate::gameplay_transport::fixture_checkout(
+        owner.root.checkout_background_semantic_pass(),
+    )
+    .map_err(debug)?;
+    assert_refusal(
+        client,
+        1,
+        ExpertMode::RedFist,
+        RefusalDetail::Busy,
+        &attack::encode_attack_intent_result(Rejected),
+    )
+    .await?;
+    drop(holder);
+    assert_eq!(
+        owner.states.attack.lock().await.expert_modes(actor, session),
+        ExpertFightModes::default()
+    );
+
+    set(client, 2, modes(ExpertMode::RedFist)).await?;
+    delta(client, modes(ExpertMode::RedFist)).await?;
+
+    // Block the policy read independently of the holder queue.
+    let mut blocker = pool.begin().await?;
+    sqlx::query("LOCK TABLE game_spell_field_world_policies IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    assert_refusal(client, 3, ExpertMode::WhiteHand, RefusalDetail::Unavailable, &[]).await?;
+    blocker.rollback().await?;
+    assert_eq!(
+        owner.states.attack.lock().await.expert_modes(actor, session),
+        modes(ExpertMode::RedFist)
+    );
+    set(client, 4, modes(ExpertMode::WhiteHand)).await?;
+    delta(client, modes(ExpertMode::WhiteHand)).await
+}
+
 async fn delta(client: &mut LiveClient, expected: ExpertFightModes) -> TestResult {
     // CommandResult precedes the domain 52 refresh. A contended observation
     // can be skipped here and published by a later combat turn.

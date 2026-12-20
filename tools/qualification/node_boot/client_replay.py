@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate selected node-boot rows on their registered fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -128,6 +129,20 @@ def replay_targets():
     }
 
 
+def c20c_binding_matches(captures, log):
+    binding = (captures / "c20c-binding.txt").read_text()
+    identity = r"session=[0-9a-f-]{36} command=[1-9][0-9]* sequence=[1-9][0-9]*"
+    digest = lambda name: hashlib.sha256((captures / name).read_bytes()).hexdigest()
+    frame = digest("c20c-command-result.bin")
+    payload = digest("c20c-death-protection.bin")
+    expected = digest("c20c-expected.txt")
+    hashes = f"frame_sha256={frame} payload_sha256={payload} expected_sha256={expected}"
+    if re.fullmatch(rf"{identity} {hashes}", binding) is None:
+        return False
+    proof = f"SEAM_EVIDENCE C20c_CHECK packet-and-fresh-admission PASS {binding}"
+    return log.read_text(errors="replace").splitlines().count(proof) == 1
+
+
 def replay_cause(row, package, test, names, captures, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
@@ -142,6 +157,12 @@ def replay_cause(row, package, test, names, captures, server, log):
             files.add(path.name)
     if not files or not names <= files:
         return "capture-missing"
+    if row == "C20c":
+        try:
+            if not c20c_binding_matches(captures, log):
+                return "capture-binding-mismatch"
+        except (OSError, UnicodeError):
+            return "capture-missing"
     if not package or not server:
         return "replay-not-run"
 

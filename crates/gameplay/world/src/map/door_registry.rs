@@ -501,7 +501,7 @@ pub(super) fn closed_collision(id: u32) -> (bool, bool) {
     // Crystal 201189f8 appearances.dat and items.xml: unblocked counter, sight-open gates.
     match id {
         18025 => (false, false),
-        2177 | 2179 | 39934..=39937 | 49684..=49686 => (true, false),
+        2177 | 2179 | 5733 | 5735 | 39934..=39937 | 49684..=49686 => (true, false),
         _ => (true, true),
     }
 }
@@ -592,5 +592,12 @@ mod tests {
         assert!(DOOR_PAIRS.len() > 100);
         assert_eq!(open_of(1629), Some(1630));
         assert_eq!(open_of(1628), None);
+    }
+
+    #[test]
+    fn closed_5733_and_5735_block_movement_and_allow_projectiles() {
+        for appearance in [5733, 5735] {
+            assert_eq!(closed_collision(appearance), (true, false));
+        }
     }
 }

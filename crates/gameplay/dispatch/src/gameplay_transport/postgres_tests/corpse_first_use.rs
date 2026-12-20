@@ -20,12 +20,21 @@ use oteryn_protocol_oteryn::{
 };
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FirstUse {
+    Open,
+    RefuseInitialRead,
+    InvalidateGround,
+}
+
 #[test]
 fn first_use_opens_published_rat_corpse_with_runes_selected() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-use", || scenario(false))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-use", || {
+        scenario(FirstUse::Open)
+    })
 }
 
 #[test]
@@ -33,10 +42,22 @@ fn corpse_use_recovers_initial_durable_read_failure_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-use-retry", || scenario(true))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-use-retry", || {
+        scenario(FirstUse::RefuseInitialRead)
+    })
 }
 
-fn scenario(refuse_first_read: bool) -> TestResult {
+#[test]
+fn first_command_corpse_use_survives_ground_cache_invalidation() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-use-ground", || {
+        scenario(FirstUse::InvalidateGround)
+    })
+}
+
+fn scenario(first_use: FirstUse) -> TestResult {
     world_scenario!(
         "corpse_first_use",
         |h,
@@ -60,7 +81,11 @@ fn scenario(refuse_first_read: bool) -> TestResult {
             let rat = {
                 let mut runtime = owner.runtime.lock().await;
                 let rat = runtime
-                    .realize_native_qualification_spawn(pin.clone(), "oteryn:creature.rat", RAT_CELL)
+                    .realize_native_qualification_spawn(
+                        pin.clone(),
+                        "oteryn:creature.rat",
+                        RAT_CELL,
+                    )
                     .map_err(debug)?;
                 EntityRef {
                     identity: rat.actor.placement_identity(),
@@ -85,7 +110,14 @@ fn scenario(refuse_first_read: bool) -> TestResult {
             for _ in 0..64 {
                 owner.refresh_attack_weapon(actor, session).await;
                 owner.drain_auto_attacks().await;
-                if owner.states.attack.lock().await.kills().has_session(session) {
+                if owner
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .kills()
+                    .has_session(session)
+                {
                     break;
                 }
                 owner.clock_origin = owner
@@ -93,7 +125,15 @@ fn scenario(refuse_first_read: bool) -> TestResult {
                     .checked_sub(Duration::from_secs(3))
                     .ok_or("owner clock")?;
             }
-            assert!(owner.states.attack.lock().await.kills().has_session(session));
+            assert!(
+                owner
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .kills()
+                    .has_session(session)
+            );
             for _ in 0..8 {
                 if owner.drain_kill_rewards(session).await == DrainOutcome::Drained {
                     break;
@@ -114,7 +154,7 @@ fn scenario(refuse_first_read: bool) -> TestResult {
                 &owner,
                 admitted,
                 usize::try_from(killed.corpse_entries)?,
-                refuse_first_read,
+                first_use,
             )
             .await;
             assert_eq!(custody().await?, before);
@@ -131,7 +171,7 @@ async fn use_published_corpse(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
     entries: usize,
-    refuse_first_read: bool,
+    first_use: FirstUse,
 ) -> TestResult {
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -153,7 +193,7 @@ async fn use_published_corpse(
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
-        if refuse_first_read {
+        if first_use == FirstUse::RefuseInitialRead {
             crate::durability::item_transfer::with_refused_first_corpse_read(serve).await
         } else {
             (serve.await, false)
@@ -168,19 +208,22 @@ async fn use_published_corpse(
                 MessageType::SnapshotChunk => {
                     for domain in decode_snapshot_chunk(envelope.payload())?.1 {
                         if domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
-                            let snapshot = decode_world_spatial_entities_snapshot_with_item_handles(
-                                domain.payload,
-                            )
-                            .map_err(debug)?;
-                            handle = snapshot.entities.iter().find_map(|entry| match entry.detail {
-                                EntityDetail::Object { item_handle, .. }
-                                | EntityDetail::ObjectWithAppearance { item_handle, .. }
-                                    if entry.kind == EntityKind::Corpse =>
-                                {
-                                    item_handle
-                                }
-                                _ => None,
-                            });
+                            let snapshot =
+                                decode_world_spatial_entities_snapshot_with_item_handles(
+                                    domain.payload,
+                                )
+                                .map_err(debug)?;
+                            handle =
+                                snapshot
+                                    .entities
+                                    .iter()
+                                    .find_map(|entry| match entry.detail {
+                                        EntityDetail::Object { item_handle, .. }
+                                        | EntityDetail::ObjectWithAppearance {
+                                            item_handle, ..
+                                        } if entry.kind == EntityKind::Corpse => item_handle,
+                                        _ => None,
+                                    });
                         }
                     }
                 }
@@ -189,6 +232,10 @@ async fn use_published_corpse(
             }
         }
         let handle = handle.ok_or("published corpse handle")?;
+        if first_use == FirstUse::InvalidateGround {
+            // The issued handle must survive invalidation by another Ground writer.
+            owner.states.loop_ground.invalidate();
+        }
         let payload = encode_use_item_intent(handle);
         let command_id = admitted.continuity.next_command_id;
         assert_use(&mut client, command_id, &payload, UseDisposition::Committed).await?;
@@ -213,7 +260,13 @@ async fn use_published_corpse(
             .await
             .retain_live_corpse_items(&[])
             .map_err(debug)?;
-        assert_use(&mut client, command_id + 1, &payload, UseDisposition::StaleState).await?;
+        assert_use(
+            &mut client,
+            command_id + 1,
+            &payload,
+            UseDisposition::StaleState,
+        )
+        .await?;
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
@@ -223,7 +276,7 @@ async fn use_published_corpse(
     )
     .await?;
     result?;
-    assert_eq!(refused, refuse_first_read);
+    assert_eq!(refused, first_use == FirstUse::RefuseInitialRead);
     assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
     Ok(())
 }

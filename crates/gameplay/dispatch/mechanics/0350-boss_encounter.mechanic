@@ -4,7 +4,6 @@ transport=boss_encounter
 composed=boss_encounter
 authority=boss_encounter
 [route]
-match routing::boss_encounter::route(authority, &session.admitted, command).await {
-    Some(dispatch) => dispatch,
-    None => return Err(ServeEnd::Disconnected),
-}
+routing::boss_encounter::route(authority, &session.admitted, command)
+    .await
+    .map_err(|stage| super::command::disconnected(stage, "OwnerOutcomeUnavailable"))?
