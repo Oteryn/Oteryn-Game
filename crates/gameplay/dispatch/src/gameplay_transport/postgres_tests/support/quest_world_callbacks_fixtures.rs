@@ -1588,7 +1588,7 @@ pub(super) async fn wire_commands(
     admitted: &mut AdmittedSession,
     commands: Vec<(u64, u32, Vec<u8>)>,
 ) -> TestResult<Vec<Vec<u8>>> {
-    wire_commands_before_send(owner, admitted, commands, |_| {}).await
+    wire_commands_observing(owner, admitted, commands, |_| {}, |_, _| {}).await
 }
 
 /// Keep the conversation on one transport while advancing the NPC limiter.
@@ -1608,22 +1608,23 @@ pub(super) async fn wire_npc_commands(
     let next_origin = owner.clock_origin.checked_sub(elapsed).ok_or("NPC fixture clock")?;
     let clock = owner.freeze_owner_clock_for_test();
     let time = owner.states.test_owner_time.clone();
-    let result = wire_commands_before_send(owner, admitted, commands, move |index| {
+    let result = wire_commands_observing(owner, admitted, commands, move |index| {
         if index.is_multiple_of(capacity) {
             time.fetch_add(RATE_WINDOW_MICROS, Relaxed);
         }
-    })
+    }, |_, _| {})
     .await;
     owner.clock_origin = next_origin;
     drop(clock);
     result
 }
 
-async fn wire_commands_before_send(
+pub(super) async fn wire_commands_observing(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     commands: Vec<(u64, u32, Vec<u8>)>,
     mut before_send: impl FnMut(usize) + Send + 'static,
+    mut observe: impl FnMut(usize, oteryn_protocol_oteryn::CommandStatus) + Send + 'static,
 ) -> TestResult<Vec<Vec<u8>>> {
     use crate::gameplay_transport::connection::ConnectionEnd;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1659,6 +1660,7 @@ async fn wire_commands_before_send(
                     let command = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
                         .map_err(debug)?;
                     assert_eq!(command.command_id, id);
+                    observe(index, command.status);
                     results.push(command.payload.to_vec());
                     break;
                 }

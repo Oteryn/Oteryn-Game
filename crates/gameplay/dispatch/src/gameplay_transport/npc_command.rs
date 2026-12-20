@@ -1232,7 +1232,11 @@ pub(super) async fn npc_bank_talk(
     } else {
         None
     };
-    let stag_beaks = match stag_beaks::preview(admission, actor, command, &intent).await {
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let stag_beaks = match budget
+        .retry_command_guard(async || stag_beaks::preview(admission, actor, command, &intent).await)
+        .await
+    {
         Ok(proof) => proof,
         Err(error) => {
             return NpcReadRefusal::Durability(error).reply(&intent, command, "stag_beak_preview");

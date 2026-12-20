@@ -42,6 +42,12 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static GENERAL_STATS_CHECKOUT_PROBE: std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
+}
+
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn cyclopedia_movement_speed(
         &self,
@@ -339,7 +345,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let now = super::character_info::unix_now_ms();
                 let (view, mut extension) = AdmissionRetryBudget::for_command(self.root)
                     .retry_unavailable(async || {
-                        self.root
+                        #[cfg(test)]
+                        let probe = if request.tab == wire::CharacterTab::GeneralStats {
+                            GENERAL_STATS_CHECKOUT_PROBE.try_with(std::cell::Cell::take).ok().flatten()
+                        } else {
+                            None
+                        };
+                        #[cfg(test)]
+                        if let Some(probe) = &probe {
+                            probe.pause().await;
+                        }
+                        let result = self.root
                             .read_cyclopedia_character_tab_extended(
                                 self.character,
                                 self.holder,
@@ -349,8 +365,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 request.page,
                                 now,
                             )
-                            .await
-                            .map_err(|error| match error {
+                            .await;
+                        #[cfg(test)]
+                        if let Some(probe) = &probe
+                            && matches!(&result, Err(CharacterAuthorityError::Unavailable(error)) if error.is_holder_unavailable())
+                        {
+                            probe.blocked();
+                        }
+                        result.map_err(|error| match error {
                                 CharacterAuthorityError::Unavailable(error) if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded) => AdmissionRefusal::Unavailable,
                                 _ => AdmissionRefusal::Rejected,
                             })

@@ -368,6 +368,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bored_uses_the_authored_reset_chance() -> Result<(), String> {
+        let catalogue = Catalogue::embedded().map_err(|error| format!("{error:?}"))?;
+        let rule = catalogue
+            .definitions()
+            .iter()
+            .find(|definition| definition.key == "bored")
+            .ok_or("missing Bored runtime binding")?;
+        assert!(matches!(
+            rule.schedule,
+            Schedule::AtReset {
+                chance_permille: 82
+            }
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn winterlight_reward_week_uses_the_committed_reset_date() -> Result<(), String> {
         let catalogue = Catalogue::embedded().map_err(|error| format!("{error:?}"))?;
         let rule = catalogue

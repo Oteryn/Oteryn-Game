@@ -127,6 +127,7 @@ pub(super) async fn exercise(
             .await?,
         0
     );
+    super::super::suspended_capacity_fixture::suspend(pool, owner, admitted, false).await?;
     let (level, vocation): (i64, String) = sqlx::query_as(
         "SELECT p.level,COALESCE(b.vocation,'none') FROM game_character_progression_state p \
          LEFT JOIN game_character_build_state b USING(character_id) WHERE p.character_id=encode($1,'hex')::uuid",

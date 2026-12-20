@@ -93,6 +93,8 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         "c12-monk-augment" => Some(("monk", 80, true)),
         "c16c-sorcerer" | "g23" => Some(("sorcerer", 100, false)),
         "w10-primal" => Some(("knight", 1000, false)),
+        #[cfg(feature = "qualification-spawn")]
+        "q_w13" => Some(("knight", crate::qualification_w13::W13_HUNTER_LEVEL, true)),
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
         "explorer" | "gem-use" => Some(("knight", 100, false)),
         "knight-underlevel" => Some(("knight", 66, false)),
@@ -1063,6 +1065,35 @@ async fn prepare_build(
         root, authority, proof, &current, spec, policy, deadline,
     )
     .await?;
+    #[cfg(feature = "qualification-spawn")]
+    if profile == "q_w13" {
+        crate::qualification_w13::prepare_w13_sword_skill(
+            root,
+            authority,
+            proof,
+            &current,
+            content_revision,
+            fixture_occurrence(character.as_bytes(), profile, b"sword-skill"),
+            deadline,
+        )
+        .await?;
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            fence,
+            native,
+            deadline,
+            &[
+                (crate::qualification_w13::W13_HUNTER_SWORD_ID, 1),
+                (3003, 1),
+                (3457, 1),
+            ],
+            u64::MAX,
+            false,
+        )
+        .await;
+    }
     let funded_gear;
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
         qualification_build::prepare_w10_axe(
@@ -2957,6 +2988,11 @@ mod tests {
         for profile in ["explorer", "knight", "paladin", "sorcerer", "druid", "monk"] {
             assert!(request(format!("qualify {id} {profile}\n").as_bytes()).is_some());
         }
+        #[cfg(feature = "qualification-spawn")]
+        assert_eq!(
+            request(format!("qualify {id} q_w13\n").as_bytes()).map(|(_, profile)| profile),
+            Some("q_w13"),
+        );
         for text in [
             format!("qualify {id} master_sorcerer"),
             format!("qualify {id} levitate 13"),
