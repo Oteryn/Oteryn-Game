@@ -47,6 +47,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if attack.disposition != AttackIntentDisposition::Ok {
         return Err(format!("step=attack reply={attack:?}").into());
     }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    verdict::Harness::global().bounded_wait(deadline, "S15b served combat lock");
+    while !client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| state.in_fight && state.target == Some(target.entity))
+    {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("step=attack accepted target never acquired the served combat lock".into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(50)))
+            .await?;
+    }
     let refused = client.session_mut().logout().await?;
     let Some(LogoutResult::InFight { retry_after_ms }) = refused.result else {
         return Err(format!("step=logout-refusal observed {refused:?}, expected InFight").into());
