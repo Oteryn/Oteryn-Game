@@ -6,8 +6,8 @@ DECLARE
     lifetimes CONSTANT BIGINT[] := ARRAY[10000,300000,300000,60000]::BIGINT[];
     chain_body TEXT := pg_get_functiondef('game_summer_corpse_chain(text)'::regprocedure);
     lifetime_body TEXT := pg_get_functiondef('game_source_corpse_durations_v1(text)'::regprocedure);
-    chain_anchor CONSTANT TEXT := 'SELECT CASE p_key';
-    lifetime_anchor CONSTANT TEXT := 'SELECT CASE';
+    chain_anchor CONSTANT TEXT := 'WHEN ''oteryn:item.tibia.i54678'' THEN';
+    lifetime_anchor CONSTANT TEXT := 'WHEN game_summer_corpse_chain(p_key) IS NOT NULL THEN';
 BEGIN
     IF game_summer_corpse_chain(root) = stages
         AND game_source_corpse_durations_v1(root) = lifetimes THEN
@@ -21,9 +21,9 @@ BEGIN
         RAISE EXCEPTION 'Undead Jester corpse registry predecessor changed';
     END IF;
     EXECUTE replace(chain_body, chain_anchor,
-        chain_anchor || format(E'\n WHEN %L THEN %L::INTEGER[]', root, stages));
+        format(E'WHEN %L THEN %L::INTEGER[]\n  ', root, stages) || chain_anchor);
     EXECUTE replace(lifetime_body, lifetime_anchor,
-        lifetime_anchor || format(E'\n WHEN p_key=%L THEN %L::BIGINT[]', root, lifetimes));
+        format(E'WHEN p_key=%L THEN %L::BIGINT[]\n  ', root, lifetimes) || lifetime_anchor);
     IF game_summer_corpse_chain(root) IS DISTINCT FROM stages
         OR game_source_corpse_durations_v1(root) IS DISTINCT FROM lifetimes THEN
         RAISE EXCEPTION 'Undead Jester corpse policy did not install';
