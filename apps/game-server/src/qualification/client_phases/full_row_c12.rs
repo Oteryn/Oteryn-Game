@@ -486,13 +486,7 @@ impl Hunt {
             return Err(format!("damage={damage} may be capped by {} health={}; needed=creature-with-spell-proof-health", self.profile.display_name, self.profile.health).into());
         }
         let session = client.join_snapshot().game_session_id;
-        let marker = format!(
-            "SEAM_EVIDENCE c12_base_damage session={} command={} target={} generation={} ",
-            hex_bytes(session.as_bytes()),
-            outcome.command_id,
-            hex_bytes(&victim.identity),
-            victim.generation,
-        );
+        let marker = base_damage_marker(session.as_bytes(), outcome.command_id, victim);
         let paired = committed_base_damage(&self.cast_evidence_log, evidence_start, &marker, bps)?;
         verify_harmony_evidence(
             &self.cast_evidence_log,
@@ -549,6 +543,27 @@ pub(super) fn verify_cast_hits(
 
 pub(super) fn hex_bytes(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub(super) fn uuid_text(bytes: &[u8; 16]) -> String {
+    let hex = hex_bytes(bytes);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    )
+}
+
+pub(super) fn base_damage_marker(session: &[u8; 16], command: u64, target: EntityRef) -> String {
+    format!(
+        "SEAM_EVIDENCE c12_base_damage session={} command={command} target={} generation={} ",
+        uuid_text(session),
+        uuid_text(&target.identity),
+        target.generation,
+    )
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -2847,6 +2862,37 @@ mod tests {
             return Err("the mainland return cannot qualify".into());
         };
         assert!(error.to_string().starts_with("BLOCKED-CONTENT:"));
+        Ok(())
+    }
+
+    #[test]
+    fn c12_structured_damage_matches_session_and_target_uuids() -> TestResult {
+        let session = 0x01890a5dac96774bbcceb302099a8058_u128.to_be_bytes();
+        assert_eq!(uuid_text(&session), "01890a5d-ac96-774b-bcce-b302099a8058");
+        let victim = EntityRef {
+            identity: 0x01984321abcd7ef09876abcdef123456_u128.to_be_bytes(),
+            generation: 2,
+        };
+        let log = tempfile::NamedTempFile::new()?;
+        std::fs::write(
+            log.path(),
+            "oteryn-game-server ts=1 level=warn module=gameplay_transport event=c12_base_damage \
+             session=01890a5d-ac96-774b-bcce-b302099a8058 command=12 \
+             target=01984321-abcd-7ef0-9876-abcdef123456 generation=2 \
+             before=50 after=54 critical=false element=physical committed=54 \
+             committed_hits=1 augment_bps=800 armor_blocked=0\n",
+        )?;
+
+        let marker = base_damage_marker(&session, 12, victim);
+        assert_eq!(
+            committed_base_damage(log.path(), 0, &marker, 800)?,
+            CommittedDamage {
+                before: 50,
+                augmented: 54,
+                critical: false,
+                committed: 54,
+            }
+        );
         Ok(())
     }
 

@@ -1286,11 +1286,10 @@ fn damage_marker<S: SessionStream>(
     target: EntityRef,
     command: u64,
 ) -> String {
-    let id = full_row_c12::hex_bytes(session.join_snapshot().game_session_id.as_bytes());
-    let target_id = full_row_c12::hex_bytes(&target.identity);
-    format!(
-        "SEAM_EVIDENCE c12_base_damage session={id} command={command} target={target_id} generation={} ",
-        target.generation
+    full_row_c12::base_damage_marker(
+        session.join_snapshot().game_session_id.as_bytes(),
+        command,
+        target,
     )
 }
 
