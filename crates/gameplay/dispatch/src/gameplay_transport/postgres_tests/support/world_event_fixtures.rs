@@ -75,8 +75,16 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
             // Fixture clock set before the real reset writer creates its epoch;
             // admission, publication and mutation guards remain enabled.
             if clock == Some("Flower Month") {
-                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=CASE NEW.reset_epoch WHEN 0 THEN TIMESTAMPTZ '2026-06-29 06:00 Europe/Berlin' WHEN 1 THEN TIMESTAMPTZ '2026-06-30 06:00 Europe/Berlin' ELSE TIMESTAMPTZ '2026-07-01 06:00 Europe/Berlin' END; NEW.reset_month=to_char(NEW.activated_at AT TIME ZONE 'Europe/Berlin','YYYY-MM'); RETURN NEW; END $$")
-                    .execute(&h.pool).await?;
+                sqlx::query(
+                    "CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$
+                     BEGIN
+                         NEW.activated_at=game_server_save_at(DATE '2026-06-29' + NEW.reset_epoch::integer);
+                         NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM');
+                         RETURN NEW;
+                     END $$",
+                )
+                .execute(&h.pool)
+                .await?;
             } else if clock == Some("A Piece of Cake") {
                 // Business clock matches the historical epoch fixture. T94's
                 // actual observation clock remains current: terminal native
