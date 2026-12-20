@@ -1877,6 +1877,66 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn timed_npc_blocked_arrival_emits_only_on_successful_retry() -> Result<(), String> {
+        let valindara = "oteryn:npc.valindara";
+        let tile = TilePos {
+            x: 33_504,
+            y: 32_222,
+            floor: -7,
+        };
+        let mut timed = TimedNpcSpawns::from_boot(Some(&timed_boot(&[valindara])));
+        let mut runtime = channel_runtime();
+        let facts = BundleFacts::default();
+        let sunrise = at_minute(u64::from(crate::world_clock::SUNRISE_START));
+        assert_eq!(
+            timed.tick_with_effects(&mut runtime, sunrise - 1, Some(&facts)),
+            Some(Ok(()))
+        );
+        assert_eq!(
+            timed.tick_with_effects(&mut runtime, sunrise, Some(&facts)),
+            Some(Ok(()))
+        );
+        let arrival = sunrise + day_night::ARRIVAL_DELAY_MS;
+        let blocker = runtime
+            .place_dynamic_npc(
+                "oteryn:npc.rascalio",
+                NpcPlacement {
+                    x: tile.x,
+                    y: tile.y,
+                    floor: tile.floor,
+                    direction: MovementFacing::South,
+                },
+            )
+            .map_err(|error| format!("{error:?}"))?;
+
+        assert_eq!(
+            timed.tick_with_effects(&mut runtime, arrival, Some(&facts)),
+            Some(Err(NpcPlacementError::CellOccupied))
+        );
+        assert_eq!(runtime.visible_entities().npcs.len(), 1);
+        assert!(facts.movement_effects_since(0).is_empty());
+
+        runtime
+            .remove_dynamic_npc_actor(blocker)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            timed.tick_with_effects(&mut runtime, arrival + 1, Some(&facts)),
+            Some(Ok(()))
+        );
+        assert_eq!(timed_keys(&runtime), [valindara]);
+        assert_eq!(
+            facts.movement_effects_since(0),
+            [(1, tile, day_night::TELEPORT_EFFECT)]
+        );
+        assert_eq!(
+            timed.tick_with_effects(&mut runtime, arrival + 2, Some(&facts)),
+            Some(Ok(()))
+        );
+        assert!(facts.movement_effects_since(1).is_empty());
+        Ok(())
+    }
+
     /// §7: an NPC the loaded catalogue does not have refuses a production World and leaves the
     /// Channel without any NPC actor; outside production only that NPC is skipped.
     #[test]

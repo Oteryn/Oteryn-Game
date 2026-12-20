@@ -38,3 +38,26 @@ fn depot_visible_panel_receives_authoritative_refusal() {
     assert!(!link.depot_panel().pending);
     assert!(link.depot_panel().feedback.contains("refused"));
 }
+
+#[test]
+fn depot_town_selector_sends_field_7_when_627_selected() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_session::{CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT};
+
+    let (link, mut commands, outbox) = play_channel();
+    outbox.depot_initialize(true);
+    link.depot_request(Intent::BrowseTown(Some(6)));
+    assert!(commands.try_recv().is_err());
+
+    crate::play::mailbox::lock(&outbox.0)
+        .depot
+        .cross_town_selected = true;
+    link.depot_request(Intent::BrowseTown(Some(6)));
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("cross-town browse did not enqueue a feature command".into());
+    };
+    assert_eq!(command.capability, CAPABILITY_DEPOT_V1);
+    assert_eq!(command.kind, COMMAND_TYPE_DEPOT_INTENT);
+    assert_eq!(command.payload, [8, 1, 16, 1, 24, 0, 40, 0, 32, 6, 56, 1]);
+    Ok(())
+}
