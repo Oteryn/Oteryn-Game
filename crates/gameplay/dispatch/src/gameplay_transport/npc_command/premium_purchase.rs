@@ -379,17 +379,28 @@ pub(super) async fn apply(
     let Some(gate) = admission.premium_coordinator else {
         return rejected();
     };
-    match slot
-        .commit_npc_purchase(
-            admission.root,
-            admission.character,
-            admission.holder,
-            fence,
-            request,
-            gate,
+    let outcome = {
+        // Waiting here leaves the SQL holder available to the snapshot publisher.
+        let Ok(_publication) = tokio::time::timeout(
+            crate::durability::ROOT_RECOVERY_WINDOW,
+            gate.consumer().lock_snapshot_publication(account),
         )
         .await
-    {
+        else {
+            return unknown();
+        };
+    slot
+            .commit_npc_purchase(
+                admission.root,
+                admission.character,
+                admission.holder,
+                fence,
+                request,
+                gate,
+            )
+            .await
+    };
+    match outcome {
         Ok(PurchaseOutcome::Committed(receipt)) => {
             drop(slot);
             if matches!(&receipt.service, PurchaseService::Promotion(_)) {

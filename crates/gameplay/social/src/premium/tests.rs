@@ -879,3 +879,19 @@ fn profile_b_premium_hint_stops_the_shared_gate_without_granting() {
     empty.profile_b_hint(ACCOUNT, 10);
     assert!(!empty.premium_current(ACCOUNT, now));
 }
+
+
+#[tokio::test]
+async fn durable_consumer_waits_for_snapshot_publication() {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    let consumer = PremiumConsumer::default();
+    let publisher = consumer.lock_snapshot_publication(ACCOUNT).await;
+    let mut same_account = std::pin::pin!(consumer.lock_snapshot_publication(ACCOUNT));
+    let mut other_account = std::pin::pin!(consumer.lock_snapshot_publication([255; 16]));
+    assert!(poll_fn(|cx| Poll::Ready(other_account.as_mut().poll(cx).is_ready())).await);
+    assert!(poll_fn(|cx| Poll::Ready(same_account.as_mut().poll(cx).is_pending())).await);
+    drop(publisher);
+    assert!(poll_fn(|cx| Poll::Ready(same_account.as_mut().poll(cx).is_ready())).await);
+}

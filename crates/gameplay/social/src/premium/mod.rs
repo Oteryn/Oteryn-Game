@@ -150,6 +150,7 @@ pub struct PullTicket(u64);
 
 #[derive(Debug, Clone, Default)]
 struct AccountView {
+    publication: std::sync::Arc<tokio::sync::Mutex<()>>,
     profile_b_hint_revision: u64,
     profile_b_wake: Option<std::sync::Weak<tokio::sync::Notify>>,
     fence: Option<PremiumFenceView>,
@@ -303,6 +304,19 @@ impl PremiumConsumer {
         self.update(account_id, |view| view.fail_pull(ticket));
     }
 
+    /// Keep an account's durable consumers out of the gap between fencing
+    /// a snapshot and making that same snapshot available to the consumer.
+    pub async fn lock_snapshot_publication(
+        &self,
+        account_id: [u8; 16],
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut accounts = self.lock();
+            std::sync::Arc::clone(&accounts.entry(account_id).or_default().publication)
+        };
+        lock.lock_owned().await
+    }
+
     /// Validate, fence and apply one snapshot response to a request for `account_id` with
     /// `nonce`, as a pull that starts now.
     pub async fn ingest(
@@ -365,6 +379,7 @@ impl PremiumConsumer {
                 };
             }
         };
+        let _publication = self.lock_snapshot_publication(account_id).await;
         let (outcome, hint) = match retry_checkout(root, &trace, || {
             root.accept_premium_with_profile_b_hint(&evidence)
         })
