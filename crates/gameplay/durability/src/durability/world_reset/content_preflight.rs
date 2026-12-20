@@ -10,34 +10,52 @@ pub(super) async fn check(
     reset: RetiringWorldReset,
     source: &ResetContent<'_>,
     target: &ResetContent<'_>,
-    house_tiles: &[HouseTile],
+    house_tiles: Option<&[HouseTile]>,
+    known_empty: bool,
 ) -> Result<()> {
     let source_map = source.map.to_owned();
     let (source_server, source_client, source_frame) = (source.server, source.client, source.frame);
     let target_map = target.map.to_owned();
     let (target_server, target_client, target_frame) = (target.server, target.client, target.frame);
-    let house_tiles = house_tiles.to_vec();
+    let same_content = (source.map, source.server, source.client, source.frame)
+        == (target.map, target.server, target.client, target.frame);
+    let bundle = house_tiles.is_some();
+    let house_tiles = house_tiles.map(|tiles| Json(tiles.to_vec()));
     root.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
         let mut tx = begin_semantic_transaction(holder, deadline).await?;
         crate::durability::db::lock_admission_relations(&mut tx).await?;
-        let valid: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM game_world_reset_jobs j JOIN game_world_reset_epochs e USING(world_id,reset_epoch) \
+        let durable_houses: Option<bool> = sqlx::query_scalar(
+            "SELECT $13::jsonb IS NULL AND j.target_house_tiles <> '[]'::jsonb
+             FROM game_world_reset_house_preflight(encode($1,'hex')::uuid,$2::text::numeric) j
+             JOIN game_world_reset_epochs e USING(world_id,reset_epoch) \
              WHERE j.world_id=encode($1,'hex')::uuid AND j.reset_epoch=$2::text::numeric \
              AND j.target_digest=$3 AND j.retirement_binding=$4 \
              AND (e.map_revision,e.server_digest,e.client_digest,e.frame_digest)=($5,$6,$7,$8) \
              AND (j.target_map_revision,j.target_server_digest,j.target_client_digest,j.target_frame_digest)=($9,$10,$11,$12) \
-             AND j.target_house_tiles=$13::jsonb FOR UPDATE OF j)")
+             AND ($13::jsonb IS NULL OR j.target_house_tiles=$13::jsonb)")
             .bind(reset.world.as_bytes().as_slice()).bind(reset.epoch.to_string())
             .bind(reset.target.as_slice()).bind(reset.binding.as_slice())
             .bind(source_map).bind(source_server.as_slice()).bind(source_client.as_slice()).bind(source_frame.as_slice())
             .bind(target_map).bind(target_server.as_slice()).bind(target_client.as_slice()).bind(target_frame.as_slice())
-            .bind(Json(house_tiles))
-            .fetch_one(&mut *tx).await?;
-        if !valid { return Err(DurabilityError::InvalidStoredState); }
-        sqlx::query("LOCK TABLE game_item_house_interior_locations IN SHARE MODE").execute(&mut *tx).await?;
-        let houses: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_house_interior_locations WHERE world_id=encode($1,'hex')::uuid) OR EXISTS(SELECT 1 FROM game_house_ownership WHERE world_id=encode($1,'hex')::uuid)")
-            .bind(reset.world.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-        if houses { return Err(DurabilityError::InvalidStoredState); }
+            .bind(house_tiles)
+            .fetch_optional(&mut *tx).await?;
+        validate_house_qualification(durable_houses, same_content, known_empty || bundle)
+            .ok_or(DurabilityError::InvalidStoredState)?;
         commit_semantic_read(tx, deadline).await
     })).await
 }
+
+const fn validate_house_qualification(
+    durable_houses: Option<bool>,
+    same_content: bool,
+    known_empty_rooms: bool,
+) -> Option<bool> {
+    match durable_houses {
+        Some(true) if same_content => Some(true),
+        Some(false) if known_empty_rooms => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests;
