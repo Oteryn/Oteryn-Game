@@ -3,6 +3,37 @@ use super::*;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_protocol_oteryn::channel_switch::{SwitchLock, SwitchStatus};
 
+/// One late pre-commit diagnostic, including when the existing admission deadline drops
+/// the in-progress future. Phase labels and evidence fields contain fixed tokens only.
+struct FreshAdmissionProgress {
+    started: tokio::time::Instant,
+    trace: Option<[u8; 16]>,
+    phase: &'static str,
+    evidence: Option<crate::gameplay_transport::EvidenceUnavailable>,
+    committed: bool,
+}
+
+impl Drop for FreshAdmissionProgress {
+    fn drop(&mut self) {
+        let elapsed_ms = self.started.elapsed().as_millis();
+        if self.committed || elapsed_ms < 1000 {
+            return;
+        }
+        let Some(trace) = self.trace else {
+            return;
+        };
+        let mut line = format!(
+            "event=fresh_admission_incomplete phase={} ms={elapsed_ms}",
+            self.phase
+        );
+        if self.phase == "evidence" && let Some(error) = self.evidence {
+            use std::fmt::Write as _;
+            let _ = write!(line, " {error}");
+        }
+        super::super::operator_event_with_trace(&line, Some(trace));
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn admit_fresh_session(
         &self,
@@ -10,6 +41,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         use AdmissionRefusal::{Classified, Rejected, Unavailable};
         use FoundationProtocolError as N8;
+        let mut progress = FreshAdmissionProgress {
+            started: tokio::time::Instant::now(),
+            trace: connection::diagnostic_connection_trace(),
+            phase: "input_gate",
+            evidence: None,
+            committed: false,
+        };
         // OPS-SAVE-2: no session begins while the node quiesces for its shutdown save.
         let Some(_permit) = self.states.input_gate.enter().await else {
             return Err(Unavailable);
@@ -25,9 +63,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // pass at once with nothing written. Such a busy holder is retried within the
         // root recovery window, with a per-attempt backoff so concurrent attempts do not
         // stay in lockstep.
+        progress.phase = "foreground";
         let foreground = self.root.foreground_demand().map_err(|_| Unavailable)?;
         // The boot or maintenance pass can still have the single holder. Wait for the
         // actual Character pass before starting the evidence/commit retry budget.
+        progress.phase = "character";
         let character_read_started = tokio::time::Instant::now();
         let mut read = self
             .root
@@ -67,6 +107,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if record.world_id.as_bytes() != self.world_id.as_bytes() {
             return Err(Rejected);
         }
+        progress.phase = "staff_guard";
         // This read follows another durable pass, which may retire the holder.
         // Resolve the ban from current truth within the same admission budget;
         // transient holder absence is not an authenticated grant verdict.
@@ -97,6 +138,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut name = None;
         let mut evidence_holder_wait = None;
         let (request, reservation, mut source) = loop {
+            progress.phase = "evidence";
             // D4: the five-second source-age bound requires evidence fetched for
             // this attempt; S2 custody retains it and the composition decides.
             if let Err(error) = self
@@ -109,6 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
             {
+                progress.evidence = Some(error);
                 if error.holder_busy() {
                     let started =
                         evidence_holder_wait.get_or_insert_with(tokio::time::Instant::now);
@@ -126,6 +169,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             evidence_holder_wait = None;
+            progress.phase = "publication";
+            progress.evidence = None;
             let now = unix_seconds().ok_or(Unavailable)?;
             match self
                 .root
@@ -148,6 +193,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 }
             }
+            progress.phase = "composition";
             let Ok(composition) = self
                 .root
                 .compose_fresh_admission(self.character, self.holder, &subject)
@@ -158,6 +204,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             };
+            progress.phase = "verified_guards";
             let facts = verify_fresh_grant_durability_v1(
                 token,
                 now,
@@ -223,7 +270,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Its epoch pass takes the shared holder too, so a busy holder is retried (DEFLAKE-3).
             budget
                 .retry_unavailable(async || {
-                    self.initialize_cyclopedia_respawn()
+                    self.initialize_cyclopedia_respawn_progress(&mut progress.phase)
                         .await
                         .map_err(|()| Unavailable)
                 })
@@ -233,6 +280,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut prepared = PreparedRequest(None);
             flow.submit(&mut prepared).map_err(|_| Rejected)?;
             let request = prepared.0.ok_or(Unavailable)?;
+            progress.phase = "channel_guard";
             // The warm-up and other owner reads may have crossed expiry. Read PREM-1 again
             // at the entry decision; a retry must never reuse a previous open gate.
             if self.premium_only
@@ -283,6 +331,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .ok()
                     });
             }
+            progress.phase = "reservation";
             // Capacity is reserved only after every semantic/authentication check,
             // but before the durable GameSession mutation. M+1 therefore rejects
             // without creating a playable/committed session.
@@ -371,6 +420,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let account = *record.account_id.as_bytes();
             let check = self.channel_entry_check(account, capabilities.current_check());
+            progress.phase = "commit";
             let commit = self.root.commit_composed_fresh_admission_checked(
                 self.character,
                 self.holder,
@@ -455,6 +505,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // The commit may have landed with its acknowledgement lost: keep
                 // the exact operation and reconcile it until the outcome is proven.
                 Ok(FreshAdmissionDurableOutcomeV1::AmbiguousOrUnavailable) | Err(_) => {
+                    progress.phase = "reconcile";
                     match self
                         .reconcile_fresh(attempt.game_session_id, attempt.transport, async || {
                             self.root
@@ -501,6 +552,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             connection::join_recovery::retain_committed_session(source);
+            progress.committed = true;
             break (request, reservation, source);
         };
         let actor = self.commit_runtime_player(reservation).await?;

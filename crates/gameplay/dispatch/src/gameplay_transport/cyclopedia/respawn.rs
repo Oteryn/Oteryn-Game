@@ -4,6 +4,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn initialize_cyclopedia_respawn(
         &self,
     ) -> Result<(), ()> {
+        let mut phase = "respawn_init";
+        self.initialize_cyclopedia_respawn_progress(&mut phase)
+            .await
+    }
+
+    pub(in crate::gameplay_transport) async fn initialize_cyclopedia_respawn_progress(
+        &self,
+        phase: &mut &'static str,
+    ) -> Result<(), ()> {
+        *phase = "respawn_init";
         // Other admitted map features do not imply qualified W12 content.
         if self.cyclopedia_content().is_none() {
             return Ok(());
@@ -21,13 +31,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Err(());
         };
+        *phase = "respawn_spell_lane";
         let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        *phase = "respawn_runtime_binding";
         let binding = {
             let runtime = self.runtime.lock().await;
             runtime.owner_fence().map_err(|_| ())?;
             runtime.binding()
         };
         let legacy_area = content::legacy_area(table, map.entry_start).ok_or(())?;
+        *phase = "respawn_durable_epoch";
         let improved = self
             .root
             .prepare_cyclopedia_epoch(
@@ -45,6 +58,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| ())?;
+        *phase = "respawn_apply";
         let mut runtime = self.runtime.lock().await;
         runtime.owner_fence().map_err(|_| ())?;
         let current = runtime.binding();

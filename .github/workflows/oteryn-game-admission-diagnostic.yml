@@ -1,0 +1,121 @@
+name: Oteryn Game admission diagnostic (isolated CI)
+
+on:
+  push:
+    branches: [capacity-game-diagnostic-20261220]
+    paths: [.github/workflows/oteryn-game-admission-diagnostic.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: oteryn-one-game-admission-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  diagnostic:
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.event_name == 'push' && github.ref == 'refs/heads/capacity-game-diagnostic-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      DIAGNOSTIC_BASE: e213c342e4b2f446d520f5f2d4dd34e2ec837965
+      ARCHIVED_GAME_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
+      PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+      ARCHIVE_TAR_SHA: c077e9b3acca2d3ed4e368d6c818fd5fc7d87ec7ac37ce0452015e09e351e447
+    steps:
+      - name: Check out diagnostic Game source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Check out the archived Platform source (fixture only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+          path: _platform
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Check sources and diagnostic scripts
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
+          git merge-base --is-ancestor "$DIAGNOSTIC_BASE" "$GITHUB_SHA"
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/workflows/oteryn-game-admission-diagnostic.yml|\
+              tools/qualification/capacity/run_game_admission_diagnostic.sh|\
+              tools/qualification/capacity/sanitize_game_admission_diagnostic.py|\
+              crates/gameplay/dispatch/src/gameplay_transport/composed_admission/admission.rs|\
+              crates/gameplay/dispatch/src/gameplay_transport/cyclopedia/respawn.rs|\
+              docs/contracts/logging/events/gameplay_transport.json) ;;
+              *) echo "Unexpected diagnostic source path" >&2; exit 1 ;;
+            esac
+          done < <(git diff --name-only --no-renames -z "$DIAGNOSTIC_BASE" "$GITHUB_SHA")
+          bash -n tools/qualification/capacity/run_game_admission_diagnostic.sh
+          python3 -m unittest discover -s tools/qualification/capacity -p 'test_*.py'
+      - name: Reclaim hosted disk and allow swap for the existing Game release build
+        run: |
+          set -euo pipefail
+          sudo rm -rf -- /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 16G /mnt/oteryn-diagnostic.swap
+          sudo chmod 600 /mnt/oteryn-diagnostic.swap
+          sudo mkswap /mnt/oteryn-diagnostic.swap
+          sudo swapon /mnt/oteryn-diagnostic.swap
+      - name: Download the exact original prebuilt archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: full-stack-images
+          run-id: "50648438774"
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oteryn-admission-images
+      - name: Verify the archived Platform and load the image
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/oteryn-admission-images/full-stack-images.tar.zst"
+          printf '%s  %s\n' "$ARCHIVE_TAR_SHA" "$archive" | sha256sum --check --status
+          zstd -dc -- "$archive" | docker load
+          inspect_revision() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1"; }
+          test "$(inspect_revision "oteryn-full-stack-portal:$PLATFORM_SHA")" = "$PLATFORM_SHA"
+          test "$(inspect_revision "oteryn-full-stack-game:$ARCHIVED_GAME_SHA")" = "$ARCHIVED_GAME_SHA"
+          rm -- "$archive"
+      - name: Build only the diagnostic Game image (local runner only)
+        run: |
+          set -euo pipefail
+          git archive "$GITHUB_SHA" | docker build --platform linux/amd64 --target runtime \
+            --file deploy/oracle/game.Dockerfile \
+            --build-arg "GAME_SOURCE_SHA=$GITHUB_SHA" \
+            --tag "oteryn-full-stack-game:$GITHUB_SHA" -
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "oteryn-full-stack-game:$GITHUB_SHA")" = "$GITHUB_SHA"
+      - name: Build the lightweight headless test client
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo build --locked --release --jobs 2 -p oteryn-dev-client --example capacity_driver
+      - name: One native entry and movement smoke, preserve closed-field receipt
+        env:
+          PLATFORM_SOURCE: ${{ github.workspace }}/_platform
+          GAME_PLATFORM_REF: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+          GAME_SOURCE_SHA: ${{ github.sha }}
+          FULL_STACK_PREBUILT: "1"
+          COMPOSE_PROJECT_NAME: ofs-capacity-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          bash tools/qualification/capacity/run_game_admission_diagnostic.sh \
+            "$PWD/target/release/examples/capacity_driver" "$RUNNER_TEMP/game-admission-diagnostic"
+      - name: Upload the redacted smoke receipt (no images or credentials)
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: game-admission-diagnostic-one-player
+          path: ${{ runner.temp }}/game-admission-diagnostic
+          if-no-files-found: warn
+          retention-days: 7
