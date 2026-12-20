@@ -143,6 +143,36 @@ class StageTest(unittest.TestCase):
         with self.assertRaises(stage.Refused):
             stage.verify_completed_ramp(sanitized, 20, 35)
 
+    def test_small_parking_canary_requires_ordered_fresh_holds_and_no_empty_proof(self):
+        def mark(threshold, **updates):
+            return dict({"threshold": threshold, "held_seconds": 30, "continuously_connected": threshold,
+                         "route_bound_snapshots": threshold, "fresh_probe_acks": threshold}, **updates)
+        self.assertEqual(stage.ramp_thresholds(1, True), (1,))
+        self.assertEqual(stage.ramp_thresholds(2, True), (1, 2))
+        self.assertEqual(stage.ramp_thresholds(20), (10, 20))
+        with self.assertRaises(stage.Refused):
+            stage.ramp_thresholds(10, True)
+        for target in (1, 2):
+            good = {"target": target, "passed": True, "scenario": "native_login_ramp",
+                    "admitted": target, "min_concurrent_admitted": target, "measured_seconds": 0,
+                    "unexpected_disconnects": 0, "admission_failures": 0, "failed_players": 0,
+                    "native_ramp_marks": [mark(n) for n in range(1, target + 1)]}
+            stage.verify_completed_ramp(stage.safe_receipt(good, target, True), target, 30, True)
+            for marks in ([], [mark(target, fresh_probe_acks=0)], [mark(n) for n in range(2, target+1)]):
+                with self.assertRaises(stage.Refused):
+                    stage.verify_completed_ramp(stage.safe_receipt(dict(good, native_ramp_marks=marks), target, True),
+                                                target, 30, True)
+            with self.assertRaises(stage.Refused):
+                stage.verify_completed_ramp(dict(good, native_ramp_marks=[]), target, 30)
+
+    def test_canary_parking_requires_two_reciprocal_moves_per_player_and_clean_logout(self):
+        plan = {"parking_paths": [[[0, 0, 7]], [[0, 1, 7], [0, 2, 7]]]}
+        receipt = {"newhaven_entry_steps_verified": 10, "parking_players_verified": 2, "parking_steps_verified": 7, "clean_logout_count": 2}
+        stage.verify_completed_parking(receipt, 2, plan)
+        for wrong in ({"newhaven_entry_steps_verified": 5}, {"parking_players_verified": 1}, {"parking_steps_verified": 6}, {"clean_logout_count": 1}):
+            with self.assertRaises(stage.Refused):
+                stage.verify_completed_parking(dict(receipt, **wrong), 2, plan)
+
     def test_parking_rejects_transit_through_both_earlier_lane_endpoints(self):
         plan = {"schema": "oteryn-capacity-newhaven-source-candidate/v1",
                 "game_map_source": "ca4a171c35e4e3715a3048a95e7ea4a5ac605b92",
@@ -153,7 +183,7 @@ class StageTest(unittest.TestCase):
                           {"a": [32543, 32514], "b": [32543, 32513], "approach": "WN", "step": "N"}]}
         result = stage.parse_parking_plan(plan, 2)
         self.assertEqual(result["parking_paths"][1], [[32543, 32515, 7], [32543, 32514, 7]])
-        self.assertEqual(stage.parking_budget_seconds(result, 250), 32)
+        self.assertEqual(stage.parking_budget_seconds(result, 250), 36)
         for blocked in ([32545, 32514], [32545, 32513]):
             result2 = dict(plan, lanes=[plan["lanes"][0],
                                        {"a": [32546, 32513], "b": [32546, 32512],

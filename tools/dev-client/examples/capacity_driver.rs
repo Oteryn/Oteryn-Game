@@ -100,6 +100,8 @@ struct RampConfig {
     channel_id: String,
     hold_seconds: u64,
     progress_directory: PathBuf,
+    #[serde(default)]
+    parking_canary: bool,
 }
 
 struct RuntimeRamp {
@@ -107,6 +109,7 @@ struct RuntimeRamp {
     channel_id: [u8; 16],
     hold: Duration,
     progress_directory: PathBuf,
+    thresholds: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -300,10 +303,26 @@ fn character_bytes(value: &str) -> Option<[u8; 16]> {
     Some(result)
 }
 
+fn ramp_player_thresholds(count: usize, parking_canary: bool, parked_paths: bool) -> Option<Vec<usize>> {
+    if parking_canary {
+        return match (count, parked_paths) {
+            (1, true) => Some(vec![1]),
+            (2, true) => Some(vec![1, 2]),
+            _ => None,
+        };
+    }
+    let thresholds = [10, 20, 50, 100, 250];
+    thresholds
+        .contains(&count)
+        .then(|| thresholds.into_iter().filter(|threshold| *threshold <= count).collect())
+}
+
 fn configured_ramp(config: &Config) -> Result<Option<RuntimeRamp>, &'static str> {
     let Some(ramp) = &config.ramp else { return Ok(None); };
-    if ![10, 20, 50, 100, 250].contains(&config.players.len())
-        || !(20..=120).contains(&ramp.hold_seconds)
+    let parked_paths = config.warmup.as_ref().is_some_and(|warmup| warmup.parking_paths.is_some());
+    let thresholds = ramp_player_thresholds(config.players.len(), ramp.parking_canary, parked_paths)
+        .ok_or("unsupported_ramp_without_verified_warmup")?;
+    if !(20..=120).contains(&ramp.hold_seconds)
         || (config.players.len() >= 100 && config.warmup.is_none())
     {
         return Err("unsupported_ramp_without_verified_warmup");
@@ -313,6 +332,7 @@ fn configured_ramp(config: &Config) -> Result<Option<RuntimeRamp>, &'static str>
         channel_id: character_bytes(&ramp.channel_id).ok_or("invalid_ramp_channel")?,
         hold: Duration::from_secs(ramp.hold_seconds),
         progress_directory: ramp.progress_directory.clone(),
+        thresholds,
     }))
 }
 
@@ -700,6 +720,8 @@ fn entry_messages(error: &DevClientError, server_accepted: bool) -> (Option<u32>
     }
 }
 
+// Exact stock one-player canary d1a535cb / Actions 50695670854.
+const NEWHAVEN_ENTRY_PACE_FLOOR: Duration = Duration::from_millis(700);
 const NEWHAVEN_BUNDLE: [u8; 32] = [
     0x40, 0x05, 0x34, 0xbe, 0xb7, 0xfd, 0xe4, 0xcf, 0x8a, 0xe9, 0x59, 0x3e, 0xd2, 0xa5, 0xe9, 0x0c,
     0x49, 0x09, 0xfc, 0x2d, 0x70, 0x1a, 0x22, 0x62, 0x47, 0xcc, 0xbd, 0xae, 0x62, 0x3d, 0xbf, 0x3e,
@@ -709,8 +731,8 @@ const NEWHAVEN_LANDING: ActorPosition = ActorPosition { x: 32544, y: 32515, floo
 const NEWHAVEN_ENTRY: [(StepDirection, ActorPosition); 5] = [
     (StepDirection::East, ActorPosition { x: 32535, y: 32513, floor: 7 }),
     (StepDirection::East, ActorPosition { x: 32536, y: 32513, floor: 7 }),
-    (StepDirection::East, ActorPosition { x: 32537, y: 32513, floor: 7 }),
-    (StepDirection::South, ActorPosition { x: 32537, y: 32514, floor: 7 }),
+    (StepDirection::South, ActorPosition { x: 32536, y: 32514, floor: 7 }),
+    (StepDirection::East, ActorPosition { x: 32537, y: 32514, floor: 7 }),
     // This is a regular east STEP onto the authored portal, not a teleport command.
     (StepDirection::East, NEWHAVEN_LANDING),
 ];
@@ -740,7 +762,8 @@ async fn probe_newhaven_entry(
             return Err("newhaven_entry_position_mismatch");
         }
         *verified += 1;
-        let wait = runtime.pace.max(Duration::from_millis(u64::from(reply.step_wait_ms) + 25));
+        let wait = runtime.pace.max(NEWHAVEN_ENTRY_PACE_FLOOR)
+            .max(Duration::from_millis(u64::from(reply.step_wait_ms) + 25));
         timeout_at(deadline, session.service_liveness(wait))
             .await.map_err(|_| "newhaven_entry_deadline")?
             .map_err(|_| "newhaven_entry_liveness")?;
@@ -1055,11 +1078,8 @@ async fn run(config: Config) -> Result<Report, &'static str> {
     let ramp_mode = runtime.ramp.is_some();
     let mut ramp_marks = Vec::new();
     let mut ramp_failure = None;
-    let thresholds = if ramp_mode {
-        [10, 20, 50, 100, 250].into_iter().filter(|threshold| *threshold <= count).collect()
-    } else {
-        vec![count]
-    };
+    let thresholds = runtime.ramp.as_ref()
+        .map_or_else(|| vec![count], |ramp| ramp.thresholds.clone());
     'stages: for threshold in thresholds {
         while ready.len() < threshold {
             tokio::select! {
@@ -1306,6 +1326,16 @@ mod tests {
             entry_messages(&unexpected, false),
             (Some(MessageType::ServerResumeAccepted as u32), Some(MessageType::ServerAccepted as u32))
         );
+    }
+
+    #[test]
+    fn small_parking_ramp_has_exact_nonempty_gates_and_requires_paths() {
+        assert_eq!(ramp_player_thresholds(1, true, true), Some(vec![1]));
+        assert_eq!(ramp_player_thresholds(2, true, true), Some(vec![1, 2]));
+        assert_eq!(ramp_player_thresholds(2, true, false), None);
+        assert_eq!(ramp_player_thresholds(2, false, true), None);
+        assert_eq!(ramp_player_thresholds(10, true, true), None);
+        assert_eq!(ramp_player_thresholds(20, false, false), Some(vec![10, 20]));
     }
 
     #[test]

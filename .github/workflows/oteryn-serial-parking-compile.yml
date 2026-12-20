@@ -19,8 +19,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      PINNED_BASE: acb09df7e6d3034add3df26df2cd759247f96161
-      PARKING_PATCH_SHA256: 44365e7571bb54df41ca1226cf3f339888e500ba0296484af7796f0538e15d79
+      PINNED_BASE: fa1432988f6e0cef87e8c1d6e5b00011831aeff0
+      PARKING_PATCH_SHA256: d6679f06b1d4dc0803588af4b3fb94bc326a53c813d0247a8a58db4a74b22388
+      ENTRY_PATCH_SHA256: a6fb131a2054b2342e34ed6bee10e8d6737c23538a279d5a6e6a94a37340c8df
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Check out this candidate only
@@ -29,7 +30,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Check exact private-plan-free source on acb09df7
+      - name: Check exact private-plan-free source on fa1432988
         shell: bash
         run: |
           set -euo pipefail
@@ -38,10 +39,10 @@ jobs:
           [[ "$head" == "$GITHUB_SHA" && "$parent" == "$PINNED_BASE" && -z "${extra:-}" ]]
           payload="$RUNNER_TEMP/serial-parking-payload.sha256"
           cat >"$payload" <<'SUMS'
-          203c5442177e053eaa344dc64f723f8272d46e9213999eaaa581934c32c9ee3f  tools/dev-client/examples/capacity_driver.rs
-          d2f63c93cb916c65ad1c95077ee1e4b899a67f154b284ba3c68fbce248c77f4f  tools/qualification/capacity/run_stage.sh
-          445bd64b0cd4ab4abc2918c18e49c1ccbbfc7a1af191c609a42ede8e8cb1c53e  tools/qualification/capacity/stage.py
-          537cb8c730588f13935c671f57389a5dbbcd635ac45435e6dc2a947e4d91a5ad  tools/qualification/capacity/test_stage.py
+          8aee0ac616f99897b461ba99342fb65920d5414ecb6dbe4b96ae0996c02bee40  tools/dev-client/examples/capacity_driver.rs
+          35e3160990db82eb4b359c1cb21241ef2fa15ba92c118ea0a7b3b1d7ccdcb92e  tools/qualification/capacity/run_stage.sh
+          f164a56eed65eb56d4b17cf75240ba3e9c236337848fe0b78bc89a519ed53cc3  tools/qualification/capacity/stage.py
+          f57562b1cae31196ab36710782365c478997a981ea00a8426986b9f23e131d84  tools/qualification/capacity/test_stage.py
           SUMS
           expected="$RUNNER_TEMP/serial-parking-files.expected"
           { awk '{print $2}' "$payload"; printf '%s\n' '.github/workflows/oteryn-serial-parking-compile.yml'; } |
@@ -50,6 +51,7 @@ jobs:
           diff -u "$expected" "$RUNNER_TEMP/serial-parking-files.actual"
           sha256sum --strict --check "$payload"
           printf 'Serial parking patch SHA256: %s\n' "$PARKING_PATCH_SHA256"
+          printf 'Verified entry patch SHA256: %s\n' "$ENTRY_PATCH_SHA256"
           sha256sum '.github/workflows/oteryn-serial-parking-compile.yml'
 
       - name: Verify serial route contract without private lane data or a server

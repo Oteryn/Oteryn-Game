@@ -9,7 +9,16 @@ stage="${1:?pass capacity stage}"
 driver="${2:?pass a trusted development client binary}"
 out="${3:?pass private report directory}"
 [[ -x "$driver" ]]
-[[ "$stage" =~ ^(1|10|20|50|100|250|500|750|1000|1250|1500)$ ]]
+canary="${CAPACITY_PARK_CANARY:-0}"
+[[ "$canary" =~ ^[01]$ ]]
+if [[ "$canary" == 1 ]]; then
+  [[ "$stage" =~ ^[12]$ && "${CAPACITY_NATIVE_RAMP:-0}" == 1 &&
+     "${CAPACITY_NEWHAVEN_ENTRY_PROBE:-0}" == 0 &&
+     -z "${CAPACITY_WARMUP_LANES:-}" && -f "${CAPACITY_PARK_PLAN:-}" && -r "${CAPACITY_PARK_PLAN:-}" ]] \
+    || { echo 'Parking canary requires stage 1 or 2, a pinned plan and native ramp' >&2; exit 1; }
+else
+  [[ "$stage" =~ ^(1|10|20|50|100|250|500|750|1000|1250|1500)$ ]]
+fi
 if [[ -n "${CAPACITY_PARK_PLAN:-}" && "${CAPACITY_NATIVE_RAMP:-0}" != 1 ]]; then
   echo 'The Newhaven parking plan is allowed only for a native ramp' >&2
   exit 1
@@ -19,7 +28,9 @@ if [[ "${CAPACITY_NEWHAVEN_ENTRY_PROBE:-0}" == 1 ]]; then
     || { echo 'Newhaven entry probe requires one isolated player and no ramp' >&2; exit 1; }
 fi
 if [[ "${CAPACITY_NATIVE_RAMP:-0}" == 1 ]]; then
-  [[ "$stage" =~ ^(10|20|50|100|250)$ ]]
+  if [[ "$canary" == 0 ]]; then
+    [[ "$stage" =~ ^(10|20|50|100|250)$ ]]
+  fi
   if (( stage >= 100 )) && [[ ! -r "${CAPACITY_PARK_PLAN:-}" ]]; then
     echo 'Native ramp at 100/250 requires a pinned ordered Newhaven parking plan' >&2
     exit 1
@@ -116,6 +127,7 @@ fi
 if [[ "${CAPACITY_NATIVE_RAMP:-0}" == 1 ]]; then
   stage_mode="native login ramp"
   stage_args+=(--native-ramp --ramp-hold-seconds "${CAPACITY_RAMP_HOLD_SECONDS:-30}")
+  if [[ "$canary" == 1 ]]; then stage_args+=(--parking-canary); fi
   if [[ -n "${CAPACITY_PARK_PLAN:-}" ]]; then
     stage_args+=(--park-plan "$CAPACITY_PARK_PLAN")
   elif [[ -n "${CAPACITY_WARMUP_LANES:-}" ]]; then
