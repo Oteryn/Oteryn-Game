@@ -1,14 +1,15 @@
 //! S04c replay owner: `Session::chat` (`session_commands.rs`) decodes the CHAT command result into
 //! `ChatOutcome`, and `Session::dispatch_delta` (`domain_dispatch.rs`) applies the CHAT room-set
 //! and line deltas to `Session::chat_log`. Neither retains the raw bytes, so the capture phase
-//! records the server-observed outcome of every step in `s04c-expected.txt` (`step status
+//! records the offered room ids followed by the server-observed outcome of each step in
+//! `s04c-expected.txt` (`step status
 //! disposition wait speaker`) and this replay encodes each with the production chat encoders
 //! before it crosses the real session path. The asserts are on what the session then exposes:
 //! the outcome, the open-room set and the exact retained lines.
 use super::*;
 use crate::tests::{BoxError, block_on};
 
-const FIXTURE: &str = "open-world\tAccepted\tOk\t0\t-\nopen-advertising\tAccepted\tOk\t0\t-\nline-world\tAccepted\tOk\t0\tAda\nline-advertising\tAccepted\tOk\t0\tAda\nexhausted-advertising\tAccepted\tExhausted\t120\t-\nclose-world\tAccepted\tOk\t0\t-\nclosed-world\tAccepted\tRoomNotOpen\t0\t-\nreopen-world\tAccepted\tOk\t0\t-\nmuted-world\tAccepted\tMuted\t45\t-\n";
+const FIXTURE: &str = "offered-rooms\t1,2,3,4\nopen-world\tAccepted\tOk\t0\t-\nopen-advertising\tAccepted\tOk\t0\t-\nline-world\tAccepted\tOk\t0\tAda\nline-advertising\tAccepted\tOk\t0\tAda\nexhausted-advertising\tAccepted\tExhausted\t120\t-\nclose-world\tAccepted\tOk\t0\t-\nclosed-world\tAccepted\tRoomNotOpen\t0\t-\nreopen-world\tAccepted\tOk\t0\t-\nmuted-world\tAccepted\tMuted\t45\t-\n";
 
 struct Observed {
     status: CommandStatus,
@@ -19,7 +20,11 @@ struct Observed {
 
 fn parse(expected: &str) -> Result<std::collections::BTreeMap<String, Observed>, BoxError> {
     let mut steps = std::collections::BTreeMap::new();
-    for line in expected.lines() {
+    let mut lines = expected.lines();
+    if lines.next() != Some("offered-rooms\t1,2,3,4") {
+        return Err("s04c missing exact base public channel offer".into());
+    }
+    for line in lines {
         let [step, status, disposition, wait, speaker] = line.split('\t').collect::<Vec<_>>()[..]
         else {
             return Err(format!("s04c expected line malformed: {line:?}").into());
@@ -62,6 +67,23 @@ fn room_line_for(room: ChatRoom, speaker: &str, text: &str) -> ChatLine {
         speaker_name: speaker.to_owned(),
         text: text.to_owned(),
     }
+}
+
+#[test]
+fn s04c_rejects_missing_or_inexact_public_channel_offer() {
+    assert!(parse(FIXTURE).is_ok());
+    assert!(
+        parse(
+            FIXTURE
+                .lines()
+                .skip(1)
+                .collect::<Vec<_>>()
+                .join("\n")
+                .as_str()
+        )
+        .is_err()
+    );
+    assert!(parse(&FIXTURE.replacen("1,2,3,4", "1,2,3,4,5", 1)).is_err());
 }
 
 #[test]

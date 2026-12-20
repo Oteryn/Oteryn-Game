@@ -26,6 +26,35 @@ const ROOMS: [ChatRoom; 4] = [
     ChatRoom::Advertising,
 ];
 
+pub(super) async fn offered_rooms(client: &mut DevClientSession) -> TestResult<String> {
+    use oteryn_protocol_oteryn::chat::private_channel::PrivateChannelIntent;
+
+    let reply = client.chat(&ChatIntent::PrivateChannel(PrivateChannelIntent::List)).await?;
+    if reply.status != CommandStatus::Accepted || reply.disposition != ChatDisposition::Ok {
+        return Err(format!("public channel list request refused: {reply:?}").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut expected = oteryn_protocol_oteryn::chat::ChatRoomSet::default();
+        for room in ROOMS {
+            expected.insert(room);
+        }
+        if let Some(list) = client.session_mut().private_channel_list()
+            && list.public_rooms == expected
+            && list.own_channel.is_none()
+            && list.invited.is_empty()
+        {
+            return Ok(ChatRoom::ALL.into_iter()
+                .filter(|room| list.public_rooms.contains(*room))
+                .map(|room| (room as u8).to_string()).collect::<Vec<_>>().join(","));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("unexpected public channel list: {:?}", client.session_mut().private_channel_list()).into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
+}
+
 fn has_line(client: &DevClientSession, room: ChatRoom, text: &str) -> bool {
     client.chat_log().is_some_and(|log| {
         log.lines().any(|line| {
@@ -97,6 +126,7 @@ fn same_chat_session(before: &[u8; 16], after: &[u8; 16]) -> bool {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_character(clients, 0xc4, 0).await?;
+    offered_rooms(&mut client).await?;
     for room in ROOMS {
         open(&mut client, room).await?;
     }
