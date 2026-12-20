@@ -14,11 +14,15 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, pvp_live as storage, spell_item_transaction as item_tx};
 use crate::foundation::GameSessionId;
 use crate::foundation::{
-    ChannelRuntimeV1, CommandRef, ExactActorRef, MovementLocalPosition, StagedSpellBatch,
+    ChannelRuntimeV1, CommandRef, ExactActorRef, MovementLocalPosition, MovementPositionSnapshot,
+    StagedSpellBatch,
 };
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_combat_rules::pvp::{PvpActor, PvpTarget, WorldPvpType, check_pvp_legality};
+use oteryn_gameplay_durability::durability::native_world_read::{
+    NativeWorldReadError, PreparedProjectileMap,
+};
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
@@ -105,10 +109,134 @@ pub(super) fn retryable_pvp(error: &DurabilityError) -> bool {
     )
 }
 
-fn pvp_tile_refusal(error: crate::spell::world_execution::WorldRelocationError) -> PvpRefusal {
-    match error {
-        crate::spell::world_execution::WorldRelocationError::Items(error) => error.into(),
-        _ => PvpRefusal::Illegal,
+pub(super) struct PreparedPvpTarget {
+    actors: storage::LivePvpActors,
+    map: PreparedProjectileMap,
+    source: (ExactActorRef, GameSessionId),
+    target: (ExactActorRef, GameSessionId),
+    positions: (MovementPositionSnapshot, MovementPositionSnapshot),
+    levels: (u32, u32),
+    digest: [u8; 32],
+}
+
+fn pvp_participants(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    source: (ExactActorRef, GameSessionId),
+    target: (ExactActorRef, GameSessionId),
+) -> Option<(
+    (MovementPositionSnapshot, MovementPositionSnapshot),
+    (u32, u32),
+)> {
+    if source.0 == target.0
+        || [source.0, target.0].into_iter().any(|actor| {
+            states.is_dead(actor)
+                || runtime.is_tibiadrome(actor)
+                || runtime
+                    .actor_staff_visibility(actor)
+                    .is_ok_and(|flags| flags.0)
+        })
+    {
+        return None;
+    }
+    let source_state = states.get(runtime, source.0, source.1)?;
+    let target_state = states.get(runtime, target.0, target.1)?;
+    let from = runtime.read_actor_position(source.0).ok()?;
+    let to = runtime.read_actor_position(target.0).ok()?;
+    (target_state.vitals().health != 0 && super::attack::sees(from.position(), to.position()))
+        .then_some((
+            (from, to),
+            (
+                source_state.character_facts().level,
+                target_state.character_facts().level,
+            ),
+        ))
+}
+
+impl PreparedPvpTarget {
+    pub(super) fn capture(
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        room: &QualifiedNativeEntryRoom,
+        objects: &LocalObjectRuntime,
+        source: (ExactActorRef, GameSessionId),
+        target_actor: ExactActorRef,
+    ) -> Option<Self> {
+        let (_, target_session, _) = states.actors.iter().find(|(actor, session, _)| {
+            *actor == target_actor && states.get(runtime, *actor, *session).is_some()
+        })?;
+        let target = (target_actor, *target_session);
+        let (positions, levels) = pvp_participants(runtime, states, source, target)?;
+        Some(Self {
+            actors: storage::LivePvpActors::capture(
+                runtime, source.0, source.1, target.0, target.1,
+            )?,
+            map: PreparedProjectileMap::new(room, runtime, objects).ok()?,
+            source,
+            target,
+            positions,
+            levels,
+            digest: runtime.content_pin().server_artifact_digest(),
+        })
+    }
+
+    pub(super) fn current_for(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        room: &QualifiedNativeEntryRoom,
+        objects: &LocalObjectRuntime,
+    ) -> bool {
+        self.map.current_for(room, runtime, objects)
+            && self.actors.matches_current(runtime, self.source.1)
+            && pvp_participants(runtime, states, self.source, self.target)
+                == Some((self.positions, self.levels))
+    }
+
+    async fn legal_in_transaction(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        root: &crate::durability::DurabilityRoot,
+        authority: &item_tx::SpellItemAuthority,
+        room: &QualifiedNativeEntryRoom,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> Result<storage::LivePvpFacts, PvpRefusal> {
+        let refusal = |error| match error {
+            NativeWorldReadError::Items(error) => PvpRefusal::from(error),
+            _ => PvpRefusal::Illegal,
+        };
+        let source_tile = self
+            .map
+            .read_geometry(tx, authority, room, self.positions.0.position())
+            .await
+            .map_err(refusal)?
+            .ok_or(PvpRefusal::Illegal)?;
+        let target_tile = self
+            .map
+            .read_geometry(tx, authority, room, self.positions.1.position())
+            .await
+            .map_err(refusal)?
+            .ok_or(PvpRefusal::Illegal)?;
+        let facts = storage::read_prepared_live_pvp(tx, root, authority, &self.actors).await?;
+        let a = PvpActor {
+            level: self.levels.0,
+            in_protection_zone: source_tile.flags().protection_zone,
+            on_no_pvp_tile: source_tile.no_pvp_zone(),
+            post_login_immune: facts.post_login_immune,
+            black_skull: facts.actor_black,
+            secure_mode: modes.modes.secure,
+            // A newly committed black skull removes Red Fist before its state refresh.
+            expert_mode: super::pvp_expert::effective_mode(modes.expert, facts.actor_black),
+        };
+        let t = PvpTarget {
+            level: self.levels.1,
+            in_protection_zone: target_tile.flags().protection_zone,
+            on_no_pvp_tile: target_tile.no_pvp_zone(),
+            marked: facts.marked,
+        };
+        check_pvp_legality(facts.world, &a, &t, &facts.relation)
+            .map_err(|_| PvpRefusal::Illegal)?;
+        Ok(facts)
     }
 }
 
@@ -125,73 +253,17 @@ async fn legal_player_at(
     target: ExactActorRef,
     modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
 ) -> Result<storage::LivePvpFacts, PvpRefusal> {
-    let reject = || PvpRefusal::Illegal;
-    if runtime.actor_staff_visibility(actor).is_ok_and(|f| f.0)
-        || runtime.actor_staff_visibility(target).is_ok_and(|f| f.0)
-    {
-        return Err(reject());
-    }
-    if runtime.is_tibiadrome(actor) || runtime.is_tibiadrome(target) {
-        return Err(reject());
-    }
-    let source = states
-        .get(runtime, actor, authority.game_session_id())
-        .ok_or_else(reject)?;
-    let (_, session, state) = states
-        .actors
-        .iter()
-        .find(|(a, s, _)| *a == target && states.get(runtime, *a, *s).is_some())
-        .ok_or_else(reject)?;
-    if actor == target
-        || states.is_dead(actor)
-        || states.is_dead(target)
-        || state.vitals().health == 0
-    {
-        return Err(reject());
-    }
-    let from = runtime
-        .read_actor_position(actor)
-        .map_err(|_| reject())?
-        .position();
-    let to = runtime
-        .read_actor_position(target)
-        .map_err(|_| reject())?
-        .position();
-    if !super::attack::sees(from, to) {
-        return Err(reject());
-    }
-    let source_tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-        tx, authority, room, runtime, objects, from,
+    PreparedPvpTarget::capture(
+        runtime,
+        states,
+        room,
+        objects,
+        (actor, authority.game_session_id()),
+        target,
     )
+    .ok_or(PvpRefusal::Illegal)?
+    .legal_in_transaction(tx, root, authority, room, modes)
     .await
-    .map_err(pvp_tile_refusal)?;
-    let target_tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-        tx, authority, room, runtime, objects, to,
-    )
-    .await
-    .map_err(pvp_tile_refusal)?;
-    let facts = storage::read_live_pvp_in_transaction(
-        tx, root, authority, runtime, actor, target, *session,
-    )
-    .await?;
-    let a = PvpActor {
-        level: source.character_facts().level,
-        in_protection_zone: source_tile.protection_zone(),
-        on_no_pvp_tile: source_tile.no_pvp_zone(),
-        post_login_immune: facts.post_login_immune,
-        black_skull: facts.actor_black,
-        secure_mode: modes.modes.secure,
-        // A newly committed black skull removes Red Fist before its state refresh.
-        expert_mode: super::pvp_expert::effective_mode(modes.expert, facts.actor_black),
-    };
-    let t = PvpTarget {
-        level: state.character_facts().level,
-        in_protection_zone: target_tile.protection_zone(),
-        on_no_pvp_tile: target_tile.no_pvp_zone(),
-        marked: facts.marked,
-    };
-    check_pvp_legality(facts.world, &a, &t, &facts.relation).map_err(|_| reject())?;
-    Ok(facts)
 }
 
 pub(super) struct StagedPvpEquipment {
@@ -209,22 +281,28 @@ impl StagedPvpEquipment {
         facts: &storage::LivePvpFacts,
         target: ExactActorRef,
     ) -> Result<(), DurabilityError> {
+        if !self.matches_runtime(runtime, target) || !facts.matches_equipment_fence(&self.fence) {
+            return Err(DurabilityError::RootNotReady);
+        }
+        character_equipment::check_combat_equipment_revisions(tx, &self.equipment).await
+    }
+
+    pub(super) fn matches_runtime(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+    ) -> bool {
         let binding = runtime.binding();
-        if self.actor != target
-            || self.fence.runtime_scope != binding.runtime_scope()
-            || self.fence.scope_ownership_generation != binding.scope_generation()
-            || self.equipment.content_digest != runtime.content_pin().server_artifact_digest()
-            || !facts.matches_equipment_fence(&self.fence)
-            || !runtime
+        self.actor == target
+            && self.fence.runtime_scope == binding.runtime_scope()
+            && self.fence.scope_ownership_generation == binding.scope_generation()
+            && self.equipment.content_digest == runtime.content_pin().server_artifact_digest()
+            && runtime
                 .bound_attacker_lease(target, self.fence.game_session_id)
                 .is_ok_and(|lease| {
                     lease.generation() == self.fence.character_lease_generation
                         && lease.character_id().as_bytes() == self.fence.character_id.as_bytes()
                 })
-        {
-            return Err(DurabilityError::RootNotReady);
-        }
-        character_equipment::check_combat_equipment_revisions(tx, &self.equipment).await
     }
 }
 
@@ -337,12 +415,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         equipment: Option<&'a StagedPvpEquipment>,
         #[cfg(test)] checkpoint: faults::EquipmentCheckpoint,
     ) -> Result<Option<PvpSwingTarget<'a>>, DurabilityError> {
+        if states.player_hidden_from(runtime, actor, target, self.owner_now()) {
+            return Ok(None);
+        }
+        let Some(prepared) = PreparedPvpTarget::capture(
+            runtime,
+            states,
+            room,
+            objects,
+            (actor, command.game_session_id()),
+            target,
+        ) else {
+            return Ok(None);
+        };
+        if equipment.is_some_and(|read| !read.matches_runtime(runtime, target)) {
+            return Err(DurabilityError::RootNotReady);
+        }
+        self.read_pvp_target(
+            permit,
+            room,
+            command,
+            modes,
+            &prepared,
+            equipment,
+            #[cfg(test)]
+            checkpoint,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn read_pvp_target<'a>(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        prepared: &PreparedPvpTarget,
+        equipment: Option<&'a StagedPvpEquipment>,
+        #[cfg(test)] checkpoint: faults::EquipmentCheckpoint,
+    ) -> Result<Option<PvpSwingTarget<'a>>, DurabilityError> {
         #[cfg(test)]
         if checkpoint != faults::EquipmentCheckpoint::Selection {
             faults::equipment_read(checkpoint).await;
-        }
-        if states.player_hidden_from(runtime, actor, target, self.owner_now()) {
-            return Ok(None);
         }
         let Some(fence) = self
             .root
@@ -368,10 +483,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?;
-        let mut context = (self, permit, runtime, states, room, objects, equipment);
+        let mut context = (self, permit, room, prepared, equipment);
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {
-                let (owner, permit, runtime, states, room, objects, equipment) = ctx;
+                let (owner, permit, room, prepared, equipment) = ctx;
                 let mut tx = owner
                     .root
                     .with_periodic_lock_budget(item_tx::begin_spell_owner_transaction(
@@ -387,7 +502,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         owner.holder,
                         &fence.item_fence(),
                         command,
-                        runtime.content_pin().server_artifact_digest(),
+                        prepared.digest,
                     )
                     .await?;
                     // Tile reads also join game_item_instances. Acquire both
@@ -404,16 +519,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
                     .map_err(PvpRefusal::Unavailable)?;
-                    let facts = legal_player_at(
-                        &mut tx, owner.root, &authority, runtime, states, room, objects, actor,
-                        target, modes,
-                    )
-                    .await?;
+                    let facts = prepared
+                        .legal_in_transaction(&mut tx, owner.root, &authority, room, modes)
+                        .await?;
                     let equipment = staged;
-                    equipment
-                        .check(&mut tx, runtime, &facts, target)
-                        .await
-                        .map_err(PvpRefusal::Unavailable)?;
+                    if !facts.matches_equipment_fence(&equipment.fence) {
+                        return Err(PvpRefusal::Unavailable(DurabilityError::RootNotReady));
+                    }
+                    character_equipment::check_combat_equipment_revisions(
+                        &mut tx,
+                        &equipment.equipment,
+                    )
+                    .await
+                    .map_err(PvpRefusal::Unavailable)?;
                     if !equipment.equipment.items.is_empty() && equipment.charges.is_none() {
                         return Err(PvpRefusal::Illegal);
                     }

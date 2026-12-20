@@ -655,7 +655,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 reply.disposition = NpcIntentDisposition::RateLimited;
                 if let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock() {
-                    prompts.insert(session, prompt);
+                    prompts.entry(session).or_insert(prompt);
                 }
                 return reply;
             }

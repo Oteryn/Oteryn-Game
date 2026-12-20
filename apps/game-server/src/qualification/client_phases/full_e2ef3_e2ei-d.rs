@@ -52,6 +52,11 @@ impl Check {
     }
 }
 
+const SEEDED_BAGS: [(&str, u32, &str, &str); 2] = [
+    (I08, 39546, "PRIMAL_BAG", "primal-bag"),
+    (I13, 43895, "BAG_YOU_COVET", "bag-you-covet"),
+];
+
 pub(super) async fn run(
     observations: TestResult<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -59,27 +64,6 @@ pub(super) async fn run(
     covet: bool,
     starter_seconds: f64,
 ) -> TestResult<DevClientSession> {
-    for (id, used, action, route) in [
-        (
-            I08,
-            primal,
-            "obtain-primal-bag",
-            "Primal Bag 39546: no carried bag observed, Hazard 12 Primal Ordeal reward held and no Plunder Patriarch spawn in the compiled town regions (reward_bag_use.rs:16)",
-        ),
-        (
-            I13,
-            covet,
-            "obtain-bag-you-covet",
-            "Bag You Covet 43895: no carried bag observed, Rotten Blood bosses Bakragore, Chagorz, Ichgahal, Murcion and Vemiath have no spawn in the compiled town regions and Crimson Offering requires a Bakragore kill (reward_bag_use.rs:16)",
-        ),
-    ] {
-        match used {
-            true => evidence(&format!(
-                "e2e_all scenario={id}.full status=PASS seconds={starter_seconds:.3} evidence=use-consume-pinned-reward-fresh-admission-quantities"
-            )),
-            false => Check::new(id, action).finish(Err(route.into())),
-        }
-    }
     let mut mining = Check::new(I12, "obtain-pick-and-shiny-stone");
     let mut ring = Check::new(I15, "obtain-energy-ring");
     let mut client = match observations {
@@ -88,12 +72,43 @@ pub(super) async fn run(
             Ok(client) => client,
             Err(rejoin) => {
                 let detail = format!("starter={error}; recovery-admission={rejoin}");
+                for (row, _, _, _) in SEEDED_BAGS {
+                    Check::new(row, "seed-use-and-reload-bag").finish(Err(detail.clone().into()));
+                }
                 mining.finish(Err(detail.clone().into()));
                 ring.finish(Err(detail.into()));
                 return Err(rejoin);
             }
         },
     };
+    for ((row, id, constant, prerequisite), used) in SEEDED_BAGS.into_iter().zip([primal, covet]) {
+        if used {
+            evidence(&format!(
+                "e2e_all scenario={row}.full status=PASS seconds={starter_seconds:.3} evidence=use-consume-pinned-reward-fresh-admission-quantities"
+            ));
+            continue;
+        }
+        character_prep::declare_seeded(row, prerequisite, "bag conversion and persistence");
+        let check = Check::new(row, "seed-use-and-reload-bag");
+        let result = async {
+            character_prep::grant_item(&client, id, 1).await?;
+            super::e2ei_a::relogin_starter(&mut client, clients).await?;
+            if !super::reward_bag(&mut client, constant).await? {
+                return Err("seeded reward bag missing from backpack".into());
+            }
+            let quantities = super::quantities(&client)?;
+            let backpack = super::backpack_inspection(&mut client).await?;
+            super::e2ei_a::relogin_starter(&mut client, clients).await?;
+            if super::quantities(&client)? != quantities
+                || super::backpack_inspection(&mut client).await? != backpack
+            {
+                return Err("reward conversion changed across fresh admission".into());
+            }
+            Ok(())
+        }
+        .await;
+        check.finish(result);
+    }
     let setup = load_hunt_world(clients)
         .and_then(|(metadata, world)| Ok((metadata, world, provisioning::item_index()?)));
     match setup {
@@ -522,14 +537,23 @@ async fn refine(
             format!("pick refinement before reward={expected:?} observed={saved:?}").into(),
         );
     }
+    let replay = client
+        .session_mut()
+        .replay_acknowledged_world_use(response.command_id, &payload)
+        .await?;
+    if replay.status != CommandStatus::DuplicateReplay
+        || replay.payload != response.payload
+        || quantities(client)? != saved
+    {
+        return Err(format!("refinement replay changed the result or custody: {replay:?}").into());
+    }
     check.action = "relogin-refinement";
     rejoin(client, clients, None).await?;
     let observed = quantities(client)?;
     if observed != saved {
         return Err(format!("refinement before={saved:?} after={observed:?}").into());
     }
-    check.action = "retained-draw";
-    Err(format!("SERVER-GAP original refinement command={} reply={:?}/{disposition:?}; reloaded-inventory={observed:?}; retained refining draw needs the original session command ID (mining/mod.rs:112, :132); world_context_use allocates a new ID (session_exchange.rs:188)", response.command_id, response.status).into())
+    Ok(())
 }
 
 fn equipped(client: &DevClientSession, active: NonZeroU32) -> Option<items::ItemHandle> {

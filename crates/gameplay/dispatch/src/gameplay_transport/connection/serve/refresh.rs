@@ -1017,6 +1017,11 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    // Sample settled kills before observing their world state. A kill that
+    // settles during this observation waits for the next pass.
+    *step = "cyclopedia_tracker";
+    cyclopedia_tracker::collect(authority, session).await;
+    *step = "sounds";
     sounds(stream, authority, session).await?;
     *step = "inventory_pending";
     let item_deadline_epoch = authority.item_deadline_epoch();
@@ -1064,8 +1069,6 @@ where
     .ok_or_else(|| command::disconnected("refresh.visibility_inner.spatial_refresh", "none"))?;
     *step = "player_trade";
     player_trade::refresh(stream, authority, session).await?;
-    *step = "cyclopedia_tracker";
-    cyclopedia_tracker::refresh(stream, authority, session).await?;
     // Crystal's tile notifications refresh every observer, including an idle one.
     // Use the same bounded connection refresh already used after local item commits.
     // The pending inventory retry already observes these containers this tick.
@@ -1109,7 +1112,7 @@ where
     }
     // VIS-3: entities that moved, entered or left without this actor's step.
     if session.visibility.is_none() {
-        return Ok(());
+        return cyclopedia_tracker::emit(stream, session).await;
     }
     match spatial_entities(stream, authority, session, step).await {
         Ok(()) => {
@@ -1155,6 +1158,8 @@ where
                     }
                 }
             }
+            *step = "cyclopedia_tracker_write";
+            cyclopedia_tracker::emit(stream, session).await?;
         }
         Err(ObservationError::HolderBusy) => {
             // The last published interest set still identifies the client's visible peers.

@@ -39,7 +39,7 @@ use diagnostics::{SnapshotTrace, retry_checkout};
 use snapshot::{SnapshotFailure, SnapshotRejection};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 pub const SNAPSHOT_SCHEMA: &str = crate::durability::premium_fence::EVIDENCE_SCHEMA;
 pub const PRODUCT_ID: &str = "oteryn.premium_time";
@@ -209,11 +209,14 @@ pub enum IngestOutcome {
     FenceUnavailable,
 }
 
+type PublicationLocks = HashMap<[u8; 16], Weak<tokio::sync::Mutex<()>>>;
+
 #[derive(Debug, Default)]
 pub struct PremiumConsumer {
     profile_b:
         std::sync::OnceLock<std::sync::Arc<crate::platform_streams::profile_b::runtime::Refresher>>,
     accounts: Mutex<HashMap<[u8; 16], AccountView>>,
+    publications: Mutex<PublicationLocks>,
     /// Ingest tickets, increasing across accounts and `release`.
     tickets: AtomicU64,
 }
@@ -303,6 +306,29 @@ impl PremiumConsumer {
         self.update(account_id, |view| view.fail_pull(ticket));
     }
 
+    /// Serializes purchase authorization with publication of a fenced snapshot.
+    /// Acquire this before borrowing a database holder.
+    pub async fn lock_snapshot_publication(
+        &self,
+        account_id: [u8; 16],
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        let publication = {
+            let mut locks = self
+                .publications
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(current) = locks.get(&account_id).and_then(Weak::upgrade) {
+                current
+            } else {
+                locks.retain(|_, lock| lock.strong_count() != 0);
+                let current = Arc::new(tokio::sync::Mutex::new(()));
+                locks.insert(account_id, Arc::downgrade(&current));
+                current
+            }
+        };
+        publication.lock_owned().await
+    }
+
     /// Validate, fence and apply one snapshot response to a request for `account_id` with
     /// `nonce`, as a pull that starts now.
     pub async fn ingest(
@@ -365,6 +391,7 @@ impl PremiumConsumer {
                 };
             }
         };
+        let _publication = self.lock_snapshot_publication(account_id).await;
         let (outcome, hint) = match retry_checkout(root, &trace, || {
             root.accept_premium_with_profile_b_hint(&evidence)
         })

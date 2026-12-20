@@ -43,25 +43,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Keep Channel custody across the durable decision, as Guild chat does. The native writer
         // independently checks recovery, admission, node, session generation, roots and Guild.
         let mut runtime = self.runtime.lock().await;
-        let house_query = command_type == wire::COMMAND_TYPE_GUILD_QUERY
-            && guild_session_current(&runtime, admitted, fence)
-            && admitted.runtime_actor.is_some_and(|actor| {
-                super::house_transfer::current_house_actor(
-                    &runtime,
-                    actor,
-                    admitted.game_session_id,
-                    fence,
-                )
-            });
+        let house_custody_current = |runtime: &ChannelRuntimeV1| {
+            guild_session_current(runtime, admitted, fence)
+                && admitted.runtime_actor.is_some_and(|actor| {
+                    super::house_transfer::current_house_actor(
+                        runtime,
+                        actor,
+                        admitted.game_session_id,
+                        fence,
+                    )
+                })
+        };
+        let house_query =
+            command_type == wire::COMMAND_TYPE_GUILD_QUERY && house_custody_current(&runtime);
         if !house_query && !guild_fence_current(&runtime, admitted, fence) {
             return GuildReply::Rejected;
         }
         if command_type == wire::COMMAND_TYPE_GUILD_QUERY {
-            if house_query {
-                drop(runtime);
-            }
             use oteryn_protocol_oteryn::chat::guild_guest;
             if guild_guest::is_rooms_query(payload) {
+                if house_query {
+                    drop(runtime);
+                }
                 if !admitted
                     .continuity
                     .selected_capabilities
@@ -84,6 +87,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             use wire::activity;
             if activity::is_activity(payload) {
+                if house_query {
+                    drop(runtime);
+                }
                 if !admitted
                     .continuity
                     .selected_capabilities
@@ -111,11 +117,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if wire::encode_guild_query(&query).is_err() {
                 return GuildReply::Rejected;
             }
-            return match self
-                .root
-                .query_guild(self.character, self.holder, fence, query)
-                .await
-            {
+            let retry = AdmissionRetryBudget::for_command(self.root);
+            let mut custody = Some(runtime);
+            let result = loop {
+                if house_query {
+                    drop(custody.take());
+                }
+                let result = self
+                    .root
+                    .query_guild(self.character, self.holder, fence, query)
+                    .await;
+                if !matches!(&result, Err(GuildError::Unavailable(error)) if error.is_holder_unavailable())
+                {
+                    break result;
+                }
+                drop(custody.take());
+                if !retry
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    break result;
+                }
+                let current = self.runtime.lock().await;
+                let valid = if house_query {
+                    house_custody_current(&current)
+                } else {
+                    guild_fence_current(&current, admitted, fence)
+                };
+                if !valid {
+                    return GuildReply::Rejected;
+                }
+                custody = Some(current);
+            };
+            return match result {
                 Ok(mut result) => {
                     // chsw: the member Channel is negotiated by capability 513.
                     if !admitted.continuity.selected_capabilities.contains(
@@ -350,7 +384,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-
 fn reply(
     guild: [u8; 16],
     outcome: Result<GuildOutcome, GuildError>,
@@ -414,8 +447,10 @@ fn guild_session_current(
 }
 fn failure(error: GuildError) -> GuildReply {
     match error {
-        // No semantic pass was issued, so this command cannot have committed.
-        GuildError::Unavailable(error) if error.is_holder_unavailable() => GuildReply::Rejected,
+        GuildError::Unavailable(error) if error.is_holder_unavailable() => {
+            super::command_write::record_prewrite_read_error(&error);
+            GuildReply::Unavailable
+        }
         GuildError::InvalidInput | GuildError::NotCurrent | GuildError::ConflictingOccurrence => {
             GuildReply::Rejected
         }

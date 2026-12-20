@@ -1052,6 +1052,29 @@ pub(super) async fn write(
     write_from(connection, fence, request, tuple, false).await
 }
 
+/// The item USE record insert. It binds at most 32 parameters, the WP3 first-slice ceiling
+/// (`docs/contracts/resource-limits/entries/0167-DFR-PG-PARAMETER-DESCRIPTION-PARAMETERS.json`):
+/// the runtime pool refuses a 33rd before it reaches PostgreSQL.
+const ITEM_USE_RECORD_INSERT: &str = "INSERT INTO game_item_use_records (\
+       transaction_id, event_id, cause_kind, game_session_id, command_id, content_revision, \
+       ruleset_revision, sim_revision, request_binding, character_id, world_id, channel_id, \
+       runtime_scope_ownership_generation, expected_session_generation, shape, \
+       source_item_instance_id, source_definition_family, source_definition_production_key, \
+       source_definition_revision_ref, source_parent_item_instance_id, \
+       source_placement_ordinal, source_quantity_before, source_quantity_after, \
+       flask_item_instance_id, flask_definition_family, flask_definition_production_key, \
+       flask_definition_revision_ref, flask_placement_ordinal, flask_quantity_before, \
+       flask_quantity_after, occurred_at, envelope_sha256, source_house_key, activity_instance_id, \
+       source_kind, source_equipment_slot, source_equipment_revision) \
+     VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3, encode($4,'hex')::uuid, \
+       $5::text::numeric(20,0), $6, $7, $8, $9, encode($10,'hex')::uuid, \
+       encode($11,'hex')::uuid, encode($12,'hex')::uuid, $13::text::numeric(20,0), \
+       $14::text::numeric(20,0), $15, encode($16,'hex')::uuid, $17, $18, $19, \
+       encode($20,'hex')::uuid, $21::text::numeric(20,0), $22, $23, \
+       encode($24,'hex')::uuid, $25, $26, $27, $28::text::numeric(20,0), ($29::bigint[])[1], ($29::bigint[])[2], $30, \
+       sha256($31), ($32::text[])[1], ($32::text[])[2]::uuid, \
+       ($32::text[])[3]::smallint, ($32::text[])[4]::smallint, ($32::text[])[5]::numeric(20,0))";
+
 // The common shape owns the receipt, physical changes and outbox in one transaction.
 #[allow(clippy::too_many_lines)]
 async fn write_from(
@@ -1345,26 +1368,7 @@ async fn write_from(
 
     // The record first: the item guards admit each change only with it. Its flask reference is
     // checked at commit, after the fresh flask item is created.
-    sqlx::query(
-        "INSERT INTO game_item_use_records (\
-           transaction_id, event_id, cause_kind, game_session_id, command_id, content_revision, \
-           ruleset_revision, sim_revision, request_binding, character_id, world_id, channel_id, \
-           runtime_scope_ownership_generation, expected_session_generation, shape, \
-           source_item_instance_id, source_definition_family, source_definition_production_key, \
-           source_definition_revision_ref, source_parent_item_instance_id, \
-           source_placement_ordinal, source_quantity_before, source_quantity_after, \
-           flask_item_instance_id, flask_definition_family, flask_definition_production_key, \
-           flask_definition_revision_ref, flask_placement_ordinal, flask_quantity_before, \
-           flask_quantity_after, occurred_at, envelope_sha256, source_house_key, activity_instance_id, \
-           source_kind, source_equipment_slot, source_equipment_revision) \
-         VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3, encode($4,'hex')::uuid, \
-           $5::text::numeric(20,0), $6, $7, $8, $9, encode($10,'hex')::uuid, \
-           encode($11,'hex')::uuid, encode($12,'hex')::uuid, $13::text::numeric(20,0), \
-           $14::text::numeric(20,0), $15, encode($16,'hex')::uuid, $17, $18, $19, \
-           encode($20,'hex')::uuid, $21::text::numeric(20,0), $22, $23, \
-           encode($24,'hex')::uuid, $25, $26, $27, $28::text::numeric(20,0), ($29::bigint[])[1], ($29::bigint[])[2], $30, \
-           sha256($31), ($32::text[])[1], ($32::text[])[2]::uuid, $33, $34, $35::text::numeric(20,0))",
-    )
+    sqlx::query(ITEM_USE_RECORD_INSERT)
     .bind(request.transaction_id.as_slice())
     .bind(request.event_id.as_slice())
     .bind(i16::try_from(request.kind.code()).map_err(|_| ItemUseError::InvalidInput)?)
@@ -1418,13 +1422,14 @@ async fn write_from(
     ])
     .bind(request.occurred_at_unix_ms)
     .bind(envelope.as_slice())
+    // Keep the source fields in one tuple within the runtime's 32-parameter limit.
     .bind(vec![
         source_house,
         activity_instance.map(|value| sqlx::types::Uuid::from_bytes(value).to_string()),
+        Some(if equipped { "3" } else { "1" }.to_owned()),
+        equipment.as_ref().map(|source| source.slot.to_string()),
+        equipment.as_ref().map(|source| source.revision.to_string()),
     ])
-    .bind(if equipped { 3_i16 } else { 1_i16 })
-    .bind(equipment.as_ref().map(|source| source.slot))
-    .bind(equipment.as_ref().map(|source| source.revision.to_string()))
     .execute(&mut *connection)
     .await?;
 
@@ -1599,3 +1604,6 @@ fn flask_definition(request: &ItemUseRequest) -> Option<&TypedDefinitionRef> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod parameter_limit_tests;

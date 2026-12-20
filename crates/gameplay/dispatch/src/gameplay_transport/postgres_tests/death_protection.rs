@@ -157,7 +157,23 @@ fn death_projection_scenario() -> TestResult {
             oteryn_protocol_oteryn::CommandStatus::Rejected);
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(&offers, &[199, 382, 503, 584]).ok_or("report capability")?;
+        let direct_reply = {
+            use std::future::{Future, poll_fn};
+            use std::task::Poll;
+
+            let held = crate::gameplay_transport::fixture_checkout(
+                owner.root.checkout_semantic_pass(),
+            ).map_err(debug)?;
+            let mut read = std::pin::pin!(owner.death_protection_page(admitted, true));
+            poll_fn(|cx| {
+                assert!(read.as_mut().poll(cx).is_pending(), "the fenced read must wait for the holder");
+                Poll::Ready(())
+            }).await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            read.await.ok_or("death report after holder handoff")?
+        };
         let (status, bytes) = exchange(&owner, &mut admitted, 4, 6331, &[]).await?;
+        assert_eq!(bytes, direct_reply, "holder contention must preserve the exact receipt projection");
         assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
         let report = DeathReportReply::decode(&bytes).and_then(|reply| reply.0).ok_or("death report")?;
         assert_eq!(report.protection, projection);

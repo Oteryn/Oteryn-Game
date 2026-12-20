@@ -28,11 +28,28 @@ impl CurrentSoulWarTaintFacts {
     /// Advance PostgreSQL's sample by elapsed monotonic time. The node's wall clock
     /// has no authority over the durable expiry.
     pub fn count_at_use(self) -> u8 {
-        let expired = self.taints_expire_in_micros.is_some_and(|remaining| {
-            remaining <= 0 || self.sampled_at.elapsed().as_micros() >= remaining as u128
-        });
-        if expired { 0 } else { self.count }
+        live_count(
+            self.count,
+            self.taints_expire_in_micros,
+            self.sampled_at.elapsed().as_micros(),
+        )
     }
+}
+
+fn live_count(count: u8, remaining: Option<i128>, elapsed: u128) -> u8 {
+    if remaining.is_some_and(|limit| limit <= 0 || elapsed >= limit as u128) {
+        0
+    } else {
+        count
+    }
+}
+
+#[test]
+fn detached_taints_expire_at_database_deadline() {
+    assert_eq!(live_count(3, Some(401), 400), 3);
+    assert_eq!(live_count(3, Some(401), 401), 0);
+    assert_eq!(live_count(3, Some(-1), 0), 0);
+    assert_eq!(live_count(0, None, 401), 0);
 }
 
 /// Read the exact current source census through bounded 64-actor work pages.
@@ -104,11 +121,13 @@ pub(in crate::durability) async fn read_current_soul_war_taints_for_observations
     if observations.is_empty() {
         return Ok(Vec::new());
     }
+    // Include time in transit so a delayed reply cannot extend a taint.
+    let sampled_at = Instant::now();
     let observed_at_micros: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
             .fetch_one(&mut **tx)
             .await?;
-    let clock = (observed_at_micros, Instant::now());
+    let clock = (observed_at_micros, sampled_at);
     let mut facts = Vec::with_capacity(observations.len());
     let mut characters = std::collections::BTreeSet::new();
     for page in observations.chunks(64) {

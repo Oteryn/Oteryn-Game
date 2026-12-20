@@ -354,6 +354,10 @@ mod starter_inventory;
 #[path = "verdict.rs"]
 pub(crate) mod verdict;
 
+pub(super) fn report_progress(phase: &'static str) {
+    verdict::Harness::global().progress(phase);
+}
+
 #[path = "town_actions.rs"]
 mod town_actions;
 use town_actions::{
@@ -479,6 +483,32 @@ fn tile(position: ActorPosition) -> TestResult<TilePos> {
         y: u16::try_from(position.y)?,
         floor: -i8::try_from(position.floor)?,
     })
+}
+
+async fn npc_approach_path(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &'static BundleWorld,
+    npc: &oteryn_world_bundle::npc::Npc,
+) -> TestResult<Option<Vec<StepDirection>>> {
+    let from = tile(client.world_spatial().actor_position)?;
+    let placements = npc.placements.clone();
+    if placements.is_empty() {
+        return Ok(None);
+    }
+    let search = tokio::task::spawn_blocking(move || {
+        route(world, from, |at| {
+            placements.iter().any(|placement| {
+                placement.floor == at.floor
+                    && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
+            })
+        })
+    });
+    let path = mp::observations::while_servicing_liveness(search, async || {
+        client.service_liveness(Duration::from_millis(50)).await?;
+        Ok(())
+    })
+    .await??;
+    Ok(path)
 }
 
 /// Plan from immutable production map facts; only replies to real STEP commands prove travel.

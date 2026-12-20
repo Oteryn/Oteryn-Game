@@ -178,7 +178,17 @@ async fn connect_bot(bot: &mut Bot<'_, '_>, tag: u8, stage: &str) -> TestResult 
     Ok(())
 }
 
+const LOGOUT_BUDGET: Duration = Duration::from_secs(930);
+
 pub(super) async fn logout_at(bot: &mut Bot<'_, '_>, stage: &str) -> TestResult {
+    logout_at_before(bot, stage, tokio::time::Instant::now() + LOGOUT_BUDGET).await
+}
+
+async fn logout_at_before(
+    bot: &mut Bot<'_, '_>,
+    stage: &str,
+    deadline: tokio::time::Instant,
+) -> TestResult {
     bot.progress(stage, "begin")?;
     let begin = bot
         .session
@@ -194,7 +204,7 @@ pub(super) async fn logout_at(bot: &mut Bot<'_, '_>, stage: &str) -> TestResult 
     .await;
     let (before_send, result) = match drained {
         Err(error) => (true, Err(error)),
-        Ok(()) => (false, logout(bot).await),
+        Ok(()) => (false, logout(bot, deadline).await),
     };
     if let Err(error) = result {
         let error = error.to_string();
@@ -800,8 +810,7 @@ pub(super) async fn attack_target(bot: &mut Bot<'_, '_>, target: Option<&EntityR
 }
 
 /// Busy uses the shared helper; real combat blocks expire on server time.
-async fn logout(bot: &mut Bot<'_, '_>) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(930);
+async fn logout(bot: &mut Bot<'_, '_>, deadline: tokio::time::Instant) -> TestResult {
     verdict::Harness::global().bounded_wait(deadline, "MP-combat-logout");
     let mut activity_due = tokio::time::Instant::now();
     let context = bot.context("logout-attempt");
@@ -875,8 +884,9 @@ fn combat_logout_retry_at(
 async fn logout_all(bots: &mut [Bot<'_, '_>]) -> TestResult {
     let mut failures = Vec::new();
     let mut pending = Vec::new();
+    let deadline = tokio::time::Instant::now() + LOGOUT_BUDGET;
     for bot in bots.iter_mut().filter(|bot| bot.session.is_some()) {
-        pending.push(Box::pin(logout_at(bot, "logout-all")));
+        pending.push(Box::pin(logout_at_before(bot, "logout-all", deadline)));
     }
     while !pending.is_empty() {
         let result = std::future::poll_fn(|cx| {

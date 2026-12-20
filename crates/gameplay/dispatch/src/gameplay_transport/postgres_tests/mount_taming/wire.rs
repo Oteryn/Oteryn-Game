@@ -208,7 +208,7 @@ async fn spawn_speaking_creature(
     oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
     String,
 )> {
-    let (target, entity) = spawn(owner, actor, species, 1).await?;
+    let (target, entity) = spawn_with_health(owner, actor, species, 1, None).await?;
     let mut runtime = owner.runtime.lock().await;
     runtime
         .install_creature_policy(target, species)

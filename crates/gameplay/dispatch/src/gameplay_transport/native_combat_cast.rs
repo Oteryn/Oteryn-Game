@@ -1089,6 +1089,71 @@ impl PreparedNativeCombatCast {
             Some(installation.player),
             checked.owner,
         );
+        #[cfg(feature = "qualification-cast-evidence")]
+        if result.applied
+            && let Some(magnitude) = &self.magnitude
+        {
+            let session = crate::gameplay_transport::format_connection_trace(
+                *result.command.game_session_id().as_bytes(),
+            );
+            let command = result.command.command_id().get();
+            for damage in magnitude.damage_components() {
+                let Some((ordinal, evidence)) = damage.base_damage_evidence() else {
+                    continue;
+                };
+                let mut hits = result.effects.iter().filter_map(|effect| {
+                    (effect.target == damage.target)
+                        .then(|| {
+                            effect
+                                .health
+                                .and_then(|health| health.committed_health_loss())
+                        })
+                        .flatten()
+                        .map(|loss| (effect.sub_ordinal, loss))
+                });
+                let Some((_, committed)) = hits.find(|(id, _)| *id == ordinal) else {
+                    continue;
+                };
+                let committed_hits = result
+                    .effects
+                    .iter()
+                    .filter(|effect| {
+                        effect.target == damage.target
+                            && effect
+                                .health
+                                .is_some_and(|health| health.committed_health_loss().is_some())
+                    })
+                    .count();
+                let target = crate::gameplay_transport::format_connection_trace(
+                    damage.target.placement_identity(),
+                );
+                let generation = damage.target.actor_local_generation();
+                use oteryn_error_codes::{FieldValue, Level, Line};
+                let line = Line::new(Level::Warn, "gameplay_transport", "c12_base_damage")
+                    .field("session", FieldValue::Token(&session))
+                    .field("command", FieldValue::U64(command))
+                    .field("target", FieldValue::Token(&target))
+                    .field("generation", FieldValue::U64(generation))
+                    .field("before", FieldValue::Owned(evidence.before.to_string()))
+                    .field("after", FieldValue::Owned(evidence.after.to_string()))
+                    .field(
+                        "critical",
+                        FieldValue::Token(if evidence.critical { "true" } else { "false" }),
+                    )
+                    .field("element", FieldValue::Token("physical"))
+                    .field("committed", FieldValue::Owned(committed.to_string()))
+                    .field("committed_hits", FieldValue::U64(committed_hits as u64))
+                    .field(
+                        "augment_bps",
+                        FieldValue::U64(u64::from(evidence.augment_bps)),
+                    )
+                    .field(
+                        "armor_blocked",
+                        FieldValue::Owned(evidence.armor_blocked.to_string()),
+                    );
+                oteryn_error_codes::emit("oteryn-game-server", &line);
+            }
+        }
         if result.applied {
             if let Some(effect) = self.shield_slam_debuff {
                 states.arm_shield_slam(runtime, &self.batch, &result, effect);

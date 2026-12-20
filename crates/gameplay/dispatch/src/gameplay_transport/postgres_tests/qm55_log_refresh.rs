@@ -33,7 +33,7 @@ fn scenario() -> TestResult {
         let d = Dependencies::new()?;
         let mut owner = d.owner(&h, &authority);
         let world = owner.world_id;
-        for epoch in 1..=2_i64 {
+        for epoch in 1..=3_i64 {
             sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2031-06-13T12:00:00Z','2031-06')").bind(world.as_bytes().as_slice()).bind(epoch).bind([7_u8;32].as_slice()).execute(&h.pool).await?;
             sqlx::query("INSERT INTO game_world_event_epochs(world_id,reset_epoch,active,announcement,seasonal_calendar_revision,seasonal_event_keys) VALUES(encode($1,'hex')::uuid,$2,false,'',1,'{}')").bind(world.as_bytes().as_slice()).bind(epoch).execute(&h.pool).await?;
         }
@@ -153,13 +153,39 @@ fn scenario() -> TestResult {
         let before: String=sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(owner.current_quest_fence(session).await.map_err(|_|"fence")?.ok_or("live")?.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
         sqlx::query("UPDATE game_world_reset_active SET reset_epoch=2 WHERE world_id=encode($1,'hex')::uuid").bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
         h.root.world_changes(world, 2).await?.ok_or("next day")?;
-        let observation = owner
+        let QuestLogObservation::Changed(observed) = owner
             .observe_quest_log(d.actor, session, Some(first.version))
-            .await;
-        let QuestLogObservation::Changed(next) = observation else {
-            return Err("journal retained a retired save without a Character write".into());
+            .await
+        else {
+            return Err("the versioned observer missed the new epoch before a foreground List".into());
         };
-        assert!(next.version > first.version);
+        assert!(observed.version > first.version);
+        assert!(!observed.copy.quest_state(QUEST).ok_or("observed quest state")?.completed);
+        assert_eq!(observed.copy.track_value(TRACK), Some(0));
+        sqlx::query("UPDATE game_world_reset_active SET reset_epoch=3 WHERE world_id=encode($1,'hex')::uuid").bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+        h.root.world_changes(world, 3).await?.ok_or("following day")?;
+        let next = {
+            use crate::durability::DurabilityRoot;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+                .map_err(debug)?;
+            let mut list = std::pin::pin!(DurabilityRoot::with_holder_owner(
+                owner.observe_quest_log(d.actor, session, None)
+            ));
+            let first_poll = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(list.as_mut(), cx))
+            })
+            .await;
+            drop(held);
+            assert!(
+                first_poll.is_pending(),
+                "foreground quest List must wait for the holder"
+            );
+            let QuestLogObservation::Changed(next) = list.await else {
+                return Err("journal retained a retired save without a Character write".into());
+            };
+            next
+        };
+        assert!(next.version > observed.version);
         assert!(
             !next
                 .copy
@@ -168,6 +194,10 @@ fn scenario() -> TestResult {
                 .completed
         );
         assert_eq!(next.copy.track_value(TRACK), Some(0));
+        assert!(matches!(
+            owner.observe_quest_log(d.actor, session, Some(first.version)).await,
+            QuestLogObservation::Changed(_)
+        ));
         let raw = owner
             .root
             .read_character_quest_state(

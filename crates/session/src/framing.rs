@@ -128,6 +128,76 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     Ok(())
 }
 
+type QualificationFrameTrace = fn(u64, usize, std::fmt::Arguments<'_>);
+
+static QUALIFICATION_FRAME_TRACE: std::sync::OnceLock<QualificationFrameTrace> =
+    std::sync::OnceLock::new();
+
+/// Install the qualification caller's sink for opt-in, payload-free frame metadata.
+#[cfg(feature = "test-support")]
+pub fn install_qualification_frame_trace(trace: QualificationFrameTrace) {
+    let _ = QUALIFICATION_FRAME_TRACE.set(trace);
+}
+
+pub(super) fn frame_trace_enabled() -> bool {
+    QUALIFICATION_FRAME_TRACE.get().is_some()
+        && std::env::var_os("OTERYN_QUALIFICATION_TRACE_CLIENT_FRAMES").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+}
+
+pub(super) fn trace_flushed_frame(generation: u64, bytes: usize, detail: std::fmt::Arguments<'_>) {
+    if let Some(trace) = QUALIFICATION_FRAME_TRACE.get() {
+        trace(generation, bytes, detail);
+    }
+}
+
+pub(super) fn command_trace_validation(
+    kind: u32,
+    selected: &[u32],
+    payload: &[u8],
+) -> &'static str {
+    use oteryn_protocol_oteryn::{attack, world_spatial};
+    match kind {
+        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT => {
+            if attack::decode_attack_target_intent(payload).is_ok() {
+                "attack_valid"
+            } else {
+                "attack_malformed"
+            }
+        }
+        world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+            if world_spatial::decode_step_intent_selected(selected, payload).is_ok() {
+                "step_valid"
+            } else {
+                "step_malformed"
+            }
+        }
+        _ => "command_envelope_valid",
+    }
+}
+
+#[test]
+fn qualification_command_trace_categorizes_payload_without_printing_it() {
+    use oteryn_protocol_oteryn::{attack, world_spatial};
+    let invalid = [0xff];
+    assert_eq!(
+        command_trace_validation(attack::COMMAND_TYPE_ATTACK_TARGET_INTENT, &[], &invalid),
+        "attack_malformed"
+    );
+    assert_eq!(
+        command_trace_validation(
+            world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            &[],
+            &invalid
+        ),
+        "step_malformed"
+    );
+    assert_eq!(
+        command_trace_validation(u32::MAX, &[], b"private command bytes"),
+        "command_envelope_valid"
+    );
+}
+
 /// Reads one length-prefixed frame body (bounded by `FrameLength`).
 pub async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Vec<u8>, SessionError> {
     let mut prefix = [0_u8; 4];

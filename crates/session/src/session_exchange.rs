@@ -1,4 +1,5 @@
 //! Session session exchange.
+mod command_result;
 pub(super) use super::replacement_snapshot::terminal_protocol_error;
 use super::*;
 
@@ -252,7 +253,7 @@ impl<S: SessionStream> Session<S> {
     }
 
     pub(super) fn ensure_usable(&self) -> Result<(), SessionError> {
-        if self.unusable {
+        if self.unusable || self.command_result_pending {
             Err(SessionError::SessionUnusable)
         } else {
             Ok(())
@@ -697,164 +698,6 @@ impl<S: SessionStream> Session<S> {
     }
 
     /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
-    pub(super) async fn send_and_read_result(
-        &mut self,
-        command_type: u32,
-        payload: &[u8],
-    ) -> Result<ReceivedResult, SessionError> {
-        let result = self
-            .send_and_read_result_if(command_type, payload, None::<fn() -> Option<()>>, None)
-            .await?
-            .ok_or(SessionError::SessionUnusable)?;
-        self.legacy_result_gate(command_type)?;
-        Ok(result)
-    }
-
-    pub(super) async fn send_and_read_result_if<G>(
-        &mut self,
-        command_type: u32,
-        payload: &[u8],
-        acquire: Option<impl Fn() -> Option<G>>,
-        exchange: Option<&ExchangeProgress>,
-    ) -> Result<Option<ReceivedResult>, SessionError> {
-        let command_id = self.next_command_id;
-        // Consumed before the write: an attempted (possibly half-written) command's id is never
-        // reused.
-        self.next_command_id = command_id
-            .checked_add(1)
-            .ok_or(SessionError::CommandIdExhausted)?;
-        let frame = self.encode_current_command(&ClientCommandValue {
-            command_id,
-            command_type,
-            payload,
-        })?;
-        if let Some(capture) = self.exchange_capture.as_mut() {
-            capture.request_frame.clone_from(&frame);
-        }
-        let gate = &self.logout_gate;
-        if let Err(denied) = bounded(
-            self.deadline,
-            "ClientCommand write",
-            write_guarded_frame(
-                &mut self.stream,
-                &frame,
-                || {
-                    // Device/submission retirement is still the outer fence.
-                    let submission = match &acquire {
-                        Some(acquire) => Some(acquire().ok_or(FirstWriteDenied::Submission)?),
-                        None => None,
-                    };
-                    let permit = gate
-                        .permit(command_type)
-                        .ok_or(FirstWriteDenied::Exchange)?;
-                    if exchange.is_some_and(|progress| !progress.permits_first_write(gate)) {
-                        return Err(FirstWriteDenied::Exchange);
-                    }
-                    Ok((submission, permit))
-                },
-                || {
-                    if let Some(progress) = exchange {
-                        progress.sent(command_id);
-                    }
-                },
-            ),
-        )
-        .await?
-        {
-            self.next_command_id = command_id;
-            return match denied {
-                FirstWriteDenied::Exchange => Err(SessionError::LogoutInterrupted { sent: false }),
-                FirstWriteDenied::Submission
-                    if exchange.is_none()
-                        && self.legacy_logout_results
-                        && gate.permit(command_type).is_none() =>
-                {
-                    Err(SessionError::LogoutInterrupted { sent: false })
-                }
-                FirstWriteDenied::Submission => Ok(None),
-            };
-        }
-
-        loop {
-            let (message_type, server_sequence, result_payload) =
-                match self.read_sequenced_push("CommandResult").await {
-                    Err(SessionError::MapResynchronized {
-                        command_id: refused,
-                    }) if refused < command_id => continue,
-                    // Preserve the existing USE API after confirmed recovery. The refusal
-                    // is local and uses the replacement snapshot's sequence boundary.
-                    Err(SessionError::MapResynchronized {
-                        command_id: refused,
-                    }) if refused == command_id
-                        && command_type == world_object::COMMAND_TYPE_USE_INTENT =>
-                    {
-                        return Ok(Some(ReceivedResult {
-                            command_id,
-                            error_code: 0,
-                            status: CommandStatus::Accepted,
-                            server_sequence: self.last_server_sequence,
-                            payload: world_object::encode_use_result(
-                                world_object::UseDisposition::StaleState,
-                            )?,
-                        }));
-                    }
-                    result => result?,
-                };
-            if message_type == MessageType::StateDelta {
-                // Pushed before the result (the session never predicts the next frame's domain).
-                let event = self
-                    .apply_pushed_delta(server_sequence, &result_payload)
-                    .await?;
-                self.queue_event(event)?;
-                continue;
-            }
-            let result = decode_command_result(&result_payload)?;
-            if matches!(
-                result.status,
-                CommandStatus::DuplicateReplay | CommandStatus::DuplicateOutcomeExpired
-            ) {
-                // FND-02 §13.2: a duplicate names an already reserved lower CommandId and is
-                // never executed again, so it is only ever valid for a CommandId this session
-                // sent before the current one; the current command's own result is never a
-                // duplicate. It carries no delta and does not end the wait for the real result.
-                if result.command_id == command_id {
-                    return Err(SessionError::InconsistentCommandResult {
-                        command_id,
-                        status: result.status,
-                    });
-                }
-                if result.command_id < self.first_command_id || result.command_id > command_id {
-                    return Err(SessionError::DuplicateForUnsentCommand {
-                        command_id: result.command_id,
-                    });
-                }
-                if self.duplicates.len() >= MAX_RETAINED_DUPLICATES {
-                    return Err(FoundationProtocolError::PayloadLimitExceeded.into());
-                }
-                self.duplicates.push(DuplicateOutcome {
-                    command_id: result.command_id,
-                    status: result.status,
-                    server_sequence,
-                    payload: result.payload.to_vec(),
-                });
-                continue;
-            }
-            if result.command_id != command_id {
-                return Err(SessionError::CommandIdMismatch {
-                    expected: command_id,
-                    actual: result.command_id,
-                });
-            }
-            return Ok(Some(ReceivedResult {
-                command_id,
-                status: result.status,
-                error_code: result.error_code,
-                server_sequence,
-                payload: result.payload.to_vec(),
-            }));
-        }
-    }
-
     /// Reads `StateDelta` frames until one names `domain_id` and returns it as the claimed delta:
     /// the first delta of that domain applied after the command's result, by revision alone.
     /// Deltas of other domains apply and queue on the way. `ServerSequence` and revision checks

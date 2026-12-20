@@ -451,6 +451,7 @@ pub struct Session<S> {
     world_object_overlay: Vec<WorldObjectOverlayEntry>,
     join_snapshot: JoinSnapshot,
     unusable: bool,
+    command_result_pending: bool,
     logout_gate: LogoutGate,
     legacy_logout_results: bool,
     last_refusal_detail: Option<item_movement::RefusalDetail>,
@@ -524,6 +525,8 @@ pub use oteryn_protocol_oteryn::stash;
 pub mod property_services;
 pub use entities::WorldEntities;
 pub use error::SessionError;
+#[cfg(feature = "test-support")]
+pub use framing::install_qualification_frame_trace;
 use framing::*;
 pub use framing::{read_frame, write_frame};
 pub use oteryn_protocol_oteryn::{

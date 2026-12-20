@@ -33,7 +33,7 @@ class CoverageTests(unittest.TestCase):
     def assert_groups_once(self, shards):
         planned = [name for s in shards if s["env"].get("NODE_BOOT_E2E_ONLY", "rows") != "rows"
                    for name in s["env"]["NODE_BOOT_E2E_ONLY"].split(",")]
-        self.assertEqual(sorted(planned), sorted(g for g in self.groups if g != "rows"))
+        self.assertEqual(sorted(planned), sorted(g for g in self.groups if g not in {"rows", "c19a", "p16"}))
 
     def test_full_set_runs_every_group_row_and_mode_once(self):
         shards = matrix.plan("full")
@@ -143,6 +143,14 @@ class CoverageTests(unittest.TestCase):
         live = matrix.row_scenarios()
         self.assertEqual(sorted(live), matrix.row_indices())
         self.assertIn("W23.full", live.values())
+
+    def test_custom_can_select_blessings_without_other_journeys(self):
+        shards = matrix.plan("custom", groups="p16")
+        self.assertEqual([shard["env"]["NODE_BOOT_E2E_ONLY"] for shard in shards], ["p16"])
+
+    def test_custom_can_select_starter_without_other_journeys(self):
+        shards = matrix.plan("custom", groups="c19a")
+        self.assertEqual([shard["env"]["NODE_BOOT_E2E_ONLY"] for shard in shards], ["c19a"])
 
     def test_custom_set_splits_groups_and_row_ranges(self):
         shards = matrix.plan("custom", groups="core;f7clock", rows="20:45", batch="10", spells=True)

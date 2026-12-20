@@ -426,6 +426,17 @@ where
         return Err(ServeEnd::LoggedOut);
     }
     cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
+    if matches!(&dispatch, Dispatch::Reply(CommandStatus::Accepted, _)) {
+        use oteryn_protocol_oteryn::cyclopedia_tracker::{
+            COMMAND_TYPE_BESTIARY_TRACKER, COMMAND_TYPE_BOSSTIARY_TRACKER,
+        };
+        // A direct reply supersedes any older snapshot held during a busy pass.
+        match command.command_type {
+            COMMAND_TYPE_BESTIARY_TRACKER => session.pending_cyclopedia_trackers[0] = None,
+            COMMAND_TYPE_BOSSTIARY_TRACKER => session.pending_cyclopedia_trackers[1] = None,
+            _ => {}
+        }
+    }
     if let Some(relocation_seq) = relocation_seq {
         operator_event(&format!(
             "event=use_relocation_published command_id={} relocation_seq={relocation_seq} use_result_seq={result_sequence}",
@@ -955,7 +966,11 @@ where
     }
     refresh::sounds(stream, authority, session).await?;
     player_trade::refresh(stream, authority, session).await?;
-    cyclopedia_tracker::refresh(stream, authority, session).await?;
+    if !session.selected_capabilities.domain_selected(
+        oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
+    ) {
+        cyclopedia_tracker::collect(authority, session).await;
+    }
     native_cues::refresh(stream, authority, session).await?;
     if training_logged_out {
         return Err(ServeEnd::LoggedOut);

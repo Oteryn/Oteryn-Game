@@ -72,6 +72,20 @@ class CombineTest(unittest.TestCase):
         self.assertEqual(text, merged)
         self.assertEqual((combined, remaining), (0, 1))
 
+    def test_game_server_feature_extension_merges_with_adjacent_feature(self) -> None:
+        path = "apps/game-server/Cargo.toml"
+        base = 'qualification-spawn = ["durability/test-support"]\n'
+        edit = 'qualification-spawn = ["dep:time", "durability/test-support"]\n'
+        adjacent = 'qualification-unprivileged = ["qualification-spawn"]\n'
+        for ours, theirs in ((edit, base + adjacent), (base + adjacent, edit)):
+            merged = "[features]\n" + hunk(ours, base, theirs)
+            self.assertEqual(
+                combine(merged, 7, path), ("[features]\n" + edit + adjacent, 1, 0)
+            )
+            self.assertEqual(combine(merged, 7, "other/Cargo.toml"), (merged, 0, 1))
+        removed = "[features]\n" + hunk('qualification-spawn = []\n', base, base + adjacent)
+        self.assertEqual(combine(removed, 7, path), (removed, 0, 1))
+
     def test_mixed_hunks_resolve_only_the_insert_only_one(self) -> None:
         edit = hunk("x = 1;\n", "x = 0;\n", "x = 2;\n")
         text, combined, remaining = combine(hunk("mod b;\n", "", "mod c;\n") + "mid\n" + edit, 7)

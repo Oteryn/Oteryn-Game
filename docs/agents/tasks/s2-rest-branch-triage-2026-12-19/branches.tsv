@@ -1,0 +1,214 @@
+branch	verdict	staging_path_line_or_reason
+q33-wip	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/qh_authored_cases_fixtures/small_ruby.rs:2;
+delfix	ON_STAGING	apps/game-server/tests/support/authority_cases/character_deletion_first_admission.rs:7;; ported d6336afd52->s2rest:24ca97fbe7
+gs-w18q	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_balloon/family_replay.rs:10;
+w19dsrv	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/qengine_voucher_stories_fixtures.rs:242;
+gs-final	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/c07_fire_deadline.rs:8; (+1 more anchored commits)
+m-mon	ON_STAGING	crates/gameplay/monster-ai/src/ai_think/native_profile/native_activity_tests.rs:211;
+cqj-347-350	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/venore_daily_tasks_quest_journey_fixtures.rs:6;
+cqj-000-003	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/an_interest_in_botany_journey.rs:17;
+cqj-124-127	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/crystal_warlord_outfits_journey_fixtures.rs:7;
+e2egap-e04	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/player_trade_relog.rs:3; (+1 more anchored commits)
+cqj-084-087	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/strong_potions_quest_journey_fixtures.rs:4; (+1 more anchored commits)
+e2egap-s16a	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/oressa_confirmed_choice.rs:9; (+1 more anchored commits)
+cqj-004-007	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/battle_axe_journey.rs:12;
+b18raid	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/party_effects_fixtures.rs:10;
+b36-w22s	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/corpse_decay_fixtures.rs:1412; (+1 more anchored commits)
+b43-pzlk	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/connection/serve/inbound_tests.rs:35; (+1 more anchored commits)
+food	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/food_first_feed.rs:10; (+1 more anchored commits)
+cqj-161-164	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/killing_in_the_name_of_journey_fixtures.rs:6;
+evcal	ON_STAGING	content/encounters/event-schedule/schedule.json:4;
+pstore	ON_STAGING	apps/game-server/src/node/serve.rs:599; (+2 more anchored commits)
+g56cancelr2	ON_STAGING	docs/contracts/fixtures/character-deletion-v1/manifest.json:15 (+8 more anchored commits)
+w3fix	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/native_condition_relogin.rs:16; (+11 more anchored commits)
+m-prog	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_reward/promotion.rs:7;
+mimalloc	DROPPED_BY_OWNER	owner decision 2026-12-19
+qj11	ON_STAGING	crates/gameplay/quests/src/quest/fire_feathered_native.rs:12;
+qj3	ON_STAGING	tools/content-schema/quest-authoring/samples/native-kill-goal-cohorts/nightmare-isles.json:5;
+qsec	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/secret_service_tbi_journey.rs:5;
+b52-ready	ON_STAGING	crates/gameplay/world/src/map/facts.rs:164;
+q32-wip	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/premium_claim_journeys.rs:5;
+w11sw	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w11_soul_war_reward_gate.rs:13;
+cqj-299-302	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/fire_from_the_earth_journey_fixtures.rs:8;
+cqj-145-148	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/fury_gates_mini_world_change_journey.rs:14;
+cqj-210-213	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/thais_lighthouse_journey.rs:7;
+weightednpc	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/weighted_npc_exchange.rs:5; (+2 more anchored commits)
+b40-c18m	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/connection/serve/inbound_tests.rs:940; (+1 more anchored commits)
+cqj-303-306	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/hive_born_world_change_journey.rs:13;
+cr1	ON_STAGING	docs/reference/content-prep/w4-reference-check.md:3 (+4 more anchored commits)
+cqj-052-055	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/lone_medusa_journey_fixtures.rs:8; (+1 more anchored commits)
+cqj-060-063	PORTED_S2REST	46a46ebd89->s2rest:160bd9a53a
+q34-wip	ON_STAGING	content/quests/authored-bindings/kissing_a_pig_journey.json:5;
+cqj-044-047	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/iron_hammer_journey.rs:3;
+c20a	DROPPED_BY_OWNER	owner decision 2026-12-19
+cqj-108-111	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/assassin_outfits_journey.rs:10;
+s2pkgB4	DROPPED_BY_OWNER	owner decision 2026-12-19
+p01srv	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/corpse_decay_fixtures.rs:1229; (+2 more anchored commits)
+e2egap-e05	ON_STAGING	crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/market_offers_journey.rs:8; (+1 more anchored commits)
+cgap-q03	ON_STAGING	apps/client/src/features/0225-boss-difficulty/tests/recorded_wire.rs:6;
+s2e05sm	DROPPED_BY_OWNER	owner decision 2026-12-19
+s2e05s	DROPPED_BY_OWNER	owner decision 2026-12-19
+g-w05d	DROPPED_BY_OWNER	owner decision 2026-12-19
+p2pkg2	ON_STAGING	tools/content-schema/quest-authoring/test_quest_callback_coverage.py:1 (+5 more anchored commits)
+dsplit-int	DROPPED_BY_OWNER	owner decision 2026-12-19
+
+# KEEP (no path:line proof for every commit)
+branch	verdict	unanchored
+cqj-112-115	KEEP	1/2 commits without anchor: 43bf770c54(1/4)
+b48-coinw	KEEP	1/1 commits without anchor: 422cc0d37a(32/52)
+b38-w04r	KEEP	1/2 commits without anchor: 7bfea306c1(119/156)
+cqj-092-095	KEEP	1/2 commits without anchor: 7ed7dba88c(62/93)
+b52-s18speech	KEEP	1/1 commits without anchor: fe608d3ec7(108/137)
+s2tJQfix2	KEEP	1/23 commits without anchor: 9ad0461e97(0/1); ported c9d6e17328->s2rest:80065af175
+spawnadm	KEEP	1/2 commits without anchor: 3d19400527(6/40)
+dummy	KEEP	1/1 commits without anchor: 045519a903(83/119)
+s2pkgB3	KEEP	2/25 commits without anchor: f844342dcc(31/39) 1be79cf6ef(34/56)
+m-pvp	KEEP	1/3 commits without anchor: a2714f093d(64/84)
+n02	KEEP	1/1 commits without anchor: 403f57106c(107/158)
+bsrows	KEEP	1/1 commits without anchor: 080fe69f93(101/165)
+dgren	KEEP	1/1 commits without anchor: fade6dae36(68/126)
+b53-regen	KEEP	1/1 commits without anchor: 2547b2c62f(48/89)
+cgp2-diag	KEEP	1/1 commits without anchor: 30446e118c(30/88)
+qf	KEEP	5/6 commits without anchor: 2a7c56a0c5(4/9) 7ce5cf4b95(3/6) eb2092b375(6/11) 5ba7eca37c(4/6) d8aa4424e2(17/71)
+hscharm	KEEP	1/1 commits without anchor: 9870bee11b(91/150)
+w20b	KEEP	1/1 commits without anchor: 4c27b79e0b(44/106)
+b46-cmb-062	KEEP	2/4 commits without anchor: 1ee901b161(38/79) 3f4b68eae2(30/46)
+b49-g22busy	KEEP	1/1 commits without anchor: 24d7182c23(16/109)
+w10	KEEP	2/3 commits without anchor: f058cab34b(108/182) 45d41cbd15(0/1)
+b32-p22f	KEEP	1/3 commits without anchor: 4432603bf2(12/54)
+qj5	KEEP	1/1 commits without anchor: 80ac17c999(168/267)
+gpar	KEEP	4/9 commits without anchor: c73566639f(9/27) f3c7561b6d(0/52) cb251de5a9(0/1) 1691517684(16/28)
+bs13	KEEP	2/8 commits without anchor: 553467cf79(15/63) 0a5c90173e(212/270)
+cqj-100-103	KEEP	1/3 commits without anchor: eff3933e90(6/9)
+bsboss	KEEP	2/5 commits without anchor: 67ce7acce5(15/91) 370cd2d944(71/102)
+cqj-032-035	KEEP	1/1 commits without anchor: d2b3ccbaa6(330/435)
+b51-c12portal	KEEP	1/1 commits without anchor: 9ef4602014(195/315)
+resumeack	KEEP	1/4 commits without anchor: d929c17830(150/230)
+w13srv	KEEP	2/2 commits without anchor: 2fee1ef60d(27/115) 4666cb57ae(12/65)
+bs9	KEEP	1/1 commits without anchor: d14ce72243(18/140)
+itemshop	KEEP	1/2 commits without anchor: 33a8c14a33(10/62)
+storeservices	KEEP	2/5 commits without anchor: e3e7e7ba00(163/309) 66b54d9112(345/442)
+usew	KEEP	3/4 commits without anchor: 8aa1eb8ae8(186/257) ae46a1df33(114/185) 6b08c4c89f(69/94)
+s2trainD-rv	KEEP	2/101 commits without anchor: 678b3bb56a(0/1) 3137f87a16(0/1)
+raids3	KEEP	2/4 commits without anchor: 31a4dfa2cf(60/141) 0b29e65196(18/40)
+mkterr	KEEP	2/2 commits without anchor: 86884379b9(472/619) 752d2940e5(0/43)
+qj7	KEEP	1/1 commits without anchor: 7982ef3db9(9/152)
+flaskov	KEEP	1/3 commits without anchor: 0d001dffb5(185/372)
+s2d03	KEEP	4/19 commits without anchor: 9e0480aded(0/1) 0c60e64d9e(10/19) c7fc53511e(2/7) 4a432348d1(0/17); ported d5118a79cc->s2rest:2be04492b1
+s2d03m	KEEP	4/19 commits without anchor: 9e0480aded(0/1) 0c60e64d9e(10/19) c7fc53511e(2/7) 4a432348d1(0/17); ported d5118a79cc->s2rest:2be04492b1
+qj1	KEEP	1/1 commits without anchor: 0dc9965c88(271/467)
+qdrm	KEEP	3/4 commits without anchor: c4f36ced9a(6/8) 89fe639476(370/503) 689f3f6cc5(37/56)
+fxg	KEEP	2/2 commits without anchor: 3bccda6703(51/208) c5055fbfcc(0/69)
+bh-creatures	KEEP	1/3 commits without anchor: 9b9f18b2ee(401/544)
+s2c07	KEEP	3/7 commits without anchor: 77c5aec777(2/13) dc1b703b75(7/16) d60aaacfb2(0/18)
+b46-cmb-030	KEEP	2/2 commits without anchor: a881c6e81a(21/100) 3797f194ce(33/160)
+pt-w16	KEEP	4/6 commits without anchor: e1d9e3ce8c(7/41) da94b98ae5(0/1) ee91ae9d75(5/33) 7dfce188ac(11/145)
+b46-soc-038	KEEP	1/7 commits without anchor: e43470f283(41/153)
+hacl	KEEP	2/2 commits without anchor: c58daf68c9(95/200) 66308cd44a(115/378) | NOT PORTED: staging enforces the House door ACL at step (crates/gameplay/durability/src/durability/house_interior/step.rs:210, crates/gameplay/dispatch/src/gameplay_transport/house_transfer/movement.rs:757-790, crates/gameplay/world/src/map/floor.rs:848) and seals House doors against USE (crates/gameplay/world/src/map/facts.rs:780-782); opening on USE would add a second model - owner question
+gpo-12	KEEP	1/8 commits without anchor: 4acc477f77(3/4)
+qthdfx	KEEP	2/3 commits without anchor: a9dec539d4(65/344) 394e5a650a(9/24)
+i06	KEEP	3/6 commits without anchor: 38970c3608(5/65) 5368765742(0/38) cae1189d25(15/111)
+s2e02sm	KEEP	4/8 commits without anchor: 473a54b258(203/325) 08be164c31(19/33) 315c233d11(4/6) d2b04203e1(0/1)
+b39-s19w	KEEP	4/36 commits without anchor: 8589d37a2f(18/137) 12eaf0f5c4(0/6) a4b57a4449(128/179) 3434e7cccb(185/242)
+s2d02	KEEP	4/15 commits without anchor: a4e19818d8(1/5) 7a8ef67aef(0/2) 5cdc6881a9(1/2) bcf36b8f74(8/12)
+s2d02m	KEEP	4/15 commits without anchor: a4e19818d8(1/5) 7a8ef67aef(0/2) 5cdc6881a9(1/2) bcf36b8f74(8/12)
+e2egap-e01	KEEP	1/2 commits without anchor: c8db17365f(90/353)
+s2e02s	KEEP	4/8 commits without anchor: 473a54b258(203/392) 08be164c31(19/33) 315c233d11(4/15) d2b04203e1(0/4)
+cqj-020-023	KEEP	1/1 commits without anchor: 1c52f247f9(22/296)
+b46-prg-019	KEEP	7/9 commits without anchor: f7bcd03179(83/115) 8f5bc16f01(13/19) 0f31ecdfaf(77/211) 58f83a1c8e(2/32) 3f83f8b67d(0/5) f1336ce694(3/16) …
+exaltdaily	KEEP	3/3 commits without anchor: 0d99bd23cf(137/212) 33a0d0b8eb(134/322) 51cbdf0f9d(6/75)
+mmelee	KEEP	2/2 commits without anchor: 24dbd8d4f3(70/200) a38047a3b9(18/161)
+e1pkg	KEEP	6/23 commits without anchor: f5d145ea4a(0/33) 35ce2b6d1a(21/64) 9dee26ab7b(45/217) 7f3fab4769(1/3) ba5726a4af(60/95) 1055456154(4/48)
+gpo-1	KEEP	2/21 commits without anchor: 4acc477f77(3/4) 247efb2dd7(5/68)
+b46-prg-038	KEEP	6/6 commits without anchor: ff69654d5e(21/108) 3f33865ffe(0/15) 6cab979d05(10/59) 54173121bd(0/77) 50f7f2985d(2/65) b759558625(0/8)
+m9	KEEP	1/4 commits without anchor: eaa35882bf(578/750)
+gpo-8	KEEP	1/15 commits without anchor: 4acc477f77(3/4)
+b17serve	KEEP	2/2 commits without anchor: a42b55ea04(249/457) f8fb1a439d(11/120)
+wcdaily	KEEP	2/5 commits without anchor: 059ccf41dd(271/349) b1bb5f4227(15/43)
+w1p2a	KEEP	3/11 commits without anchor: ced6434cb3(5/39) 8ba73bc0fd(47/159) e8c4010e93(5/189)
+p18srv	KEEP	6/12 commits without anchor: 9d4d9e2d5b(21/182) 31b540fa12(18/156) 94efb3180f(8/33) 10fbef392e(142/548) 3e9cc8414a(1/10) ab576d3ba6(19/43)
+gmotd	KEEP	3/3 commits without anchor: b8849983df(7/68) 8ad19b4aff(207/542) 937ba6d38d(0/1)
+qber	KEEP	1/3 commits without anchor: 4cb0198d3f(169/528)
+s2d15	KEEP	1/3 commits without anchor: 8b0873838d(26/304); ported 15729d787b->s2rest:3c1b861472
+fup1	KEEP	4/8 commits without anchor: 2539edd491(24/34) ffef456ce1(426/811) 40418bbb51(0/9) 6c2702405c(8/17)
+b54-holderwait	KEEP	1/1 commits without anchor: 6991fe1883(79/502)
+hauction	KEEP	3/5 commits without anchor: 6c5c05c90f(0/110) 4658efe0c2(90/212) 42baed2c14(54/422)
+maptrigger	KEEP	2/5 commits without anchor: b121dbc428(107/237) ff90615255(239/574)
+w4pkga-stg	KEEP	6/38 commits without anchor: ff93da7566(170/256) c881865044(135/169) c7865ec209(19/24) c706e17030(1/3) 6812117050(196/547) 96dd11dc67(0/4)
+b50-p01	KEEP	1/2 commits without anchor: 945c4f8c66(152/591)
+s2e03sm	KEEP	3/7 commits without anchor: 53b3906267(80/270) 8c643c6264(4/21) a66862d323(0/2)
+cgp2-stash	KEEP	4/6 commits without anchor: 4f27968fc8(45/275) 3733a8dc17(24/187) 0d9d1271bd(37/78) 66900f1170(48/108)
+b46-cmb-069	KEEP	4/7 commits without anchor: 241bbd354d(14/60) 93c6c255ba(78/294) 778be24a38(125/308) 855d5b4142(20/122)
+interaction_sweep	KEEP	24/54 commits without anchor: d4a15a4104(8/16) b09f05310b(2/19) d29b995534(12/36) 7874c0c3ae(2/3) fdf9eb4530(23/151) 638f423def(4/18) …
+quest_sweep	KEEP	17/44 commits without anchor: d4a15a4104(8/16) b09f05310b(2/19) d29b995534(12/36) 7874c0c3ae(2/3) fdf9eb4530(23/151) 638f423def(4/18) …
+b50-c16d	KEEP	2/2 commits without anchor: 6090106cdd(19/307) 7e18b02ede(305/604)
+b46-soc-068	KEEP	3/3 commits without anchor: 7e1183d0f8(12/118) 9a7c64afc0(82/334) 8f46966ee7(18/190)
+q9b-wip	KEEP	1/3 commits without anchor: 093f4a1b2c(412/860)
+bstime	KEEP	10/16 commits without anchor: 764bc15fdd(23/50) 7d6c2cef6b(12/16) 8c33601e5d(0/1) 8535d62b93(57/233) 5a0f1f1431(17/92) e477fc8911(9/66) …
+m1	KEEP	6/6 commits without anchor: 7c336d5d69(82/230) 6df5a846ea(1/2) de7ffd7089(2/6) 30307c0a6f(166/287) 5e41d0bd60(156/339) 3acf5f74e8(221/350)
+qj10	KEEP	1/1 commits without anchor: cadf0510b7(134/589)
+w2pkg	KEEP	8/11 commits without anchor: a5a7400d44(1/99) 07bae104d9(11/57) 6d26c874f3(0/6) 90b374b745(30/214) ad2072349e(32/72) b414a9fd0a(275/418) …
+s2e03s	KEEP	4/7 commits without anchor: 53b3906267(80/377) 3ce2252928(250/326) 8c643c6264(4/47) a66862d323(0/2)
+i07dsrv	KEEP	6/9 commits without anchor: 7412f93ac1(28/78) 492692174e(111/299) 134fe62525(25/68) 989f42ec9e(65/241) f10fa80930(109/233) e00762ed36(2/4)
+s2d01	KEEP	6/17 commits without anchor: 558501f3bb(22/297) 0689274aff(330/437) 4c6be4a55c(319/403) bdbcb6433b(8/31) 128f4b07ad(0/1) faf8b3f470(0/5); ported 21d7776092->s2rest:2be04492b1
+s2d01m	KEEP	6/17 commits without anchor: 558501f3bb(22/297) 0689274aff(330/437) 4c6be4a55c(319/403) bdbcb6433b(8/31) 128f4b07ad(0/1) faf8b3f470(0/5); ported 21d7776092->s2rest:2be04492b1
+qcor	KEEP	1/2 commits without anchor: ff366bfb2c(267/587)
+s2c04	KEEP	10/14 commits without anchor: e1aada2700(6/49) b5f0208d4f(8/15) 2bdc5f2f6b(2/23) 2efd93c58c(4/23) 142ce9fad1(0/13) 8774b42d09(823/1159) …
+s2d12	KEEP	2/6 commits without anchor: b17f1685f0(427/1028) ff23e188a8(90/292)
+knightspells	KEEP	4/4 commits without anchor: f6dba8f0b3(31/137) cc69998305(97/447) f840da99a2(2/238) b6c87286d3(20/46)
+srvint	KEEP	14/39 commits without anchor: 764bc15fdd(23/50) 7d6c2cef6b(12/16) 8c33601e5d(0/1) 214238c588(0/1) a7650444db(0/1) 118c5bd553(119/150) …
+qwaf	KEEP	2/2 commits without anchor: bad2439dc8(302/783) 3b8f13fd1a(0/1)
+bs10b	KEEP	7/8 commits without anchor: 286ff1f4ca(70/201) 3d7f578877(34/125) df051e6b6a(86/183) 05cec5d3e8(92/275) 9cb6a44a75(27/112) bcadf51c2b(64/229) …
+b46-wld-005	KEEP	4/7 commits without anchor: c4575ee2bb(215/319) 476c79965a(329/415) 894ebd2f6f(223/770) 05c07e0d2b(0/1)
+b46-itm-034	KEEP	5/5 commits without anchor: b4908ee76e(8/31) fe67cc0f57(13/29) af1e1a7369(18/65) e00fd36587(73/331) a69bd637dc(168/677)
+spkg6fx	KEEP	20/22 commits without anchor: 8e15dbb8fe(4/22) da790ff6a6(27/71) 402a8f0fa8(202/365) 66c3157351(101/138) 74f6c67fb1(14/55) 07d6894f94(161/239) …
+qj8	KEEP	2/2 commits without anchor: 661a6ac410(198/834) b3693b0ffc(0/1)
+fan-tbd1-t1-sql	KEEP	6/48 commits without anchor: 4acc477f77(3/4) 5603dde32c(25/36) 2ffec2e008(8/14) 44f9cca169(1/2) 7261e6b51a(0/1) 16364f98c2(214/1183)
+s9sp-fb	KEEP	4/51 commits without anchor: c1bd207918(2/6) 2d415db3b1(3/5) 92d5721820(1/2) 88231b0330(11/21)
+s9sp-j4e416	KEEP	6/54 commits without anchor: c1bd207918(2/6) 2d415db3b1(3/5) 92d5721820(1/2) 88231b0330(11/14) b352e82dad(3/6) 8feaf43942(12/17)
+b44-g22f	KEEP	7/36 commits without anchor: f57df540fb(67/157) 8589d37a2f(18/137) 12eaf0f5c4(0/6) a4b57a4449(127/176) a5c8895f45(38/228) 5e404add1f(16/249) …
+b46-wld-051	KEEP	3/3 commits without anchor: adfe55feb0(5/101) 54357f76cc(596/1297) bf8406e12c(36/174)
+s9sp-j1e416	KEEP	6/54 commits without anchor: c1bd207918(2/6) 2d415db3b1(3/5) 92d5721820(1/2) 88231b0330(11/14) b352e82dad(3/6) 8feaf43942(12/17)
+s9sp-j2e416	KEEP	6/54 commits without anchor: c1bd207918(2/6) 2d415db3b1(3/5) 92d5721820(1/2) 88231b0330(11/14) b352e82dad(3/6) 8feaf43942(12/17)
+s9sp-j3e416	KEEP	7/54 commits without anchor: c1bd207918(2/6) 2d415db3b1(3/5) 92d5721820(1/2) 88231b0330(11/14) b352e82dad(3/6) 8feaf43942(12/17) …
+s9sp-j18fea	KEEP	6/54 commits without anchor: c1bd207918(2/6) 2d415db3b1(3/5) 92d5721820(1/2) 88231b0330(11/14) b352e82dad(3/6) 8feaf43942(15/37)
+s9sp-j48fea	KEEP	7/54 commits without anchor: c1bd207918(2/6) 2d415db3b1(3/5) 92d5721820(1/2) 88231b0330(11/14) b352e82dad(3/6) 8feaf43942(15/37) …
+s9sp-j28fea	KEEP	7/54 commits without anchor: c1bd207918(2/6) 2d415db3b1(3/5) 92d5721820(1/2) 88231b0330(11/14) b352e82dad(3/6) 8feaf43942(15/37) …
+s9sp-j38fea	KEEP	7/54 commits without anchor: c1bd207918(2/6) 2d415db3b1(3/5) 92d5721820(1/2) 88231b0330(11/14) b352e82dad(3/6) 8feaf43942(15/37) …
+b46-itm-048	KEEP	5/5 commits without anchor: ad52159b4d(11/119) 36669470e4(35/146) 30749d656b(11/43) ab4eb1ae9d(229/613) 6c359023ce(266/674)
+b46-qst-001	KEEP	7/8 commits without anchor: 2f5036170c(44/115) b8423618ef(60/312) 7c8bcea309(103/267) 28e1fffa6c(332/624) c7711e7fce(94/217) b94496a0e2(6/103) …
+s2d04m	KEEP	11/22 commits without anchor: 8677ab944d(68/99) 4fe1f933e6(160/235) 63765fc98e(10/155) 2f78ae5509(49/115) 3fd2319c5e(20/42) 0e95907ccc(44/92) …; ported ff99aa136c->s2rest:a9e72a319d
+e2pkgb	KEEP	14/29 commits without anchor: a6eb2d856c(5/32) 27c64be491(10/32) 3d19400527(6/40) 31a4dfa2cf(60/140) fb92648ce9(19/251) fdb054949e(32/343) …
+s2d04	KEEP	11/22 commits without anchor: 8677ab944d(68/101) 4fe1f933e6(160/237) 63765fc98e(10/156) 2f78ae5509(49/115) 3fd2319c5e(20/42) 0e95907ccc(44/92) …; ported ff99aa136c->s2rest:a9e72a319d
+f1pkgb	KEEP	13/31 commits without anchor: 41558f7be0(0/74) a978bf05cf(11/40) 41f08b2e6d(0/1) 0d99bd23cf(137/212) 6f4f96eecc(94/195) 00783b33e6(58/146) …
+gwar	KEEP	4/4 commits without anchor: 2ea228cfa7(54/439) aabb9b890a(0/193) e21cfd175e(71/452) 8bfdb261de(16/178)
+m2	KEEP	4/4 commits without anchor: 3f429675c7(13/256) dc46dd2d96(13/294) fda0dbdc42(71/341) a7ac55f9c3(136/435)
+p11srv	KEEP	7/9 commits without anchor: da007084fd(59/218) b57a6a4283(28/176) a97ab05fad(28/152) 9c64d79a5b(3/6) bc609cf161(58/160) 2c5ff976f9(26/234) … | owner question (pending)
+qthg	KEEP	2/3 commits without anchor: 3c4af4b2b0(39/808) 890dfa4ae1(0/3)
+hfjr4	KEEP	7/56 commits without anchor: b9009d9e6f(17/37) 043d5e6364(1/14) f296e8b9cb(24/76) 847a51922f(131/403) 414a0e701a(48/377) c4526106b9(148/252) …
+mrgcore-mp	KEEP	20/28 commits without anchor: 0133378faa(0/2) 09b51c9a13(7/10) 87cbabe967(2/5) 7dd1a86951(3/47) 30541deea5(26/59) 9f8b3eb5fa(2/5) …
+pkgmA	KEEP	7/10 commits without anchor: 69e4651773(0/83) 3f429675c7(13/248) 7bc583d45c(13/204) dc46dd2d96(13/293) 40a99b5e3c(0/12) f2f7d9e458(22/256) …
+cq32	KEEP	1/2 commits without anchor: 2d78b6bff8(60/1162)
+w3pkgc	KEEP	10/15 commits without anchor: 4dbd0e82fc(185/444) a992bf97d2(278/574) c4f36ced9a(6/8) 89fe639476(370/502) 689f3f6cc5(37/53) cd09a6c515(35/261) …
+b46-soc-050	KEEP	9/9 commits without anchor: 9fc8888b81(42/62) adfcb147fb(84/205) d92b708fd0(161/456) 0a16f19572(17/159) 93a86382f1(49/273) df92af29aa(79/453) …
+s2d05m	KEEP	24/40 commits without anchor: ba9fbcc85b(58/572) 7a18198249(47/76) b82c8bb7f6(0/274) 9d69b764bc(12/22) 951b6c6e61(0/1) 5d50ebdc2f(3/7) …
+s2c03	KEEP	18/23 commits without anchor: 0812b39fb1(67/122) c8f1f0c6cd(1/10) 60fc85f2c7(18/42) 115e2bdf38(0/5) ad89b48a3b(7/14) 474511348e(12/43) …
+s2d05	KEEP	26/40 commits without anchor: ba9fbcc85b(58/572) 7a18198249(47/76) b82c8bb7f6(0/274) 9d69b764bc(12/22) 951b6c6e61(0/1) 5d50ebdc2f(3/7) …
+rcsrv	KEEP	14/20 commits without anchor: d6caba47a9(20/27) 66c87c80ef(82/169) a6cc7f98f0(34/79) 177f2c9b60(4/36) 118a153fce(15/57) 53a09a9846(5/105) …
+b46-prg-048	KEEP	14/15 commits without anchor: 976999b9aa(34/54) e2b1bc04a8(97/300) 43373b888f(81/341) 390a5c827e(65/221) 4e54708b9b(30/189) 1cd5764555(4/97) …
+b46-cmb-047	KEEP	12/15 commits without anchor: f9d814bd68(16/34) 13f4059a59(9/29) 08d2fa7356(8/26) 6d048e4b2f(131/253) 819eb0de15(30/166) af77910c37(41/149) …
+store3	KEEP	3/4 commits without anchor: 9692bad2bd(32/756) 4fa41f082a(15/698) 886d4c99d5(28/353)
+b46-cmb-044	KEEP	9/9 commits without anchor: 193eb2e5f9(19/39) 67090517a5(32/135) aad1626e1f(175/594) 26b89f2d2a(45/260) 7e6d375831(80/267) 005159f0b2(61/235) …
+w09srv	KEEP	19/21 commits without anchor: 826fdc9cee(17/139) 7bc9a25a6b(20/184) 10a9582468(16/71) 5e678bb202(84/328) 23e35f7bbb(11/60) d5e7391181(8/34) …
+e2pkga	KEEP	16/30 commits without anchor: f6dba8f0b3(31/136) 72321a6de1(18/166) 8e09132e4b(3/18) e4fc81e0a2(0/1) 33a8c14a33(9/40) 1221e91109(0/6) …
+s2c01	KEEP	1/20 commits without anchor: 917443c8c8(0/7); ported f2088a08e2->s2rest:e525279f4e
+f1pkga	KEEP	18/27 commits without anchor: 058f82e0cb(27/153) 00023ffcba(29/81) b2a3e2a9a9(91/557) f6e6afeb7a(31/259) 1545f58285(0/2) 778a5e655c(2/33) …
+xdecay	KEEP	2/5 commits without anchor: c5418e73ce(28/116) afc75a6c26(4942/8028)
+npc_sweep	KEEP	26/49 commits without anchor: d4a15a4104(8/16) 61928f2796(1/21) b09f05310b(2/19) d3685ffa22(0/2) d29b995534(12/36) 7874c0c3ae(2/3) …
+w15csrv	KEEP	14/18 commits without anchor: 7de856db0e(74/281) 10a9582468(16/71) 32cd35ff13(38/225) 5e678bb202(84/328) e849d768cc(216/494) 23e35f7bbb(12/65) …
+p04srv	KEEP	12/17 commits without anchor: 7de856db0e(74/279) 10a9582468(16/71) 32cd35ff13(38/225) 5e678bb202(84/328) e849d768cc(214/489) 23e35f7bbb(11/59) …
+s9w	KEEP	29/60 commits without anchor: ced6434cb3(5/39) 8ba73bc0fd(47/136) a5a7400d44(1/99) 07bae104d9(11/57) 6d26c874f3(0/6) 90b374b745(30/214) …
+w13bsrv	KEEP	18/21 commits without anchor: 7de856db0e(74/281) 10a9582468(16/71) 32cd35ff13(38/225) 5e678bb202(84/328) e849d768cc(216/498) 23e35f7bbb(12/65) …
+stg-s9e	KEEP	47/99 commits without anchor: a6eb2d856c(1/17) 27c64be491(10/30) 3d19400527(6/40) 31a4dfa2cf(60/140) f6dba8f0b3(31/136) 72321a6de1(18/164) …
+stg-s9f	KEEP	56/90 commits without anchor: da790ff6a6(27/71) 402a8f0fa8(202/365) 66c3157351(101/127) 74f6c67fb1(14/55) 07d6894f94(161/205) a09bb3ab8c(0/1) …
+b5x-int3	KEEP	236/495 commits without anchor: a47d797f23(14/21) b39f449b7b(26/70) c6c262c895(25/40) 3ade91295c(70/90) 055e727e8b(17/45) fe6a027341(9/62) …

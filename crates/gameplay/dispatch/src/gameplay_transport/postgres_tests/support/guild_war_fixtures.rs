@@ -314,6 +314,16 @@ fn scenario(
         let accept = GuildWarIntent::Accept { war: declared.war };
         let accepted_id = opponent.continuity.next_command_id;
         assert_eq!(command(&owner, &mut opponent, accept).await?, declared);
+        {
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            let payload = encode_guild_war_intent(&accept).map_err(debug)?;
+            let replay = owner.guild_war_wire(opponent, accepted_id, &payload).await;
+            drop(held);
+            assert!(
+                matches!(replay, crate::gameplay_transport::guild_intent::GuildReply::Unavailable),
+                "holder refusal must leave the committed war command available for replay"
+            );
+        }
         assert_eq!(score(&h, declared.war).await?, (1, 0, 0, None));
         assert_eq!(
             balances(&h, *declaring.as_bytes(), *opposing.as_bytes()).await?,

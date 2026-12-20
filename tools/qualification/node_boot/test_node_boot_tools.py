@@ -340,6 +340,29 @@ class KnobTests(unittest.TestCase):
             result = self.knobs(NODE_BOOT_PVP_GAME_PORT=port)
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
+    def test_port_allocator_preserves_overrides_and_skips_occupied_ports(self):
+        prepare = HERE.parent / "game_platform" / "prepare.py"
+        with socket.socket() as occupied, socket.socket() as explicit:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen()
+            explicit.bind(("127.0.0.1", 0))
+            override = str(explicit.getsockname()[1])
+            command = [sys.executable, str(prepare), "--select-ports"]
+            result = subprocess.run(command, env={"GAME_PLATFORM_NATIVE_PORT": override},
+                                    check=True, capture_output=True, text=True)
+            ports = dict(line.split("=") for line in result.stdout.splitlines())
+            self.assertEqual(ports["GAME_PLATFORM_NATIVE_PORT"], override)
+            self.assertEqual(len(ports), len(set(ports.values())))
+            self.assertNotIn(str(occupied.getsockname()[1]), ports.values())
+            for name, port in ports.items():
+                if name != "GAME_PLATFORM_NATIVE_PORT":
+                    with socket.socket() as probe:
+                        probe.bind(("127.0.0.1", int(port)))
+            conflict = subprocess.run(command, env={"NODE_BOOT_GAME_PORT": override,
+                                                      "NODE_BOOT_PVP_GAME_PORT": override},
+                                      capture_output=True, text=True)
+            self.assertNotEqual(conflict.returncode, 0)
+
     def test_pvp_auto_port_is_allocated_by_the_real_listener(self):
         script = 'set -Eeuo pipefail\n' + KNOBS + 'printf "%s" "$PVP_GAME_PORT"\n'
         result = bash(script, {'NODE_BOOT_GAME_PORT': '65535'})
@@ -417,6 +440,26 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
+    def test_npc_only_selection_omits_secondary_world_stages(self):
+        stages = section('stage node_assigned_ready "$assignment_needs"', 'stage graceful_shutdown')
+        for groups, expected in (
+            ('npc_sweep', []),
+            ('npc_sweep,mp01', ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']),
+            ('', ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']),
+        ):
+            with self.subTest(groups=groups):
+                result = bash(
+                    'stage() { printf "%s\\n" "$1"; }\nif true; then\n'
+                    + stages + 'fi\n',
+                    {'NODE_BOOT_WORLD': '1', 'NODE_BOOT_D150_LEGACY': '0',
+                     'NODE_BOOT_KEEP_STACK': '0', 'NODE_BOOT_REUSE_STACK': '0',
+                     'node_boot_groups': groups},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('character_bootstrap', result.stdout.splitlines())
+                self.assertEqual([name for name in result.stdout.splitlines()
+                                  if name.startswith('pvp_')], expected)
+
     def test_all_groups_disable_the_unprovisioned_world_event_exporter(self):
         with tempfile.TemporaryDirectory() as work:
             pin = Path(work, 'pin.json')
@@ -482,7 +525,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 16), ('W11.full', 17)):
+        for w11_rows, count in (('', 23), ('W11.full', 24)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
@@ -490,6 +533,10 @@ WORK=.
                 accounts = result.stdout.splitlines()
                 self.assertEqual(len(accounts), count)
                 self.assertEqual(len(set(accounts)), count)
+                for row in ("C06_CASTER_ACCOUNT", "C06_PEER_ACCOUNT", "C12_MONK_ACCOUNT"):
+                    account = re.search(rf"readonly {row}=([^\n]+)", fixtures)[1]
+                    self.assertIn(account, accounts)
+
 
 
 class ReuseTests(unittest.TestCase):
@@ -705,6 +752,34 @@ class StageDumpTests(unittest.TestCase):
         self.assertRegex(failed, r'PG_OBSERVE dump --stage sample --dir \S+ --activity \S+activity.log --verbose')
 
 
+    def test_unexpected_row_failure_preserves_first_node_log(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = textwrap.dedent(r'''
+                set -Eeuo pipefail
+                WORK=$STAGE_WORK; GAME_SOURCE=$STAGE_ROOT; VARS="$WORK/vars"; : > "$VARS"
+                node_log="$WORK/node.log"; failed_node_log="$WORK/failed-node.log"
+                NODE_BOOT_WORLD=0; NODE_BOOT_SPELLS=0
+                declare -A STATUS=(); ORDER=()
+                evidence() { :; }
+                start_runtime_diagnostics() { :; }; stop_runtime_diagnostics() { :; }
+                pg_observability_dump() { :; }
+                sample_row() {
+                    printf '%s\n' "$1" > "$node_log"
+                    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL seconds=1 cause=assertion root=%s\n' "$2" "$3"
+                }
+                ''') + '\n'.join(function(name) for name in (
+                    'stage_rows', 'known_rows', 'stage_fail_rows', 'stage')) + textwrap.dedent(r'''
+                stage known -- sample_row known C20b.full C20b/earned-loss-eligible-level
+                [[ ${STATUS[known]} == PASS && ! -e "$failed_node_log" ]]
+                stage first -- sample_row first Unknown.full Unknown/first
+                [[ ${STATUS[first]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
+                stage later -- sample_row later Unknown.full Unknown/later
+                [[ ${STATUS[later]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
+                ''')
+            result = bash(script, env={**os.environ, "STAGE_WORK": temp, "STAGE_ROOT": str(HERE.parents[2])})
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 class NodeSignalTests(unittest.TestCase):
     def test_signal_requires_matching_process_birth_time(self):
         signal_node = load('signal_node').signal_node
@@ -876,6 +951,31 @@ class PgObserveTests(unittest.TestCase):
 
 
 class CloudRunSummaryTests(unittest.TestCase):
+    def test_cloud_uses_first_eligible_work_parent(self):
+        cloud = (HERE / "cloud_run.sh").read_text()
+        helper = cloud[cloud.index("select_work_parent()"):cloud.index("summarize()")]
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp, "work")
+            work.mkdir()
+            alias = Path(temp, "alias")
+            alias.symlink_to(work, target_is_directory=True)
+            foreign = Path(temp, "foreign")
+            foreign.mkdir()
+            command = helper + textwrap.dedent("""
+                stat() {
+                    if [[ "${@: -1}" == "$foreign" ]]; then
+                        printf '424242\n'
+                    else
+                        printf '0\n'
+                    fi
+                }
+                foreign="$1/foreign"
+                select_work_parent /srv "$1/missing" "$foreign" "$1/alias" /tmp
+                """)
+            result = subprocess.run(["bash", "-c", command, "test", temp],
+                                    check=True, capture_output=True, text=True)
+            self.assertEqual(result.stdout.strip(), str(work.resolve()))
+
     def test_qualification_shared_logout_has_explicit_fixture_retry_path(self):
         world = HERE.parents[2] / 'apps/game-server/src/qualification/client_phases/world.rs'
         source = world.read_text()

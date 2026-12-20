@@ -130,6 +130,14 @@ fn w09_conjure_relog_round_trips_first_spell_and_vitals_frames() -> TestResult {
     ]))
 }
 
+// A bundle World supplies only the Channel combat room; the grant reads its tile facts.
+#[test]
+fn magic2_conjure_postgres_without_qualified_room() -> TestResult {
+    large_stack(|| {
+        scenarios_with_rooms(&[ConjureCase::FullBag, ConjureCase::MissingBackpack], true)
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ConjureCase {
     FullBag,
@@ -157,6 +165,10 @@ impl CurrentSpellAccessOwner for AdvanceDuringAccess<'_> {
 }
 
 fn scenarios(cases: &[ConjureCase]) -> TestResult {
+    scenarios_with_rooms(cases, false)
+}
+
+fn scenarios_with_rooms(cases: &[ConjureCase], combat_room_only: bool) -> TestResult {
     run(async |admin| {
         // Compile content before opening the admission holder; cold Native setup can exceed
         // the holder's idle lifetime on a contended CI worker.
@@ -169,7 +181,15 @@ fn scenarios(cases: &[ConjureCase]) -> TestResult {
             )),
         )?;
         for &case in cases {
-            scenario(admin.clone(), world, &controller, &pin, case).await?;
+            scenario(
+                admin.clone(),
+                world,
+                &controller,
+                &pin,
+                case,
+                combat_room_only,
+            )
+            .await?;
         }
         Ok(())
     })
@@ -183,6 +203,7 @@ async fn scenario(
     controller: &crate::content::ContentActivationController,
     pin: &crate::content::NativeEntryContentPin,
     case: ConjureCase,
+    combat_room_only: bool,
 ) -> TestResult {
     let full = case == ConjureCase::FullBag;
     let missing_reagent = case == ConjureCase::MissingReagent;
@@ -333,6 +354,9 @@ async fn scenario(
             .await,
         "source-map initialization before conjure"
     );
+    if combat_room_only {
+        owner.rooms = SeamRooms::new(None, Some(room));
+    }
     if let ConjureCase::Relog { expired } = case {
         let (consumer, clock, activation, _) =
             crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(40));

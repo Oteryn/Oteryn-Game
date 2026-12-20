@@ -92,13 +92,27 @@ pub(super) async fn grant_item(
     id: u32,
     count: u32,
 ) -> TestResult {
+    grant_items(client, &[(id, count)]).await
+}
+
+pub(super) async fn grant_items(
+    client: &oteryn_dev_client::DevClientSession,
+    items: &[(u32, u32)],
+) -> TestResult {
+    let mut items = items.to_vec();
+    items.sort_unstable_by_key(|&(id, _)| id);
+    let selections = items
+        .into_iter()
+        .map(|(id, count)| format!("{id}:{count}"))
+        .collect::<Vec<_>>()
+        .join(",");
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        format!("item-{id}-{count}"),
+        "--items",
+        selections,
     )
     .await
-    .map_err(|error| format!("backpack grant for item {id} x{count}: {error}"))?;
+    .map_err(|error| format!("backpack fixture grant: {error}"))?;
     Ok(())
 }
 

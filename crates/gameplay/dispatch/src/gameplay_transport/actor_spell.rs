@@ -1692,41 +1692,13 @@ impl ChannelSpellStates {
         session: GameSessionId,
         now: u64,
     ) -> Option<CreatureHit> {
-        use oteryn_gameplay_domain::domain::{
-            appearance::{AppearanceSelection, Colours},
-            condition::ConditionValues,
-        };
-        use oteryn_gameplay_foundation::foundation::condition::{
-            ApplicationFacts, ConditionDefinition, ConditionSourceKind,
-        };
-        use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+        use oteryn_gameplay_domain::domain::appearance::{AppearanceSelection, Colours};
 
-        const SOURCE: &str = "environment.mechanical_fishing_shock";
-        let outfit = ConditionDefinition::new(
-            SOURCE,
-            1,
-            ConditionValues::Outfit {
-                look_type: 33,
-                duration_ms: 4_000,
-            },
-        )?
-        .with_appearance(AppearanceSelection {
+        let appearance = AppearanceSelection {
             outfit_key: "oteryn:outfit.source.canary.look33".into(),
             colours: Colours::default(),
             addons: 0,
             mount_key: None,
-        })?;
-        let decision_root =
-            GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
-        let facts = ApplicationFacts {
-            now,
-            base_speed: 1,
-            mana_shield_capacity: 0,
-            target_reentry_protected: false,
-            source_reentry_protected: false,
-            target_is_player: true,
-            decision_root: &decision_root,
-            occurrence: DecisionOccurrenceId::from_bytes(actor.placement_identity()),
         };
         self.apply_player_damage_stage(
             runtime,
@@ -1741,16 +1713,7 @@ impl ChannelSpellStates {
                         .ok()?;
                 after
                     .conditions
-                    .remove_type(oteryn_gameplay_domain::domain::condition::ConditionType::Outfit);
-                after
-                    .conditions
-                    .apply(
-                        &outfit,
-                        Some(SOURCE.into()),
-                        ConditionSourceKind::Field,
-                        &[],
-                        &facts,
-                    )
+                    .overlay_outfit(33, appearance, 4_000, now)
                     .ok()?;
                 Some((after, damage))
             },

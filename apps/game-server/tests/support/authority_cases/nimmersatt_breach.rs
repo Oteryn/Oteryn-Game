@@ -22,7 +22,26 @@ fn nimmersatt_postgres_two_contributors_replay_and_expire() -> fixture::TestResu
     Ok(())
 }
 
+// A second concurrent credit may reach the bounded database owner before
+// the first holder has returned. Retry only refusal before admission.
+async fn admitted<T>(
+    mut request: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
+) -> Result<T, crate::durability::DurabilityError> {
+    use crate::durability::{DurabilityError, ROOT_RECOVERY_WINDOW};
+    let deadline = tokio::time::Instant::now() + ROOT_RECOVERY_WINDOW;
+    loop {
+        match request().await {
+            Err(DurabilityError::RootNotReady) if tokio::time::Instant::now() < deadline => {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            result => return result,
+        }
+    }
+}
+
 async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
+    let seal = h.recovery.seal_current().map_err(fixture::debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(fixture::debug)?;
     let scope = fixture::scope()?;
     let world = scope.world_id();
     let generation = ScopeOwnershipGeneration::new(1).map_err(fixture::debug)?;
@@ -42,10 +61,8 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex) SELECT encode($2,'hex')::uuid,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,'Second Invader',sex FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(fixture::id(fixture::CHARACTER).as_slice()).bind(fixture::id(82).as_slice()).execute(&h.pool).await?;
 
-    let day = h.root.world_changes(world, epoch).await?.ok_or("current invasion")?;
+    let day = admitted(async || h.root.world_changes(world, epoch).await).await?.ok_or("current invasion")?;
     assert_eq!(day.counter_stages[kind.index()], 1);
-    let seal = h.recovery.seal_current().map_err(fixture::debug)?;
-    let authority = h.root.open_character_authority(&seal).await.map_err(fixture::debug)?;
     let event = |ordinal: u64| -> fixture::TestResult<CreditEvent> {
         let mut occurrence = [78; 16].to_vec();
         occurrence.extend_from_slice(&ordinal.to_be_bytes());
@@ -59,15 +76,15 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             character: Some(CharacterId::decode(&fixture::id(character)).map_err(fixture::debug)?),
         })
     };
-    let credit = |event| {
-        h.root.credit_world_change_event(&authority, &h.node, scope, generation, epoch, event)
+    let credit = async |event: CreditEvent| {
+        admitted(async || h.root.credit_world_change_event(&authority, &h.node, scope, generation, epoch, event.clone()).await).await
     };
     // Independent receipts for two Characters against one World counter.
     let (one, two) = tokio::join!(credit(event(1)?), credit(event(2)?));
     assert_eq!(one?, CreditOutcome::Applied { phase_changed: false });
     assert_eq!(two?, CreditOutcome::Applied { phase_changed: false });
     assert_eq!(credit(event(1)?).await?, CreditOutcome::AlreadyApplied);
-    let partial = h.root.world_changes(world, epoch).await?.ok_or("partial invasion")?;
+    let partial = admitted(async || h.root.world_changes(world, epoch).await).await?.ok_or("partial invasion")?;
     assert_eq!(partial.counter_progress[kind.index()][0], 2);
 
     let mut ordinal = 3;
@@ -80,14 +97,14 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         ordinal += 1;
         assert!(ordinal <= 100);
     }
-    let cleared = h.root.world_changes(world, epoch).await?.ok_or("breached invasion")?;
+    let cleared = admitted(async || h.root.world_changes(world, epoch).await).await?.ok_or("breached invasion")?;
     assert_eq!(cleared.counter_progress[kind.index()][0], ordinal);
     assert_eq!(cleared.counter_stages[kind.index()], 2);
     assert_eq!(credit(event(ordinal + 1)?).await?, CreditOutcome::Refused);
 
     sqlx::query("UPDATE game_world_reset_active SET reset_epoch=$2::text::numeric WHERE world_id=encode($1,'hex')::uuid")
         .bind(world.as_bytes().as_slice()).bind(next.to_string()).execute(&h.pool).await?;
-    let expired = h.root.world_changes(world, next).await?.ok_or("next save")?;
+    let expired = admitted(async || h.root.world_changes(world, next).await).await?.ok_or("next save")?;
     assert_eq!(expired.counter_stages[kind.index()], 0);
     assert_eq!(expired.counter_progress[kind.index()], [0; 3]);
     assert_eq!(credit(event(ordinal + 2)?).await?, CreditOutcome::Refused);

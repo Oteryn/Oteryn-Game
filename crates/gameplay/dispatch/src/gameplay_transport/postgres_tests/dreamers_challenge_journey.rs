@@ -4,7 +4,7 @@ use super::full_world_support::{
     ChannelContentPin, FreshAdmissionAuthority, MovementLocalPosition, NativeItemWeights,
     SelectedCapabilities,
 };
-use super::quest_world_callbacks_fixtures::{input_item, local, wire, wire_commands};
+use super::quest_world_callbacks_fixtures::{input_item, local, wire, wire_npc_commands};
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
@@ -857,7 +857,6 @@ impl Journey<'_, '_, '_> {
         npc: EntityRef,
         conversation: &[(&str, NpcIntentDisposition)],
     ) -> TestResult<Vec<Vec<u8>>> {
-        self.tick(Duration::from_millis(500))?;
         let first = self.admitted.continuity.next_command_id;
         let mut commands = Vec::with_capacity(conversation.len());
         for (index, (text, _)) in conversation.iter().enumerate() {
@@ -868,7 +867,7 @@ impl Journey<'_, '_, '_> {
             .map_err(debug)?;
             commands.push((first + u64::try_from(index)?, 7, payload));
         }
-        let responses = wire_commands(&self.owner, &mut self.admitted, commands).await?;
+        let responses = wire_npc_commands(&mut self.owner, &mut self.admitted, commands).await?;
         assert_eq!(responses.len(), conversation.len());
         for ((text, expected), response) in conversation.iter().zip(&responses) {
             assert_eq!(

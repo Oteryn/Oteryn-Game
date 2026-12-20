@@ -1562,10 +1562,10 @@ async fn field_scenario_inner(
     let crate::gameplay_transport::world_map::MapUpdate::Snapshot(baseline) = baseline else {
         return Err("map baseline snapshot".into());
     };
-    let map_header =
+    let baseline =
         oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&baseline.payload)
-            .map_err(debug)?
-            .header;
+            .map_err(debug)?;
+    let map_header = baseline.header;
     let inventory_definition = |id| -> TestResult<std::num::NonZeroU32> {
         let key = format!("oteryn:item.tibia.i{id}");
         let index = native.item_index().ok_or("inventory index")?;
@@ -1577,6 +1577,11 @@ async fn field_scenario_inner(
     let rune_definition = inventory_definition(rune)?;
     let machete_definition = inventory_definition(machete_id)?;
     let destroy_definition = inventory_definition(3148)?;
+    let cast_position = SpellTargetPosition {
+        x: start.x + 1,
+        y: start.y,
+        floor: wire_start.floor,
+    };
     let casting = async {
         // Drop the endpoint on every return, including an early client error.
         // Otherwise join_two can retain that error while the server waits for EOF.
@@ -1632,11 +1637,7 @@ async fn field_scenario_inner(
             target: UseTarget::Item(handle.ok_or("rune handle")?),
             use_with: None,
             use_with_map_item: None,
-            use_with_position: Some(SpellTargetPosition {
-                x: start.x + 1,
-                y: start.y,
-                floor: wire_start.floor,
-            }),
+            use_with_position: Some(cast_position),
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         let bytes = test_command(
@@ -2380,10 +2381,18 @@ async fn field_scenario_inner(
                 &delta.payload,
             )
             .map_err(debug)?;
+            let original_tile = baseline
+                .tiles
+                .iter()
+                .find(|tile| {
+                    tile.position.x == cast_position.x
+                        && tile.position.y == cast_position.y
+                        && tile.position.floor == start.floor
+                })
+                .ok_or("cast tile in baseline")?;
             assert!(
-                delta.tiles.iter().any(|tile| tile.position.x == start.x + 1
-                    && tile.position.y == start.y
-                    && tile.items.len() == 1),
+                delta.tiles.iter().any(|tile| tile.position == original_tile.position
+                    && tile.items.len() == original_tile.items.len()),
                 "expiry invalidates the cache and sends a leave on the converted floor"
             );
         }

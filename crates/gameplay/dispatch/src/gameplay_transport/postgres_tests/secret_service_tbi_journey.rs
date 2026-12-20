@@ -5,9 +5,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::channel_content_pin::ChannelContentPin;
-use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
-};
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::map::{
     overlay::TilePos,
     view::{EntrySource, MapFacts, compose_tile},
@@ -28,10 +26,6 @@ const CHESTER: Position = Position {
     x: 32349,
     y: 32183,
     floor: -6,
-};
-const START: Position = Position {
-    x: 32348,
-    ..CHESTER
 };
 const LOOT: [(&str, Position, u16); 3] = [
     (
@@ -112,6 +106,12 @@ async fn journey(h: &Harness) -> TestResult {
             .native_gameplay()
             .ok_or("native item catalogue")?,
     )?;
+    let entry = world.start();
+    let start = Position {
+        x: entry.x,
+        y: entry.y,
+        floor: entry.floor,
+    };
     let spawns = world.boss_spawns();
     let (_, _, at, respawn) = spawns
         .iter()
@@ -135,7 +135,7 @@ async fn journey(h: &Harness) -> TestResult {
         active.identity().client_artifact_digest(),
         active.frame_binding().digest(),
         world.map_revision_digest(),
-        (i32::from(START.x), i32::from(START.y), 6),
+        (i32::from(start.x), i32::from(start.y), 6),
     );
     let mut deps = Dependencies::with_content_and_capacity(
         pin,
@@ -150,8 +150,8 @@ async fn journey(h: &Harness) -> TestResult {
             active.frame_binding().digest(),
             world.map_revision_digest(),
             crate::content::NativeEntryStart {
-                x: i32::from(START.x),
-                y: i32::from(START.y),
+                x: i32::from(start.x),
+                y: i32::from(start.y),
                 floor: 6,
             },
         )
@@ -187,22 +187,38 @@ async fn journey(h: &Harness) -> TestResult {
     owner.premium_coordinator = Some(&premium);
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    let offered = crate::gameplay_transport::appearance_change::offer::offered(
-        owner.offered_capabilities(),
-        owner.appearance_available(),
-    );
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-            &offered,
-            &[3, 4, 6, 11, 12, 13, 14, 15, 16, 17, 18, 25],
+            owner.offered_capabilities(),
+            &[
+                3,
+                4,
+                6,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                117,
+                oteryn_protocol_oteryn::boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
+            ],
         )
         .ok_or("TBI journey capabilities")?;
-    position(&owner, &admitted, START).await?;
+    position(&owner, &admitted, start).await?;
     deps.initialize(&owner).await;
+    deps.bind_current_lease(&owner).await?;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_premium(id(40), admitted.game_session_id);
     owner.admit_quest_session(&admitted).await;
-    super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 50).await?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -247,7 +263,7 @@ async fn journey(h: &Harness) -> TestResult {
             &owner,
             fence,
             &Offering {
-                position: START,
+                position: start,
                 item: item_key(item),
                 count: 1,
             },
@@ -273,7 +289,7 @@ async fn journey(h: &Harness) -> TestResult {
         assert!(report.served.iter().any(|claim| claim.key.as_str()
             == format!("oteryn:reward-claim.quest.u8_1.secret_service.{suffix}")));
     }
-    exercise(&mut owner, &mut admitted, binding, chester, h).await
+    exercise(&mut owner, &mut admitted, binding, chester, start, h).await
 }
 
 async fn exercise(
@@ -281,6 +297,7 @@ async fn exercise(
     admitted: &mut AdmittedSession,
     binding: &BoundQuest,
     chester: EntityRef,
+    start: Position,
     h: &Harness,
 ) -> TestResult {
     let mut held = [1, 1, 0, 0, 0, 0, 0, 0, 0];
@@ -294,7 +311,7 @@ async fn exercise(
                     offer = Some(callback.keywords[0].as_str());
                     continue;
                 }
-                position(owner, admitted, START).await?;
+                position(owner, admitted, start).await?;
                 let words: Vec<&str> = std::iter::once("hi")
                     .chain(offer.take())
                     .chain(std::iter::once(callback.keywords[0].as_str()))
@@ -372,6 +389,15 @@ async fn exercise(
                 phase += 1;
             }
             Trigger::Collect { .. } => {
+                // Reach the Green Claw ticket vault through its mission door.
+                let door = Position {
+                    x: 32872,
+                    y: 31957,
+                    floor: -11,
+                };
+                position(owner, admitted, adjacent(owner, door)?).await?;
+                let payload = encode_use_intent(&target(owner, door, 5104)?).map_err(debug)?;
+                confirmed_use(owner, admitted, payload).await?;
                 chest(owner, admitted, LOOT[0]).await?;
                 change(&mut held, &item_key(5956), 1)?;
                 phase += 1;
@@ -416,16 +442,18 @@ async fn exercise(
     let terminal = terminal.ok_or("terminal Chester hand-in")?;
     // Every wire_conversation replays its last command. This new connection
     // offers a fresh command after the reward has already been committed.
-    let (refusal, _, _) = super::qengine_rewards_fixtures::wire_conversation(
+    let (reply, _, _) = super::qengine_rewards_fixtures::wire_conversation_with_prefix_refusal(
         owner,
         admitted,
         chester,
         terminal,
         false,
         vec!["hi", "mission", "yes"],
+        Some(1),
     )
     .await?;
-    assert_eq!(refusal, NpcIntentDisposition::Rejected);
+    // With no pending hand-in, a confirmation is ordinary NPC speech.
+    assert_eq!(reply, NpcIntentDisposition::Ok);
     assert_progress(owner, admitted, h, phase, &held).await?;
     let completions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
@@ -610,6 +638,7 @@ async fn use_item(
         .and_then(|native| native.item_index())
         .and_then(|index| index.definition_ref("Item", item, "definition-r1"))
         .ok_or("qualified TBI item")?;
+    let bare = target.is_none();
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::ItemByDefinition(definition),
         use_with: None,
@@ -617,6 +646,24 @@ async fn use_item(
         use_with_position: None,
     })
     .map_err(debug)?;
+    if bare {
+        // Bare USE needs the kit's live inventory handle.
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("pacing clock")?;
+        let (next, outcome, _) = super::item_craft_fixtures::exchange(
+            owner,
+            *admitted,
+            admitted.continuity.next_command_id,
+            &payload,
+            Some(definition),
+        )
+        .await?;
+        *admitted = next;
+        assert_eq!(outcome, UseDisposition::Committed, "{item}");
+        return Ok(());
+    }
     confirmed_use(owner, admitted, payload).await
 }
 
@@ -748,6 +795,12 @@ async fn step_to(
         _ => return Err("invalid recon approach".into()),
     };
     position(owner, admitted, from).await?;
+    if (at.x, at.y, at.floor) == (32772, 31582, -11) {
+        // The Hellgate door guards the reconnaissance STEP trigger.
+        let payload = encode_use_intent(&target(owner, at, 5131)?).map_err(debug)?;
+        confirmed_use(owner, admitted, payload).await?;
+        position(owner, admitted, from).await?;
+    }
     let reply = command(owner, admitted, 1, encode_step_intent(direction)).await?;
     assert_eq!(
         decode_step_result(&reply).map_err(debug)?,
@@ -771,6 +824,7 @@ fn world(
         (125, 122),
         (125, 121),
         (127, 124),
+        (125, 126), // Thais reward chest
     ];
     let project = source::project_regions(&root, &regions)?;
     let (registry, palette) = source::registry(&root, &project)?;
@@ -800,27 +854,41 @@ fn world(
     assert!(visited.npcs.npcs.iter().any(|npc| {
         npc.key == "oteryn:npc.chester_kahs"
             && npc.placements.iter().any(|placement| {
-                (placement.x, placement.y, placement.floor)
-                    == (CHESTER.x, CHESTER.y, -CHESTER.floor)
+                (placement.x, placement.y, placement.floor) == (CHESTER.x, CHESTER.y, CHESTER.floor)
             })
     }));
     let base = crate::map::load(&compiled.bytes, &pins).map_err(debug)?;
-    crate::map::boot::boot(
-        &compiled.bytes,
-        &crate::map::boot::BootPins {
-            map_revision: crate::map::overlay::map_revision(&base),
-            bundle: pins,
-            start: TilePos {
-                x: START.x,
-                y: START.y,
-                floor: START.floor,
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+    let map_revision = crate::map::overlay::map_revision(&base);
+    for (x, y) in [
+        (CHESTER.x - 1, CHESTER.y),
+        (CHESTER.x + 1, CHESTER.y),
+        (CHESTER.x, CHESTER.y + 1),
+        (CHESTER.x, CHESTER.y - 1),
+    ] {
+        let start = TilePos {
+            x,
+            y,
+            floor: CHESTER.floor,
+        };
+        match crate::map::boot::boot(
+            &compiled.bytes,
+            &crate::map::boot::BootPins {
+                map_revision: map_revision.clone(),
+                bundle: pins.clone(),
+                start,
             },
-        },
-        crate::foundation::WorldId::decode(&id(42)).map_err(debug)?,
-        crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
-        |key| crate::map::boot::native_item_definition(Some(native), key),
-    )
-    .map_err(debug)
+            world,
+            channel,
+            |key| crate::map::boot::native_item_definition(Some(native), key),
+        ) {
+            Ok(bundle) => return Ok(bundle),
+            Err(crate::map::boot::BootRefusal::StartNotEnterable) => {}
+            Err(error) => return Err(debug(error)),
+        }
+    }
+    Err("no enterable tile beside Chester".into())
 }
 
 async fn kill(
@@ -942,73 +1010,35 @@ async fn loot_beard(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    use crate::gameplay_transport::item_move::{ItemMoveStep, item_move};
-    use crate::gameplay_transport::item_view::{ItemKey, ItemViewError, SessionItemView};
-    use oteryn_protocol_oteryn::item_view::{
-        ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection,
-        encode_item_move_intent_for,
+    use oteryn_protocol_oteryn::boss_rewards::{
+        BossRewardStatus, COMMAND_TYPE_BOSS_REWARD_TAKE, TakeRequest, decode_collect_reply,
+        encode_take_request,
     };
-    let item: Vec<u8> = sqlx::query_scalar(
-        "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1 LIMIT 1",
-    ).bind(item_key(396)).fetch_one(&h.pool).await?;
-    let key = ItemKey::Instance(item.try_into().map_err(|_| "beard instance id")?);
-    let mut view = SessionItemView::resume(admitted.continuity.item_view).with_map_view();
-    let actor = admitted.runtime_actor.ok_or("actor")?;
-    let scope = owner.runtime.lock().await.binding().runtime_scope();
-    let bodies = h.root.read_item_loop_ground_for_scope(scope).await?;
-    let mut opened = false;
-    for body in bodies.into_iter().filter(|body| body.native_corpse) {
-        let corpse = ItemKey::Instance(body.item.item_instance_id);
-        let Some(observation) = owner.observe_item_target(actor, corpse).await else {
-            continue;
-        };
-        if matches!(&observation.target, crate::gameplay_transport::item_view::UseItemTarget::Corpse { contents, .. }
-            if contents.iter().any(|entry| entry.key == key))
-        {
-            let (_, delta) = view.open(corpse, observation).map_err(debug)?;
-            assert!(delta.is_some());
-            opened = true;
-            break;
-        }
-    }
-    assert!(opened, "the beard must be a reachable native corpse entry");
-    let handle = view
-        .map_view(&[key], |handles| {
-            handles.handle(&key).ok_or(ItemViewError::Encode)
-        })
-        .map_err(debug)?;
-    let selection = ItemMoveSelection::default();
-    let payload = encode_item_move_intent_for(
-        &ItemMoveIntent {
-            source: handle,
-            destination: ItemMoveDestination::MainBackpack,
-        },
-        selection,
+    // The Mad Technomancer is a reward boss. His physical corpse is empty.
+    let (death, ordinal): (Vec<u8>, i32) = sqlx::query_as(
+        "SELECT uuid_send(death_id), item_ordinal FROM game_boss_reward_items
+         WHERE character_id=encode($1,'hex')::uuid AND definition_production_key=$2
+         AND quantity=1 AND collected_transaction_id IS NULL AND NOT expired
+         LIMIT 2",
     )
+    .bind(id(41).as_slice())
+    .bind(item_key(396))
+    .fetch_optional(&h.pool)
+    .await?
+    .ok_or("missing personal Technomancer beard reward")?;
+    let chest = Position {
+        x: 32192,
+        y: 32292,
+        floor: -7,
+    };
+    position(owner, admitted, adjacent(owner, chest)?).await?;
+    let payload = encode_take_request(&TakeRequest {
+        death: death.try_into().map_err(|_| "Technomancer death id")?,
+        ordinal: u16::try_from(ordinal)?,
+    })
     .map_err(debug)?;
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(debug)?
-        .ok_or("loot fence")?
-        .item_fence();
-    let result = item_move(
-        owner,
-        admitted.runtime_actor.ok_or("actor")?,
-        UseCommand {
-            game_session_id: admitted.game_session_id,
-            command_id: 90000 + admitted.continuity.next_command_id,
-            item_fence: Some(fence),
-        },
-        &payload,
-        selection,
-        false,
-        &mut view,
-    )
-    .await;
-    assert!(
-        matches!(result, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),
-        "{result:?}"
-    );
+    let bytes = command(owner, admitted, COMMAND_TYPE_BOSS_REWARD_TAKE, payload).await?;
+    let reply = decode_collect_reply(&bytes).map_err(debug)?;
+    assert_eq!((reply.status, reply.moved), (BossRewardStatus::Ok, 1));
     Ok(())
 }

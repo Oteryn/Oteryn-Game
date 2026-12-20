@@ -317,7 +317,7 @@ def test_character_services_rename_refusal(page, account_a, work):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="DELFIX-1: never-admitted character has no progression row (2831_character_service_lifecycle.sql:46)",
+    reason="DELFIX-1: the /account roster never shows the restored never-admitted character as Available; Game exports it AVAILABLE (account_characters_projection.rs:32)",
 )
 def test_character_services_delete_restore(page, account_a, work):
     original = (work / "character-name").read_text().strip()

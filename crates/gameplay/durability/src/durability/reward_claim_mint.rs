@@ -816,10 +816,22 @@ impl DurabilityRoot {
         &self,
         retry_until: Option<tokio::time::Instant>,
     ) -> std::result::Result<super::db::IssuedSemanticPass, DurabilityError> {
+        let mut waiter = None;
         reward_claim_pass_with(
             retry_until,
             || self.try_issue_semantic_pass(),
-            |earliest, latest| self.wait_holder_retry(earliest, latest),
+            |earliest, latest| {
+                if waiter.is_none()
+                    && let Some(deadline) = retry_until
+                {
+                    waiter = self.holder_waiter_by(deadline);
+                }
+                async move {
+                    if !self.wait_holder_turn(earliest, latest).await {
+                        self.wait_holder_retry(earliest, latest).await;
+                    }
+                }
+            },
         )
         .await
     }

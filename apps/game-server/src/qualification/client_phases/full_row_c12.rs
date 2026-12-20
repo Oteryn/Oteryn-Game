@@ -15,7 +15,7 @@
 //!    CAST again and require the committed cast owner to prove the exact augment on its original roll.
 
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
+use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::actor_spell::{ActorVitals, SpellCastDisposition, SpellTarget};
 use oteryn_protocol_oteryn::item_view as items;
 #[cfg(test)]
@@ -486,13 +486,7 @@ impl Hunt {
             return Err(format!("damage={damage} may be capped by {} health={}; needed=creature-with-spell-proof-health", self.profile.display_name, self.profile.health).into());
         }
         let session = client.join_snapshot().game_session_id;
-        let marker = format!(
-            "SEAM_EVIDENCE c12_base_damage session={} command={} target={} generation={} ",
-            hex_bytes(session.as_bytes()),
-            outcome.command_id,
-            hex_bytes(&victim.identity),
-            victim.generation,
-        );
+        let marker = base_damage_marker(session.as_bytes(), outcome.command_id, victim);
         let paired = committed_base_damage(&self.cast_evidence_log, evidence_start, &marker, bps)?;
         verify_harmony_evidence(
             &self.cast_evidence_log,
@@ -549,6 +543,27 @@ pub(super) fn verify_cast_hits(
 
 pub(super) fn hex_bytes(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub(super) fn uuid_text(bytes: &[u8; 16]) -> String {
+    let hex = hex_bytes(bytes);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    )
+}
+
+pub(super) fn base_damage_marker(session: &[u8; 16], command: u64, target: EntityRef) -> String {
+    format!(
+        "SEAM_EVIDENCE c12_base_damage session={} command={command} target={} generation={} ",
+        uuid_text(session),
+        uuid_text(&target.identity),
+        target.generation,
+    )
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -651,7 +666,16 @@ fn read_damage_evidence(
     let mut armor_blocked = None;
     for line in reader.lines() {
         let line = line?;
-        let Some(fields) = line.strip_prefix(marker) else {
+        let fields = line.strip_prefix(marker).or_else(|| {
+            let expected = marker.strip_prefix("SEAM_EVIDENCE c12_base_damage ")?;
+            let (prefix, fields) =
+                line.split_once(" module=gameplay_transport event=c12_base_damage ")?;
+            if !prefix.starts_with("oteryn-game-server ts=") {
+                return None;
+            }
+            fields.strip_prefix(expected)
+        });
+        let Some(fields) = fields else {
             continue;
         };
         let (before, after) = fields
@@ -762,6 +786,15 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
     };
     assert_eq!(
         read_damage_evidence(sample(54).as_bytes(), marker, 800, false)?.committed,
+        40
+    );
+    let structured = sample(54).replacen(
+        marker,
+        "oteryn-game-server ts=1 level=warn module=gameplay_transport event=c12_base_damage ",
+        1,
+    );
+    assert_eq!(
+        read_damage_evidence(structured.as_bytes(), marker, 800, false)?.committed,
         40
     );
     assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false).is_err());
@@ -2399,17 +2432,13 @@ pub(super) async fn prepare_client_capture(
         return Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into());
     }
     let mut client = prepare_c12_monk(dedicated_clients).await?;
-    character_prep::grant_premium(&client).await?;
-    eprintln!("FIXTURE C12 Premium grant applied once for the dedicated Monk");
-    character_prep::grant_item(&client, ADVENTURERS_STONE, 1).await?;
-    evidence("FIXTURE C12 item=16277 count=1 purpose=guild-travel");
+    require_current_premium(client.session_mut()).await?;
     let coins = pema_planned_price()?.div_ceil(CRYSTAL_COIN_VALUE);
-    character_prep::grant_item(&client, CRYSTAL_COIN, u32::try_from(coins)?).await?;
-    evidence(&format!(
-        "FIXTURE C12 item={CRYSTAL_COIN} count={coins} purpose=purchase-gold"
-    ));
-    character_prep::grant_item(&client, GREATER_PROFICIENCY_CATALYST, 1).await?;
-    eprintln!("FIXTURE C12.client Greater Proficiency Catalyst 51589 granted once");
+    character_prep::grant_items(&client, &[
+        (ADVENTURERS_STONE, 1),
+        (CRYSTAL_COIN, u32::try_from(coins)?),
+        (GREATER_PROFICIENCY_CATALYST, 1),
+    ]).await?;
     client = fresh_c12_admission(client, dedicated_clients).await?;
     verify_seeded_monk(&mut client).await?;
     let definition = item_ref()?;
@@ -2671,19 +2700,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             "item 50271 must first enter the dedicated Monk's backpack through the purchase".into(),
         );
     }
-    character_prep::grant_premium(&client).await?;
-    eprintln!("FIXTURE C12 Premium grant applied once for the dedicated Monk");
-    character_prep::grant_item(&client, MANA_POTION, 12).await?;
-    evidence("FIXTURE C12 item=268 count=12 purpose=restore-cast-mana");
-    character_prep::grant_item(&client, ADVENTURERS_STONE, 1).await?;
-    evidence("FIXTURE C12 item=16277 count=1 purpose=guild-travel");
-    character_prep::grant_item(&client, GREATER_PROFICIENCY_CATALYST, 1).await?;
-    eprintln!("FIXTURE C12 Greater Proficiency Catalyst 51589 granted once");
+    require_current_premium(client.session_mut()).await?;
     let coins = pema_planned_price()?.div_ceil(CRYSTAL_COIN_VALUE);
-    character_prep::grant_item(&client, CRYSTAL_COIN, u32::try_from(coins)?).await?;
-    evidence(&format!(
-        "FIXTURE C12 item={CRYSTAL_COIN} count={coins} purpose=purchase-gold"
-    ));
+    character_prep::grant_items(&client, &[
+        (MANA_POTION, 12),
+        (ADVENTURERS_STONE, 1),
+        (GREATER_PROFICIENCY_CATALYST, 1),
+        (CRYSTAL_COIN, u32::try_from(coins)?),
+    ]).await?;
     client = fresh_c12_admission(client, clients).await?;
     verify_seeded_monk(&mut client).await?;
     let use_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
@@ -2838,6 +2862,37 @@ mod tests {
             return Err("the mainland return cannot qualify".into());
         };
         assert!(error.to_string().starts_with("BLOCKED-CONTENT:"));
+        Ok(())
+    }
+
+    #[test]
+    fn c12_structured_damage_matches_session_and_target_uuids() -> TestResult {
+        let session = 0x01890a5dac96774bbcceb302099a8058_u128.to_be_bytes();
+        assert_eq!(uuid_text(&session), "01890a5d-ac96-774b-bcce-b302099a8058");
+        let victim = EntityRef {
+            identity: 0x01984321abcd7ef09876abcdef123456_u128.to_be_bytes(),
+            generation: 2,
+        };
+        let log = tempfile::NamedTempFile::new()?;
+        std::fs::write(
+            log.path(),
+            "oteryn-game-server ts=1 level=warn module=gameplay_transport event=c12_base_damage \
+             session=01890a5d-ac96-774b-bcce-b302099a8058 command=12 \
+             target=01984321-abcd-7ef0-9876-abcdef123456 generation=2 \
+             before=50 after=54 critical=false element=physical committed=54 \
+             committed_hits=1 augment_bps=800 armor_blocked=0\n",
+        )?;
+
+        let marker = base_damage_marker(&session, 12, victim);
+        assert_eq!(
+            committed_base_damage(log.path(), 0, &marker, 800)?,
+            CommittedDamage {
+                before: 50,
+                augmented: 54,
+                critical: false,
+                committed: 54,
+            }
+        );
         Ok(())
     }
 

@@ -18,6 +18,7 @@ const STARTER_CONJURE: &str = "adori dis min vis";
 const ORDINARY_CONJURE: &str = "adori min vis";
 const CONJURED_CHARGES: u64 = 10;
 const XODET: &str = "oteryn:npc.xodet";
+const THAIS_XODET: (u16, u16, i8) = (32398, 32222, 7);
 const XODET_WANDER_RADIUS: u32 = 2;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -45,6 +46,15 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let caster = character_prep::dedicated_character(clients, "NODE_BOOT_C06_CASTER_ACCOUNT").await?;
+    let (accounts, characters) = caster.replace_slot(clients, 1)?;
+    let scope = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let peer = character_prep::dedicated_character(&scope, "NODE_BOOT_C06_PEER_ACCOUNT").await?;
+    let (accounts, characters) = peer.replace_slot(&scope, 0)?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..scope };
+    if clients.accounts.iter().any(|account| !requires_platform_grant(account)) {
+        return Err(full_row_c02::PLATFORM_ADMISSION_GAP.into());
+    }
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -417,15 +427,17 @@ async fn acquire(
         })
         .collect();
     let here = tile(client.world_spatial().actor_position)?;
-    let placed = npcs
-        .npcs
-        .iter()
-        .filter(|n| sellers.contains(&n.key))
-        .count();
-    let (npc, path) = npcs
-        .npcs
-        .iter()
-        .filter(|n| sellers.contains(&n.key))
+    let eligible_placement = |placement: &oteryn_world_bundle::npc::Placement| {
+        item_id != BLANK_RUNE_ID
+            || (placement.x, placement.y, placement.floor) == THAIS_XODET
+    };
+    let candidates = npcs.npcs.iter().filter(|npc| {
+        sellers.contains(&npc.key)
+            && (item_id != BLANK_RUNE_ID || npc.key == XODET)
+            && npc.placements.iter().any(eligible_placement)
+    });
+    let placed = candidates.clone().count();
+    let (npc, path) = candidates
         .filter_map(|n| {
             let wander = if n.key == XODET {
                 XODET_WANDER_RADIUS
@@ -435,7 +447,7 @@ async fn acquire(
             let approach = wire::TALK_RANGE_TILES - wander;
             rat_followup_route(world, here, |at| {
                 n.placements.iter().any(|p| {
-                    p.floor == at.floor
+                    eligible_placement(p) && p.floor == at.floor
                         && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
                 })
             })
@@ -463,7 +475,7 @@ async fn acquire(
                             .x
                             .abs_diff(i32::from(p.x))
                             .max(entry.position.y.abs_diff(i32::from(p.y)));
-                        position.floor == -i16::from(p.floor)
+                        eligible_placement(p) && position.floor == -i16::from(p.floor)
                             && if npc.key == XODET {
                                 distance <= XODET_WANDER_RADIUS
                                     && entry.display_name.is_none_or(|name| {

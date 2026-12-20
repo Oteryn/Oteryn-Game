@@ -580,14 +580,18 @@ async fn live<A: FreshAdmissionAuthority>(
         refresh
     });
     // Follow changes made outside this connection to its entity or item views.
-    let visibility_refresh = (visibility.is_some() || item_view.is_some()).then(|| {
-        let mut refresh = tokio::time::interval_at(
-            tokio::time::Instant::now() + VISIBILITY_REFRESH,
-            VISIBILITY_REFRESH,
-        );
-        refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        refresh
-    });
+    let tracker_active = selected_capabilities.domain_selected(
+        oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
+    );
+    let visibility_refresh =
+        (visibility.is_some() || item_view.is_some() || tracker_active).then(|| {
+            let mut refresh = tokio::time::interval_at(
+                tokio::time::Instant::now() + VISIBILITY_REFRESH,
+                VISIBILITY_REFRESH,
+            );
+            refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            refresh
+        });
     // SPEED-1 (CONDITIONS-0 §4.3): the actor's pacing clock, this connection's one-step buffer
     // and the frames read while a step waits in it. Those frames run, in order, only after the
     // buffered step's result, because results commit in CommandId order (FND-02 §13); a step
@@ -695,6 +699,7 @@ async fn live<A: FreshAdmissionAuthority>(
         team_finder_view: Default::default(),
         market_revision: 1,
         cyclopedia_tracker_revision: tracker_revision,
+        pending_cyclopedia_trackers: [None, None],
         item_view,
         visibility,
         appearances,

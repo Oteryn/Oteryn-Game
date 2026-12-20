@@ -89,25 +89,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(result) = self.use_falcon_chest(actor, command, map, target).await {
             return Some(result);
         }
-        // A supplied item fence must remain current even when an unbound
-        // source falls through without reserving or minting a reward.
-        // A busy holder proves nothing about the fence: every door USE passes here, so the
-        // read keeps the command's bounded holder retry and still fails closed.
-        if let Some(expected) = command.item_fence {
-            let retry = super::AdmissionRetryBudget::for_command(self.root);
-            if !matches!(
-                tokio::time::timeout(
-                    std::time::Duration::from_secs(10),
-                    retry.retry_command_guard(async || {
-                        self.current_quest_fence_durable(command.game_session_id).await
-                    }),
-                )
-                .await,
-                Ok(Ok(Some(current))) if current.item_fence() == expected
-            ) {
-                return Some(outcome(UseDisposition::Rejected));
-            }
-        }
         #[cfg(test)]
         if let Some(shards) = self.states.quest_callbacks.reward_claims_fixture.get() {
             return self
@@ -149,6 +130,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: &WorldObjectTarget,
         shards: Option<&[&str]>,
     ) -> Option<UseOutcome> {
+        // Keep the supplied item fence current even for unbound targets: the
+        // fall-through door owner checks actor control, not the full item fence.
+        if let Some(expected) = command.item_fence {
+            let retry = super::AdmissionRetryBudget::for_command(self.root);
+            if !matches!(
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(10),
+                    retry.retry_command_guard(async || {
+                        self.current_quest_fence_durable(command.game_session_id).await
+                    }),
+                )
+                .await,
+                Ok(Ok(Some(current))) if current.item_fence() == expected
+            ) {
+                return Some(outcome(UseDisposition::Rejected));
+            }
+        }
         let native = self.active_generation?.native_gameplay()?;
         // This is a bounded, immutable Content pass over the embedded claim catalogue.
         // Unsupported shapes and unadmitted rewards remain closed in the existing binder.

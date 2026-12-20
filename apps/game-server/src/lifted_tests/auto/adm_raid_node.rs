@@ -43,7 +43,12 @@ fn scenario(schedule: bool) -> TestResult {
         .spawn(move || -> Result<(), String> {
             let run = || -> TestResult {
                 fixture::runtime()?.block_on(async {
-                    let h = Harness::create(admin, "adm_raid_node", false).await?;
+                    let name = if schedule {
+                        "adm_raid_schedule"
+                    } else {
+                        "adm_raid_node"
+                    };
+                    let h = Harness::create(admin, name, false).await?;
                     let result = exercise(&h, schedule).await;
                     h.cleanup().await?;
                     result
@@ -58,6 +63,7 @@ fn scenario(schedule: bool) -> TestResult {
 
 async fn exercise(h: &Harness, schedule: bool) -> TestResult {
     let seal = h.recovery.seal_current().map_err(debug)?;
+    h.root.await_ready().await?;
     let authority = h
         .root
         .open_character_authority(&seal)

@@ -385,7 +385,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
         };
         let releasing = self.journal_logout_store(releasing, admitted.world_id);
-        let outcome = AdmissionRetryBudget::for_command(self.root)
+        let outcome = AdmissionRetryBudget::for_root(&session, self.root)
             .retry_durability("release_commit", async || match release {
                 TerminalRelease::Abandoned(transport) => {
                     releasing
@@ -509,7 +509,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let store = FreshAdmissionStore::from_root(self.root.clone());
         // Grace expiry polls this before every release attempt: a busy holder is waited
         // for in turn, or the poll loses it to steady holder use and the release never runs.
-        let retry = AdmissionRetryBudget::for_command(self.root);
+        let Ok(retry) =
+            AdmissionRetryBudget::for_foreground_root(&admitted.game_session_id, self.root)
+        else {
+            return GraceExpiryResult::Unknown;
+        };
         let current = match retry
             .retry_durability("staff_release", || {
                 store.try_current_session(admitted.game_session_id)

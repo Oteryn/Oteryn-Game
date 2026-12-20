@@ -23,6 +23,7 @@ pub(super) mod checkout_probe {
     pub(in crate::gameplay_transport) enum Read {
         Fence,
         Projection,
+        GemBuildProjection,
     }
 
     tokio::task_local! {
@@ -73,6 +74,19 @@ pub enum GemBuildOutcome {
     Atelier(crate::durability::character_atelier::AtelierOutcome),
     Wheel(Box<crate::durability::character_wheel::WheelCommitOutcome>),
 }
+
+// The outer error is an admission refusal. A writer outcome carries the
+// verified Character whose projections were invalidated.
+pub(super) type GemBuildAttempt = Result<
+    (
+        crate::domain::CharacterId,
+        Result<
+            GemBuildOutcome,
+            crate::durability::character_progression::CharacterProgressionError,
+        >,
+    ),
+    crate::durability::character_progression::CharacterProgressionError,
+>;
 
 #[derive(Debug)]
 pub enum AtelierWireReply {
@@ -297,6 +311,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(backpack) => backpack,
+                    Err(crate::durability::item_transfer::ItemTransferError::Unavailable(
+                        error,
+                    )) if error.is_holder_unavailable() => {
+                        super::command_write::record_prewrite_read_error(&error);
+                        return AtelierWireReply::Unavailable;
+                    }
                     Err(_) => return AtelierWireReply::Unavailable,
                 }
             };
@@ -374,13 +394,53 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 false
             };
             let result = self
-                .commit_wheel_client(
+                .commit_gem_build_at(
                     admitted.game_session_id,
                     GemBuildCommand::Atelier(request),
                     at_temple,
                     Some(expected),
                     refusal,
                 )
+                .await;
+            if kind == wire::COMMAND_TYPE_ATELIER_MUTATE
+                && matches!(
+                    &result,
+                    Ok((_, Ok(GemBuildOutcome::Atelier(
+                        crate::durability::character_atelier::AtelierOutcome::Committed { .. }
+                            | crate::durability::character_atelier::AtelierOutcome::AlreadyCommitted { .. }
+                    ))))
+                )
+                && let Some(actor) = admitted.runtime_actor
+            {
+                // Carried payment may consume an equipped leaf. Keep the spell lane
+                // until the current equipment owner has replaced cached combat facts;
+                // receipt replay reads today's equipment, never the old payment proof.
+                self.states
+                    .attack
+                    .lock()
+                    .await
+                    .forget_weapon(actor, admitted.game_session_id);
+                let Ok(effects) = self.read_admission_effects(admitted.game_session_id).await
+                else {
+                    return AtelierWireReply::Unavailable;
+                };
+                let runtime = self.runtime.lock().await;
+                if self
+                    .install_admission_suppressions(
+                        &runtime,
+                        actor,
+                        admitted.game_session_id,
+                        effects,
+                    )
+                    .await
+                    .is_none()
+                {
+                    return AtelierWireReply::Unavailable;
+                }
+            }
+            drop(permit);
+            let result = self
+                .finish_gem_build(admitted.game_session_id, result)
                 .await;
             match result {
                 Ok(GemBuildOutcome::Atelier(
@@ -416,37 +476,6 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 _ => return AtelierWireReply::Unavailable,
             }
-            if kind == wire::COMMAND_TYPE_ATELIER_MUTATE
-                && refusal.is_none()
-                && let Some(actor) = admitted.runtime_actor
-            {
-                // Carried payment may consume an equipped leaf. Keep the spell lane
-                // until the current equipment owner has replaced cached combat facts;
-                // receipt replay reads today's equipment, never the old payment proof.
-                self.states
-                    .attack
-                    .lock()
-                    .await
-                    .forget_weapon(actor, admitted.game_session_id);
-                let Ok(effects) = self.read_admission_effects(admitted.game_session_id).await
-                else {
-                    return AtelierWireReply::Unavailable;
-                };
-                let runtime = self.runtime.lock().await;
-                if self
-                    .install_admission_suppressions(
-                        &runtime,
-                        actor,
-                        admitted.game_session_id,
-                        effects,
-                    )
-                    .await
-                    .is_none()
-                {
-                    return AtelierWireReply::Unavailable;
-                }
-            }
-            drop(permit);
             if let Some(actor) = admitted.runtime_actor {
                 self.refresh_wheel_vitals(actor, admitted.game_session_id)
                     .await;
@@ -508,24 +537,25 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         use crate::durability::character_atelier::{AtelierOutcome, AtelierRequest};
         use crate::durability::character_progression::CharacterProgressionError as Error;
 
-        match self
-            .commit_wheel_client(
+        let outcome = self
+            .commit_gem_build_at(
                 fence.game_session_id,
                 GemBuildCommand::Atelier(AtelierRequest::initialize(fence.character_id)),
                 false,
                 Some(fence),
                 None,
             )
-            .await
-        {
+            .await;
+        match self.finish_gem_build(fence.game_session_id, outcome).await {
             Ok(GemBuildOutcome::Atelier(AtelierOutcome::Committed { state, .. })) => {
                 Ok(Some(state))
             }
-            Ok(GemBuildOutcome::Atelier(AtelierOutcome::AlreadyCommitted { .. })) => {
-                self.root
-                    .read_character_atelier(self.character, fence.character_id)
-                    .await
-            }
+            Ok(GemBuildOutcome::Atelier(AtelierOutcome::AlreadyCommitted { .. })) => self
+                .states
+                .atelier_sessions
+                .lock()
+                .map_err(|_| Error::Unavailable(crate::durability::DurabilityError::Unavailable))
+                .map(|states| states.get(&fence.game_session_id).cloned().flatten()),
             Ok(GemBuildOutcome::Atelier(AtelierOutcome::Refused(_)))
             | Err(Error::MissingProgressionState) => Ok(None),
             Ok(_) => Err(Error::InvalidInput),
@@ -553,19 +583,20 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         command: GemBuildCommand<'_>,
     ) -> Result<GemBuildOutcome, crate::durability::character_progression::CharacterProgressionError>
     {
-        self.commit_wheel_client(session, command, false, None, None)
-            .await
+        let result = self
+            .commit_gem_build_at(session, command, false, None, None)
+            .await;
+        self.finish_gem_build(session, result).await
     }
 
-    pub(super) async fn commit_wheel_client(
+    pub(super) async fn commit_gem_build_at(
         &self,
         session: crate::foundation::GameSessionId,
         command: GemBuildCommand<'_>,
         at_temple: bool,
         expected: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
         refusal: Option<RefusalDetail>,
-    ) -> Result<GemBuildOutcome, crate::durability::character_progression::CharacterProgressionError>
-    {
+    ) -> GemBuildAttempt {
         use crate::durability::character_progression::CharacterProgressionError as Error;
         let ruleset = self.wheel_ruleset.as_ref().ok_or(Error::InvalidInput)?;
         let gate = self.premium_coordinator.ok_or(Error::InvalidInput)?;
@@ -576,15 +607,19 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             )
         );
         #[cfg(test)]
-        let checkout = initializing
-            .then(|| checkout_probe::hold(self.root, checkout_probe::Read::Fence))
-            .flatten();
+        let checkout = checkout_probe::hold(self.root, checkout_probe::Read::Fence);
         let fence = self.current_quest_fence_durable(session).await;
         #[cfg(test)]
         checkout_probe::release(checkout).await;
         let fence = fence
             .map_err(|error| match error {
                 crate::durability::DurabilityError::CommitRejected => Error::AuthorityRejected,
+                error if error.is_holder_unavailable() => {
+                    if expected.is_some() && !initializing {
+                        super::command_write::record_prewrite_read_error(&error);
+                    }
+                    Error::Unavailable(error)
+                }
                 error if initializing => Error::Unavailable(error),
                 _ => Error::AuthorityRejected,
             })?
@@ -665,17 +700,73 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map(|outcome| GemBuildOutcome::Wheel(Box::new(outcome))),
         };
-        // Reload current committed rows even when the writer rejected a conflicting
-        // occurrence. If a reload fails, the invalidated projections stay unavailable.
-        let (allocation, atelier) = self
-            .root
-            .read_character_gem_build(
-                self.character,
-                fence.character_id,
-                std::sync::Arc::clone(ruleset),
-            )
-            .await
-            .map_err(|_| Error::Unavailable(crate::durability::DurabilityError::Unavailable))?;
+        if let Err(Error::Unavailable(error)) = &outcome
+            && error.is_holder_unavailable()
+            && expected.is_some()
+            && !initializing
+            && admitted.get().is_none()
+        {
+            super::command_write::record_prewrite_read_error(error);
+        }
+        Ok((fence.character_id, outcome))
+    }
+
+    pub(super) async fn finish_gem_build(
+        &self,
+        session: crate::foundation::GameSessionId,
+        result: GemBuildAttempt,
+    ) -> Result<GemBuildOutcome, crate::durability::character_progression::CharacterProgressionError>
+    {
+        // An outer error refused before the writer invalidated the projections.
+        let (character, outcome) = result?;
+        // Refresh even when the writer rejected the request. A reload failure
+        // leaves the invalidated projections unavailable and is returned, so no
+        // caller refreshes vitals from a missing Wheel projection.
+        self.reload_gem_build_projection(session, character).await?;
+        outcome
+    }
+
+    async fn reload_gem_build_projection(
+        &self,
+        session: crate::foundation::GameSessionId,
+        character: crate::domain::CharacterId,
+    ) -> Result<(), crate::durability::character_progression::CharacterProgressionError> {
+        use crate::durability::character_progression::CharacterProgressionError as Error;
+        // Refresh current committed rows after the caller releases the spell lane.
+        // A projection checkout never reissues the mutation or marks it as prewrite.
+        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let (allocation, atelier, _slot) = loop {
+            let slot = self.revision_sequencer.acquire(character).await;
+            #[cfg(test)]
+            let checkout =
+                checkout_probe::hold(self.root, checkout_probe::Read::GemBuildProjection);
+            let result = self
+                .root
+                .read_character_gem_build(
+                    self.character,
+                    character,
+                    std::sync::Arc::clone(self.wheel_ruleset.as_ref().ok_or(Error::InvalidInput)?),
+                )
+                .await;
+            #[cfg(test)]
+            checkout_probe::release(checkout).await;
+            match result {
+                Ok((allocation, atelier)) => break (allocation, atelier, slot),
+                Err(Error::Unavailable(error)) if error.is_holder_unavailable() => {
+                    drop(slot);
+                    if !retry.retries_holder_until_deadline().await {
+                        return Err(Error::Unavailable(
+                            crate::durability::DurabilityError::Unavailable,
+                        ));
+                    }
+                }
+                Err(_) => {
+                    return Err(Error::Unavailable(
+                        crate::durability::DurabilityError::Unavailable,
+                    ));
+                }
+            }
+        };
         self.states
             .atelier_sessions
             .lock()
@@ -686,7 +777,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .lock()
             .map_err(|_| Error::Unavailable(crate::durability::DurabilityError::Unavailable))?
             .insert(session, Some(allocation));
-        outcome
+        Ok(())
     }
 }
 

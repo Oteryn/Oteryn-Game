@@ -36,6 +36,29 @@ class SeasonalRaidTest(unittest.TestCase):
                     self.assertTrue(area["regions"])
         self.assertEqual(record["schedule"]["daily_slot_minutes"], list(range(4, 1440, 60)))
 
+    def test_daily_invasions_are_admitted_at_save_for_every_sourced_city(self):
+        catalogue = json.loads(raids.outputs(ROOT, register=False)[raids.CATALOGUE])
+        evidence = json.loads((ROOT / "docs/reference/content-prep/raid-content-1/daily-seasonal-raids.json").read_bytes())
+        records = {row["key"]: row for row in catalogue["records"]}
+        for event, source in evidence.items():
+            if not isinstance(source, dict):
+                continue
+            with self.subTest(event=event):
+                record = records[f"oteryn:raid.raid.{event}"]
+                self.assertTrue(record["active"], record["inactive_reasons"])
+                self.assertEqual(record["schedule"]["kind"], "post_save")
+                self.assertEqual(len(record["variants"]), len(source["cities"]))
+                for variant in record["variants"]:
+                    self.assertEqual(
+                        [wave["delay_ms"] for wave in variant["waves"]],
+                        source["wave_delays_ms"],
+                    )
+                    self.assertTrue(all(
+                        entry["area"]["regions"]
+                        for wave in variant["waves"]
+                        for entry in wave["entries"]
+                    ))
+
     def test_missing_canonical_creature_never_activates_native_profile_only(self):
         record, = seasonal.records(ROOT, raids.qualify, raids.bind_area, raids.citation, {}, raids.load(ROOT, raids.PLACEMENTS))
         self.assertFalse(record["active"])

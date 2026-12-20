@@ -1865,6 +1865,22 @@ mod sees_tests {
     }
 
     #[test]
+    fn held_creature_selection_skips_player_census() -> Result<(), &'static str> {
+        // Guard the cost of the per-attacker loop independently of machine speed.
+        let facts = include_str!("attack.rs")
+            .split_once("fn target_facts(")
+            .ok_or("target resolution")?
+            .1;
+        let before_players = facts
+            .split_once(".visible_entities()")
+            .ok_or("player census")?
+            .0;
+        assert!(before_players.contains("contains_live_creature(target)"));
+        assert!(before_players.contains("let attackable_kind = if creature"));
+        Ok(())
+    }
+
+    #[test]
     fn reference_window_bounds_the_held_target() {
         let caster = at(100, 100);
         assert!(sees(caster, at(108, 107)));

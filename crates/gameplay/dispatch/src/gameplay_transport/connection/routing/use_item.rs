@@ -14,6 +14,26 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 use crate::gameplay_transport::{PendingCommand, ReceiptReadFailure, WriteState};
 
+#[track_caller]
+fn log_unresolved(stage: &str, reason: &str, command_id: u64) {
+    transport::operator_event(&unresolved_event(
+        stage,
+        reason,
+        command_id,
+        std::panic::Location::caller(),
+    ));
+}
+
+fn unresolved_event(
+    stage: &str,
+    reason: &str,
+    command_id: u64,
+    source: &std::panic::Location<'_>,
+) -> String {
+    format!("event=use_command_unresolved stage={stage} reason={reason} command_id={command_id} source={source}")
+}
+
+
 /// The Channel's own writer for a plain food or potion directly in the main backpack.
 async fn plain_backpack_consumable<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -277,7 +297,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         };
         let opened = view.open(key, observation);
         admitted.continuity.item_view = view.continuity();
-        let (decision, delta) = opened.map_err(|_| read_failed)?;
+        let (decision, delta) = opened
+            .inspect_err(|_| log_unresolved("corpse_open", "projection_error", command.command_id))
+            .map_err(|_| read_failed)?;
         return Ok(Dispatch::UseItem(decision, delta));
     }
     if admitted
@@ -313,6 +335,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         {
             return Ok(Dispatch::Use(outcome));
         }
+        let definition = match intent.target {
+            UseTarget::ItemByDefinition(definition) => Some(definition),
+            _ => source.and_then(|key| {
+                item_view.as_ref().and_then(|view| view.projected_definition(key))
+                    .or_else(|| container_views.as_ref().and_then(|views| views.projected_definition(key)))
+            }),
+        };
         // The Cube and Kooldown preflights use Channel custody. Named-House
         // item uses continue to the House owner after the shared trade check.
         if !admitted.item_fence.is_some_and(|fence| {
@@ -320,7 +349,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 fence.runtime_scope,
                 crate::foundation::RuntimeScopeRefV1::Instance { .. }
             )
-        }) {
+        }) && match definition {
+            Some(definition) => authority.drome_use_candidate(definition).await,
+            None => true,
+        } {
             let receipt = ledger.zip(reference);
             if let Some((ledger, reference)) = receipt {
                 ledger.set_use_receipt(
@@ -346,7 +378,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     }
                 }
                 Err(()) => {
-                    transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
+                    log_unresolved("drome_cube_receipt", "owner_error_or_deadline", command.command_id);
                     // The owner cannot prove whether this occurrence reached the writer.
                     return Err(issued_unknown);
                 }
@@ -542,8 +574,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         } else {
             tokio::time::timeout(std::time::Duration::from_secs(10), event)
                 .await
+                .inspect_err(|_| log_unresolved("event_item", "deadline", command.command_id))
                 .map_err(|_| issued_unknown)?
         };
+        let outcome = outcome.inspect_err(|_| {
+            log_unresolved("event_item", "owner_error", command.command_id);
+        });
         let outcome = match outcome {
             // An unrelated receipt that cannot be read issued nothing. A plain backpack
             // food or potion has its own writer and custody check, so it stays usable.
@@ -628,7 +664,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
+        .inspect_err(|_| log_unresolved("soul_war_source", "deadline", command.command_id))
         .map_err(|_| issued_unknown)?
+        .inspect_err(|_| log_unresolved("soul_war_source", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
         {
             return Ok(Dispatch::Use(outcome));
@@ -989,9 +1027,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 // BAGS-WIRE-1: with capability 14 a container in reach opens in a new view,
                 // and one out of reach is TOO_FAR; anything else takes the corpse path.
                 let container = match (key, &*container_views) {
-                    (Some(key), Some(_)) if !projected_non_container => authority.observe_container_with_house_capacity(actor, admitted.item_fence, key, admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2)).await,
+                    (Some(key), Some(_)) if !projected_non_container => {
+                        super::container_view::observe_for_command(authority, actor, admitted, key).await
+                    }
                     _ => None,
                 };
+                if transport::pending_holder_busy() {
+                    // The command loop will retry the original read after checkout.
+                    // A contended House observation cannot authorize the fallback.
+                    return Err(not_issued);
+                }
                 let carried_entry = projected_non_container
                     || matches!(container, Some(ContainerObservation::NotAContainer));
                 let container = container.filter(|observation| {
@@ -1042,6 +1087,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         let opened = views.apply(view, PendingOpen::new_view(key), container);
                         admitted.continuity.item_view = view.continuity();
                         let Ok((outcome, delta)) = opened else {
+                            log_unresolved("container_view", "projection_error", command.command_id);
                             return Err(read_failed);
                         };
                         Dispatch::UseItem(
@@ -1063,6 +1109,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         let opened = view.open(key, observation);
                         admitted.continuity.item_view = view.continuity();
                         let Ok((decision, delta)) = opened else {
+                            log_unresolved("corpse_open", "projection_error", command.command_id);
                             return Err(read_failed);
                         };
                         Dispatch::UseItem(decision, delta)
@@ -1156,3 +1203,18 @@ mod fluid_routing_tests {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "use_item/tests.rs"]
 mod tests;
+
+#[test]
+fn unresolved_use_diagnostic_correlates_stage_and_command() {
+    let source = std::panic::Location::caller();
+    let owner = unresolved_event("event_item", "owner_error", 17, source);
+    let projection = unresolved_event("corpse_open", "projection_error", 17, source);
+    assert_eq!(
+        owner,
+        format!("event=use_command_unresolved stage=event_item reason=owner_error command_id=17 source={source}"),
+    );
+    assert_eq!(
+        projection,
+        format!("event=use_command_unresolved stage=corpse_open reason=projection_error command_id=17 source={source}"),
+    );
+}

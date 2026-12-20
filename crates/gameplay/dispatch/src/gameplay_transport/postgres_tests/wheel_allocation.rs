@@ -766,10 +766,21 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             CommandStatus::Rejected
         );
         admitted.item_fence = original_fence;
-        assert_eq!(
-            send(&owner, &mut admitted, &bytes).await?,
-            reply(false, 1, points)?
-        );
+        use crate::gameplay_transport::atelier::checkout_probe::{BUSY, Read};
+        BUSY.scope((Read::Fence, std::cell::Cell::new(false)), async {
+            let attempt = owner.wheel_allocation_wire(admitted, wire::COMMAND_TYPE_WHEEL_ALLOCATION, &bytes);
+            assert!(
+                crate::gameplay_transport::detect_parked_command(attempt).await.is_err(),
+                "Wheel must park when its Character fence cannot be read",
+            );
+            assert!(BUSY.with(|(_, fired)| fired.get()));
+        }).await;
+        let paid = BUSY.scope((Read::GemBuildProjection, std::cell::Cell::new(false)), async {
+            let paid = send(&owner, &mut admitted, &bytes).await?;
+            assert!(BUSY.with(|(_, fired)| fired.get()));
+            Ok::<_, Box<dyn std::error::Error>>(paid)
+        }).await?;
+        assert_eq!(paid, reply(false, 1, points)?);
         if let Some(case) = combat {
             let in_pz = matches!(case, WheelCombatCase::ProtectionZone);
             {

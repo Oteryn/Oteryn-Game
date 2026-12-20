@@ -89,7 +89,25 @@ async fn advance_once(
     scope: &Value,
     operation: &str,
 ) -> std::result::Result<bool, DurabilityError> {
-    let changed = port(tx, node, "advance", scope).await?.as_bool() == Some(true);
+    let outcome = port(tx, node, "advance", scope).await?;
+    if outcome.is_object() {
+        let cancelled = outcome["cancelled_operation"]
+            .as_str()
+            .filter(|cancelled| *cancelled == operation)
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let eviction = outcome["operation"]
+            .as_str()
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        for id in [cancelled, eviction] {
+            let mut scope = scope.clone();
+            scope["operation"] = id.into();
+            audit::write(tx, node, &scope, id).await?;
+        }
+        // The replacement has its own lifecycle and must never release the
+        // cancelled voluntary operation.
+        return Ok(false);
+    }
+    let changed = outcome.as_bool() == Some(true);
     if changed {
         audit::write(tx, node, scope, operation).await?;
     }
