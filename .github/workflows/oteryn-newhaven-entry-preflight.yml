@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      PREFLIGHT_PARENT: acb09df7e6d3034add3df26df2cd759247f96161
+      PREFLIGHT_PARENT: 07e1827bb9b5dad69ec7c1ab6dd4693ec1014f74
       GAME_SOURCE_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
       GAME_PLATFORM_REF: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       WORLD_BUNDLE_SHA: 400534beb7fde4cf8ae9593ed2a5e90c4909fc2d701a226247ccbdae623dbf3e
@@ -53,8 +53,7 @@ jobs:
           test "$(git -C _platform rev-parse HEAD)" = "$GAME_PLATFORM_REF"
           expected="$(printf '%s\n' \
             .github/workflows/oteryn-newhaven-entry-preflight.yml \
-            tools/dev-client/examples/capacity_driver.rs \
-            tools/qualification/capacity/stage.py | LC_ALL=C sort)"
+            tools/dev-client/examples/capacity_driver.rs | LC_ALL=C sort)"
           actual="$(git diff --name-only --no-renames "$PREFLIGHT_PARENT" HEAD | LC_ALL=C sort)"
           test "$actual" = "$expected"
           test "$(git rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
@@ -144,7 +143,7 @@ jobs:
                       if k in safe_failures and type(v) is int and 0 <= v <= 1}
           report = {
               "scenario": "newhaven_entry_probe",
-              "scope": "one normal login and EEESE; no throughput or capacity measurement",
+              "scope": "one normal login and EESEE; no throughput or capacity measurement",
               "passed": not fail,
               "runner_exit_code": status,
               "candidate_sha": os.environ["GITHUB_SHA"],

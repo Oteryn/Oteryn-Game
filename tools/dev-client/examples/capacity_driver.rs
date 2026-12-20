@@ -627,8 +627,8 @@ const NEWHAVEN_SPAWN: ActorPosition = ActorPosition { x: 32534, y: 32513, floor:
 const NEWHAVEN_ENTRY: [(StepDirection, ActorPosition); 5] = [
     (StepDirection::East, ActorPosition { x: 32535, y: 32513, floor: 7 }),
     (StepDirection::East, ActorPosition { x: 32536, y: 32513, floor: 7 }),
-    (StepDirection::East, ActorPosition { x: 32537, y: 32513, floor: 7 }),
-    (StepDirection::South, ActorPosition { x: 32537, y: 32514, floor: 7 }),
+    (StepDirection::South, ActorPosition { x: 32536, y: 32514, floor: 7 }),
+    (StepDirection::East, ActorPosition { x: 32537, y: 32514, floor: 7 }),
     // This is a regular east STEP onto the authored portal, not a teleport command.
     (StepDirection::East, ActorPosition { x: 32544, y: 32515, floor: 7 }),
 ];
