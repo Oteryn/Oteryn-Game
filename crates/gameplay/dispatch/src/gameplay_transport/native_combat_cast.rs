@@ -1089,6 +1089,52 @@ impl PreparedNativeCombatCast {
             Some(installation.player),
             checked.owner,
         );
+        #[cfg(feature = "qualification-cast-evidence")]
+        if result.applied
+            && let Some(magnitude) = &self.magnitude
+        {
+            let session =
+                super::format_connection_trace(*result.command.game_session_id().as_bytes());
+            let command = result.command.command_id().get();
+            for damage in magnitude.damage_components() {
+                let Some((ordinal, evidence)) = damage.base_damage_evidence() else {
+                    continue;
+                };
+                let mut hits = result.effects.iter().filter_map(|effect| {
+                    (effect.target == damage.target)
+                        .then(|| {
+                            effect
+                                .health
+                                .and_then(|health| health.committed_health_loss())
+                        })
+                        .flatten()
+                        .map(|loss| (effect.sub_ordinal, loss))
+                });
+                let Some((_, committed)) = hits.find(|(id, _)| *id == ordinal) else {
+                    continue;
+                };
+                let committed_hits = result
+                    .effects
+                    .iter()
+                    .filter(|effect| {
+                        effect.target == damage.target
+                            && effect
+                                .health
+                                .is_some_and(|health| health.committed_health_loss().is_some())
+                    })
+                    .count();
+                let target = super::format_connection_trace(damage.target.placement_identity());
+                let generation = damage.target.actor_local_generation();
+                eprintln!(
+                    "SEAM_EVIDENCE c12_base_damage session={session} command={command} target={target} generation={generation} before={} after={} critical={} element=physical committed={committed} committed_hits={committed_hits} augment_bps={} armor_blocked={}",
+                    evidence.before,
+                    evidence.after,
+                    evidence.critical,
+                    evidence.augment_bps,
+                    evidence.armor_blocked,
+                );
+            }
+        }
         if result.applied {
             if let Some(effect) = self.shield_slam_debuff {
                 states.arm_shield_slam(runtime, &self.batch, &result, effect);

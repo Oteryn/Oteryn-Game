@@ -347,6 +347,20 @@ fn invalid<T>() -> Result<T, Error> {
 fn needed<T: Copy>(value: Option<T>) -> Result<T, Error> {
     value.ok_or(Error::InvalidBatch)
 }
+fn apply_base_bonus(value: i64, bps: u32) -> Result<i64, Error> {
+    value
+        .checked_add(signed_truncate(value as f64 * f64::from(bps) / 10_000.0)?)
+        .ok_or(Error::InvalidMagnitude)
+}
+
+#[test]
+fn c12_item_base_damage_bonus_truncates_before_extensions() -> Result<(), Error> {
+    assert_eq!(apply_base_bonus(37, 1_000)?, 40);
+    assert_eq!(apply_base_bonus(6, 800)?, 6);
+    assert_eq!(apply_base_bonus(50, 800)?, 54);
+    Ok(())
+}
+
 fn signed_truncate(value: f64) -> Result<i64, Error> {
     if !value.is_finite() || value < i32::MIN as f64 || value > i32::MAX as f64 {
         return Err(Error::InvalidMagnitude);
@@ -439,6 +453,16 @@ fn condition_attributes(
         .attributes_at(now_ms.checked_mul(1000).ok_or(Error::InvalidCondition)?))
 }
 
+#[cfg(feature = "qualification-cast-evidence")]
+#[derive(Debug, Clone, Copy)]
+pub struct BaseDamageEvidence {
+    pub before: i64,
+    pub after: i64,
+    pub critical: bool,
+    pub augment_bps: u32,
+    pub armor_blocked: i64,
+}
+
 /// Qualified components at the block and final HP stages of a hit.
 #[derive(Debug, Clone, Copy)]
 pub struct DamageComponents {
@@ -459,6 +483,11 @@ impl DamageComponents {
         self.finish.post_block
     }
 
+    #[cfg(feature = "qualification-cast-evidence")]
+    pub fn base_damage_evidence(self) -> Option<(u16, BaseDamageEvidence)> {
+        Some((self.effect_ordinal?, self.finish.base_damage?))
+    }
+
     pub fn matches_effect(self, target: ExactActorRef, ordinal: u16, total: i64) -> bool {
         self.target == target
             && self
@@ -473,6 +502,8 @@ struct DamageFinish {
     post_block: [i64; 2],
     health: u64,
     side_percent: Option<u32>,
+    #[cfg(feature = "qualification-cast-evidence")]
+    base_damage: Option<BaseDamageEvidence>,
 }
 
 /// PREY-0 §7 rounds each damage contribution up. The Talisman
@@ -1570,20 +1601,20 @@ impl PreparedMagnitudeOwner {
         } else {
             None
         };
-        let apply_raw_bonuses = |mut value: i64, element| -> Result<i64, Error> {
-            // Item base bonuses precede critical, target mitigation and Wheel flat stages.
-            for augment in &self.selected_item_augments {
+        let item_augments = |element| {
+            self.selected_item_augments.iter().filter(move |augment| {
                 use oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugmentKind as K;
-                if matches!((augment.kind, element), (K::BaseHealing, Element::Healing))
+                matches!((augment.kind, element), (K::BaseHealing, Element::Healing))
                     || (augment.kind == K::BaseDamage && element != Element::Healing)
-                {
-                    value = value
-                        .checked_add(signed_truncate(
-                            value as f64 * f64::from(augment.value) / 10000.0,
-                        )?)
-                        .ok_or(Error::InvalidMagnitude)?;
-                }
-            }
+            })
+        };
+        let apply_item_bonus = |value, element| {
+            item_augments(element).try_fold(value, |value, augment| {
+                apply_base_bonus(value, augment.value)
+            })
+        };
+        let apply_raw_bonuses = |mut value: i64, element| -> Result<i64, Error> {
+            value = apply_item_bonus(value, element)?;
             if let Some(bonus) = critical_bonus {
                 value = signed_truncate(value as f64 * (1.0 + f64::from(bonus) / 10000.0))?;
             }
@@ -1593,6 +1624,28 @@ impl PreparedMagnitudeOwner {
                     .ok_or(Error::InvalidMagnitude)?;
             }
             Ok(value)
+        };
+        #[cfg(feature = "qualification-cast-evidence")]
+        let base_damage = if element == Element::Physical
+            && secondary.is_none()
+            && matches!(target.owner, TargetOwner::Creature(_))
+            && self
+                .selected_spell
+                .as_deref()
+                .is_some_and(|spell| spell.eq_ignore_ascii_case("greater tiger clash"))
+        {
+            let augment_bps = item_augments(element)
+                .try_fold(0_u32, |bps, augment| bps.checked_add(augment.value))
+                .ok_or(Error::InvalidMagnitude)?;
+            Some(BaseDamageEvidence {
+                before: raw,
+                after: apply_item_bonus(raw, element)?,
+                critical,
+                augment_bps,
+                armor_blocked: 0,
+            })
+        } else {
+            None
         };
         let mut value = apply_raw_bonuses(raw, element)?;
         let party = self
@@ -1678,6 +1731,8 @@ impl PreparedMagnitudeOwner {
         let secondary_element = secondary.map(|(element, _)| element);
         let damage_dealt = self.damage_dealt_percent()?;
         let (health, maximum) = Self::target_health(&target)?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        let mut armor_blocked = 0;
         let (primary, secondary, health, side_percent) = match &target.owner {
             TargetOwner::Player(target_state) => {
                 let mut block = |element, raw, check_armor| {
@@ -1724,6 +1779,8 @@ impl PreparedMagnitudeOwner {
                         percent(raw, damage_dealt)?,
                         primary && armor,
                         draw,
+                        #[cfg(feature = "qualification-cast-evidence")]
+                        &mut armor_blocked,
                     )
                 };
                 let primary = block(element, value, true)?;
@@ -1738,6 +1795,11 @@ impl PreparedMagnitudeOwner {
             post_block: [primary, secondary],
             health,
             side_percent,
+            #[cfg(feature = "qualification-cast-evidence")]
+            base_damage: base_damage.map(|mut evidence| {
+                evidence.armor_blocked = armor_blocked;
+                evidence
+            }),
         };
         let [primary, secondary] =
             self.finish_damage_components(finish.post_block, *finish, hit.bonus_percent, &target)?;
@@ -1893,6 +1955,7 @@ impl PreparedMagnitudeOwner {
         mut value: i64,
         armor: bool,
         draw: &mut dyn FnMut(i64, i64) -> i64,
+        #[cfg(feature = "qualification-cast-evidence")] armor_blocked: &mut i64,
     ) -> Result<i64, Error> {
         let a = &self.resolved_attributes;
         let key = element_key(element);
@@ -1916,6 +1979,10 @@ impl PreparedMagnitudeOwner {
             } else {
                 checked_draw(draw, minimum, maximum)?
             };
+            #[cfg(feature = "qualification-cast-evidence")]
+            {
+                *armor_blocked = blocked;
+            }
             value = value.saturating_sub(blocked).max(0);
         }
         let mitigation = policy.mitigation.ok_or(Error::InvalidBatch)?;
