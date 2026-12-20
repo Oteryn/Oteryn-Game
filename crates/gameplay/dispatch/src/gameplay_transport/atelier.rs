@@ -75,6 +75,19 @@ pub enum GemBuildOutcome {
     Wheel(Box<crate::durability::character_wheel::WheelCommitOutcome>),
 }
 
+// The outer error is an admission refusal. A writer outcome carries the
+// verified Character whose projections were invalidated.
+pub(super) type GemBuildAttempt = Result<
+    (
+        crate::domain::CharacterId,
+        Result<
+            GemBuildOutcome,
+            crate::durability::character_progression::CharacterProgressionError,
+        >,
+    ),
+    crate::durability::character_progression::CharacterProgressionError,
+>;
+
 #[derive(Debug)]
 pub enum AtelierWireReply {
     Rejected,
@@ -381,7 +394,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 false
             };
             let result = self
-                .commit_wheel_client(
+                .commit_gem_build_at(
                     admitted.game_session_id,
                     GemBuildCommand::Atelier(request),
                     at_temple,
@@ -392,10 +405,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             if kind == wire::COMMAND_TYPE_ATELIER_MUTATE
                 && matches!(
                     &result,
-                    Ok(GemBuildOutcome::Atelier(
+                    Ok((_, Ok(GemBuildOutcome::Atelier(
                         crate::durability::character_atelier::AtelierOutcome::Committed { .. }
                             | crate::durability::character_atelier::AtelierOutcome::AlreadyCommitted { .. }
-                    ))
+                    ))))
                 )
                 && let Some(actor) = admitted.runtime_actor
             {
@@ -427,7 +440,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             }
             drop(permit);
             let result = self
-                .finish_gem_build(admitted.game_session_id, expected.character_id, result)
+                .finish_gem_build(admitted.game_session_id, result)
                 .await;
             match result {
                 Ok(GemBuildOutcome::Atelier(
@@ -525,7 +538,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         use crate::durability::character_progression::CharacterProgressionError as Error;
 
         let outcome = self
-            .commit_wheel_client(
+            .commit_gem_build_at(
                 fence.game_session_id,
                 GemBuildCommand::Atelier(AtelierRequest::initialize(fence.character_id)),
                 false,
@@ -533,10 +546,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 None,
             )
             .await;
-        match self
-            .finish_gem_build(fence.game_session_id, fence.character_id, outcome)
-            .await
-        {
+        match self.finish_gem_build(fence.game_session_id, outcome).await {
             Ok(GemBuildOutcome::Atelier(AtelierOutcome::Committed { state, .. })) => {
                 Ok(Some(state))
             }
@@ -573,44 +583,20 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         command: GemBuildCommand<'_>,
     ) -> Result<GemBuildOutcome, crate::durability::character_progression::CharacterProgressionError>
     {
-        let (character, outcome) = self
+        let result = self
             .commit_gem_build_at(session, command, false, None, None)
-            .await?;
-        self.finish_gem_build(session, character, outcome).await
+            .await;
+        self.finish_gem_build(session, result).await
     }
 
-    pub(super) async fn commit_wheel_client(
+    pub(super) async fn commit_gem_build_at(
         &self,
         session: crate::foundation::GameSessionId,
         command: GemBuildCommand<'_>,
         at_temple: bool,
         expected: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
         refusal: Option<RefusalDetail>,
-    ) -> Result<GemBuildOutcome, crate::durability::character_progression::CharacterProgressionError>
-    {
-        let (_, outcome) = self
-            .commit_gem_build_at(session, command, at_temple, expected, refusal)
-            .await?;
-        outcome
-    }
-
-    async fn commit_gem_build_at(
-        &self,
-        session: crate::foundation::GameSessionId,
-        command: GemBuildCommand<'_>,
-        at_temple: bool,
-        expected: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
-        refusal: Option<RefusalDetail>,
-    ) -> Result<
-        (
-            crate::domain::CharacterId,
-            Result<
-                GemBuildOutcome,
-                crate::durability::character_progression::CharacterProgressionError,
-            >,
-        ),
-        crate::durability::character_progression::CharacterProgressionError,
-    > {
+    ) -> GemBuildAttempt {
         use crate::durability::character_progression::CharacterProgressionError as Error;
         let ruleset = self.wheel_ruleset.as_ref().ok_or(Error::InvalidInput)?;
         let gate = self.premium_coordinator.ok_or(Error::InvalidInput)?;
@@ -728,27 +714,24 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn finish_gem_build(
         &self,
         session: crate::foundation::GameSessionId,
-        character: crate::domain::CharacterId,
-        outcome: Result<
-            GemBuildOutcome,
-            crate::durability::character_progression::CharacterProgressionError,
-        >,
+        result: GemBuildAttempt,
     ) -> Result<GemBuildOutcome, crate::durability::character_progression::CharacterProgressionError>
     {
-        use crate::durability::DurabilityError as StorageError;
+        // An outer error refused before the writer invalidated the projections.
+        let (character, outcome) = result?;
+        // Refresh even when the writer rejected the request. A reload failure
+        // leaves the invalidated projection unavailable, but does not change
+        // the durable writer's outcome.
+        let _ = self.reload_gem_build_projection(session, character).await;
+        outcome
+    }
+
+    async fn reload_gem_build_projection(
+        &self,
+        session: crate::foundation::GameSessionId,
+        character: crate::domain::CharacterId,
+    ) -> Result<(), crate::durability::character_progression::CharacterProgressionError> {
         use crate::durability::character_progression::CharacterProgressionError as Error;
-        if !matches!(
-            &outcome,
-            Ok(_)
-                | Err(Error::ConflictingOccurrence
-                    | Error::Unavailable(
-                        StorageError::CommitOutcomeUnknown
-                            | StorageError::RootPassDeadlineExceeded
-                            | StorageError::RootTaskFailed
-                    ))
-        ) {
-            return outcome;
-        }
         // Refresh current committed rows after the caller releases the spell lane.
         // A projection checkout never reissues the mutation or marks it as prewrite.
         let retry = super::AdmissionRetryBudget::for_command(self.root);
@@ -794,7 +777,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .lock()
             .map_err(|_| Error::Unavailable(crate::durability::DurabilityError::Unavailable))?
             .insert(session, Some(allocation));
-        outcome
+        Ok(())
     }
 }
 

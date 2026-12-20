@@ -90,7 +90,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // lock does not hold the actor, including a current protection-zone tile.
         let removal_permitted = removal_permitted(self, actor, admitted.game_session_id).await;
         let change = self
-            .commit_wheel_client(
+            .commit_gem_build_at(
                 admitted.game_session_id,
                 super::atelier::GemBuildCommand::Wheel(Box::new(request)),
                 removal_permitted,
@@ -100,7 +100,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         drop(permit);
         let change = self
-            .finish_gem_build(admitted.game_session_id, item_fence.character_id, change)
+            .finish_gem_build(admitted.game_session_id, change)
             .await;
         match change {
             Ok(super::atelier::GemBuildOutcome::Wheel(outcome)) => match *outcome {

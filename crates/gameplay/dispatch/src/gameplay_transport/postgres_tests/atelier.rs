@@ -222,6 +222,28 @@ fn scenario() -> TestResult {
         assert_eq!(initial.gems.len(), 8);
         assert_eq!(initial.gold, 0);
         assert!(initial.unrevealed.is_empty() && initial.fragments.is_empty());
+        let gem = *initial.gems.keys().next().ok_or("initial Atelier gem")?;
+        let rejected = owner.execute_gem_atelier(
+            session,
+            crate::gameplay_transport::atelier::GemBuildCommand::Atelier(AtelierRequest {
+                occurrence: [0; 16],
+                expected_atelier_revision: initial.revision,
+                mutation: AtelierMutation::SetLock { gem, locked: true },
+                resources: None,
+            }),
+        ).await;
+        assert!(matches!(rejected, Err(CharacterProgressionError::InvalidInput)));
+        assert!(
+            owner.states.wheel_sessions.lock().map_err(debug)?
+                .get(&session).and_then(Option::as_ref).is_some_and(|allocation| allocation.current),
+            "a rejected Atelier write must restore the current Wheel projection",
+        );
+        assert_eq!(
+            owner.states.atelier_sessions.lock().map_err(debug)?
+                .get(&session).and_then(Option::as_ref),
+            Some(&initial),
+            "a rejected Atelier write must restore the committed Atelier projection",
+        );
         // The initial grant keeps four Lesser and four Regular gems; gems have no domain.
         for quality in [GemQuality::Lesser, GemQuality::Regular] {
             let gems: Vec<_> = initial
