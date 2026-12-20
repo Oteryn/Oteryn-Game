@@ -192,7 +192,9 @@ pub(super) async fn run(
     row!("S03", S03, guild);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
-    if let Err(error) = recover_primary(client, clients, &mut previous_session, "lifecycle").await {
+    if crate::node::qualification_operator_uid().is_some()
+        && let Err(error) = recover_primary(client, clients, &mut previous_session, "lifecycle").await
+    {
         evidence(&format!("E2EF4_GAP lifecycle recovery admission: {error}"));
         return;
     }
@@ -214,6 +216,9 @@ async fn recover_primary(
     row: &str,
 ) -> TestResult {
     if client.is_none() {
+        if crate::node::qualification_operator_uid().is_none() {
+            return Err("F4 recovery needs the original Platform admission route".into());
+        }
         let predecessor = previous.ok_or("F4 recovery has no predecessor session")?;
         let fresh = connect_world(clients, 0x89).await?;
         let session = fresh.join_snapshot().game_session_id;
@@ -687,8 +692,14 @@ async fn coins(
     use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
     let refs = coin_refs()?;
     if backpack_coins(client, refs)?[0] < 100 {
+        let creature = if crate::node::qualification_operator_uid().is_some() {
+            "oteryn:creature.cave_rat"
+        } else {
+            "oteryn:creature.rat"
+        };
         let hunt: TestResult = async {
-            travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+            evidence(&format!("E2EF4_OBSERVATION E03 acquisition_target={creature}"));
+            travel_to_spawn(client, world, spawns, creature).await?;
             client_hunt::hunt(client).await
         }
         .await;
