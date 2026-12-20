@@ -133,6 +133,12 @@ async fn exercise(h: &Harness, retry: bool) -> TestResult {
     let expected = before
         .after_level_up(facts)
         .ok_or("latest level-up vitals")?;
+    // A writer owns this Character revision until its durable change commits.
+    let writer = owner.revision_sequencer.acquire(fence.character_id).await;
+    Box::pin(owner.refresh_level_up_vitals(actor, session)).await;
+    assert_eq!(live(&owner, actor, session).await?, before);
+    assert!(owner.states.level_refresh.is_marked(fence.character_id));
+    drop(writer);
     Box::pin(owner.refresh_level_up_vitals(actor, session)).await;
     let installed = live(&owner, actor, session).await?;
     assert_eq!(
