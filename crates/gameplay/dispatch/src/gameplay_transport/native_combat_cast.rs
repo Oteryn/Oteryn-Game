@@ -1093,8 +1093,9 @@ impl PreparedNativeCombatCast {
         if result.applied
             && let Some(magnitude) = &self.magnitude
         {
-            let session =
-                super::format_connection_trace(*result.command.game_session_id().as_bytes());
+            let session = crate::gameplay_transport::format_connection_trace(
+                *result.command.game_session_id().as_bytes(),
+            );
             let command = result.command.command_id().get();
             for damage in magnitude.damage_components() {
                 let Some((ordinal, evidence)) = damage.base_damage_evidence() else {
@@ -1123,7 +1124,9 @@ impl PreparedNativeCombatCast {
                                 .is_some_and(|health| health.committed_health_loss().is_some())
                     })
                     .count();
-                let target = super::format_connection_trace(damage.target.placement_identity());
+                let target = crate::gameplay_transport::format_connection_trace(
+                    damage.target.placement_identity(),
+                );
                 let generation = damage.target.actor_local_generation();
                 use oteryn_error_codes::{FieldValue, Level, Line};
                 let line = Line::new(Level::Warn, "gameplay_transport", "c12_base_damage")
