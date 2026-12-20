@@ -489,12 +489,21 @@ fn item_peer(
     raw: Vec<(u32, u64, u32, Vec<u8>)>,
     script: Vec<ItemStep>,
 ) -> (DuplexStream, tokio::task::JoinHandle<Result<(), BoxError>>) {
+    item_peer_with_selected(ITEM_SELECTED, snapshot, raw, script)
+}
+
+fn item_peer_with_selected(
+    selected: &'static [u32],
+    snapshot: (u32, Vec<u8>),
+    raw: Vec<(u32, u64, u32, Vec<u8>)>,
+    script: Vec<ItemStep>,
+) -> (DuplexStream, tokio::task::JoinHandle<Result<(), BoxError>>) {
     let (client, mut server) = tokio::io::duplex(256 * 1024);
     let peer = tokio::spawn(async move {
         join_peer_with(
             &mut server,
             CLIENT_SUPPORTED_CAPABILITIES,
-            ITEM_SELECTED,
+            selected,
             &[],
             snapshot,
             &raw,

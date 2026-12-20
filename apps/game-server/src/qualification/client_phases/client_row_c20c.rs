@@ -8,58 +8,57 @@ use oteryn_protocol_oteryn::death_protection::{
 use sha2::{Digest, Sha256};
 use std::io::Write;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::observe(capture(clients)).await {
-        Ok(binding) => {
-            evidence(&format!(
-                "C20c_CHECK packet-and-fresh-admission PASS {binding}"
-            ));
-            evidence("e2e_capture scenario=C20c.client status=CAPTURED");
-        }
-        Err(error) => evidence(&format!(
-            "e2e_all scenario=C20c.client status=FAIL evidence={error}"
-        )),
+pub(super) async fn run_packet(
+    death_verified: Option<bool>,
+    journey: impl std::future::Future<Output = bool>,
+) {
+    let death_verified = match death_verified {
+        Some(verified) => verified,
+        None => journey.await,
+    };
+    if !death_verified {
+        evidence("e2e_all scenario=C20c.client status=FAIL evidence=blessing-death-journey-required");
+    } else if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some() {
+        evidence("e2e_capture scenario=C20c.client status=CAPTURED");
+    } else {
+        evidence("e2e_all scenario=C20c.client status=PASS evidence=fresh-twist-receipt");
     }
 }
 
-async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
-    // full_e2ef6 leaves Character 1's latest receipt at the Twist-only PvP death.
-    let mut client = connect_character(clients, 0xc2, 1).await?;
-    let (reply, result, frame) = read_protection(&mut client).await?;
-    let receipt = reply
-        .0
-        .ok_or("death-protection server returned no latest death")?;
-    let visible = receipt.consumed.join("\n");
-    if visible != "oteryn:blessing.twist_of_fate" {
-        return Err(format!("latest real death consumed unexpected protection: {visible}").into());
-    }
-
-    let directory =
-        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C20c capture directory required")?;
-    let directory = Path::new(&directory);
+pub(super) fn capture(
+    client: &DevClientSession,
+    result: &GatedCommandResult,
+    frame: &[u8],
+    visible: &str,
+) -> TestResult {
     let binding = format!(
         "session={} command={} sequence={} frame_sha256={} payload_sha256={} expected_sha256={}",
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         result.command_id,
         result.server_sequence,
-        oteryn_world_bundle::npc::hex(&Sha256::digest(&frame)),
+        oteryn_world_bundle::npc::hex(&Sha256::digest(frame)),
         oteryn_world_bundle::npc::hex(&Sha256::digest(&result.payload)),
         oteryn_world_bundle::npc::hex(&Sha256::digest(visible.as_bytes())),
     );
-    harness_support::asserted_logout(&mut client, clients.url).await?;
-    for (name, bytes) in [
-        ("c20c-command-result.bin", frame.as_slice()),
-        ("c20c-death-protection.bin", result.payload.as_slice()),
-        ("c20c-expected.txt", visible.as_bytes()),
-        ("c20c-binding.txt", binding.as_bytes()),
-    ] {
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(directory.join(name))?
-            .write_all(bytes)?;
+    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        let directory = Path::new(&directory);
+        for (name, bytes) in [
+            ("c20c-command-result.bin", frame),
+            ("c20c-death-protection.bin", result.payload.as_slice()),
+            ("c20c-expected.txt", visible.as_bytes()),
+            ("c20c-binding.txt", binding.as_bytes()),
+        ] {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(directory.join(name))?
+                .write_all(bytes)?;
+        }
     }
-    Ok(binding)
+    evidence(&format!(
+        "C20c_CHECK packet-and-fresh-admission PASS {binding}"
+    ));
+    Ok(())
 }
 
 pub(super) async fn read_protection(

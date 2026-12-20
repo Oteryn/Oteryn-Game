@@ -153,7 +153,7 @@ def replay_cause(row, package, test, names, captures, server, log):
         metadata = path.lstat()
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
             return "capture-missing"
-        if metadata.st_size:
+        if metadata.st_size or (row == "C20b" and path.name == "c20b-inventory.bin"):
             files.add(path.name)
     if not files or not names <= files:
         return "capture-missing"

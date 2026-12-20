@@ -1282,7 +1282,9 @@ pub(super) async fn journeys(
         let clients = packet_clients;
         // Default runs retain the ordinary packets alongside the indexed rows.
         // Explicit groups can isolate those packets from the row batch.
-        include!("full_e2ef6_mount.rs");
+        #[path = "full_e2ef6.rs"]
+        mod full_e2ef6;
+        let verified_deaths = include!("full_e2ef6_mount.rs");
         if groups.runs("rows") {
             release_row_characters(clients).await?;
             if e2e_row_selected(1) {
@@ -2075,14 +2077,27 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(110) {
                 verdict::indexed("C20b.client", async {
-                    client_row_c20b::run_packet(clients).await;
+                    client_row_c20b::run_packet(
+                        verified_deaths.map(|(verified, _)| verified),
+                        full_e2ef6::run_item_loss(clients, world, &metadata.spawns, &metadata.npcs),
+                    )
+                    .await;
                     release_row_characters(clients).await
                 })
                 .await;
             }
             if e2e_row_selected(111) {
                 verdict::indexed("C20c.client", async {
-                    client_row_c20c::run_packet(clients).await;
+                    client_row_c20c::run_packet(
+                        verified_deaths.map(|(_, verified)| verified),
+                        full_e2ef6::run_blessing_death(
+                            clients,
+                            world,
+                            &metadata.spawns,
+                            &metadata.npcs,
+                        ),
+                    )
+                    .await;
                     release_row_characters(clients).await
                 })
                 .await;

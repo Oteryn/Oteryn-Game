@@ -192,7 +192,10 @@ pub(super) async fn execute(
                 command_type: oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH,
                 payload,
             };
-            match owner.root.probe_stash_receipt(key, fence).await? {
+            match super::AdmissionRetryBudget::for_command(owner.root)
+                .retry_command_guard(async || owner.root.probe_stash_receipt(key, fence).await)
+                .await?
+            {
                 Some(CommandReceipt::DepotStash(outcome, amount)) => {
                     return Ok(stash_retrieval(outcome, amount));
                 }

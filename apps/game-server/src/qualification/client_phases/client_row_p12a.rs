@@ -5,13 +5,11 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::character_info_panel as info;
 
-fn capture(name: &str, bytes: &[u8]) {
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return;
-    };
-    if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("P12A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+fn capture(name: &str, bytes: &[u8]) -> TestResult {
+    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        std::fs::write(Path::new(&root).join(name), bytes)?;
     }
+    Ok(())
 }
 
 async fn send(
@@ -59,7 +57,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if query.status != CommandStatus::Accepted {
         return Err(format!("QuerySelf status={:?}", query.status).into());
     }
-    capture("p12a-query.bin", &query.payload);
+    capture("p12a-query.bin", &query.payload)?;
     let before = summary(&query.payload)?;
     let earned: Vec<u8> = before
         .lines()
@@ -81,17 +79,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             format!("unearned Select did not name the ineligible title: {refused:?}").into(),
         );
     }
-    capture("p12a-refused.bin", &refused.payload);
+    capture("p12a-refused.bin", &refused.payload)?;
     let after = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
     if after.status != CommandStatus::Accepted || after.payload != query.payload {
         return Err("unearned Select changed the earned or selected title".into());
     }
-    capture("p12a-query-after.bin", &after.payload);
+    capture("p12a-query-after.bin", &after.payload)?;
     let expected = format!(
         "{before}refused_title={}\nrefused_status=Rejected\n",
         unearned.id()
     );
-    capture("p12a-expected.txt", expected.as_bytes());
+    capture("p12a-expected.txt", expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))
 }
 

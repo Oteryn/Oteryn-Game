@@ -79,6 +79,7 @@ DECLARE
  definition TEXT;
  old_guard TEXT;
  new_guard TEXT;
+ old_activation_guard TEXT;
  old_lock CONSTANT TEXT := 'LOCK TABLE game_item_house_interior_locations IN SHARE MODE;';
  new_lock CONSTANT TEXT := 'LOCK TABLE game_house_properties,game_house_ownership,game_house_tiles,game_item_house_interior_locations IN SHARE MODE;';
  custody_refusal CONSTANT TEXT := $guard$EXISTS(SELECT 1 FROM game_item_house_interior_locations WHERE world_id=p_world)
@@ -103,17 +104,33 @@ BEGIN
   ELSE
    old_guard := 'game_world_reset_house_catalogue_matches(p_world,p_epoch,p_target,p_map,p_server,j.target_house_tiles)';
    new_guard := 'game_world_reset_house_matches(p_world,p_epoch,p_target,p_map,p_server,p_client,p_frame,j.target_house_tiles)';
-   -- The custody lock must cover the guard used by historical replay.
-   definition := replace(definition,old_lock,'');
-   definition := replace(definition,'IF NOT COALESCE('||old_guard,new_lock||chr(10)||' IF NOT COALESCE('||old_guard);
-   definition := replace(definition,'IF '||custody_refusal||$guard$ THEN
+   -- Keep historical replay ahead of all current House custody checks.
+   old_activation_guard := 'IF NOT COALESCE('||old_guard||$guard$, FALSE) THEN
   RAISE EXCEPTION 'World reset House qualification unavailable' USING ERRCODE='23514';
- END IF;$guard$,'');
+ END IF;$guard$;
+   IF strpos(definition,old_activation_guard)=0 THEN
+    RAISE EXCEPTION 'unexpected World reset activation House guard in %',procedure;
+   END IF;
+   definition := replace(definition,old_activation_guard,'');
+   old_guard := 'IF '||custody_refusal||$guard$ THEN
+  RAISE EXCEPTION 'World reset House qualification unavailable' USING ERRCODE='23514';
+ END IF;$guard$;
+   new_guard := 'IF NOT COALESCE('||new_guard||$guard$, FALSE) THEN
+  RAISE EXCEPTION 'World reset House qualification unavailable' USING ERRCODE='23514';
+ END IF;$guard$;
+   definition := replace(definition,old_lock,new_lock);
+   IF strpos(definition,new_lock)=0 THEN
+    RAISE EXCEPTION 'missing World reset activation House lock in %',procedure;
+   END IF;
   END IF;
-  IF strpos(definition,old_guard)=0 OR strpos(definition,custody_refusal)>0 THEN
+  IF strpos(definition,old_guard)=0 THEN
    RAISE EXCEPTION 'unexpected World reset House guard in %',procedure;
   END IF;
-  EXECUTE replace(definition,old_guard,new_guard);
+  definition := replace(definition,old_guard,new_guard);
+  IF strpos(definition,custody_refusal)>0 THEN
+   RAISE EXCEPTION 'unexpected World reset House custody refusal in %',procedure;
+  END IF;
+  EXECUTE definition;
  END LOOP;
 END $$;
 

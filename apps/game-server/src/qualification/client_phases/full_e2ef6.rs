@@ -53,10 +53,6 @@ impl Row {
         self.0.pass(action, format_args!("observed={observed:?}"));
     }
 
-    #[allow(
-        dead_code,
-        reason = "Only the function-local row test reads completeness; the shared verdict decides PASS."
-    )]
     fn complete(&self) -> bool {
         self.0.complete()
     }
@@ -84,7 +80,7 @@ pub(super) async fn run(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
-) {
+) -> (bool, bool) {
     use verdict::Need::Row as After;
     // Own a connection per row: an error/timeout cannot prevent the next row's verdict.
     let mut temple = Row::new("C20d", TEMPLE).needs(&[character_release_need(clients, 1)]);
@@ -124,29 +120,9 @@ pub(super) async fn run(
         other => loss.finish(other.map(|_| ())),
     }
 
-    let mut custody = Row::new("C20b", ITEM_LOSS).needs(&[character_release_need(clients, 1)]);
-    let watch = custody.0.watch();
-    let result = watch
-        .bound(
-            Duration::from_secs(850),
-            "item-loss journey deadline; remaining actions unproven",
-            item_loss(&mut custody, clients, world, spawns, npcs),
-        )
-        .await;
-    custody.finish(result);
-
+    let loss_verified = run_item_loss(clients, world, spawns, npcs).await;
     run_blessing_services(clients, world, spawns, npcs).await;
-
-    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[character_release_need(clients, 0), character_release_need(clients, 1)]);
-    let watch = consumption.0.watch();
-    let result = watch
-        .bound(
-            Duration::from_secs(1500),
-            "blessing consumption journey deadline; remaining actions unproven",
-            blessing_death(&mut consumption, clients, world, spawns, npcs),
-        )
-        .await;
-    finish_blessing_row(consumption, result);
+    let death_verified = run_blessing_death(clients, world, spawns, npcs).await;
 
     let mut resting = Row::new("P10", RESTING_BONUSES).needs(&[character_release_need(clients, 1)]);
     let watch = resting.0.watch();
@@ -158,6 +134,47 @@ pub(super) async fn run(
         )
         .await;
     finish_resting_row(resting, result);
+    (loss_verified, death_verified)
+}
+
+pub(super) async fn run_item_loss(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> bool {
+    let mut custody = Row::new("C20b", ITEM_LOSS).needs(&[character_release_need(clients, 1)]);
+    let watch = custody.0.watch();
+    let result = watch
+        .bound(
+            Duration::from_secs(850),
+            "item-loss journey deadline; remaining actions unproven",
+            item_loss(&mut custody, clients, world, spawns, npcs),
+        )
+        .await;
+    let verified = result.is_ok() && custody.complete();
+    custody.finish(result);
+    verified
+}
+
+pub(super) async fn run_blessing_death(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> bool {
+    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[character_release_need(clients, 0), character_release_need(clients, 1)]);
+    let watch = consumption.0.watch();
+    let result = watch
+        .bound(
+            Duration::from_secs(1500),
+            "blessing consumption journey deadline; remaining actions unproven",
+            blessing_death(&mut consumption, clients, world, spawns, npcs),
+        )
+        .await;
+    let verified = result.is_ok() && consumption.complete();
+    finish_blessing_row(consumption, result);
+    verified
 }
 
 pub(super) async fn run_blessing_services(
@@ -2025,6 +2042,7 @@ async fn item_loss(
         relog(&mut client, clients, 0xc5).await?;
         if custody(client.inventory().ok_or("unprotected relog inventory absent")?) != saved { return Err("unprotected death custody differs after fresh admission".into()); }
         row.pass("unprotected-relog-custody", &saved);
+        client_row_c20b::capture(&mut client)?;
         let destination = tile(encounter)?;
         let path = route(world, tile(client.world_spatial().actor_position)?, |at| at == destination)
             .ok_or("no real return route to death ground")?;
@@ -2658,11 +2676,12 @@ async fn blessing_death(
             }
             row.pass("twist-pvp-consumes-only-twist", (&regular, before, after));
             saved_blessings(&mut client, clients, 1, 0xa6, &regular, after).await?;
-            let (fresh, _, _) = client_row_c20c::read_protection(&mut client).await?;
+            let (fresh, result, frame) = client_row_c20c::read_protection(&mut client).await?;
             if fresh != protection {
                 return Err("fresh admission did not retain the exact Twist PvP protection receipt".into());
             }
             row.pass("twist-relog", (&regular, after));
+            client_row_c20c::capture(&client, &result, &frame, TWIST.2)?;
             Ok(())
         }.await;
         let cleanup = release_fighter(&mut attacker).await;

@@ -103,18 +103,9 @@ async fn prepare_hunter(
         return Err("W13 hunter preparation reused its original session".into());
     }
     use oteryn_protocol_oteryn::cyclopedia_character as stats;
-    let reply = hunter.session_mut().gated_command(
-        stats::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-        stats::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-        &[stats::CharacterTab::GeneralStats as u8, 0, 0, 1],
-    ).await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!("W13 GeneralStats refused: {reply:?}").into());
-    }
-    let data = &reply.payload;
-    let vocation = general_stats::validate(data, general_stats::selected(&hunter))?;
-    let level = u32::from_le_bytes(data[9..13].try_into()?);
-    let sword = u16::from_le_bytes(data[19..21].try_into()?);
+    let (stats, vocation) = general_stats::query(&mut hunter, 1).await?;
+    let level = stats.level;
+    let sword = stats.skills[2];
     if level != crate::qualification_w13::W13_HUNTER_LEVEL || vocation != stats::vocation_id("knight")
         || sword != crate::qualification_w13::W13_SWORD_SKILL
     {

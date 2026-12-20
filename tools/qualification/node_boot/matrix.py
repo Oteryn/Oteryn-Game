@@ -120,7 +120,7 @@ def row_scenarios(root: Path = ROOT) -> dict[int, str]:
         index, body = int(block[1]), block[2]
         indexed = re.fullmatch(
             r'\s*(?://[^\n]*\n\s*)*verdict::indexed\("([^\"]+)", async \{\s*'
-            r'[a-z0-9_]+::[a-z0-9_]+\([^;]*\)\.await;\s*'
+            r'[a-z0-9_]+::[a-z0-9_]+\([^;]*\)\s*\.await;\s*'
             r'(?:release_row_characters\(clients\)\.await|'
             r'let packets = release_row_characters\(clients\)\.await;\s*'
             r'let core = release_row_characters\(core_clients\)\.await;\s*'

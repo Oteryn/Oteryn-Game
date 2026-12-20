@@ -4,7 +4,7 @@
 //! A dedicated character receives the exact gold stack before live conversion.
 use super::*;
 
-use super::client_row_e02::{backpack_coins, coin_refs, encoded, wait_coins};
+use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
 
 fn capture(name: &str, bytes: &[u8]) {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
@@ -15,6 +15,14 @@ fn capture(name: &str, bytes: &[u8]) {
             "E03_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
         ));
     }
+}
+
+fn encoded(client: &oteryn_dev_client::DevClientSession) -> TestResult<Vec<u8>> {
+    let inventory = client.inventory().ok_or("inventory absent")?;
+    oteryn_protocol_oteryn::item_view::encode_character_inventory_with_appearances(
+        inventory, true, true,
+    )
+    .map_err(|error| format!("inventory encode: {error:?}").into())
 }
 
 fn pairs(client: &oteryn_dev_client::DevClientSession) -> String {

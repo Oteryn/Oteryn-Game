@@ -1142,6 +1142,25 @@ class CloudRunSummaryTests(unittest.TestCase):
                 if capture:
                     self.assertEqual((external / 's18-say.bin').read_text(), 'fresh')
 
+    def test_c20b_replay_distinguishes_empty_inventory_from_missing_capture(self):
+        replay = load('client_replay')
+        inventory = 'c20b-inventory.bin'
+        expected = 'c20b-expected.txt'
+        with tempfile.TemporaryDirectory() as directory:
+            captures = Path(directory)
+            (captures / expected).write_text('revision=7\nbackpack=0\nentries=0\nequipment=0\n')
+
+            def cause():
+                return replay.replay_cause(
+                    'C20b', None, None, {inventory, expected}, captures, None, None,
+                )
+
+            self.assertEqual(cause(), 'capture-missing')
+            (captures / inventory).touch()
+            self.assertEqual(cause(), 'replay-not-run')
+            (captures / expected).write_bytes(b'')
+            self.assertEqual(cause(), 'capture-missing')
+
     def test_client_replay_verdicts(self):
         cases = [
             (False, 0, 1, 'PASS', 'FAIL cause=capture-missing', False),
