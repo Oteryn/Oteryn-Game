@@ -4,7 +4,7 @@ b5x-int3	a47d797f23	ON_BASE apps/game-server/src/qualification/client_phases/ful
 b5x-int3	b39f449b7b	FAILED Current qualification grants named items, but the old I-series conversion and trade setup has no equivalent row-scoped reward-claim inputs across all affected rows
 b5x-int3	c6c262c895	OBSOLETE F5 uses authored live offers and ordinary hunt/loot funding instead of minting a purchase bankroll
 b5x-int3	3ade91295c	ON_BASE apps/game-server/src/qualification/client_phases/full_row_c12.rs:2391
-b5x-int3	055e727e8b	FAILED The source combines superseded seeded F5/F7 setup with W20b relog evidence that was not independently verified on the current journey
+b5x-int3	055e727e8b	OBSOLETE earned spell prerequisites replace seeded profiles and W20b guards the player preparation path at apps/game-server/src/qualification/client_phases/client_row_w20b.rs:143
 b5x-int3	fe6a027341	ON_BASE apps/game-server/src/qualification/client_phases/full_row_c12.rs:2905
 b5x-int3	7a6b320e43	PORTED d3d744977cfb61bb4175951ef200cf97822d69f5
 b5x-int3	6b34a7772b	FAILED These integration repairs mix fixture cleanup, world provisioning and strict row checks; parity was not verified for individual checks on the current runner
@@ -16,39 +16,39 @@ b5x-int3	6e5d87c087	OBSOLETE C05 qualification checks player-earned Exiva eligib
 b5x-int3	8d1de3c774	OBSOLETE Owner dropped C20a; the current S16a journey earns level eight on the ordinary no-vocation path
 b5x-int3	560fe44fa9	OBSOLETE The served C11 build contract now requires an exact Platform-created level-one Monk; the old unassigned level-eight Oressa fixture was replaced
 b5x-int3	0c329969df	OBSOLETE The served C11 build contract now requires an exact Platform-created level-one Monk; the old unassigned level-eight Oressa fixture was replaced
-b5x-int3	54e354d6f9	FAILED The isolated S13 ranking-cut publication depends on the historical fixture accounts, which are absent from the current runner
+b5x-int3	54e354d6f9	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef7.rs:336
 b5x-int3	8fca8047d2	ON_BASE apps/game-server/src/qualification/client_phases/full_row_c12.rs:2905
 b5x-int3	fd36340759	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_forge.rs:25
 b5x-int3	f6bdfc2e3c	FAILED Platform grants exist for the current harness, but C12's seeded Premium setup does not demonstrate the end-to-end Platform entitlement path of this commit
 b5x-int3	33efdb528f	FAILED W20b retains a Light client, but the old explicit Profile B and Platform Premium activation wiring was not verified on the current runner
-b5x-int3	6bbfd66118	FAILED Current W18 exercises native house transfer and bidding, but exact committed destination and escrow receipt correlation was not verified
+b5x-int3	6bbfd66118	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_route_parity.rs:155
 b5x-int3	ffe767925b	ON_BASE apps/game-server/src/qualification/client_phases/world.rs:4844
 b5x-int3	abcaf4ca2c	PORTED 78900c6414a09a9e37b166392c93eb97d05e8ee2
 b5x-int3	f19cc15776	OBSOLETE C06's authored rune eligibility is checked on the regular admitted character instead of the historical dedicated level-seeded Sorcerer
 b5x-int3	07e70d9528	ON_BASE tools/qualification/node_boot/run.sh:1884
-b5x-int3	c7b9087195	FAILED Current C01 uses the shared qualification character, and the dedicated Platform bootstrap account/name is absent
+b5x-int3	c7b9087195	OBSOLETE The C01 journey now intentionally admits the ordinary node-boot character and funds equipment through live hunts at apps/game-server/src/qualification/client_phases/full_row_c01.rs:5
 b5x-int3	1c68ef2710	ON_BASE apps/game-server/src/qualification/client_phases/full_row_c12.rs:1775
 b5x-int3	8dc76c8ceb	ON_BASE apps/game-server/src/qualification/client_phases/full_row_c12.rs:1775
-b5x-int3	b587bfc7ed	FAILED Current W18 exercises native house transfer and bidding, but exact committed destination and escrow receipt correlation was not verified
-b5x-int3	41594e9753	FAILED The current MP harness does not have a verified equivalent of serial logout plus the equipped-player delta barrier from this commit
+b5x-int3	b587bfc7ed	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/house_wire/opening.rs:359
+b5x-int3	41594e9753	OBSOLETE Multiplayer cleanup now polls all outstanding logouts concurrently to service each live peer at apps/game-server/src/qualification/client_phases/mp/bots.rs:885; the earlier serial workaround would undo this behavior
 b5x-int3	82ee449d2b	ON_BASE apps/game-server/src/qualification/client_phases/full_row_w19a.rs:275
-b5x-int3	8279f18afc	FAILED The current Messenger journey buys from a live actor, but the old observation-release ordering and exact seasonal placement assertion were not verified
+b5x-int3	8279f18afc	OBSOLETE The live seasonal Messenger is resolved from the compiled shard's placements and observed wander-adjusted actor position at apps/game-server/src/qualification/client_phases/full_row_w19a.rs:218, replacing the hard-coded Thais tile
 b5x-int3	1436519a56	OBSOLETE C06's authored rune eligibility is checked on the regular admitted character instead of the historical dedicated level-seeded Sorcerer
-b5x-int3	376bed641a	FAILED Current C01 uses the shared qualification character, and the dedicated Platform bootstrap account/name is absent
+b5x-int3	376bed641a	OBSOLETE The C01 journey now intentionally admits the ordinary node-boot character and funds equipment through live hunts at apps/game-server/src/qualification/client_phases/full_row_c01.rs:5
 b5x-int3	777c2254d8	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef7.rs:6884
-b5x-int3	1429e2d36f	FAILED The current P16 client row exists, but an independent selector for the full blessing services row was not verified
+b5x-int3	1429e2d36f	PORTED 41e14b15f8ea6786bf1713b5982166034dda3626
 b5x-int3	6c210989a2	ON_BASE tools/qualification/node_boot/run.sh:1134
 b5x-int3	d4a15a4104	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:203
 b5x-int3	161f9e1e28	OBSOLETE Runner region selection uses the current authored World region sets, which already cover the C12 seller route
 b5x-int3	5e7d971d27	ON_BASE tools/qualification/node_boot/run.sh:1884
 b5x-int3	af4cd44a38	ON_BASE tools/qualification/node_boot/run.sh:1910
 b5x-int3	4ca890a583	PORTED ac7b50399b1cd3de01b3ae4ecb33136aa09ef576
-b5x-int3	352707fd42	FAILED Current F4 discards an interrupted primary session; the source's fresh login and predecessor release proof was not ported
+b5x-int3	352707fd42	PORTED fae2811cd030e2f4429d0d68da7da971261f054e
 b5x-int3	a9408802cb	ON_BASE apps/game-server/src/qualification/client_phases/mp/mp09_party_xp.rs:99
 b5x-int3	b09f05310b	OBSOLETE The runner compiles from the current authored NPC placement and service catalogues instead of the old standalone staged NPC digest
-b5x-int3	4fd4f63af2	FAILED The source's nearer F4 hunt spawn was not verified against the current compiled town spawn table
+b5x-int3	4fd4f63af2	PORTED 171cb5464372baf45d0630fe431f604819ad7137
 b5x-int3	d29b995534	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mod.rs:2102
-b5x-int3	cb9fb8fab0	FAILED The current PvP fixture was reorganized and its exact equipped-target melee mitigation scenario was not verified
+b5x-int3	cb9fb8fab0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/attack/drain.rs:2822
 b5x-int3	99c942f6c4	OBSOLETE The old shared qualification hunt module and its seeded birth flow were replaced by current row-specific earned hunts and bundle navigation
 b5x-int3	7874c0c3ae	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:452
 b5x-int3	9a08cb58e2	OBSOLETE The qualification_hunt_route module mounted by this commit is absent on the current base
@@ -61,37 +61,37 @@ b5x-int3	979ff2c5e4	ON_BASE tools/qualification/node_boot/run.sh:1134
 b5x-int3	8633a6627f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:342
 b5x-int3	fbb66ae544	OBSOLETE The runner compiles from the current authored NPC placement and service catalogues instead of the old standalone staged NPC digest
 b5x-int3	c0666ed04f	PORTED b349b2e3cc7ba6e1e81eadb6566c5c958350649f
-b5x-int3	8b1bfc17e4	FAILED The source adds a ten-actor greeting sweep and pumps parked sessions while searching; the current NPC sweep does not establish parity for both checks
+b5x-int3	8b1bfc17e4	OBSOLETE The selected NPC sweep now executes authored dialogue and validates the exact served actor conversation at apps/game-server/src/qualification/client_phases/npc_sweep.rs:946, replacing the fixed ten-actor greeting run
 b5x-int3	638f423def	PORTED fba9acf7723a50fea4070335015a48bb4c080eeb
 b5x-int3	58b7ab904c	ON_BASE crates/gameplay/world/src/map/facts.rs:845
-b5x-int3	717f746c7e	FAILED Current qualification framing lacks a verified equivalent of the payload-free flushed-frame trace from this commit
+b5x-int3	717f746c7e	PORTED d84f23a49d5d2594e7c69a3e1364342c8182d4e4
 b5x-int3	040bce7479	ON_BASE crates/gameplay/world/src/map/facts.rs:2763
 b5x-int3	010b1e4746	FAILED Current hunt observations and NPC journeys were reorganized; exact accepted-step progress and liveness during NPC search were not independently verified
 b5x-int3	2ddd7a713b	ON_BASE tools/qualification/game_platform/lifecycle.sh:26
-b5x-int3	b45648d742	FAILED Current Premium dispatch reads are fenced, but an equivalent account-scoped snapshot-publication barrier for NPC purchases was not verified
-b5x-int3	39bb28fd16	FAILED The specific Intense Healing Rune caster-tile dispatch regression from the source is absent from the mounted rune tests
+b5x-int3	b45648d742	PORTED 6709149ce0e86135d44a417b28b3e7576e690255
+b5x-int3	39bb28fd16	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:3156
 b5x-int3	ac7d41ccbd	PORTED 749b5062c581bd816757c6584bb9be26d7381cec
 b5x-int3	6689d93b47	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:3653
 b5x-int3	7ecd5129c4	PORTED 744cea145b7da801eab1598e08db5f4e249d4bf5
-b5x-int3	a50bbe9086	FAILED Idle distinguishes NOLOGOUT internally, but exact E03 real-gold acquisition and the proposed distinct wire disposition were not verified
+b5x-int3	a50bbe9086	DECISION Should NOLOGOUT gain a distinct client wire disposition, replacing the current Busy mapping in crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:450?
 b5x-int3	bab1a3e021	OBSOLETE The current protocol intentionally keeps the existing logout wire disposition and tracks NoLogout separately in the idle owner
 b5x-int3	905858761e	ON_BASE crates/gameplay/spell/src/spell/owned_cast_facts.rs:447
 b5x-int3	e0b6368d59	OBSOLETE The old shared qualification hunt module and its seeded birth flow were replaced by current row-specific earned hunts and bundle navigation
 b5x-int3	25b1bfbd94	ON_BASE apps/game-server/migrations/3078_live_pvp_forfeiture_grant.sql:3
 b5x-int3	cd9c8221bc	ON_BASE tools/qualification/node_boot/test_node_boot_tools.py:441
 b5x-int3	50777f424d	OBSOLETE F6 and F7 qualification now have independent row-mode declarations; the old global seeded policy is superseded
-b5x-int3	32e4f81a53	FAILED The current harvest router still needs separate verification of the non-harvest map USE handoff added by this commit
+b5x-int3	32e4f81a53	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_craft/harvest.rs:237
 b5x-int3	e79f249ee2	OBSOLETE Historical node-boot run record for a different tree
 b5x-int3	8619228024	ON_BASE crates/gameplay/content/src/content/native_gameplay.rs:796
 b5x-int3	83badf3fff	ON_BASE crates/gameplay/world/src/map/facts.rs:1569
 b5x-int3	eb91f87d30	ON_BASE apps/game-server/src/node/serve.rs:3433
-b5x-int3	26b02907a7	FAILED Current summon dispatch gates familiar benefit use, but the exact pre-plan cooldown ordering regression was not found
+b5x-int3	26b02907a7	PORTED 1fd1a8e3abb585271c19207e6ae3967cb3802b2b
 b5x-int3	fda1415802	OBSOLETE Historical node-boot run record for a different tree
 b5x-int3	0b56c437e1	ON_BASE crates/world-bundle/src/crystal_item_collision.rs:4
 b5x-int3	deffdeb2c6	OBSOLETE Historical node-boot run record for a different tree
-b5x-int3	5e4b03a41f	FAILED The ten greeting actors were not verified to be selected from the authored service talk book on the current sweep
-b5x-int3	f88d17dff1	FAILED F4's exact purchase refusal and the same-hunt-position diagnostic were not verified after the route refactor
-b5x-int3	a94521e1ca	FAILED The current boss-clock error type lacks the source's verified rollback-only activation retry classifier
+b5x-int3	5e4b03a41f	OBSOLETE The selected NPC sweep now executes authored dialogue and validates the exact served actor conversation at apps/game-server/src/qualification/client_phases/npc_sweep.rs:946, replacing the fixed ten-actor greeting run
+b5x-int3	f88d17dff1	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef4.rs:493
+b5x-int3	a94521e1ca	PORTED 27bc0f9359ec7beb9a3e1bf8606ef8b3eb5df80a
 b5x-int3	5e9a7ae90f	ON_BASE crates/gameplay/spell-rules/src/dispatch_plans/geometry.rs:54
 b5x-int3	f4aa0d9733	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/pvp_live.rs:552
 b5x-int3	c34e78ee75	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/bundle_chest.rs:106
@@ -99,7 +99,7 @@ b5x-int3	544ed30f31	ON_BASE apps/game-server/src/qualification/client_phases/ful
 b5x-int3	314abd1d6f	OBSOLETE Historical node-boot run record for a different tree
 b5x-int3	adfdb7aef8	FAILED Current boss spawning has policy-specific production entrances, but the exact qualification-only ordinary-boss spawn test was not found
 b5x-int3	d470977884	ON_BASE apps/game-server/src/node/serve/world_reset_tests.rs:4
-b5x-int3	2163a67276	FAILED Current readiness withdrawal has its own shutdown budget, but no equivalent foreground-holder precedence proof was verified
+b5x-int3	2163a67276	PORTED 255eb52d532c73cb9525adb81221666f566d96ea
 b5x-int3	f55048aae0	ON_BASE crates/gameplay/spell-rules/src/dispatch_plans/geometry.rs:199
 b5x-int3	4e0ebc12ed	OBSOLETE The old prepare.py workdir bootstrap was removed; current disposable stacks use Compose and current Cloud orchestration
 b5x-int3	acf6d82783	ON_BASE crates/gameplay/spell-rules/src/dispatch_plans/world_item_cast.rs:146
@@ -120,41 +120,41 @@ b5x-int3	ad6d94d606	ON_BASE crates/gameplay/spell/src/spell/cast/prepare/qualifi
 b5x-int3	c9c717a73f	ON_BASE crates/gameplay/spell/src/spell/native_combat.rs:471
 b5x-int3	b798087f7a	ON_BASE crates/gameplay/spell-rules/src/dispatch_plans/geometry.rs:234
 b5x-int3	5457e8cda3	ON_BASE crates/gameplay/spell/src/spell/cast/prepare/qualified_magic_tests.rs:506
-b5x-int3	c84b5e23ab	FAILED Current Cloud wrapper uses a different workspace lifecycle; equivalent parent eligibility and forwarded shutdown were not verified together
+b5x-int3	c84b5e23ab	PORTED 2c7d525876cd5cad397443fd6a7c57c54a1e2ffd
 b5x-int3	35ea445970	ON_BASE tools/content-schema/world-object-authoring/crystal_ground.py:1
 b5x-int3	1cd2d037d6	ON_BASE crates/gameplay/spell/src/spell/owned_cast_facts.rs:447
 b5x-int3	bb669b7a23	ON_BASE crates/gameplay/spell/src/spell/spell_presentations/tests.rs:479
 b5x-int3	f6adef1716	ON_BASE crates/gameplay/spell/src/spell/spell_presentations.rs:938
 b5x-int3	bc4a6625c6	OBSOLETE Duplicate integration of the Forge, Grizzly and holder retry changes triaged under their original commits
-b5x-int3	d06e66e4e3	FAILED The current geometry retains cast footprints, but the separate missing chain-cue tile retry path was not independently verified
+b5x-int3	d06e66e4e3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat/prepare.rs:682
 b5x-int3	fc50b48cf4	OBSOLETE Historical generated terrain records, collision catalogues and World pins were superseded by the current composed terrain inventory
 b5x-int3	1b65c84a8d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/kill_reward_e2e/melee.rs:197
 b5x-int3	d9517bebde	ON_BASE apps/game-server/tests/world_bundle_artifact_boot.rs:116
-b5x-int3	011e311f96	FAILED Current MP cleanup has a combat retry deadline, but a single common group logout deadline was not independently verified
+b5x-int3	011e311f96	PORTED 063b476756e4f0c2df4d1488537c157bf807c7d6
 b5x-int3	d24dc50557	OBSOLETE Historical generated terrain records, collision catalogues and World pins were superseded by the current composed terrain inventory
 b5x-int3	c13edb9d4c	OBSOLETE Typed USE outcomes and the current W19a retry path supersede retrying untyped dispatch rejections
-b5x-int3	56282e931f	FAILED The current staff release path has distinct stages, but the source's long lifecycle-holder window regression was not found
+b5x-int3	56282e931f	PORTED 7e6c66b3305453980d914601bfd6c135b7ea5168
 b5x-int3	19261925de	ON_BASE apps/game-server/tests/content_world_project_repository.rs:89
-b5x-int3	d8e1b124a9	FAILED Both world item cast owners exist, but the old pair of complementary owner assertions was not verified in the current gate tests
-b5x-int3	a3bc3079b8	FAILED Current world-bundle boot proof was found, but exact agreement with the runner's region and pin selection was not verified
+b5x-int3	d8e1b124a9	PORTED bdb4aab19963fceb2bb7ade7a684f60e766f71fe
+b5x-int3	a3bc3079b8	ON_BASE apps/game-server/tests/world_bundle_artifact_boot.rs:130
 b5x-int3	e7491addcd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:60
 b5x-int3	f777ad9d2e	OBSOLETE The runner compiles from the current authored NPC placement and service catalogues instead of the old standalone staged NPC digest
 b5x-int3	a724456b04	ON_BASE content/items/definitions/spell-native-profiles.json:1
-b5x-int3	32d70f1573	FAILED Current USE routing has distinct container and rune owners, but the rack/backpack and steak scenario suite from this commit was not found
+b5x-int3	32d70f1573	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:972
 b5x-int3	c94108f448	FAILED Crystal moves have a reorganized equipment qualification path; the exact Zaoan helmet starting-build and durable-custody regression was not found
 b5x-int3	67440a8b6d	OBSOLETE Historical compile fix for the old seeded qualification and typed USE integration
 b5x-int3	cdcb0903d2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat/prepare.rs:575
 b5x-int3	2dd273d209	ON_BASE apps/game-server/src/qualification_spell_character.rs:51
 b5x-int3	48338b97f0	FAILED Crystal moves have a reorganized equipment qualification path; the exact Zaoan helmet starting-build and durable-custody regression was not found
-b5x-int3	0f505d692b	FAILED The old direct USE regression target was removed; exact food regeneration and rune/item evidence was not re-homed to the current mounted cases
-b5x-int3	42ed0272b3	FAILED The old direct USE regression target was removed; exact food regeneration and rune/item evidence was not re-homed to the current mounted cases
+b5x-int3	0f505d692b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_use_crystal_parity_tests.rs:475
+b5x-int3	42ed0272b3	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/client_e2e/c07.rs:84
 b5x-int3	a2142feb96	PORTED ffea3e923ae5fdf665225cbe8c706114903f1889
-b5x-int3	fe6cb0ef21	FAILED The current provisioning test does not verify rejection of an explicitly unusable PostgreSQL route
-b5x-int3	3edd1ba9a1	FAILED The current F6 route uses several row-specific helpers; its complete bundle search equivalent to this commit was not verified
+b5x-int3	fe6cb0ef21	OBSOLETE The previous real provisioning fixture was replaced by direct typed retry tests which do not take an admin route at apps/game-server/src/lifted_tests/auto/qualification_spell_character.rs:158
+b5x-int3	3edd1ba9a1	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1536
 b5x-int3	1be339958e	OBSOLETE Integration-era item, spell and Grizzly census regenerations superseded by current content materialization
 b5x-int3	25cde7af02	OBSOLETE Integration-era item, spell and Grizzly census regenerations superseded by current content materialization
-b5x-int3	1f2531a645	FAILED The current C19a client index exists, but the independent selector for C19a full is absent from the current matrix
-b5x-int3	03682e3f50	FAILED Current cutover tests intentionally exercise a doorless bundle; the additional active-generation-derived nonzero door inventory assertion was not verified
+b5x-int3	1f2531a645	PORTED de2919ec657e394c80a88dfd0c63fe0186bae9f7
+b5x-int3	03682e3f50	OBSOLETE The map cutover now explicitly tests playable and sealed/doorless fixture variants separately at apps/game-server/src/node/serve.rs:7663
 b5x-int3	b28a456369	PORTED b67a473e4d599271c6db8b8af61451fba780b20f
 b5x-int3	83f8833a32	ON_BASE apps/game-server/src/qualification/client_phases/full_row_g15.rs:139
 b5x-int3	2922a15f9c	ON_BASE apps/game-server/src/qualification/client_phases/full_row_g38.rs:304
@@ -165,45 +165,45 @@ b5x-int3	3bbd2e2563	PORTED c037d3ad3a7e8c150455a39fa30df6d025da65e5
 b5x-int3	fc0de52d89	ON_BASE apps/game-server/src/qualification/client_phases/full_row_g34.rs:273
 b5x-int3	26098b206d	ON_BASE apps/game-server/src/qualification/client_phases/full_row_g05.rs:26
 b5x-int3	6fd753d3a1	ON_BASE apps/game-server/src/qualification/client_phases/full_row_g16.rs:141
-b5x-int3	8ac82691d0	FAILED S02's dedicated level-eight account profiles and disjoint provisioned actors were not verified in the current Open PvP fixture
-b5x-int3	9c7eaa4908	FAILED S02's dedicated level-eight account profiles and disjoint provisioned actors were not verified in the current Open PvP fixture
-b5x-int3	860d05b75f	FAILED Current I09 resolves a native placement handle, but the old search for the nearest reachable rotatable chair has no verified equivalent
-b5x-int3	7692354d32	FAILED The current C10 recipe does not expose the historical dedicated level-20 Sorcerer account selection
+b5x-int3	8ac82691d0	OBSOLETE The current full row takes both distinct accounts and characters from the isolated Open PvP World assignment at apps/game-server/src/qualification/client_phases/full_row_s02.rs:477, replacing the S02-only account table
+b5x-int3	9c7eaa4908	ON_BASE apps/game-server/src/qualification/client_phases/full_row_s02.rs:477
+b5x-int3	860d05b75f	OBSOLETE I09 now uses separate authored chairs for client and full rows and tests both run orders at apps/game-server/src/qualification/client_phases/client_row_i09.rs:21
+b5x-int3	7692354d32	OBSOLETE C10 selects a soul-costing learnt spell from the currently admitted catalogue and earns its kill window at apps/game-server/src/qualification/client_phases/full_row_c10.rs:102
 b5x-int3	949256c778	OBSOLETE The current G01/G07 qualification explicitly starts from shared post-settlement ownership; the old settlement fixture is no longer their starting contract
-b5x-int3	dd2683c49e	FAILED Current C19b proves the vocationless kit across relog and reports the remaining vocation kit routes as unreachable
-b5x-int3	2eab6ded27	FAILED E03's exact seeded gold/profile/account binding and E12's reused owner-settled house were not verified against the current fixture bootstrap
+b5x-int3	dd2683c49e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c19b_first_login.rs:117
+b5x-int3	2eab6ded27	OBSOLETE Current E03 requires an ordinary legitimately sourced gold stack at apps/game-server/src/qualification/client_phases/client_row_e03.rs:52
 b5x-int3	0c0bcba041	OBSOLETE Indexed mechanic assertions intentionally send one logout via mechanic_logout_once; fixture retries have a separate entry point
-b5x-int3	fe08481e22	FAILED The current route recovery was reorganized; owned landing snapshots across its budget boundary were not verified
-b5x-int3	55a8b46a80	FAILED E03's exact seeded gold/profile/account binding and E12's reused owner-settled house were not verified against the current fixture bootstrap
-b5x-int3	6c2e006366	FAILED E03's exact seeded gold/profile/account binding and E12's reused owner-settled house were not verified against the current fixture bootstrap
-b5x-int3	38babed229	FAILED The current E02/E03 capture paths lack a verified equivalent of the backpack-only projection for the replay fixtures
-b5x-int3	125b52fbf2	FAILED Current C20d capture observes damage followed by temple arrival, but it does not independently prove the same spawn across fresh admission
-b5x-int3	847ecb5c5a	FAILED The mutual-visibility barrier before S02 icon capture was not verified in the current client row
-b5x-int3	adaf79c4d4	FAILED Current S15b client capture observes native logout refusal; the source's separate served combat-lock barrier was not verified
-b5x-int3	257ccd663c	FAILED The negotiated trade quote helper exists on the base, but its I14, I17c and Lubo consumers were not all verified
+b5x-int3	fe08481e22	OBSOLETE bounded multi-client walking now borrows the world and services parked peers at apps/game-server/src/qualification/client_phases/mp/bots.rs:356
+b5x-int3	55a8b46a80	OBSOLETE Current E03 requires an ordinary legitimately sourced gold stack at apps/game-server/src/qualification/client_phases/client_row_e03.rs:52
+b5x-int3	6c2e006366	OBSOLETE E03 now derives conversion eligibility from the ordinary served inventory at apps/game-server/src/qualification/client_phases/client_row_e03.rs:41; it no longer consumes a named prepared gold profile
+b5x-int3	38babed229	OBSOLETE The coin journey now emits the negotiated live inventory projection, including its equipment view, for replay at apps/game-server/src/qualification/client_phases/client_row_e03.rs:1
+b5x-int3	125b52fbf2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_c20d_respawn.rs:280
+b5x-int3	847ecb5c5a	PORTED c46630c66c8ce78907b4a4babb1cca813558c657
+b5x-int3	adaf79c4d4	PORTED 807127cfcc8de092ef42d305a6893f77374f7e04
+b5x-int3	257ccd663c	ON_BASE apps/game-server/src/qualification/client_phases/full_row_i17c.rs:146
 b5x-int3	2b202fbbf9	ON_BASE apps/game-server/src/qualification/client_phases/full_row_s15a.rs:211
-b5x-int3	bbeb225381	FAILED C09 has a native shop journey, but exclusive routing through the authored Frodo placement was not verified
+b5x-int3	bbeb225381	ON_BASE apps/game-server/src/qualification/client_phases/full_row_c09.rs:236
 b5x-int3	1b8c9964f9	FAILED S10 has a fresh Rashid shop proof, but the source's Thais ladder-specific approach was not verified
-b5x-int3	5d65d791f8	FAILED The negotiated trade quote helper exists on the base, but its I14, I17c and Lubo consumers were not all verified
+b5x-int3	5d65d791f8	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef3_e2ei-d.rs:239
 b5x-int3	5fef5334d4	PORTED 1fc4b7ccdcfe4c441a92e28d4ce49061522e6a12
 b5x-int3	94ce7ba7bc	ON_BASE apps/game-server/src/qualification/client_phases/full_row_s15b.rs:490
-b5x-int3	87a29e4a58	FAILED I17c's dedicated funded purchasing actor has no verified binding in the current runner
+b5x-int3	87a29e4a58	OBSOLETE the equipment journey buys from a reachable live seller using player currency at apps/game-server/src/qualification/client_phases/full_row_i17c.rs:264
 b5x-int3	58a9423beb	ON_BASE crates/session/src/replay_capture.rs:167
 b5x-int3	1c3f7402e5	OBSOLETE Current C20c earns its victim and attacker eligibility in the ordinary Open PvP journey before fixture provisioning; the isolated level/gold/bootstrap setup was superseded
-b5x-int3	8e01aa49a4	FAILED Current C20c client replay uses a durable death receipt; these commits require live command frames, relog-correlated capture or a checked replay verdict not present on that route
-b5x-int3	147a1a7105	FAILED The current earned C20c scenario replaced the seeded approach, and the specific Open PvP route, pacing and spawn avoidance checks were not verified on it
+b5x-int3	8e01aa49a4	OBSOLETE The C20c client contract now obtains the immutable Twist-only death receipt from the actual full-row journey and replays its bytes at apps/game-server/src/qualification/client_phases/client_row_c20c.rs:19
+b5x-int3	147a1a7105	OBSOLETE The seeded C20c approach was replaced by the live earned Adventurer eligibility and death journey at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2551
 b5x-int3	24ddd0ced5	PORTED 9f3b4837029072b70c6aaf2a6fe1f985304b68ef
-b5x-int3	0654b490ff	FAILED The current earned C20c scenario replaced the seeded approach, and the specific Open PvP route, pacing and spawn avoidance checks were not verified on it
-b5x-int3	8bfbcddf6d	FAILED The current earned C20c scenario replaced the seeded approach, and the specific Open PvP route, pacing and spawn avoidance checks were not verified on it
+b5x-int3	0654b490ff	OBSOLETE The seeded C20c approach was replaced by the live earned Adventurer eligibility and death journey at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2551
+b5x-int3	8bfbcddf6d	OBSOLETE The seeded C20c approach was replaced by the live earned Adventurer eligibility and death journey at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2551
 b5x-int3	ca629ab2d2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/player_death_corpse.rs:12
 b5x-int3	74327b1282	ON_BASE tools/qualification/node_boot/client_replay.py:155
-b5x-int3	4bfb422c09	FAILED The current earned C20c scenario replaced the seeded approach, and the specific Open PvP route, pacing and spawn avoidance checks were not verified on it
+b5x-int3	4bfb422c09	OBSOLETE The seeded C20c approach was replaced by the live earned Adventurer eligibility and death journey at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2551
 b5x-int3	2443cb43d9	ON_BASE apps/game-server/migrations/3888_player_death_corpse_custody.sql:1
-b5x-int3	19decaebc9	FAILED The current earned C20c scenario replaced the seeded approach, and the specific Open PvP route, pacing and spawn avoidance checks were not verified on it
+b5x-int3	19decaebc9	OBSOLETE The seeded C20c approach was replaced by the live earned Adventurer eligibility and death journey at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2551
 b5x-int3	729fca9f47	ON_BASE tools/qualification/node_boot/client_replay.py:155
 b5x-int3	e8b6a4d3d2	FAILED Native combat contains separate damage projections, but the source's exact accepted attack/cast attribution and visibility regression was not verified end to end
 b5x-int3	ec5533d97a	ON_BASE apps/game-server/migrations/3889_player_death_corpse_custody_completion.sql:1
-b5x-int3	82ac14bb2f	FAILED Current C20c client replay uses a durable death receipt; these commits require live command frames, relog-correlated capture or a checked replay verdict not present on that route
+b5x-int3	82ac14bb2f	OBSOLETE The C20c client contract now obtains the immutable Twist-only death receipt from the actual full-row journey and replays its bytes at apps/game-server/src/qualification/client_phases/client_row_c20c.rs:19
 b5x-int3	7a984edd0e	ON_BASE tools/qualification/node_boot/client_replay.py:155
 b5x-int3	1b92e19869	ON_BASE tools/qualification/node_boot/test_node_boot_tools.py:883
 b5x-int3	1017acb7b5	FAILED The PvP melee fixture and publication path changed; the exact attributed victim damage frame assertion from the source was not found
@@ -214,32 +214,32 @@ b5x-int3	764bc15fdd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/post
 b5x-int3	3732849b16	ON_BASE tools/content-migration/reward_bag_profiles.py:4
 b5x-int3	12079136c9	OBSOLETE Integration-only signature, fixture and lockfile alignment against an older main snapshot
 b5x-int3	b916962798	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/busy_holder.rs:458
-b5x-int3	ddcb2d2c3d	FAILED The old World-only relay boot flags and key initialization flow no longer match the current runner, and equivalent per-World relay setup was not verified
+b5x-int3	ddcb2d2c3d	ON_BASE tools/qualification/node_boot/run.sh:1011
 b5x-int3	299d527729	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/kill_reward_e2e_fixtures.rs:259
 b5x-int3	3943c1467a	OBSOLETE Integration-only signature, fixture and lockfile alignment against an older main snapshot
 b5x-int3	7d6c2cef6b	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/composed_admission/release.rs:331
-b5x-int3	5bbbe2d6bf	FAILED Current Soulpit uses the current generation's entrance and return owners; parity for the old combined Core-entry and Faceless Bane collision fixes was not verified
+b5x-int3	5bbbe2d6bf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srx3_soulpit_entry.rs:9
 b5x-int3	1e86d1a84d	FAILED Current S04c validates served chat, but the separate speaker bootstrap/admitted build fixture was not verified
 b5x-int3	f91c8d07d9	ON_BASE apps/game-server/migrations/3081_player_death_container_slot_removal.sql:4
 b5x-int3	53326fc9d9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:589
 b5x-int3	8c33601e5d	ON_BASE tools/qualification/node_boot/test_diagnostics.py:825
 b5x-int3	1e41b0985a	ON_BASE tools/qualification/node_boot/test_diagnostics.py:1
-b5x-int3	1be5672a01	FAILED Current S04c captures native state, but the source's exact delivery wait and fresh files were not both verified
+b5x-int3	1be5672a01	PORTED 072795abb7d2228a78c1dca7daf119586033e984
 b5x-int3	214238c588	OBSOLETE Historical diagnostics fixture account constants were superseded by the current diagnostics and provisioning fixtures
 b5x-int3	0b819f6907	ON_BASE tools/qualification/node_boot/test_diagnostics.py:1
 b5x-int3	a7650444db	OBSOLETE Historical diagnostics fixture account constants were superseded by the current diagnostics and provisioning fixtures
-b5x-int3	23ada1365c	FAILED Current catalyst recovery and busy reads were found, but the exact confirmed-rollback refusal was not independently verified
+b5x-int3	23ada1365c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/proficiency_catalyst.rs:226
 b5x-int3	118c5bd553	FAILED Current base has the S7 taming parts; the source also includes training fixture changes whose parity was not verified
 b5x-int3	a7e72d9abd	OBSOLETE Generated NPC project digest was bound to the historical catalogue
-b5x-int3	28e4e594ea	FAILED Primal Bag has fenced conversion, but the source's raw live client replay of its conversion was not verified
+b5x-int3	28e4e594ea	ON_BASE apps/game-server/src/qualification/client_phases/client_row_i08.rs:88
 b5x-int3	45bb71168d	OBSOLETE Generated NPC digest corresponds to the historical catalogue
 b5x-int3	dd64c62c1d	ON_BASE apps/game-server/src/qualification/client_phases/full_row_i14.rs:175
 b5x-int3	d9f66f892e	OBSOLETE Generated NPC digest corresponds to the historical catalogue
-b5x-int3	1f23d65b15	FAILED Offline training serves through the current exercise owner; an equivalent snapshot map-handle proof for the statue was not independently verified
+b5x-int3	1f23d65b15	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training/exercise.rs:157
 b5x-int3	b8bad7193c	OBSOLETE Generated NPC digest corresponds to the historical catalogue
 b5x-int3	e09e7daf93	ON_BASE apps/game-server/src/qualification/client_phases/full_row_g35.rs:5
 b5x-int3	e5b01bbc73	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mod.rs:1508
-b5x-int3	5d57843a69	FAILED The old World-only relay boot flags and key initialization flow no longer match the current runner, and equivalent per-World relay setup was not verified
+b5x-int3	5d57843a69	OBSOLETE The current runner provisions the ordinary and Open PvP World listeners independently at tools/qualification/node_boot/run.sh:2239
 b5x-int3	0b7122461e	OBSOLETE The current G35 journey deliberately tests the real low-level rejection using the admitted character; the historical seeded profile and its account fence are superseded for that proof
 b5x-int3	e8a1b4e19a	OBSOLETE The current G35 journey deliberately tests the real low-level rejection using the admitted character; the historical seeded profile and its account fence are superseded for that proof
 b5x-int3	922d0277fc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_logout_reconciliation.rs:64
@@ -251,26 +251,26 @@ b5x-int3	6ebfbb7988	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/mons
 b5x-int3	c891b44902	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/novelty_items.rs:154
 b5x-int3	f3dfd4a775	FAILED Current W01b and exercise projection were ported in the server train, but the source's qualification journey-specific observation changes were not all verified
 b5x-int3	377665b69f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_monster/pass_cost.rs:184
-b5x-int3	1eda6256b9	FAILED Current C20b captures a decoded inventory snapshot after the separate earned journey; the old integrated raw admission, container exchange and shipped-panel replay evidence is still missing
+b5x-int3	1eda6256b9	OBSOLETE C20b separates its earned protected and unprotected deaths from the native admission inventory replay at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13
 b5x-int3	8d47c8fefa	OBSOLETE Current C20c earns its victim and attacker eligibility in the ordinary Open PvP journey before fixture provisioning; the isolated level/gold/bootstrap setup was superseded
 b5x-int3	8535d62b93	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:813
-b5x-int3	1dc625e1e2	FAILED Current C20b captures a decoded inventory snapshot after the separate earned journey; the old integrated raw admission, container exchange and shipped-panel replay evidence is still missing
+b5x-int3	1dc625e1e2	OBSOLETE C20b separates its earned protected and unprotected deaths from the native admission inventory replay at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13
 b5x-int3	3869415208	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/full_world_e2e.rs:109
 b5x-int3	0e9601f58a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs:621
-b5x-int3	cdb2aeeb05	FAILED S04c current capture exercises chat delivery, but subscriber delivery and the persisted mute across relog were not jointly verified
+b5x-int3	cdb2aeeb05	OBSOLETE The current S04c contract requires a new session to open World chat and successfully speak after the former session was muted at apps/game-server/src/qualification/client_phases/full_row_s04c.rs:179
 b5x-int3	276010f085	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/event_containers.rs:503
 b5x-int3	f6a54ba5ed	ON_BASE apps/game-server/migrations/3776_character_info_inbox_counter_select.sql:3
 b5x-int3	5a0f1f1431	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:504
-b5x-int3	c85676487a	FAILED Current C20b checks death custody, but equivalent exact wire-vitals and durable-death failure diagnostics were not verified
+b5x-int3	c85676487a	OBSOLETE C20b client now owns fresh inventory capture at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13 and earned death custody runs separately at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:126
 b5x-int3	ab45b748e5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/friend_profile.rs:140
 b5x-int3	45e82ce62a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/spell_cooldowns.rs:65
 b5x-int3	601597d21a	ON_BASE apps/game-server/src/qualification/client_phases/full_row_m11b.rs:87
-b5x-int3	50e2964f24	FAILED The old seam test's lane inputs do not match the current node-boot diagnostics harness
+b5x-int3	50e2964f24	OBSOLETE The seam test now verifies the normalized selected row batch through the current runner at tools/qualification/node_boot/test_diagnostics.py:815; the deleted seeded fixture account constants are no longer inputs
 b5x-int3	e477fc8911	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:944
 b5x-int3	c5a7a651a0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/spell_cooldowns.rs:50
 b5x-int3	6c8d23645f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/command.rs:2296
 b5x-int3	8dffe5184f	ON_BASE apps/game-server/src/lifted_tests/auto/w01b_spawn_timing.rs:1
-b5x-int3	9eb93e4a98	FAILED The negotiated trade quote helper exists on the base, but its I14, I17c and Lubo consumers were not all verified
+b5x-int3	9eb93e4a98	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef7.rs:5088
 b5x-int3	e590a398b0	OBSOLETE The current fixture retry helper owns bounded Busy retry and indexed mechanic logout keeps the first result
 b5x-int3	a1f3287313	OBSOLETE The old C20c seeded equipment route was replaced by the ordinary earned loadout and live encounter checks
 b5x-int3	f4cd5c7995	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/annihilator_route_fixtures.rs:723
@@ -278,70 +278,70 @@ b5x-int3	3a4355e8a2	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/post
 b5x-int3	c725002452	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:7
 b5x-int3	6492745b6e	OBSOLETE The old C20c seeded equipment route was replaced by the ordinary earned loadout and live encounter checks
 b5x-int3	f1b0b9b9a1	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1831
-b5x-int3	b29642ebb1	FAILED Current C20c checks relog values, but the source's field-by-field typed assertion diagnostics were not independently verified
+b5x-int3	b29642ebb1	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2599
 b5x-int3	250f17d519	OBSOLETE Historical M11b compile repair after resolving server-lane arguments
 b5x-int3	b0617cd466	ON_BASE tests/security/auth/tests/native_device_rotation_replay.rs:114
 b5x-int3	01a85c86ed	OBSOLETE Generated NPC digest corresponds to the historical catalogue
-b5x-int3	91d722b9fc	FAILED Current C20c client replay uses a durable death receipt; these commits require live command frames, relog-correlated capture or a checked replay verdict not present on that route
+b5x-int3	91d722b9fc	OBSOLETE The C20c client contract now obtains the immutable Twist-only death receipt from the actual full-row journey and replays its bytes at apps/game-server/src/qualification/client_phases/client_row_c20c.rs:19
 b5x-int3	8589d37a2f	ON_BASE tools/qualification/node_boot/client_replay.py:155
 b5x-int3	12eaf0f5c4	OBSOLETE Node boot now creates a fresh private capture directory for each stage and validates regular single-link files; the old timestamp marker is gone
 b5x-int3	a4b57a4449	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:925
 b5x-int3	a42b55ea04	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_p12a_title_refusals.rs:24
 b5x-int3	f8fb1a439d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:480
-b5x-int3	7bec3987d2	FAILED Current C20b captures a decoded inventory snapshot after the separate earned journey; the old integrated raw admission, container exchange and shipped-panel replay evidence is still missing
-b5x-int3	795063f654	FAILED Current C20b captures a decoded inventory snapshot after the separate earned journey; the old integrated raw admission, container exchange and shipped-panel replay evidence is still missing
+b5x-int3	7bec3987d2	OBSOLETE C20b separates its earned protected and unprotected deaths from the native admission inventory replay at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13
+b5x-int3	795063f654	OBSOLETE C20b separates its earned protected and unprotected deaths from the native admission inventory replay at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13
 b5x-int3	476a8d4133	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2011
-b5x-int3	f2f6fc78cd	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
+b5x-int3	f2f6fc78cd	OBSOLETE C20b now exercises the earned death route and validates real custody through fresh admission at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1981; the isolated Cyclops approach belonged to the separate seeded replay
 b5x-int3	363f65cabe	OBSOLETE Historical q-c20c handoff for the former seeded, stand-alone qualification journey
-b5x-int3	3fcfbdddd4	FAILED Current C20c client replay uses a durable death receipt; these commits require live command frames, relog-correlated capture or a checked replay verdict not present on that route
-b5x-int3	4da8e9926b	FAILED Current C20c checks relog custody, but the old nested container move, direct vs nested basket custody and raw connection replay path were not verified
-b5x-int3	c146af7d4d	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
+b5x-int3	3fcfbdddd4	OBSOLETE The C20c client contract now obtains the immutable Twist-only death receipt from the actual full-row journey and replays its bytes at apps/game-server/src/qualification/client_phases/client_row_c20c.rs:19
+b5x-int3	4da8e9926b	OBSOLETE The current C20c journey measures the custody of the actual earned inventory across death and relog at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2597; the nested basket was specific to the retired standalone capture
+b5x-int3	c146af7d4d	OBSOLETE C20b now exercises the earned death route and validates real custody through fresh admission at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1981; the isolated Cyclops approach belonged to the separate seeded replay
 b5x-int3	fd83164dbe	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:955
-b5x-int3	64144c1ff0	FAILED Current C20c checks relog custody, but the old nested container move, direct vs nested basket custody and raw connection replay path were not verified
-b5x-int3	c283425ada	FAILED The old World-only relay boot flags and key initialization flow no longer match the current runner, and equivalent per-World relay setup was not verified
-b5x-int3	fb9995d2e6	FAILED Current C20c checks relog custody, but the old nested container move, direct vs nested basket custody and raw connection replay path were not verified
-b5x-int3	e9a60e24aa	FAILED The current earned C20c scenario replaced the seeded approach, and the specific Open PvP route, pacing and spawn avoidance checks were not verified on it
+b5x-int3	64144c1ff0	OBSOLETE The current C20c journey measures the custody of the actual earned inventory across death and relog at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2597; the nested basket was specific to the retired standalone capture
+b5x-int3	c283425ada	OBSOLETE The current runner provisions the ordinary and Open PvP World listeners independently at tools/qualification/node_boot/run.sh:2239
+b5x-int3	fb9995d2e6	OBSOLETE The current C20c journey measures the custody of the actual earned inventory across death and relog at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2597; the nested basket was specific to the retired standalone capture
+b5x-int3	e9a60e24aa	OBSOLETE The seeded C20c approach was replaced by the live earned Adventurer eligibility and death journey at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2551
 b5x-int3	3b5160c8d9	OBSOLETE Current C20c earns its victim and attacker eligibility in the ordinary Open PvP journey before fixture provisioning; the isolated level/gold/bootstrap setup was superseded
 b5x-int3	3dea8b0a22	FAILED Current container publication has a separate observer path, but bounded explicit container reads under checkout contention were not verified
 b5x-int3	c0be89581a	ON_BASE apps/game-server/src/qualification/client_phases/harness_support/tests.rs:120
 b5x-int3	5e492d829f	OBSOLETE Historical rat-fixture compile/integration repairs superseded by the mounted corpse expiry tests
 b5x-int3	90eee2ea06	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:863
-b5x-int3	ed0e614ffa	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	2fea7ec845	FAILED The current earned C20c scenario replaced the seeded approach, and the specific Open PvP route, pacing and spawn avoidance checks were not verified on it
-b5x-int3	1f31bb6a81	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
+b5x-int3	ed0e614ffa	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2002
+b5x-int3	2fea7ec845	OBSOLETE The seeded C20c approach was replaced by the live earned Adventurer eligibility and death journey at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2551
+b5x-int3	1f31bb6a81	OBSOLETE C20b now exercises the earned death route and validates real custody through fresh admission at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1981; the isolated Cyclops approach belonged to the separate seeded replay
 b5x-int3	2e46e402be	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/inbound_tests.rs:35
 b5x-int3	454b5f2c86	OBSOLETE The old C20c seeded equipment route was replaced by the ordinary earned loadout and live encounter checks
-b5x-int3	ef3c4208c7	FAILED The old shared C16c/C20c placement bootstrap was removed; an equivalent C16c account binding regression for the current selection was not found
-b5x-int3	1d55cc667d	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	dba546f225	FAILED The current earned C20c scenario replaced the seeded approach, and the specific Open PvP route, pacing and spawn avoidance checks were not verified on it
+b5x-int3	ef3c4208c7	OBSOLETE C16c now stages placement under its own account-bound released-character path at apps/game-server/src/qualification/client_phases/client_row_c16c.rs:128
+b5x-int3	1d55cc667d	OBSOLETE C20b now exercises the earned death route and validates real custody through fresh admission at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1981; the isolated Cyclops approach belonged to the separate seeded replay
+b5x-int3	dba546f225	OBSOLETE The seeded C20c approach was replaced by the live earned Adventurer eligibility and death journey at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2551
 b5x-int3	55894e0d53	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:133
-b5x-int3	80fd0009f1	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	47a92de5be	FAILED Current activity recovery keeps a fenced ingest path, but the exact pre-dispatch guard retention on root recovery was not verified
-b5x-int3	1d648517e5	FAILED Current C20b checks exact lost backpack contents, but the old proof of exact corpse subtree expiry was not verified
-b5x-int3	0a8bf9e5f2	FAILED Current C20c checks relog custody, but the old nested container move, direct vs nested basket custody and raw connection replay path were not verified
-b5x-int3	a98e02e825	FAILED Current C20c checks relog custody, but the old nested container move, direct vs nested basket custody and raw connection replay path were not verified
+b5x-int3	80fd0009f1	OBSOLETE C20b client now owns fresh inventory capture at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13 and earned death custody runs separately at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:126
+b5x-int3	47a92de5be	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/activity_recovery.rs:45
+b5x-int3	1d648517e5	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/player_death_corpse.rs:68
+b5x-int3	0a8bf9e5f2	OBSOLETE The current C20c journey measures the custody of the actual earned inventory across death and relog at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2597; the nested basket was specific to the retired standalone capture
+b5x-int3	a98e02e825	OBSOLETE The current C20c journey measures the custody of the actual earned inventory across death and relog at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2597; the nested basket was specific to the retired standalone capture
 b5x-int3	94f06522ea	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:754
 b5x-int3	801fc67546	OBSOLETE Current C20c earns its victim and attacker eligibility in the ordinary Open PvP journey before fixture provisioning; the isolated level/gold/bootstrap setup was superseded
 b5x-int3	047d789e9c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/inventory_capacity_reread.rs:143
 b5x-int3	6d311e3f77	OBSOLETE Current C20c earns its victim and attacker eligibility in the ordinary Open PvP journey before fixture provisioning; the isolated level/gold/bootstrap setup was superseded
-b5x-int3	8551960405	FAILED Current C20b captures a decoded inventory snapshot after the separate earned journey; the old integrated raw admission, container exchange and shipped-panel replay evidence is still missing
-b5x-int3	0e7e4bcda0	FAILED Current C20b captures a decoded inventory snapshot after the separate earned journey; the old integrated raw admission, container exchange and shipped-panel replay evidence is still missing
+b5x-int3	8551960405	OBSOLETE C20b separates its earned protected and unprotected deaths from the native admission inventory replay at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13
+b5x-int3	0e7e4bcda0	OBSOLETE C20b separates its earned protected and unprotected deaths from the native admission inventory replay at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13
 b5x-int3	f1136399ab	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:140
-b5x-int3	268568cd41	FAILED Current C20c checks relog custody, but the old nested container move, direct vs nested basket custody and raw connection replay path were not verified
+b5x-int3	268568cd41	OBSOLETE The current C20c journey measures the custody of the actual earned inventory across death and relog at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2597; the nested basket was specific to the retired standalone capture
 b5x-int3	c5f64bdff2	FAILED Current death vitals are published, but exact committed monster-hit vitals before respawn refill were not independently verified
 b5x-int3	4de40a6df9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/inventory_capacity_reread.rs:143
-b5x-int3	3a0d8e47de	FAILED The durable-receipt C20c capture no longer opens the same command journey; its complete native capability negotiation was not verified
+b5x-int3	3a0d8e47de	OBSOLETE The C20c client contract now obtains the immutable Twist-only death receipt from the actual full-row journey and replays its bytes at apps/game-server/src/qualification/client_phases/client_row_c20c.rs:19
 b5x-int3	3f822d552b	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:925
-b5x-int3	bf0a1320bb	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
+b5x-int3	bf0a1320bb	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2051
 b5x-int3	fad0486146	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:513
 b5x-int3	99d0ddcc6a	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:786
-b5x-int3	f3c999966b	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	f9a95fd51c	FAILED The current fenced death receipt query exists, but its bounded retry under shared checkout contention was not verified
-b5x-int3	d7849c9c4a	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
+b5x-int3	f3c999966b	OBSOLETE C20b now exercises the earned death route and validates real custody through fresh admission at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1981; the isolated Cyclops approach belonged to the separate seeded replay
+b5x-int3	f9a95fd51c	PORTED 122942c342ce3abd55d2fb14cf27f30daf4caf34
+b5x-int3	d7849c9c4a	OBSOLETE C20b now exercises the earned death route and validates real custody through fresh admission at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1981; the isolated Cyclops approach belonged to the separate seeded replay
 b5x-int3	8fcaacc0d7	OBSOLETE Historical rat-fixture compile/integration repairs superseded by the mounted corpse expiry tests
 b5x-int3	fd86362891	ON_BASE apps/game-server/src/qualification/client_phases/world.rs:2054
 b5x-int3	3d77fdc130	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:480
-b5x-int3	b4d33dc33e	FAILED Current NPC talk retries foreground reads, but the exact historical checkout fallback for ordinary talk was not verified
+b5x-int3	b4d33dc33e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_command/marriage.rs:163
 b5x-int3	b06e05b38a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/inventory_capacity_reread.rs:143
 b5x-int3	e5ed2d4302	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:754
 b5x-int3	ea0599da29	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:513
@@ -350,21 +350,21 @@ b5x-int3	c83c0af15d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/conn
 b5x-int3	b8293f66dc	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:925
 b5x-int3	b086bcfa40	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:786
 b5x-int3	673f93fe8c	OBSOLETE Historical resolution of old C20b and shared-staging fixture merge conflicts
-b5x-int3	b909bbfd70	FAILED Current foreground holder retries cover several command paths, but the exact owner or projection retry and affected operation receipt was not independently verified
-b5x-int3	7c90ed8f53	FAILED Current foreground holder retries cover several command paths, but the exact owner or projection retry and affected operation receipt was not independently verified
-b5x-int3	ff7b773bb2	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	7bee33deef	FAILED Current C20c checks relog custody, but the old nested container move, direct vs nested basket custody and raw connection replay path were not verified
-b5x-int3	819943c758	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	7840c583d1	FAILED Current foreground holder retries cover several command paths, but the exact owner or projection retry and affected operation receipt was not independently verified
-b5x-int3	82c21ab843	FAILED Current C20c checks relog custody, but the old nested container move, direct vs nested basket custody and raw connection replay path were not verified
-b5x-int3	ce9c3c6fb3	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
+b5x-int3	b909bbfd70	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:377
+b5x-int3	7c90ed8f53	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs:262
+b5x-int3	ff7b773bb2	OBSOLETE C20b client now owns fresh inventory capture at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13 and earned death custody runs separately at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:126
+b5x-int3	7bee33deef	OBSOLETE The current C20c journey measures the custody of the actual earned inventory across death and relog at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2597; the nested basket was specific to the retired standalone capture
+b5x-int3	819943c758	OBSOLETE C20b client now owns fresh inventory capture at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13 and earned death custody runs separately at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:126
+b5x-int3	7840c583d1	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs:325
+b5x-int3	82c21ab843	OBSOLETE The current C20c journey measures the custody of the actual earned inventory across death and relog at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2597; the nested basket was specific to the retired standalone capture
+b5x-int3	ce9c3c6fb3	OBSOLETE C20b client now owns fresh inventory capture at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13 and earned death custody runs separately at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:126
 b5x-int3	698ad811ea	OBSOLETE Current C20c earns its victim and attacker eligibility in the ordinary Open PvP journey before fixture provisioning; the isolated level/gold/bootstrap setup was superseded
-b5x-int3	87e9eeb718	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	2f6bec6d76	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	1def943243	FAILED Current foreground holder retries cover several command paths, but the exact owner or projection retry and affected operation receipt was not independently verified
-b5x-int3	f091348aa0	FAILED Current foreground holder retries cover several command paths, but the exact owner or projection retry and affected operation receipt was not independently verified
-b5x-int3	c179f25087	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	9548664e06	FAILED Current foreground holder retries cover several command paths, but the exact owner or projection retry and affected operation receipt was not independently verified
+b5x-int3	87e9eeb718	OBSOLETE Current C20b uses a named, approached Eremo and verifies the live trade window's actor at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1952 instead of the older fixed-distance capture setup
+b5x-int3	2f6bec6d76	OBSOLETE Current C20b uses a named, approached Eremo and verifies the live trade window's actor at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1952 instead of the older fixed-distance capture setup
+b5x-int3	1def943243	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/bundle_map_position.rs:102
+b5x-int3	f091348aa0	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/pvp_expert.rs:63
+b5x-int3	c179f25087	ON_BASE apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2051
+b5x-int3	9548664e06	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/pvp_live.rs:337
 b5x-int3	93cd69d7c9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/inventory_capacity_reread.rs:143
 b5x-int3	80317a57e8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:754
 b5x-int3	849848cd57	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:513
@@ -376,12 +376,12 @@ b5x-int3	0af6ec88e7	ON_BASE apps/game-server/src/qualification/client_phases/har
 b5x-int3	388ca94ac9	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:140
 b5x-int3	1a96f77485	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:247
 b5x-int3	2318b2e411	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:786
-b5x-int3	fb2f1ac80c	FAILED Current USE has structured command refusal diagnostics, but the source's distinct unresolved owner-versus-projection stage labels were not found
-b5x-int3	fc1d4627fe	FAILED Current S04c ships native capture and replay, but the source's exact relog, advertising, offered-room and server-clock rate checks were not individually verified
-b5x-int3	2839a8a1a2	FAILED Current C20c client replay uses a durable death receipt; these commits require live command frames, relog-correlated capture or a checked replay verdict not present on that route
+b5x-int3	fb2f1ac80c	PORTED 93a4674156d5a3a39a199bf84c80650546ba80b0
+b5x-int3	fc1d4627fe	ON_BASE apps/game-server/src/qualification/client_phases/full_row_s04c.rs:179
+b5x-int3	2839a8a1a2	OBSOLETE The C20c client contract now obtains the immutable Twist-only death receipt from the actual full-row journey and replays its bytes at apps/game-server/src/qualification/client_phases/client_row_c20c.rs:19
 b5x-int3	422cc0d37a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission_tests.rs:439
-b5x-int3	7285fc5800	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	f26aa0c9ed	FAILED Current S04c ships native capture and replay, but the source's exact relog, advertising, offered-room and server-clock rate checks were not individually verified
+b5x-int3	7285fc5800	OBSOLETE The current C20b capture records the inventory domain directly on fresh admission at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13; the former corpse USE exchange is exercised by the separate earned full journey
+b5x-int3	f26aa0c9ed	ON_BASE apps/game-server/src/qualification/client_phases/full_row_s04c.rs:112
 b5x-int3	6b40ef658a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/tests/inventory_capacity_reread.rs:143
 b5x-int3	f7d2938c61	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:754
 b5x-int3	4ae9c145cf	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logout.rs:513
@@ -389,16 +389,16 @@ b5x-int3	2766541301	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/logo
 b5x-int3	d9d04b813f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/command.rs:23
 b5x-int3	160b9b8848	ON_BASE apps/game-server/src/qualification/client_phases/harness_support/tests.rs:360
 b5x-int3	f72a647a8d	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:786
-b5x-int3	d028686ece	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	59f8c7207b	FAILED The current disposable runner has unprivileged support, but the specific mapped-root state-directory ownership semantics were not verified
-b5x-int3	9fdab91a8d	FAILED Current S04c ships native capture and replay, but the source's exact relog, advertising, offered-room and server-clock rate checks were not individually verified
+b5x-int3	d028686ece	OBSOLETE The current C20b capture records the inventory domain directly on fresh admission at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13; the former corpse USE exchange is exercised by the separate earned full journey
+b5x-int3	59f8c7207b	DECISION Should disposable Cloud qualification support a user-namespace root even though the current runner requires filesystem root ownership and the operator state-directory opener enforces ordinary ownership checks?
+b5x-int3	9fdab91a8d	OBSOLETE The S04c client replay deliberately consumes a server-observed, re-encoded chat transcript under apps/game-server/src/qualification/client_phases/client_row_s04c.rs:4
 b5x-int3	ae2c16791f	OBSOLETE Duplicate functions introduced by the historical integration were removed; current harness definitions are singular
 b5x-int3	052ea24d4b	OBSOLETE Compile and decoding corrections for the historical S04c raw capture format; current S04c uses the shipped capture/replay schema
 b5x-int3	9712d34581	OBSOLETE Compile and decoding corrections for the historical S04c raw capture format; current S04c uses the shipped capture/replay schema
-b5x-int3	08b20aeb70	FAILED The current disposable runner has unprivileged support, but the specific mapped-root state-directory ownership semantics were not verified
+b5x-int3	08b20aeb70	DECISION Should disposable Cloud qualification support a user-namespace root even though the current runner requires filesystem root ownership and the operator state-directory opener enforces ordinary ownership checks?
 b5x-int3	50bfd91176	ON_BASE tools/qualification/node_boot/client_replay.py:163
 b5x-int3	6a83e5bcd4	FAILED Current S04c ships native capture and replay, but the source's exact relog, advertising, offered-room and server-clock rate checks were not individually verified
-b5x-int3	bdb7daf15f	FAILED Current S04c ships native capture and replay, but the source's exact relog, advertising, offered-room and server-clock rate checks were not individually verified
+b5x-int3	bdb7daf15f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_s04c_refusals.rs:479
 b5x-int3	b814d04c6d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_first_use.rs:24
 b5x-int3	a7369b5fbe	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/first_admission_readiness.rs:215
 b5x-int3	7c8957cd68	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:988
@@ -417,35 +417,35 @@ b5x-int3	2547b2c62f	ON_BASE crates/gameplay/spell/src/spell/food_regeneration.rs
 b5x-int3	cd725da044	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/vip_presence/login.rs:14
 b5x-int3	c80c0a9c05	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_remaining_routes.rs:22
 b5x-int3	7e18b02ede	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:1252
-b5x-int3	e7e986eebc	FAILED Current S04c ships native capture and replay, but the source's exact relog, advertising, offered-room and server-clock rate checks were not individually verified
+b5x-int3	e7e986eebc	OBSOLETE Current S04c opens native rooms and tests delivery and limiter responses through the served connection at apps/game-server/src/qualification/client_phases/full_row_s04c.rs:99; the old integration alignment targeted a different fixture stack
 b5x-int3	2e5334b155	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection.rs:804
-b5x-int3	e79667384a	FAILED Current C20b captures a decoded inventory snapshot after the separate earned journey; the old integrated raw admission, container exchange and shipped-panel replay evidence is still missing
+b5x-int3	e79667384a	OBSOLETE C20b separates its earned protected and unprotected deaths from the native admission inventory replay at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13
 b5x-int3	106400e367	OBSOLETE Historical integration conflict repairs and wiring for the older shared runtime and fixture tree
 b5x-int3	c2f2dc64ef	ON_BASE apps/game-server/migrations/3081_player_death_container_slot_removal.sql:4
-b5x-int3	4dfb2cc707	FAILED The C20b earned full journey has current custody checks, but exact historical attacker/route, inventory, shop or correlated corpse replay evidence from this commit was not verified
-b5x-int3	4dc747e13a	FAILED Current C20b captures a decoded inventory snapshot after the separate earned journey; the old integrated raw admission, container exchange and shipped-panel replay evidence is still missing
+b5x-int3	4dfb2cc707	OBSOLETE Current C20b drives death custody via fresh admission and exact ground contents at apps/game-server/src/qualification/client_phases/full_e2ef6.rs:2030; the old precise return route to the seeded encounter was replaced by the earned route
+b5x-int3	4dc747e13a	OBSOLETE C20b separates its earned protected and unprotected deaths from the native admission inventory replay at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13
 b5x-int3	431ba85961	OBSOLETE Generated pin and registry refreshes for the historical integrated content tree
-b5x-int3	5215933f42	FAILED The old World-only relay boot flags and key initialization flow no longer match the current runner, and equivalent per-World relay setup was not verified
+b5x-int3	5215933f42	ON_BASE tools/qualification/node_boot/run.sh:1011
 b5x-int3	945c4f8c66	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_decay_timing.rs:5
 b5x-int3	1ac429f0f8	OBSOLETE Generated pin and registry refreshes for the historical integrated content tree
 b5x-int3	61a73bad2e	OBSOLETE Generated pin and registry refreshes for the historical integrated content tree
 b5x-int3	8c6dc16708	ON_BASE tools/qualification/node_boot/run.sh:1134
 b5x-int3	f71e44a575	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_first_use.rs:24
-b5x-int3	3ed50d717c	FAILED Base waits for fenced access facts, but it does not expose the source's negotiated ChatDisposition::RetryLater outcome for read failures
-b5x-int3	5c029c08db	FAILED The current endgame/PvP routers were reorganized; the source's combined lever and PvP context refusal evidence was not fully verified
-b5x-int3	41db090202	FAILED The current endgame/PvP routers were reorganized; the source's combined lever and PvP context refusal evidence was not fully verified
+b5x-int3	3ed50d717c	DECISION Should public room access add a distinct negotiated RetryLater disposition after its existing bounded holder retry instead of returning ChatUnavailable?
+b5x-int3	5c029c08db	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w10_primal_lever.rs:212
+b5x-int3	41db090202	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/combat_intent.rs:46
 b5x-int3	6991fe1883	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m06_keys.rs:20
 b5x-int3	2f61d56b0a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:154
 b5x-int3	81a0f74416	OBSOLETE Historical integration conflict repairs and wiring for the older shared runtime and fixture tree
 b5x-int3	970fc1a53b	OBSOLETE Historical integration conflict repairs and wiring for the older shared runtime and fixture tree
-b5x-int3	dbc631ebbc	FAILED Current command close diagnostics are present, but its exact per-command and source-item evidence was not independently verified
+b5x-int3	dbc631ebbc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/inbound_tests.rs:1621
 b5x-int3	77ac4b4731	OBSOLETE Historical integration conflict repairs and wiring for the older shared runtime and fixture tree
-b5x-int3	3e99881f12	FAILED The old shared C16c/C20c placement bootstrap was removed; an equivalent C16c account binding regression for the current selection was not found
+b5x-int3	3e99881f12	OBSOLETE C16c now stages placement under its own account-bound released-character path at apps/game-server/src/qualification/client_phases/client_row_c16c.rs:128
 b5x-int3	06665ab95b	ON_BASE apps/game-server/src/node/serve/supervision.rs:616
 b5x-int3	9f33a65d45	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/kill_reward_e2e/melee.rs:197
 b5x-int3	d869e00f67	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:556
 b5x-int3	045b17b978	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:854
-b5x-int3	b18105a7cc	FAILED Current traveller rules and Cyclops deadlines live in separate migrations; the source's combined function body and calendar gates were not independently verified
+b5x-int3	b18105a7cc	OBSOLETE The forward traveller migration is owned separately at apps/game-server/migrations/3938_travelling_trader_item_rules.sql:1; composing two historical migrations under the same identifier would replace applied migration history
 b5x-int3	ec418b1502	OBSOLETE The current G35 journey deliberately tests the real low-level rejection using the admitted character; the historical seeded profile and its account fence are superseded for that proof
 b5x-int3	ee3e3e042d	FAILED Current qualification has cast evidence and named-item provisioning, but the source's exact pre/post commit magnitude evidence path was not verified
 b5x-int3	1f5047c131	ON_BASE tools/content-schema/validate_materialized_game_tree.py:154
