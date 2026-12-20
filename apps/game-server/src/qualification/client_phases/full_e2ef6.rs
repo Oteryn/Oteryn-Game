@@ -137,6 +137,26 @@ pub(super) async fn run(
     (loss_verified, death_verified)
 }
 
+pub(super) async fn run_dedicated_item_loss(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult<bool> {
+    // The unprotected death leaves slot 1 without a backpack. Isolate it from
+    // the shared slot used by the C20c fallback to earn carried gold.
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_C20B_ACCOUNT").await?;
+    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let clients = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let verified = run_item_loss(&clients, world, spawns, npcs).await;
+    wait_character_released(&clients, 1).await?;
+    Ok(verified)
+}
+
 pub(super) async fn run_item_loss(
     clients: &SeamClients<'_>,
     world: &BundleWorld,

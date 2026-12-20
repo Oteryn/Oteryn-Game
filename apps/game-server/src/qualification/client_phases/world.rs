@@ -2079,7 +2079,12 @@ pub(super) async fn journeys(
                 verdict::indexed("C20b.client", async {
                     client_row_c20b::run_packet(
                         verified_deaths.map(|(verified, _)| verified),
-                        full_e2ef6::run_item_loss(clients, world, &metadata.spawns, &metadata.npcs),
+                        full_e2ef6::run_dedicated_item_loss(
+                            clients,
+                            world,
+                            &metadata.spawns,
+                            &metadata.npcs,
+                        ),
                     )
                     .await;
                     release_row_characters(clients).await

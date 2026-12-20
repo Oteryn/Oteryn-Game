@@ -49,12 +49,18 @@ pub(super) fn capture(client: &mut oteryn_dev_client::DevClientSession) -> TestR
 
 pub(super) async fn run_packet(
     loss_verified: Option<bool>,
-    journey: impl std::future::Future<Output = bool>,
+    journey: impl std::future::Future<Output = TestResult<bool>>,
 ) {
     let started = std::time::Instant::now();
     let loss_verified = match loss_verified {
         Some(verified) => verified,
-        None => journey.await,
+        None => match journey.await {
+            Ok(verified) => verified,
+            Err(error) => {
+                evidence(&format!("C20b dedicated item-loss journey failed: {error}"));
+                false
+            }
+        },
     };
     let (status, detail) = if !loss_verified {
         ("FAIL", "item-loss-journey-required")
