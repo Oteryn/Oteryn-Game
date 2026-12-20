@@ -99,6 +99,96 @@ fn ray_of_light_loads_the_exact_native_crystal_and_retains_uid_1052() -> Result<
             appearance: 7807,
         })
     );
+    let light = crystal.effects.magic.as_ref().ok_or("Fasuon holy light")?;
+    assert_eq!(light.effect, 50);
+    assert_eq!(
+        light.position,
+        Some(
+            crystal
+                .selector
+                .native
+                .as_ref()
+                .ok_or("crystal position")?
+                .position
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn unnatural_selection_skull_pickup_advances_once() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let pickup = catalogue
+        .transition("oteryn:quest-callback/unnatural-selection-skull")
+        .ok_or("native skull pickup transition")?;
+    let mission = "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission01";
+    let mut tracks = BTreeMap::from([(mission.to_owned(), 1)]);
+    let changes = catalogue
+        .evaluate(pickup, &tracks, 0)
+        .map_err(|error| format!("{error:?}"))?;
+    let [change] = changes.as_slice() else {
+        return Err("expected one skull pickup progress change".into());
+    };
+    assert_eq!(
+        (change.track.as_str(), change.before, change.after),
+        (mission, 1, 2)
+    );
+    tracks.insert(change.track.clone(), change.after);
+    assert_eq!(
+        catalogue.evaluate(pickup, &tracks, 0),
+        Err(QuestRefusal::StageMismatch)
+    );
+    Ok(())
+}
+
+#[test]
+fn unnatural_selection_viewpoints_retain_all_source_tiles() -> Result<(), String> {
+    let callbacks = load()?;
+    // Crystal movements_mission2_all_around_the_world.lua registers 16 tiles
+    // on the fifth stop and five on the sixth.
+    let mut source_tile_counts = BTreeMap::new();
+    for view in callbacks.iter().filter(|row| {
+        row.key
+            .starts_with("oteryn:quest-callback/unnatural-selection-view-")
+    }) {
+        assert_eq!(view.trigger, Trigger::StepIn);
+        assert!(view.offerings.is_empty());
+        let [guard] = view.storage.as_slice() else {
+            return Err("expected one viewpoint stage guard".into());
+        };
+        let [skull] = view.present.as_slice() else {
+            return Err("expected one carried skull prerequisite".into());
+        };
+        assert_eq!(
+            (skull.item.as_str(), skull.count),
+            ("oteryn:item.tibia.i10159", 1)
+        );
+        assert_eq!(
+            (guard.maximum, guard.set),
+            (guard.minimum, guard.minimum + 1)
+        );
+        assert!(view.selector.position.is_some());
+        *source_tile_counts.entry(guard.minimum).or_insert(0) +=
+            1 + view.selector.position_aliases.len();
+    }
+    assert_eq!(
+        source_tile_counts,
+        BTreeMap::from([
+            (1, 1),
+            (2, 1),
+            (3, 1),
+            (4, 1),
+            (5, 16),
+            (6, 5),
+            (7, 1),
+            (8, 1),
+            (9, 1),
+            (10, 1),
+            (11, 1),
+        ])
+    );
     Ok(())
 }
 

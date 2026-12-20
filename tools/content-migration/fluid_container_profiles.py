@@ -6,6 +6,7 @@ large amphora 2904, which the World reference does not know as pickupable: they 
 fixtures and are filled from, not carried. A container's content is the item's durable fluid
 sub-type (migration 0560), not part of its definition, so `fluid` is KNOWN with
 `fluid_type` NOT_APPLICABLE. Physical facts stay the World's; fluid containers do not stack.
+The pot (3465) is the beer vessel in Crystal's Lazaran hand-in at lines 152–158.
 """
 import copy
 import hashlib
@@ -14,7 +15,7 @@ import json
 from native_profile_composition import encode_native_profile
 
 IDS = {2873, 2874, 2875, 2876, 2877, 2879, 2880, 2881, 2882, 2883, 2884, 2885, 2893, 2901,
-       2902, 2903, 3477, 3478, 3479, 3480}
+       2902, 2903, 3465, 3477, 3478, 3479, 3480}
 
 
 def known(value):
@@ -41,8 +42,14 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
         semantics['container'] = {'state': 'NOT_APPLICABLE'}
         semantics['charges'] = {'state': 'NOT_APPLICABLE'}
         semantics['temporal'] = {'state': 'NOT_APPLICABLE'}
-        if any(r['production_definition']['production_key'] == key for r in document['records']):
-            raise ValueError('FLUID_DUPLICATE_PROFILE')
+        existing = next((r for r in document['records']
+                         if r['production_definition']['production_key'] == key), None)
+        if existing is not None:
+            if number != 3465 or existing['production_binding'] != binding:
+                raise ValueError('FLUID_DUPLICATE_PROFILE')
+            # The pot already has a native profile. Add fluid custody to that record.
+            existing['semantics']['fluid'] = semantics['fluid']
+            continue
         document['records'].append({
             'authoring': {'item': source['identity']}, 'semantics': semantics, 'attributes': {'speed_bonus': 0},
             'admission': {'materializable': True, 'stack_class': 'NonStackable',

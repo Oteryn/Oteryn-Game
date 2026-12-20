@@ -2750,7 +2750,7 @@ fn scenario_case(
                 6
             } else if name.starts_with("spring_into_life/") {
                 4
-            }else if custom.is_some(){16}else if classic_npc || qd_world {
+            }else if custom.is_some(){16}else if classic_npc || qd_world || firewater {
                 5
             } else if monk {
                 4
@@ -3894,7 +3894,7 @@ fn scenario_case(
             .await?;
         } else if firewater {
             Box::pin(super::super::q115_firewater_fixtures::exercise(
-                &owner, &admitted, &h, &authority,
+                &mut owner, &admitted, &h, &authority,
             )).await?;
         } else if reward_fluids {
             pin_scenario_future!(super::super::l6_reward_fluids_fixtures::exercise(

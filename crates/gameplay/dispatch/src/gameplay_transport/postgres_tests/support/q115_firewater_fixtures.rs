@@ -1,3 +1,4 @@
+use super::classic_quests_fixtures::{install, progress, talk};
 use super::fixture::{Harness, debug};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::durability::character_authority::ReconciledCharacterAuthority;
@@ -8,15 +9,13 @@ use crate::durability::reward_claim_mint::{
 };
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, generation_item_facts};
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, reward_callbacks,
-};
+use oteryn_gameplay_quests::quest::reward_callbacks;
 use std::sync::Arc;
 
 pub(super) const SCENARIO: &str = "q115-firewater";
 
 pub(super) async fn exercise(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -28,9 +27,14 @@ pub(super) async fn exercise(
             CommandId::new(number).map_err(debug)?,
         ))
     };
-    let catalogue = owner.quest_catalogue.as_ref().ok_or("quest catalogue")?;
-    let callback = reward_callbacks::offered_for(catalogue)?
-        .into_iter()
+    let catalogue = Arc::clone(owner.quest_catalogue.as_ref().ok_or("quest catalogue")?);
+    let callbacks = reward_callbacks::offered_for(&catalogue)?;
+    let handoff = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/unnatural-selection/firewater-handoff")
+        .ok_or("Firewater Burn handoff")?;
+    let callback = callbacks
+        .iter()
         .find(|row| row.key == "oteryn:quest-reward/unnatural-selection/firewater-return")
         .ok_or("Firewater Burn hand-in")?;
     let [pot] = callback.take.as_slice() else {
@@ -38,27 +42,30 @@ pub(super) async fn exercise(
     };
     let beer = pot.fluid_subtype.ok_or("typed beer input")?;
     let crest = &callback.give.as_ref().ok_or("authored reward")?.item;
-    let seed_key = "oteryn:quest-transition/fixture/firewater-resume";
-    let catalogue = Arc::new(
-        catalogue
-            .with_fixture_transition(QuestTransition {
-                key: seed_key.into(),
-                quest: callback.quest.clone(),
-                effects: callback
-                    .storage
-                    .iter()
-                    .map(|state| QuestEffect {
-                        track: state.track.clone(),
-                        from: QuestComparison::Any,
-                        effect: QuestEffectKind::Set(state.minimum),
-                    })
-                    .collect(),
-                completes: false,
-                experience: None,
-                world_change: None,
-            })
-            .map_err(debug)?,
-    );
+    let prerequisites: Vec<_> = handoff
+        .storage
+        .iter()
+        .map(|state| (state.track.clone(), state.minimum))
+        .collect();
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &prerequisites, 151,
+    )
+    .await?;
+    owner.refresh_quest_session(session, false).await;
+
+    let [ulala, lazaran] = install(owner, admitted, [&handoff.npc, &callback.npc]).await?;
+    let id = admitted.continuity.next_command_id;
+    talk(owner, admitted, ulala, id, "hi").await?;
+    talk(owner, admitted, ulala, id + 1, "mission").await?;
+    for state in &handoff.storage {
+        assert_eq!(progress(owner, admitted, authority, &state.track).await?, state.set);
+    }
+    talk(owner, admitted, ulala, id + 2, "bye").await?;
+    talk(owner, admitted, lazaran, id + 3, "hi").await?;
+    talk(owner, admitted, lazaran, id + 4, "mission").await?;
+    for state in &callback.storage {
+        assert_eq!(progress(owner, admitted, authority, &state.track).await?, state.minimum);
+    }
     let current = || async {
         owner
             .current_quest_fence(session)
@@ -66,24 +73,6 @@ pub(super) async fn exercise(
             .map_err(|()| "quest fence")?
             .ok_or("quest fence")
     };
-    let fence = current().await?;
-    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-    let seeded = slot
-        .commit_quest_transition(
-            owner.root,
-            authority,
-            owner.holder,
-            fence,
-            QuestTransitionRequest {
-                transition_key: seed_key.into(),
-                cause: QuestCause::Command(command(8100)?),
-            },
-            Arc::clone(&catalogue),
-        )
-        .await
-        .map_err(debug)?;
-    assert!(matches!(seeded, QuestTransitionOutcome::Committed(_)));
-    drop(slot);
 
     let native = owner
         .active_generation
@@ -262,5 +251,6 @@ pub(super) async fn exercise(
         QuestTransitionOutcome::AlreadyCommitted(_)
     ));
     assert_eq!(evidence().await?, (1, 1, 1, 1));
+    eprintln!("POSTGRES_CASE_COMPLETED q115-firewater");
     Ok(())
 }
