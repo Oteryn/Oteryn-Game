@@ -440,3 +440,36 @@ fn store_catalogue_loads_every_crystal_default_charge_offer() -> Result<(), &'st
     assert_eq!(catalogue.item_revision(&offer.key), Some("definition-r1"));
     Ok(())
 }
+
+#[test]
+fn store_xp_boost_quotes_match_server_save_tiers() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::store::StoreService;
+
+    let prices = [30, 45, 90, 180, 360];
+    let mut offers = Vec::new();
+    for (index, price) in prices.into_iter().enumerate() {
+        let tier = index + 1;
+        offers.push(serde_json::json!({
+            "key": format!("store:xp-boost-{tier}"), "category": "boosts", "title": "XP Boost",
+            "price": price, "currency": "TIBIA_COIN", "source_line": 6485,
+            "service": {"kind": "xp_boost", "tier": tier}
+        }));
+    }
+    let mut document = serde_json::json!({
+        "schema": "OTERYN_STORE_RUNTIME_CATALOGUE/v1", "source": {}, "offers": offers
+    });
+    let catalogue = RuntimeCatalogue::from_json(&serde_json::to_vec(&document)?)
+        .ok_or("XP boost catalogue")?;
+    let offers = catalogue.rules.offers_in_category("boosts", None, 10)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(offers.len(), prices.len());
+    for (index, (offer, price)) in offers.into_iter().zip(prices).enumerate() {
+        assert_eq!(offer.price_coins, price);
+        assert!(matches!(offer.delivery, rules::DeliveryKind::Service));
+        assert!(matches!(catalogue.service(&offer.key), Some(StoreService::XpBoost { tier })
+            if usize::try_from(tier) == Ok(index + 1)));
+    }
+    document["offers"][0]["price"] = serde_json::json!(31);
+    assert!(RuntimeCatalogue::from_json(&serde_json::to_vec(&document)?).is_none());
+    Ok(())
+}
