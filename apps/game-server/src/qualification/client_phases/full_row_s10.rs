@@ -22,10 +22,12 @@ use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
 use oteryn_gameplay_entities::rashid_schedule::RashidDestination;
 use oteryn_protocol_oteryn::npc_service as wire;
 
+const BLUEBEAR: &str = "oteryn:npc.captain_bluebear";
+
 // Paid arrivals from content/services/travel/travel-00000-00056.json, in the runtime frame.
 const TRAVEL_NPCS: &[(&str, &str, &str, u64, ActorPosition)] = &[
     (
-        "oteryn:npc.captain_bluebear",
+        BLUEBEAR,
         "port hope",
         "Port Hope",
         160,
@@ -36,7 +38,7 @@ const TRAVEL_NPCS: &[(&str, &str, &str, u64, ActorPosition)] = &[
         },
     ),
     (
-        "oteryn:npc.captain_bluebear",
+        BLUEBEAR,
         "edron",
         "Edron",
         160,
@@ -228,7 +230,14 @@ async fn approach(
     world: &crate::map::boot::BundleWorld,
     npc: &oteryn_world_bundle::npc::Npc,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3))
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = match walking_approach(world, from, npc) {
+        None if npc.key == BLUEBEAR => {
+            full_row_w15c::climb_dock_ladder(client, world).await?;
+            walking_approach(world, tile(client.world_spatial().actor_position)?, npc)
+        }
+        path => path,
+    }
         .ok_or_else(|| format!("step approach-{}: no legitimate walking route inside the compiled town window; need authored reachable placement/travel chain", npc.key))?;
     walk(client, world, &path).await?;
     actor_at(client, npc).ok_or_else(|| {
@@ -238,6 +247,16 @@ async fn approach(
         )
         .into()
     })
+}
+
+fn walking_approach(
+    world: &BundleWorld,
+    from: TilePos,
+    npc: &oteryn_world_bundle::npc::Npc,
+) -> Option<Vec<StepDirection>> {
+    route(world, from, |at| npc.placements.iter().any(|p| {
+        p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
+    }))
 }
 
 async fn approach_rashid(
@@ -416,9 +435,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         })
         .find_map(|&(key, keyword, display, fare, arrival)| {
             metadata.npcs.npcs.iter().find(|npc| npc.key == key)
-                .filter(|npc| route(world, here, |at| npc.placements.iter().any(|p| {
-                    p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
-                })).is_some())
+                .filter(|npc| {
+                    walking_approach(world, here, npc).is_some()
+                        || (key == BLUEBEAR && full_row_w15c::can_reach_dock_ladder(world, here))
+                })
                 .map(|npc| (key, keyword, display, fare, arrival, npc))
         })
         .ok_or_else(|| {
