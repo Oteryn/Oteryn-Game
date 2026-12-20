@@ -720,9 +720,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         // An outer error refused before the writer invalidated the projections.
         let (character, outcome) = result?;
         // Refresh even when the writer rejected the request. A reload failure
-        // leaves the invalidated projection unavailable, but does not change
-        // the durable writer's outcome.
-        let _ = self.reload_gem_build_projection(session, character).await;
+        // leaves the invalidated projections unavailable and is returned, so no
+        // caller refreshes vitals from a missing Wheel projection.
+        self.reload_gem_build_projection(session, character).await?;
         outcome
     }
 
