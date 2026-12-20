@@ -4066,13 +4066,10 @@ mod tests {
         let loaded = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         let callbacks = super::resolved_callbacks(loaded.catalogue())?;
-        let greeting = |key| {
-            callbacks
-                .iter()
-                .find(|row| row.key == key)
-                .ok_or_else(|| format!("missing callback {key}"))
-        };
-        let first = greeting("oteryn:quest-reward/orc-fortress/king-greeted")?;
+        let first = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-reward/orc-fortress/king-greeted")
+            .ok_or("first Orc King greeting callback")?;
         assert_eq!(first.keywords, ["hi", "hello", "hail"]);
         assert_eq!(first.greeting_encounter.len(), 8);
         assert_eq!(first.storage.len(), 1);
@@ -4085,19 +4082,7 @@ mod tests {
             (0, 0, 1)
         );
 
-        let repeat = greeting("oteryn:quest-reward/orc-fortress/king-return-greeting")?;
-        assert_eq!(repeat.keywords, first.keywords);
-        assert!(repeat.greeting_encounter.is_empty());
-        assert_eq!(repeat.storage.len(), 1);
-        assert_eq!(
-            (
-                repeat.storage[0].minimum,
-                repeat.storage[0].maximum,
-                repeat.storage[0].set
-            ),
-            (1, 1, 1)
-        );
-        assert!(repeat.storage[0].preserve);
+        assert!(!first.storage[0].preserve);
         Ok(())
     }
 

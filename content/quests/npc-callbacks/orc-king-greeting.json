@@ -50,34 +50,6 @@
         "oteryn:creature.orc_leader",
         "oteryn:creature.orc_leader"
       ]
-    },
-    {
-      "key": "oteryn:quest-reward/orc-fortress/king-return-greeting",
-      "quest": "oteryn:quest.orc_fortress_quest",
-      "npc": "oteryn:npc.the_orc_king",
-      "keywords": [
-        "hi",
-        "hello",
-        "hail"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/orc-fortress/king-greeted",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        }
-      ],
-      "take": [],
-      "reply": [
-        "Harrrrk! You think you are strong now? You shall never escape my wrath! I am immortal!"
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:48-63:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a"
-      ]
     }
   ]
 }
