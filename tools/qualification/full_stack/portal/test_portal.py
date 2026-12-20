@@ -315,10 +315,6 @@ def test_character_services_rename_refusal(page, account_a, work):
     expect(new_name).to_have_count(0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DELFIX-1: the /account roster never shows the restored never-admitted character as Available; Game exports it AVAILABLE (account_characters_projection.rs:32)",
-)
 def test_character_services_delete_restore(page, account_a, work):
     original = (work / "character-name").read_text().strip()
     services_url, roster, old_name = open_character_services(page, account_a, original)
@@ -342,8 +338,7 @@ def test_character_services_delete_restore(page, account_a, work):
     expect(cancel).to_have_count(0)
     restored_row = roster.get_by_role("listitem").filter(
         has=page.get_by_role("heading", name=original, exact=True),
-        has_text=re.compile(r"\bAvailable\b"),
-    )
+    ).filter(has=page.locator("dd").filter(has_text=re.compile(r"^Available$")))
     wait_for_page(page, "/account", restored_row, "the restored and available character in the roster")
     expect(old_name).to_be_visible()
     assert coin_balance(work, owner) == before
