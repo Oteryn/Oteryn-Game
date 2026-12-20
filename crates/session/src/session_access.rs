@@ -214,6 +214,11 @@ impl<S: SessionStream> Session<S> {
         Some((self.world_id, self.admission_channel_id?))
     }
 
+    /// Newest server liveness probe whose ordinary ACK finished writing, or zero.
+    pub fn last_flushed_liveness_probe_id(&self) -> u64 {
+        self.last_probe_id
+    }
+
     /// The server trace attached to fresh admission, if one was sent.
     pub fn admission_connection_trace(&self) -> Option<[u8; 16]> {
         self.admission_connection_trace

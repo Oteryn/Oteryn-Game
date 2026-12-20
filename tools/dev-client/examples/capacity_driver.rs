@@ -2,7 +2,7 @@
 use oteryn_dev_client::{
     DevClientError, DevClientSession, JoinRequest, SessionError, connect_session_attempt,
 };
-use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection, StepDisposition};
 use oteryn_protocol_oteryn::{CharacterId, CommandStatus, FoundationProtocolError, MessageType};
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,8 @@ const MAX_PLAYERS: usize = 1500;
 const JOIN_TIMEOUT: Duration = Duration::from_secs(45);
 const STEP_TIMEOUT: Duration = Duration::from_secs(8);
 const POLL: Duration = Duration::from_millis(100);
+const WARM_RETRY: Duration = Duration::from_secs(15);
+const WARM_NO_PROGRESS: Duration = Duration::from_secs(600);
 const MAX_GRANT_BYTES: usize = 16_384;
 const MAX_CONFIG_BYTES: usize = 1_048_576;
 const DIRECTIONS: [StepDirection; 4] = [
@@ -40,6 +42,81 @@ struct PlayerConfig {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WarmupConfig {
+    bundle_digest: String,
+    interval_seconds: u64,
+    lanes: Vec<[[i32; 3]; 2]>,
+}
+
+#[derive(Clone, Copy)]
+struct WarmupLane {
+    a: ActorPosition,
+    b: ActorPosition,
+    there: StepDirection,
+    back: StepDirection,
+}
+
+impl WarmupLane {
+    fn new([a, b]: [[i32; 3]; 2]) -> Option<Self> {
+        fn point([x, y, floor]: [i32; 3]) -> Option<ActorPosition> {
+            if x < 0 || y < 0 || !(0..=15).contains(&floor) {
+                return None;
+            }
+            Some(ActorPosition { x, y, floor: i16::try_from(floor).ok()? })
+        }
+        let a = point(a)?;
+        let b = point(b)?;
+        if a.floor != b.floor {
+            return None;
+        }
+        let (there, back) = match (b.x.checked_sub(a.x)?, b.y.checked_sub(a.y)?) {
+            (1, 0) => (StepDirection::East, StepDirection::West),
+            (-1, 0) => (StepDirection::West, StepDirection::East),
+            (0, 1) => (StepDirection::South, StepDirection::North),
+            (0, -1) => (StepDirection::North, StepDirection::South),
+            _ => return None,
+        };
+        Some(Self { a, b, there, back })
+    }
+
+    fn next_step(self, at: ActorPosition) -> Option<(StepDirection, ActorPosition)> {
+        if at == self.a {
+            Some((self.there, self.b))
+        } else if at == self.b {
+            Some((self.back, self.a))
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RampConfig {
+    world_id: String,
+    channel_id: String,
+    hold_seconds: u64,
+    progress_directory: PathBuf,
+}
+
+struct RuntimeRamp {
+    world_id: [u8; 16],
+    channel_id: [u8; 16],
+    hold: Duration,
+    progress_directory: PathBuf,
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct RampMark {
+    threshold: usize,
+    held_seconds: u64,
+    continuously_connected: usize,
+    route_bound_snapshots: usize,
+    fresh_probe_acks: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Config {
     address: SocketAddr,
     server_name: String,
@@ -51,6 +128,10 @@ struct Config {
     step_delay_ms: u64,
     #[serde(default = "default_admission")]
     admission_timeout_seconds: u64,
+    #[serde(default)]
+    warmup: Option<WarmupConfig>,
+    #[serde(default)]
+    ramp: Option<RampConfig>,
 }
 
 fn default_measurement() -> u64 {
@@ -68,17 +149,27 @@ struct Player {
     grant_file: PathBuf,
 }
 
+struct RuntimeWarmup {
+    digest: [u8; 32],
+    cadence: Duration,
+    lanes: Vec<WarmupLane>,
+}
+
 struct Runtime {
     address: SocketAddr,
     server_name: String,
     ca: CertificateDer<'static>,
     pace: Duration,
     admit_until: Instant,
+    warmup: Option<RuntimeWarmup>,
+    ramp: Option<RuntimeRamp>,
 }
 
 #[derive(Clone, Copy)]
 enum Gate {
     Waiting,
+    RampHold { threshold: usize, until: Instant },
+    RampDone,
     Measure(Instant),
     Abort,
 }
@@ -98,6 +189,9 @@ struct Report {
     accepted_steps_by_player: Vec<usize>,
     accepted_step_latency_ms: Vec<f64>,
     server_pacing_ms: Vec<u32>,
+    warmup_accepted_steps: usize,
+    native_ramp_marks: Vec<RampMark>,
+    native_ramp_failure: Option<&'static str>,
     players: Vec<PlayerReport>,
     passed: bool,
 }
@@ -113,6 +207,7 @@ struct PlayerReport {
     failure_expected_entry_message: Option<u32>,
     server_accepted_before_failure: bool,
     attempted_steps: usize,
+    warmup_accepted_steps: usize,
     server_replies: usize,
     refused_or_unmoved: usize,
     scheduler_lag_max_ms: f64,
@@ -132,6 +227,7 @@ impl PlayerReport {
             failure_expected_entry_message: None,
             server_accepted_before_failure: false,
             attempted_steps: 0,
+            warmup_accepted_steps: 0,
             server_replies: 0,
             refused_or_unmoved: 0,
             scheduler_lag_max_ms: 0.0,
@@ -171,6 +267,47 @@ fn character_bytes(value: &str) -> Option<[u8; 16]> {
         *field = u8::from_str_radix(hex, 16).ok()?;
     }
     Some(result)
+}
+
+fn configured_ramp(config: &Config) -> Result<Option<RuntimeRamp>, &'static str> {
+    let Some(ramp) = &config.ramp else { return Ok(None); };
+    if ![10, 20, 50, 100, 250].contains(&config.players.len())
+        || !(20..=120).contains(&ramp.hold_seconds)
+        || (config.players.len() >= 100 && config.warmup.is_none())
+    {
+        return Err("unsupported_ramp_without_verified_warmup");
+    }
+    Ok(Some(RuntimeRamp {
+        world_id: character_bytes(&ramp.world_id).ok_or("invalid_ramp_world")?,
+        channel_id: character_bytes(&ramp.channel_id).ok_or("invalid_ramp_channel")?,
+        hold: Duration::from_secs(ramp.hold_seconds),
+        progress_directory: ramp.progress_directory.clone(),
+    }))
+}
+
+fn configured_warmup(
+    config: &Config,
+) -> Result<Option<RuntimeWarmup>, &'static str> {
+    let Some(warmup) = &config.warmup else { return Ok(None); };
+    if warmup.lanes.len() != config.players.len()
+        || !(60..=360).contains(&warmup.interval_seconds)
+        || warmup.bundle_digest.len() != 64
+        || !warmup.bundle_digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err("invalid_warmup_manifest");
+    }
+    let mut digest = [0_u8; 32];
+    for (field, pair) in digest.iter_mut().zip(warmup.bundle_digest.as_bytes().chunks_exact(2)) {
+        let hex = std::str::from_utf8(pair).map_err(|_| "invalid_warmup_digest")?;
+        *field = u8::from_str_radix(hex, 16).map_err(|_| "invalid_warmup_digest")?;
+    }
+    let lanes = warmup.lanes.iter().copied().map(WarmupLane::new)
+        .collect::<Option<Vec<_>>>().ok_or("invalid_warmup_lane")?;
+    Ok(Some(RuntimeWarmup {
+        digest,
+        cadence: Duration::from_secs(warmup.interval_seconds),
+        lanes,
+    }))
 }
 
 fn read_bounded(path: &Path, max: usize) -> io::Result<Vec<u8>> {
@@ -249,16 +386,98 @@ async fn wait_for_grant(path: &Path, until: Instant) -> Result<Vec<u8>, &'static
     }
 }
 
+async fn warmup_step(
+    session: &mut DevClientSession,
+    digest: &[u8; 32],
+    lane: WarmupLane,
+) -> Result<bool, &'static str> {
+    let at = session.world_spatial().actor_position;
+    let (direction, expected) = lane.next_step(at).ok_or("warmup_actor_outside_lane")?;
+    let map = session.session_mut().world_map_snapshot().ok_or("warmup_map_missing")?;
+    if &map.header.bundle_digest != digest || map.header.origin != at
+        || !map.tiles.iter().any(|tile| tile.position == expected && tile.ground_speed != 0)
+    {
+        return Err("warmup_map_lane_unverified");
+    }
+    let result = timeout_at(Instant::now() + STEP_TIMEOUT, session.step(direction)).await;
+    match result {
+        Ok(Ok(reply)) if accepted_movement(reply.status, reply.disposition) => {
+            if session.world_spatial().actor_position != expected {
+                return Err("warmup_unexpected_landing");
+            }
+            Ok(true)
+        }
+        Ok(Ok(_)) => Ok(false),
+        Ok(Err(err)) if recoverable_refusal(&err) => Ok(false),
+        Ok(Err(err)) if closed_connection(&err) => Err("pre_measurement_disconnect"),
+        Ok(Err(_)) => Err("warmup_step_protocol"),
+        Err(_) => Err("warmup_step_timeout"),
+    }
+}
+
+async fn await_abort(gate: &mut watch::Receiver<Gate>) {
+    let _ = gate.wait_for(|signal| matches!(signal, Gate::Abort)).await;
+}
+
 async fn wait_for_stage(
     session: &mut DevClientSession,
     gate: &mut watch::Receiver<Gate>,
-) -> Result<Instant, &'static str> {
+    index: usize,
+    ramp_proof: mpsc::Sender<(usize, usize)>,
+    warmup: Option<(&[u8; 32], Duration, WarmupLane)>,
+    accepted: &mut usize,
+) -> Result<Option<Instant>, &'static str> {
+    let mut confirmed = Instant::now();
+    let mut next = warmup.map(|(_, cadence, _)| {
+        confirmed + cadence + Duration::from_secs((index % 31) as u64)
+    });
+    let mut current_threshold = 0;
+    let mut first_probe = 0;
+    let mut fresh_probe = false;
+    let mut reported = false;
     loop {
         let state = *gate.borrow_and_update();
         match state {
-            Gate::Measure(end) => return Ok(end),
+            Gate::Measure(end) => return Ok(Some(end)),
+            Gate::RampDone => return Ok(None),
             Gate::Abort => return Err("stage_not_started"),
-            Gate::Waiting => {}
+            Gate::RampHold { threshold, until } => {
+                if index >= threshold {
+                    return Err("ramp_unexpected_extra_player");
+                }
+                let probe = session.session_mut().last_flushed_liveness_probe_id();
+                if current_threshold != threshold {
+                    current_threshold = threshold;
+                    first_probe = probe;
+                    fresh_probe = false;
+                    reported = false;
+                } else if Instant::now() < until && probe > first_probe {
+                    fresh_probe = true;
+                }
+                if Instant::now() >= until && !reported {
+                    if !fresh_probe {
+                        return Err("ramp_fresh_probe_missing");
+                    }
+                    ramp_proof.send((threshold, index)).await.map_err(|_| "stage_not_started")?;
+                    reported = true;
+                }
+            }
+            Gate::Waiting => {
+                if let Some((digest, cadence, lane)) = warmup
+                    && next.is_some_and(|due| Instant::now() >= due)
+                {
+                    if Instant::now().saturating_duration_since(confirmed) >= WARM_NO_PROGRESS {
+                        return Err("warmup_no_committed_movement");
+                    }
+                    if warmup_step(session, digest, lane).await? {
+                        *accepted += 1;
+                        confirmed = Instant::now();
+                        next = Some(confirmed + cadence);
+                    } else {
+                        next = Some(Instant::now() + WARM_RETRY);
+                    }
+                }
+            }
         }
         // Do not cancel a partially read frame when the barrier opens.
         session.service_liveness(POLL).await.map_err(|err| {
@@ -391,15 +610,20 @@ async fn player_task(
     player: Player,
     runtime: Arc<Runtime>,
     ready: mpsc::Sender<usize>,
+    ramp_proof: mpsc::Sender<(usize, usize)>,
     mut gate: watch::Receiver<Gate>,
 ) -> PlayerReport {
     let mut report = PlayerReport::new(index);
-    let grant = match wait_for_grant(&player.grant_file, runtime.admit_until).await {
-        Ok(grant) => grant,
-        Err(code) => return report.fail(code),
+    let grant = tokio::select! {
+        biased;
+        () = await_abort(&mut gate) => return report.fail("stage_not_started"),
+        grant = wait_for_grant(&player.grant_file, runtime.admit_until) => match grant {
+            Ok(grant) => grant,
+            Err(code) => return report.fail(code),
+        },
     };
     let join_end = (Instant::now() + JOIN_TIMEOUT).min(runtime.admit_until);
-    let mut session = match timeout_at(
+    let join = timeout_at(
         join_end,
         connect_session_attempt(JoinRequest {
             address: runtime.address,
@@ -411,9 +635,12 @@ async fn player_task(
             client_build_id: "oteryn-capacity-driver",
             deadline: JOIN_TIMEOUT,
         }),
-    )
-    .await
-    {
+    );
+    let mut session = match tokio::select! {
+        biased;
+        () = await_abort(&mut gate) => return report.fail("stage_not_started"),
+        result = join => result,
+    } {
         Ok(Ok(session)) => session,
         Ok(Err(error)) => {
             report.server_accepted_before_failure = error.accepted_session().is_some();
@@ -427,12 +654,22 @@ async fn player_task(
         Err(_) => return report.fail("admission_deadline"),
     };
     drop(grant);
+    if let Some(ramp) = &runtime.ramp
+        && session.session_mut().admission_route() != Some((ramp.world_id, ramp.channel_id))
+    {
+        return report.fail("ramp_wrong_server_route");
+    }
     report.admitted = true;
     if ready.send(index).await.is_err() {
         return report.fail("stage_not_started");
     }
-    let end = match wait_for_stage(&mut session, &mut gate).await {
-        Ok(end) => end,
+    let warmup = runtime.warmup.as_ref().map(|warmup| {
+        (&warmup.digest, warmup.cadence, warmup.lanes[index])
+    });
+    let end = match wait_for_stage(&mut session, &mut gate, index, ramp_proof, warmup,
+                                   &mut report.warmup_accepted_steps).await {
+        Ok(Some(end)) => end,
+        Ok(None) => return report,
         Err(code) => return report.fail(code),
     };
     let mut direction = index % DIRECTIONS.len();
@@ -493,8 +730,24 @@ async fn player_task(
     report
 }
 
+fn write_ramp_mark(ramp: &RuntimeRamp, mark: &RampMark) -> Result<(), &'static str> {
+    let temp = ramp.progress_directory.join(format!("pending-{}.json", mark.threshold));
+    let target = ramp.progress_directory.join(format!("{}.json", mark.threshold));
+    let mut file = fs::OpenOptions::new().create_new(true).write(true).open(&temp)
+        .map_err(|_| "ramp_progress_write_failed")?;
+    serde_json::to_writer(&mut file, mark).map_err(|_| "ramp_progress_write_failed")?;
+    file.flush().map_err(|_| "ramp_progress_write_failed")?;
+    drop(file);
+    fs::rename(&temp, &target).map_err(|_| "ramp_progress_write_failed")
+}
+
 async fn run(config: Config) -> Result<Report, &'static str> {
     let (ca, players) = prepare(&config)?;
+    let warmup = configured_warmup(&config)?;
+    let ramp = configured_ramp(&config)?;
+    if warmup.is_some() && ramp.is_none() {
+        return Err("warmup_only_supported_in_native_ramp");
+    }
     let count = players.len();
     let runtime = Arc::new(Runtime {
         address: config.address,
@@ -502,8 +755,11 @@ async fn run(config: Config) -> Result<Report, &'static str> {
         ca,
         pace: Duration::from_millis(config.step_delay_ms),
         admit_until: Instant::now() + Duration::from_secs(config.admission_timeout_seconds),
+        ramp,
+        warmup,
     });
     let (ready_tx, mut ready_rx) = mpsc::channel(count);
+    let (ramp_tx, mut ramp_rx) = mpsc::channel(count);
     let (gate_tx, gate_rx) = watch::channel(Gate::Waiting);
     let mut tasks = JoinSet::new();
     for (index, player) in players.into_iter().enumerate() {
@@ -512,34 +768,97 @@ async fn run(config: Config) -> Result<Report, &'static str> {
             player,
             runtime.clone(),
             ready_tx.clone(),
+            ramp_tx.clone(),
             gate_rx.clone(),
         ));
     }
     drop(ready_tx);
+    drop(ramp_tx);
     drop(gate_rx);
     let mut results = Vec::with_capacity(count);
     let mut ready = BTreeSet::new();
     let mut stage_started = false;
     let mut task_errors = 0;
-    while ready.len() < count {
-        tokio::select! {
-            biased;
-            result = tasks.join_next(), if !tasks.is_empty() => {
-                match result {
-                    Some(Ok(report)) => { results.push(report); }
-                    Some(Err(_)) => task_errors += 1,
-                    None => {}
+    let ramp_mode = runtime.ramp.is_some();
+    let mut ramp_marks = Vec::new();
+    let mut ramp_failure = None;
+    let thresholds = if ramp_mode {
+        [10, 20, 50, 100, 250].into_iter().filter(|threshold| *threshold <= count).collect()
+    } else {
+        vec![count]
+    };
+    'stages: for threshold in thresholds {
+        while ready.len() < threshold {
+            tokio::select! {
+                biased;
+                result = tasks.join_next(), if !tasks.is_empty() => {
+                    match result {
+                        Some(Ok(report)) => { results.push(report); }
+                        Some(Err(_)) => task_errors += 1,
+                        None => {}
+                    }
+                    break 'stages;
                 }
+                player = ready_rx.recv() => {
+                    let Some(index) = player else { break 'stages };
+                    let _ = ready.insert(index);
+                }
+                () = tokio::time::sleep_until(runtime.admit_until) => break 'stages,
+            }
+        }
+        if let Some(ramp) = &runtime.ramp {
+            if !ready.iter().copied().eq(0..threshold) {
+                ramp_failure = Some("ramp_native_prefix_mismatch");
                 break;
             }
-            player = ready_rx.recv() => {
-                let Some(index) = player else { break };
-                let _ = ready.insert(index);
+            let until = Instant::now() + ramp.hold;
+            let _ = gate_tx.send(Gate::RampHold { threshold, until });
+            let deadline = until + Duration::from_secs(3);
+            let mut proof = BTreeSet::new();
+            while proof.len() < threshold {
+                tokio::select! {
+                    biased;
+                    result = tasks.join_next(), if !tasks.is_empty() => {
+                        match result {
+                            Some(Ok(report)) => { results.push(report); }
+                            Some(Err(_)) => task_errors += 1,
+                            None => {}
+                        }
+                        break 'stages;
+                    }
+                    item = ramp_rx.recv() => {
+                        let Some((seen, index)) = item else { break 'stages; };
+                        if seen != threshold || index >= threshold || !proof.insert(index) {
+                            break 'stages;
+                        }
+                    }
+                    () = tokio::time::sleep_until(deadline) => break 'stages,
+                }
             }
-            () = tokio::time::sleep_until(runtime.admit_until) => break,
+            let mark = RampMark {
+                threshold,
+                held_seconds: ramp.hold.as_secs(),
+                continuously_connected: proof.len(),
+                route_bound_snapshots: ready.len(),
+                fresh_probe_acks: proof.len(),
+            };
+            // Publish only after moving back to Waiting: enrollment for the next exact
+            // prefix may begin as soon as the issuer sees the previous receipt.
+            let _ = gate_tx.send(Gate::Waiting);
+            if let Err(code) = write_ramp_mark(ramp, &mark) {
+                ramp_failure = Some(code);
+                break;
+            }
+            ramp_marks.push(mark);
         }
     }
-    if ready.len() == count && results.is_empty() && task_errors == 0 {
+    let ramp_done = ramp_mode && ramp_marks.last().is_some_and(|mark| mark.threshold == count);
+    if ramp_mode && !ramp_done && ramp_failure.is_none() {
+        ramp_failure = Some("ramp_incomplete_live_cohort");
+    }
+    if ramp_done {
+        let _ = gate_tx.send(Gate::RampDone);
+    } else if !ramp_mode && ready.len() == count && results.is_empty() && task_errors == 0 {
         let end = Instant::now() + Duration::from_secs(config.measured_seconds);
         let _ = gate_tx.send(Gate::Measure(end));
         stage_started = true;
@@ -577,15 +896,20 @@ async fn run(config: Config) -> Result<Report, &'static str> {
             server_pacing_ms.push(pace);
         }
     }
-    let passed = stage_started
-        && completed == count
-        && accepted_steps_by_player.iter().all(|count| *count > 0);
+    let passed = if ramp_mode {
+        ramp_done && admitted == count && task_errors == 0
+            && results.iter().all(|player| player.failure.is_none())
+    } else {
+        stage_started && completed == count && accepted_steps_by_player.iter().all(|count| *count > 0)
+    };
     Ok(Report {
         schema: 1,
-        scenario: "movement",
+        scenario: if ramp_mode { "native_login_ramp" } else { "movement" },
         target: count,
         admitted,
-        min_concurrent_admitted: if stage_started { completed } else { 0 },
+        min_concurrent_admitted: if ramp_mode {
+            ramp_marks.last().map_or(0, |mark| mark.continuously_connected)
+        } else if stage_started { completed } else { 0 },
         measured_seconds: if stage_started {
             config.measured_seconds
         } else {
@@ -605,6 +929,9 @@ async fn run(config: Config) -> Result<Report, &'static str> {
         accepted_steps_by_player,
         accepted_step_latency_ms,
         server_pacing_ms,
+        warmup_accepted_steps: results.iter().map(|p| p.warmup_accepted_steps).sum(),
+        native_ramp_marks: ramp_marks,
+        native_ramp_failure: ramp_failure,
         players: results,
         passed,
     })
@@ -620,7 +947,14 @@ fn load_config() -> Result<Config, &'static str> {
         return Err("expected_--config_PATH");
     }
     let data = read_bounded(&path, MAX_CONFIG_BYTES).map_err(|_| "cannot_read_config")?;
-    serde_json::from_slice(&data).map_err(|_| "invalid_config_json")
+    let config: Config = serde_json::from_slice(&data).map_err(|_| "invalid_config_json")?;
+    if let Some(ramp) = &config.ramp
+        && (path.parent().is_none_or(|parent| parent.join("ramp") != ramp.progress_directory)
+            || !ramp.progress_directory.is_dir())
+    {
+        return Err("invalid_ramp_progress_directory");
+    }
+    Ok(config)
 }
 
 #[tokio::main(flavor = "current_thread")]

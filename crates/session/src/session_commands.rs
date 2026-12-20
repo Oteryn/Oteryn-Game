@@ -23,7 +23,6 @@ impl<S: SessionStream> Session<S> {
                 received: probe_id,
             });
         }
-        self.last_probe_id = probe_id;
         let ack = encode_liveness_ack(
             self.connection_generation,
             probe_id,
@@ -35,6 +34,7 @@ impl<S: SessionStream> Session<S> {
             write_frame(&mut self.stream, &ack),
         )
         .await?;
+        self.last_probe_id = probe_id;
         if framing::frame_trace_enabled() {
             framing::trace_flushed_frame(
                 self.connection_generation,

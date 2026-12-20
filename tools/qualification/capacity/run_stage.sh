@@ -10,6 +10,13 @@ driver="${2:?pass a trusted development client binary}"
 out="${3:?pass private report directory}"
 [[ -x "$driver" ]]
 [[ "$stage" =~ ^(1|10|20|50|100|250|500|750|1000|1250|1500)$ ]]
+if [[ "${CAPACITY_NATIVE_RAMP:-0}" == 1 ]]; then
+  [[ "$stage" =~ ^(10|20|50|100|250)$ ]]
+  if (( stage >= 100 )) && [[ ! -r "${CAPACITY_WARMUP_LANES:-}" ]]; then
+    echo 'Native ramp at 100/250 requires independently verified ordinary movement lanes' >&2
+    exit 1
+  fi
+fi
 (( stage <= 256 )) || { echo 'Pinned Game caps one listener at 256 connections' >&2; exit 1; }
 [[ "${COMPOSE_PROJECT_NAME:?missing project name}" =~ ^ofs-capacity-[a-z0-9-]+$ ]]
 if [[ "${FULL_STACK_IMAGES:-}" == ghcr ]]; then
@@ -92,9 +99,19 @@ nproc >"$out/logical-cpus.txt"
 grep '^MemTotal:' /proc/meminfo >"$out/host-memory.txt"
 status=0
 stage_since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-python3 "$here/stage.py" --work "$work" --driver "$driver" --stage "$stage" \
-  --admission-timeout "${CAPACITY_ADMISSION_TIMEOUT:-$((stage * 14 + 150))}" --auth-workers "${CAPACITY_AUTH_WORKERS:-4}" \
-  --measured-seconds "${CAPACITY_MEASURED_SECONDS:-120}" \
+stage_mode="movement"
+declare -a stage_args=(--auth-workers "${CAPACITY_AUTH_WORKERS:-4}" --measured-seconds "${CAPACITY_MEASURED_SECONDS:-120}")
+if [[ "${CAPACITY_NATIVE_RAMP:-0}" == 1 ]]; then
+  stage_mode="native login ramp"
+  stage_args+=(--native-ramp --ramp-hold-seconds "${CAPACITY_RAMP_HOLD_SECONDS:-30}")
+  if [[ -n "${CAPACITY_WARMUP_LANES:-}" ]]; then
+    stage_args+=(--warmup-lanes "$CAPACITY_WARMUP_LANES")
+  fi
+fi
+if [[ -n "${CAPACITY_ADMISSION_TIMEOUT:-}" ]]; then
+  stage_args+=(--admission-timeout "$CAPACITY_ADMISSION_TIMEOUT")
+fi
+python3 "$here/stage.py" --work "$work" --driver "$driver" --stage "$stage" "${stage_args[@]}" \
   >"$out/stage.json" 2>"$out/stage-diagnostics.txt" || status=$?
 if (( status != 0 )); then
   nonce="$(<"$work/run-nonce")"
@@ -110,6 +127,6 @@ if (( status != 0 )); then
 fi
 printf 'phase=stage\nstage=%s\nexit_code=%s\ncapacity_certified=false\n' "$stage" "$status" >"$out/result.txt"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-  printf '### Oteryn movement probe: %s simultaneous players requested\nExit: %s. Not a certified hosting limit.\n' "$stage" "$status" >>"$GITHUB_STEP_SUMMARY"
+  printf '### Oteryn %s probe: %s simultaneous players requested\nExit: %s. Not a certified hosting limit.\n' "$stage_mode" "$stage" "$status" >>"$GITHUB_STEP_SUMMARY"
 fi
 exit "$status"

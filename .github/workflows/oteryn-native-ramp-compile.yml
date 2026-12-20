@@ -1,0 +1,85 @@
+name: Oteryn native ramp compile only
+on:
+  push:
+    branches:
+      - capacity-ramp-compile-20261220
+    paths:
+      - .github/workflows/oteryn-native-ramp-compile.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oteryn-native-ramp-compile-only
+  cancel-in-progress: false
+
+jobs:
+  verify-ramp:
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-ramp-compile-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PINNED_BASE: a7ae0f6e369eff332284bf082ecbb06aa19eba45
+      RAMP_PATCH_SHA256: e1a9efc0ca4f4e638e6f1c58ec25b9318a5c401438924494de6c9e5d185415a2
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Check out this candidate only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify the exact ramp payload on the pinned base
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          read -r head parent extra < <(git rev-list --parents -n 1 HEAD)
+          [[ "$head" == "$GITHUB_SHA" && "$parent" == "$PINNED_BASE" && -z "${extra:-}" ]]
+          payload="$RUNNER_TEMP/ramp-payload.sha256"
+          cat >"$payload" <<'SUMS'
+          aaec6c210d1fd7e8e7133775b375aa2e685dd5ba149aab61dcd4bb2ffa102f00  crates/session/src/session_access.rs
+          a313f5ac5fbebbfc8f76dc6711b31320aacdce442c78582c51f60dc815ddbb64  crates/session/src/session_commands.rs
+          e69d2dae8053d9882cbb833812eb6f55fec99f0342eb8210836cb85ca9245c6b  tools/dev-client/examples/capacity_driver.rs
+          c0ee6bceee59ff66d4f2436c1f8cfd14c6ebabaccc7241c97758043defac5a2d  tools/qualification/capacity/run_stage.sh
+          eaadee1cc9830976b2bdcc5de45460f4fc26f873bb842eba2b4bc2a087dbac07  tools/qualification/capacity/stage.py
+          de8e237d9f3e7f2ba0ea686aaab24da13ea88826c87ffc258b43d5104aea28d7  tools/qualification/capacity/test_stage.py
+          SUMS
+          expected="$RUNNER_TEMP/ramp-files.expected"
+          { awk '{print $2}' "$payload"; printf '%s\n' '.github/workflows/oteryn-native-ramp-compile.yml'; } |
+            LC_ALL=C sort >"$expected"
+          git diff --name-only --no-renames "$PINNED_BASE" HEAD | LC_ALL=C sort >"$RUNNER_TEMP/ramp-files.actual"
+          diff -u "$expected" "$RUNNER_TEMP/ramp-files.actual"
+          sha256sum --strict --check "$payload"
+          printf 'Ramp patch SHA256: %s\n' "$RAMP_PATCH_SHA256"
+          sha256sum '.github/workflows/oteryn-native-ramp-compile.yml'
+
+      - name: Check fixture and evidence validation without a server
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/qualification/capacity/run_stage.sh
+          python3 -m unittest discover -s tools/qualification/capacity -p test_stage.py
+
+      - name: Compile only the headless driver and run narrow local unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          for name in generation_zero_join_unavailable_is_diagnostic_and_never_admits a_probe_refreshes_the_silence_deadline; do
+            log="$RUNNER_TEMP/$name.log"
+            cargo +1.100.1 test --locked --jobs 2 -p oteryn-session --features capacity-diag "$name" | tee "$log"
+            grep -q '^test result: ok\. 1 passed;' "$log"
+          done
+          cargo +1.100.1 test --locked --jobs 2 -p oteryn-dev-client --example capacity_driver \
+            --features oteryn-session/capacity-diag | tee "$RUNNER_TEMP/ramp-driver-unit.log"
+          grep -qE '^test result: ok\. [1-9][0-9]* passed;' "$RUNNER_TEMP/ramp-driver-unit.log"
+          cargo +1.100.1 build --locked --jobs 2 -p oteryn-dev-client --example capacity_driver \
+            --features oteryn-session/capacity-diag
+
+      - name: Record compile-only scope
+        if: always()
+        shell: bash
+        run: |
+          printf 'Pinned base: %s\n\nRamp patch: %s\n\nCandidate: %s\n\nNo service was started.\n' \
+            "$PINNED_BASE" "$RAMP_PATCH_SHA256" "$GITHUB_SHA" >>"$GITHUB_STEP_SUMMARY"

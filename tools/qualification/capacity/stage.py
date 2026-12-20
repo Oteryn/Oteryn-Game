@@ -332,7 +332,7 @@ def fixture_inputs(work, stage):
 def safe_receipt(data, requested):
     scalars = {"target", "measured_seconds", "min_concurrent_admitted", "unexpected_disconnects",
                "admitted", "planned_seconds", "command_attempts", "rejected_steps", "join_failures",
-               "scheduler_lag_max_ms", "admission_failures", "failed_players"}
+               "scheduler_lag_max_ms", "admission_failures", "failed_players", "warmup_accepted_steps"}
     arrays = {"accepted_steps_by_player", "accepted_step_latency_ms", "server_pacing_ms"}
     result = {"target": requested}
     for key in scalars & data.keys():
@@ -372,7 +372,12 @@ def safe_receipt(data, requested):
                        "game_connect_timeout", "game_connect_io", "game_tls", "game_tls_server_name",
                        "game_alpn", "game_wire_refusal", "game_premium_required", "game_snapshot_timeout",
                        "game_admit_timeout", "game_snapshot_io", "game_admit_io", "game_unexpected_entry_frame",
-                       "game_snapshot_invalid", "game_admit_protocol", "game_bootstrap_join_unavailable"}
+                       "game_snapshot_invalid", "game_admit_protocol", "game_bootstrap_join_unavailable",
+                       "pre_measurement_disconnect", "pre_measurement_liveness_error",
+                       "warmup_actor_outside_lane", "warmup_map_missing", "warmup_map_lane_unverified",
+                       "warmup_unexpected_landing", "warmup_step_protocol", "warmup_step_timeout",
+                       "warmup_no_committed_movement", "ramp_wrong_server_route",
+                       "ramp_unexpected_extra_player", "ramp_fresh_probe_missing"}
             failures[reason if isinstance(reason, str) and reason in allowed else "other"] += 1
             code = player.get("failure_wire_code")
             if type(code) is int and 1000 <= code <= 9999:
@@ -394,6 +399,18 @@ def safe_receipt(data, requested):
         result["native_entry_frame_counts"] = dict(observed_frames)
         result["native_expected_entry_frame_counts"] = dict(expected_frames)
         result["native_entry_frame_phase_counts"] = dict(frame_phases)
+    if "native_ramp_marks" in data:
+        raw = data["native_ramp_marks"]
+        expected = ramp_thresholds(requested)
+        if not isinstance(raw, list) or len(raw) > len(expected):
+            raise Refused("ramp_receipt_marks")
+        result["native_ramp_marks"] = [checked_ramp_mark(mark, threshold)
+                                       for mark, threshold in zip(raw, expected)]
+    failure = data.get("native_ramp_failure")
+    if failure in ("ramp_native_prefix_mismatch", "ramp_progress_write_failed", "ramp_incomplete_live_cohort"):
+        result["native_ramp_failure"] = failure
+    if data.get("scenario") in ("movement", "native_login_ramp"):
+        result["scenario"] = data["scenario"]
     if result["target"] != requested:
         raise Refused("driver_receipt_target")
     return result
@@ -417,6 +434,87 @@ def verify_completed_stage(receipt, requested, seconds):
         raise Refused("driver_incomplete_pass_receipt")
 
 
+RAMP_THRESHOLDS = (10, 20, 50, 100, 250)
+
+
+def ramp_thresholds(target):
+    return tuple(value for value in RAMP_THRESHOLDS if value <= target)
+
+
+def checked_ramp_mark(mark, threshold, hold=None):
+    if not isinstance(mark, dict) or set(mark) != {
+        "threshold", "held_seconds", "continuously_connected", "route_bound_snapshots", "fresh_probe_acks",
+    }:
+        raise Refused("ramp_receipt_mark_shape")
+    if any(type(mark[key]) is not int or mark[key] != threshold
+           for key in ("threshold", "continuously_connected", "route_bound_snapshots", "fresh_probe_acks")):
+        raise Refused("ramp_receipt_incomplete")
+    duration = mark["held_seconds"]
+    if type(duration) is not int or not 20 <= duration <= 120 or (hold is not None and duration != hold):
+        raise Refused("ramp_receipt_hold")
+    return mark
+
+
+def verify_completed_ramp(receipt, target, hold):
+    if (receipt.get("scenario") != "native_login_ramp" or receipt.get("passed") is not True
+            or any(type(receipt.get(key)) is not int or receipt[key] != target
+                   for key in ("target", "admitted", "min_concurrent_admitted"))
+            or any(type(receipt.get(key)) is not int or receipt[key] != 0
+                   for key in ("measured_seconds", "unexpected_disconnects", "admission_failures", "failed_players"))):
+        raise Refused("ramp_receipt_incomplete")
+    expected = ramp_thresholds(target)
+    proofs = receipt.get("native_ramp_marks")
+    if not isinstance(proofs, list) or len(proofs) != len(expected):
+        raise Refused("ramp_receipt_marks")
+    for mark, threshold in zip(proofs, expected, strict=True):
+        checked_ramp_mark(mark, threshold, hold)
+
+
+def wait_ramp_mark(directory, threshold, hold, deadline, driver):
+    path = directory / f"{threshold}.json"
+    while time.monotonic() < deadline:
+        try:
+            with path.open("rb") as handle:
+                body = handle.read(4097)
+        except FileNotFoundError:
+            if driver.poll() is not None:
+                raise Refused("ramp_driver_exited_before_gate")
+            time.sleep(0.1)
+            continue
+        if len(body) > 4096:
+            raise Refused("ramp_receipt_mark_size")
+        return checked_ramp_mark(body_json(body, "ramp_receipt_mark_json"), threshold, hold)
+    raise Refused("ramp_gate_deadline")
+
+
+def warmup_manifest(path, requested):
+    with path.open("rb") as handle:
+        raw = handle.read(262_145)
+    if len(raw) > 262_144:
+        raise Refused("warmup_manifest_size")
+    data = body_json(raw, "warmup_manifest_json")
+    if set(data) != {"bundle_digest", "interval_seconds", "lanes"}:
+        raise Refused("warmup_manifest_shape")
+    digest, interval, lanes = data["bundle_digest"], data["interval_seconds"], data["lanes"]
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
+        raise Refused("warmup_manifest_bundle")
+    if type(interval) is not int or not 60 <= interval <= 360 or not isinstance(lanes, list) or len(lanes) != requested:
+        raise Refused("warmup_manifest_scope")
+    for lane in lanes:
+        if not isinstance(lane, list) or len(lane) != 2:
+            raise Refused("warmup_manifest_lane")
+        for point in lane:
+            if (not isinstance(point, list) or len(point) != 3
+                    or any(type(value) is not int for value in point)
+                    or not 0 <= point[0] <= 0x7fffffff or not 0 <= point[1] <= 0x7fffffff
+                    or not 0 <= point[2] <= 15):
+                raise Refused("warmup_manifest_lane")
+        a, b = lane
+        if a[2] != b[2] or abs(a[0] - b[0]) + abs(a[1] - b[1]) != 1:
+            raise Refused("warmup_manifest_lane")
+    return data
+
+
 def run(args):
     fixture, accounts, client = fixture_inputs(args.work, args.stage)
     ca = args.work / "config/ca.pem"
@@ -427,13 +525,21 @@ def run(args):
         private = Path(temp)
         grants = [private / f"grant-{i}.txt" for i in range(len(accounts))]
         config = private / "driver.json"
-        private_write(config, json.dumps({
+        payload = {
             "address": f"127.0.0.1:{fixture[4]}", "server_name": "localhost", "ca_file": str(ca),
             "players": [{"character_id": account["characterId"], "grant_file": str(file)}
                         for account, file in zip(accounts, grants, strict=True)],
             "admission_timeout_seconds": args.admission_timeout,
             "measured_seconds": args.measured_seconds, "step_delay_ms": args.step_delay_ms,
-        }))
+        }
+        if args.warmup_lanes is not None:
+            payload["warmup"] = warmup_manifest(args.warmup_lanes, args.stage)
+        progress = private / "ramp"
+        if args.native_ramp:
+            progress.mkdir(mode=0o700)
+            payload["ramp"] = {"world_id": fixture[2], "channel_id": fixture[3],
+                               "hold_seconds": args.ramp_hold_seconds, "progress_directory": str(progress)}
+        private_write(config, json.dumps(payload))
         with (private / "driver.out").open("w+") as output, (private / "driver.err").open("w") as errors:
             driver = subprocess.Popen([str(args.driver.resolve()), "--config", str(config)],
                                       stdout=output, stderr=errors)
@@ -453,21 +559,52 @@ def run(args):
                     abort.set()
                     return "fixture_or_response_invalid"
 
-            try:
-                with ThreadPoolExecutor(max_workers=args.auth_workers) as pool:
-                    results = Counter(pool.map(issue, range(len(accounts))))
-                if results.get("issued", 0) != len(accounts):
-                    print(json.dumps({"stage": args.stage, "issuance": dict(results)}), file=sys.stderr)
-                    return 1
-                code = driver.wait(timeout=max(5.0, args.admission_timeout + args.measured_seconds + 20
-                                               - (time.monotonic() - begin)))
+            def receipt():
                 output.seek(0)
                 data = body_json(output.read(), "driver_receipt_invalid")
-                receipt = safe_receipt(data, args.stage)
+                return safe_receipt(data, args.stage)
+
+            try:
+                first = 0
+                marks = []
+                gates = ramp_thresholds(args.stage) if args.native_ramp else (args.stage,)
+                with ThreadPoolExecutor(max_workers=args.auth_workers) as pool:
+                    for threshold in gates:
+                        results = Counter(pool.map(issue, range(first, threshold)))
+                        if results.get("issued", 0) != threshold - first:
+                            print(json.dumps({"stage": threshold, "issuance": dict(results)}), file=sys.stderr)
+                            raise Refused("ramp_or_stage_issuance_incomplete")
+                        if args.native_ramp:
+                            mark = wait_ramp_mark(progress, threshold, args.ramp_hold_seconds,
+                                                  begin + args.admission_timeout, driver)
+                            marks.append(mark)
+                            print(json.dumps({"native_ramp_milestone": mark}), file=sys.stderr, flush=True)
+                        first = threshold
+                tail = 20 if args.native_ramp else args.measured_seconds + 20
+                code = driver.wait(timeout=max(5.0, args.admission_timeout + tail
+                                               - (time.monotonic() - begin)))
+                report = receipt()
                 if code == 0:
-                    verify_completed_stage(receipt, args.stage, args.measured_seconds)
-                print(json.dumps(receipt))
+                    if args.native_ramp:
+                        verify_completed_ramp(report, args.stage, args.ramp_hold_seconds)
+                        if report["native_ramp_marks"] != marks:
+                            raise Refused("ramp_receipt_progress_mismatch")
+                    else:
+                        verify_completed_stage(report, args.stage, args.measured_seconds)
+                print(json.dumps(report))
                 return code if code >= 0 else 1
+            except Refused:
+                if driver.poll() is not None:
+                    try:
+                        report = receipt()
+                    except Refused:
+                        pass
+                    else:
+                        print(json.dumps(report))
+                if args.native_ramp and driver.poll() is None:
+                    print(json.dumps({"scenario": "native_login_ramp", "target": args.stage,
+                                      "passed": False, "native_ramp_marks": marks}))
+                raise
             finally:
                 if driver.poll() is None:
                     driver.terminate()
@@ -483,15 +620,30 @@ def main():
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--driver", type=Path, required=True)
     parser.add_argument("--stage", type=int, choices=STAGES, required=True)
+    parser.add_argument("--warmup-lanes", type=Path, help=(
+        "Optional pinned manifest of already verified reciprocal edges, one per local fixture player."
+    ))
+    parser.add_argument("--native-ramp", action="store_true", help=(
+        "Prove live World/Channel admissions at exact 10/20/50/100/250 gates; do not score movement."
+    ))
+    parser.add_argument("--ramp-hold-seconds", type=int, default=30)
     parser.add_argument("--auth-workers", type=int, choices=range(1, 17), default=4)
     parser.add_argument("--admission-timeout", type=int)
     parser.add_argument("--auth-spacing-ms", type=int, default=3300)
     parser.add_argument("--measured-seconds", type=int, default=120)
     parser.add_argument("--step-delay-ms", type=int, default=250)
     args = parser.parse_args()
+    if args.warmup_lanes is not None and not args.native_ramp:
+        parser.error("warm-up manifest is supported only in native login ramp")
+    if args.native_ramp and (
+        args.stage not in RAMP_THRESHOLDS or not 20 <= args.ramp_hold_seconds <= 120
+        or (args.stage >= 100 and args.warmup_lanes is None)
+    ):
+        parser.error("native ramp requires an approved threshold and verified movement lanes for 100/250")
+    hold_budget = len(ramp_thresholds(args.stage)) * (args.ramp_hold_seconds + 3) if args.native_ramp else 0
     if args.admission_timeout is None:
-        args.admission_timeout = args.stage * 14 + 150
-    pacing_floor = (4 * args.stage - 1) * args.auth_spacing_ms / 1000
+        args.admission_timeout = args.stage * 14 + 150 + hold_budget
+    pacing_floor = (4 * args.stage - 1) * args.auth_spacing_ms / 1000 + hold_budget
     if args.admission_timeout < pacing_floor + 15:
         parser.error("admission deadline cannot fit paced identity requests and login completion")
     if not (10 <= args.admission_timeout <= 21600 and 10 <= args.measured_seconds <= 600

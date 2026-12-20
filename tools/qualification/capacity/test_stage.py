@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import json
 import tempfile
 import unittest
 import uuid
@@ -103,6 +104,44 @@ class StageTest(unittest.TestCase):
         stage.verify_completed_stage(receipt, 1, 120)
         with self.assertRaises(stage.Refused):
             stage.verify_completed_stage(dict(receipt, accepted_step_latency_ms=[7.0]), 1, 120)
+
+    def test_warmup_lane_manifest_is_digest_and_cardinality_bound(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "lanes.json"
+            good = {"bundle_digest": "a" * 64, "interval_seconds": 240,
+                    "lanes": [[[100, 100, 7], [101, 100, 7]]]}
+            path.write_text(json.dumps(good))
+            self.assertEqual(stage.warmup_manifest(path, 1), good)
+            with self.assertRaisesRegex(stage.Refused, "warmup_manifest_scope"):
+                stage.warmup_manifest(path, 2)
+            for updates, reason in (
+                ({"bundle_digest": "b" * 63}, "warmup_manifest_bundle"),
+                ({"lanes": [[[100, 100, 7], [101, 101, 7]]]}, "warmup_manifest_lane"),
+                ({"lanes": [[[100, 100, 7], [101, 100, 6]]]}, "warmup_manifest_lane"),
+                ({"lanes": [[[100, 100, 7], [True, 100, 7]]]}, "warmup_manifest_lane"),
+            ):
+                path.write_text(json.dumps(dict(good, **updates)))
+                with self.assertRaisesRegex(stage.Refused, reason):
+                    stage.warmup_manifest(path, 1)
+
+    def test_ramp_requires_ordered_exact_held_native_proofs(self):
+        def mark(threshold, **updates):
+            return dict({"threshold": threshold, "held_seconds": 30, "continuously_connected": threshold,
+                         "route_bound_snapshots": threshold, "fresh_probe_acks": threshold}, **updates)
+        self.assertEqual(stage.ramp_thresholds(250), (10, 20, 50, 100, 250))
+        good = {"target": 20, "passed": True, "scenario": "native_login_ramp",
+                "admitted": 20, "min_concurrent_admitted": 20, "measured_seconds": 0,
+                "unexpected_disconnects": 0, "admission_failures": 0, "failed_players": 0,
+                "native_ramp_marks": [mark(10), mark(20)]}
+        sanitized = stage.safe_receipt(good, 20)
+        stage.verify_completed_ramp(sanitized, 20, 30)
+        for incomplete in ([mark(20)], [mark(10, fresh_probe_acks=9), mark(20)],
+                           [mark(10), mark(20, route_bound_snapshots=19)]):
+            with self.assertRaises(stage.Refused):
+                candidate = stage.safe_receipt(dict(good, native_ramp_marks=incomplete), 20)
+                stage.verify_completed_ramp(candidate, 20, 30)
+        with self.assertRaises(stage.Refused):
+            stage.verify_completed_ramp(sanitized, 20, 35)
 
     def test_private_grant_replaced_atomically_with_private_mode(self):
         with tempfile.TemporaryDirectory() as work:
