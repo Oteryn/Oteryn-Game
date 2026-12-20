@@ -345,8 +345,9 @@ up() {
   portal_start >"$FULL_STACK_WORK/portal-setup.log" 2>&1
   game_node_start >"$FULL_STACK_WORK/game-setup.log" 2>&1
   if [[ -n "${FULL_STACK_CAPACITY_ACCOUNTS:-}" ]]; then
-    [[ "$COMPOSE_PROJECT_NAME" == ofs-capacity-* && "${FULL_STACK_IMAGES:-}" == ghcr ]] \
-      || fail 'Capacity provisioning requires an isolated GHCR project'
+    [[ "$COMPOSE_PROJECT_NAME" == ofs-capacity-* ]] \
+      && [[ "${FULL_STACK_IMAGES:-}" == ghcr || "${FULL_STACK_PREBUILT:-0}" == 1 ]] \
+      || fail 'Capacity provisioning requires an isolated prebuilt project'
     python3 "$here/capacity_fixtures.py" --work "$FULL_STACK_WORK" \
       --world-id "$WORLD_ID" --count "$FULL_STACK_CAPACITY_ACCOUNTS" --workers 2 \
       -- "${compose_command[@]}"
