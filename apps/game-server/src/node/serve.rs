@@ -3178,6 +3178,17 @@ impl Readiness<'_> {
         ready: bool,
         budget: Option<tokio::time::Instant>,
     ) -> Result<AdmissionAuthorityPublicationV1, BootError> {
+        // Background work keeps running during shutdown. Give the guard read
+        // and its fenced withdrawal a single foreground reservation.
+        let _foreground = if ready {
+            None
+        } else {
+            Some(
+                self.root
+                    .foreground_demand()
+                    .map_err(|_| BootError::Readiness("holder demand"))?,
+            )
+        };
         for _ in 0..2 {
             let publication = self.prepare(ready, budget).await?;
             let mut attempt = 0;

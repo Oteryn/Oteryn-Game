@@ -161,3 +161,79 @@ fn readiness_retry_scenario() -> crate::bestiary_postgres_harness::TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn readiness_withdrawal_precedes_scheduled_holder_work()
+-> crate::bestiary_postgres_harness::TestResult {
+    use super::{NodeConfig, Readiness, SHUTDOWN_BUDGET};
+    use crate::bestiary_postgres_harness as fixture;
+    use crate::durability::{CheckoutOutcome, DurabilityRoot};
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            fixture::runtime()
+                .map_err(fixture::debug)?
+                .block_on(async {
+                    let h = fixture::Harness::create(admin, "withdrawal_holder", false).await?;
+                    let result: fixture::TestResult = async {
+                        let mut config =
+                            NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
+                        config.readiness.source_authority = "game-runtime-publisher".into();
+                        let readiness = Readiness {
+                            root: &h.root,
+                            proof: &h.node,
+                            scope: fixture::scope()?,
+                            generation: 1,
+                            activation_sequence: 1,
+                            config: &config,
+                        };
+                        seed_readiness_issuance(&h, readiness.scope).await?;
+                        h.root.await_ready().await?;
+                        let CheckoutOutcome::Acquired(occupied) =
+                            h.root.checkout_semantic_pass().checkout_outcome()
+                        else {
+                            return Err("expected the ready holder for the fixture".into());
+                        };
+                        let deadline = tokio::time::Instant::now() + SHUTDOWN_BUDGET;
+                        let mut withdrawal =
+                            std::pin::pin!(readiness.publish(false, Some(deadline)));
+                        poll_fn(|context| {
+                            assert!(withdrawal.as_mut().poll(context).is_pending());
+                            Poll::Ready(())
+                        })
+                        .await;
+                        occupied.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                        assert!(h.root.is_ready(), "occupied holder returned");
+                        let background = DurabilityRoot::with_background_holder(async {
+                            matches!(
+                                h.root.checkout_semantic_pass().checkout_outcome(),
+                                CheckoutOutcome::Busy(_)
+                            )
+                        })
+                        .await;
+                        assert!(background, "background checkout must yield to withdrawal");
+                        withdrawal.await.map_err(fixture::debug)?;
+                        let ready: bool = sqlx::query_scalar(
+                            "SELECT ready FROM game_durability_admission_runtime_guards",
+                        )
+                        .fetch_one(&h.pool)
+                        .await?;
+                        assert!(!ready);
+                        Ok(())
+                    }
+                    .await;
+                    h.cleanup().await?;
+                    result
+                })
+                .map_err(fixture::debug)
+        })?
+        .join()
+        .map_err(|_| "readiness withdrawal test thread failed")??;
+    Ok(())
+}
