@@ -1,0 +1,164 @@
+name: Oteryn Newhaven parked two-player canary
+on:
+  push:
+    branches: [capacity-parking-canary-20261221]
+    paths: [.github/workflows/oteryn-newhaven-parking-canary.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: oteryn-newhaven-parked-canary
+  cancel-in-progress: false
+
+jobs:
+  parked-canary:
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-parking-canary-20261221'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CANARY_PARENT: 1119672e3f1b61d918d718aa4853b164b71ce76e
+      COMPILED_PARENT_TREE: bd6135cb78555ea92ad88ce4408c988277f006ce
+      GAME_SOURCE_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
+      GAME_PLATFORM_REF: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+      HISTORICAL_ENTRY_SHA: acb09df7e6d3034add3df26df2cd759247f96161
+      WORLD_BUNDLE_SHA: 400534beb7fde4cf8ae9593ed2a5e90c4909fc2d701a226247ccbdae623dbf3e
+      STOCK_ARCHIVE_SHA: c077e9b3acca2d3ed4e368d6c818fd5fc7d87ec7ac37ce0452015e09e351e447
+      PLAN_SHA: 3db623fb5a7fb6bb260f21786e3ce19c8dbb0d035db2695fdef7701ef5ecf4f2
+      GENERATOR_SHA: 756fefe727b84a3803850c175f696b5cadf52b45e8dbd94255c61ed947261f69
+      FULL_STACK_PREBUILT: "1"
+      CAPACITY_NATIVE_RAMP: "1"
+      CAPACITY_PARK_CANARY: "1"
+      CAPACITY_RAMP_HOLD_SECONDS: "30"
+      CAPACITY_AUTH_WORKERS: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+          path: _platform
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
+          path: _map-source
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /content/world/pins/oteryn.json
+            /content/world/placements/region-z07-x127-y126.b3
+            /content/world/placements/region-z07-x127-y127.b3
+            /tools/content-schema/world-authoring/world_region_codec.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: acb09df7e6d3034add3df26df2cd759247f96161
+          path: _historical-entry
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/dev-client/examples/capacity_driver.rs
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Confirm exact code, map source, and fixture pins
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$CANARY_PARENT"
+          test "$(git rev-parse "$CANARY_PARENT^{tree}")" = "$COMPILED_PARENT_TREE"
+          test "$(git -C _platform rev-parse HEAD)" = "$GAME_PLATFORM_REF"
+          test "$(git -C _map-source rev-parse HEAD)" = "$GAME_SOURCE_SHA"
+          test "$(git -C _historical-entry rev-parse HEAD)" = "$HISTORICAL_ENTRY_SHA"
+          expected="$(printf '%s\n' \
+            .github/workflows/oteryn-newhaven-parking-canary.yml \
+            tools/qualification/capacity/regenerate_parking_plan.py \
+            tools/qualification/capacity/parked_canary_receipt.py | LC_ALL=C sort)"
+          actual="$(git diff --name-only --no-renames "$CANARY_PARENT" HEAD | LC_ALL=C sort)"
+          test "$actual" = "$expected"
+          test "$(git rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
+          test "$(git rev-parse HEAD:tools/qualification/node_boot/world_epoch.sql)" = e786f4c6d680e50fae82cc6e0b53df66ccea2770
+          test "$(git rev-parse HEAD:tools/qualification/full_stack/game_node.sh)" = 0925610ecee5704b257b0560fbda1e3b81dd461e
+          printf '%s  %s\n' "$GENERATOR_SHA" tools/qualification/capacity/regenerate_parking_plan.py | sha256sum --check
+          python3 -c 'import json,os; from pathlib import Path; p=json.loads(Path("content/world/pins/oteryn.json").read_text()); assert not p["production"] and p["digest"] == os.environ["WORLD_BUNDLE_SHA"]'
+          bash -n tools/qualification/capacity/run_stage.sh
+          bash -n tools/qualification/full_stack/docker.sh
+          bash -n tools/qualification/full_stack/game_node.sh
+          python3 -m unittest discover -s tools/qualification/capacity -p 'test_*.py'
+          python3 tools/qualification/capacity/parked_canary_receipt.py --self-test
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: full-stack-images
+          run-id: "50648438774"
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/parked-canary-stock-images
+      - name: Confirm exact original image archive
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$STOCK_ARCHIVE_SHA" "$RUNNER_TEMP/parked-canary-stock-images/full-stack-images.tar.zst" | sha256sum --check
+      - name: Compile only the lightweight headless parking client
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 test --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag \
+            | tee "$RUNNER_TEMP/parking-driver-unit.txt"
+          grep -Eq 'test .+small_parking_ramp_has_exact_nonempty_gates_and_requires_paths .* ok' "$RUNNER_TEMP/parking-driver-unit.txt"
+          cargo +1.100.1 build --release --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
+      - name: Regenerate private plan and test the ordered one-to-two live parking gates
+        env:
+          PLATFORM_SOURCE: ${{ github.workspace }}/_platform
+          COMPOSE_PROJECT_NAME: ofs-capacity-parked-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          private="$(mktemp -d "$RUNNER_TEMP/parking-private.XXXXXXXX")"
+          redacted="$RUNNER_TEMP/parking-canary-redacted"
+          mkdir -m 0700 "$redacted"
+          cleanup() {
+            local status=$?
+            trap - EXIT
+            if [[ "$private" == "$RUNNER_TEMP/parking-private."* && -d "$private" ]]; then
+              rm -rf -- "$private"
+            fi
+            exit "$status"
+          }
+          trap cleanup EXIT
+          test "$(uname -m)" = x86_64
+          python3 -m venv "$private/venv"
+          # Exact CPython 3.12 linux x86_64 wheel hash published by PyPI for zstandard 0.25.0.
+          printf '%s\n' 'zstandard==0.25.0 --hash=sha256:5a56ba0db2d244117ed744dfa8f6f5b366e14148e00de44723413b2f3938a902' >"$private/requirements.txt"
+          "$private/venv/bin/python" -m pip --isolated install --disable-pip-version-check \
+            --index-url https://pypi.org/simple --require-hashes --no-deps --only-binary=:all: -r "$private/requirements.txt"
+          if ! "$private/venv/bin/python" tools/qualification/capacity/regenerate_parking_plan.py \
+              _map-source _historical-entry "$private/plan.json" >"$private/geometry.log" 2>&1; then
+            echo 'Pinned plan regeneration failed; stage not started' >&2
+            exit 1
+          fi
+          printf '%s  %s\n' "$PLAN_SHA" "$private/plan.json" | sha256sum --check --status
+          test "$(stat -c %a "$private/plan.json")" = 600
+          export CAPACITY_PARK_PLAN="$private/plan.json"
+          export CAPACITY_IMAGE_ARCHIVE="$RUNNER_TEMP/parked-canary-stock-images/full-stack-images.tar.zst"
+          binary="$PWD/target/release/examples/capacity_driver"
+          binary_sum="$(sha256sum -- "$binary")"
+          export CANARY_BINARY_SHA="${binary_sum%% *}"
+          unset CAPACITY_ADMISSION_TIMEOUT CAPACITY_WARMUP_LANES CAPACITY_NEWHAVEN_ENTRY_PROBE FULL_STACK_IMAGES
+          status=0
+          timeout --signal=TERM --kill-after=30s 17m \
+            bash tools/qualification/capacity/run_stage.sh 2 "$binary" "$private" \
+            >"$private/runner.log" 2>&1 || status=$?
+          python3 tools/qualification/capacity/parked_canary_receipt.py \
+            "$status" "$private" "$redacted/parked-canary.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: oteryn-parked-two-canary-redacted
+          path: ${{ runner.temp }}/parking-canary-redacted/parked-canary.json
+          if-no-files-found: warn
+          retention-days: 7
