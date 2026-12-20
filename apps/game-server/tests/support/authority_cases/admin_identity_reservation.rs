@@ -361,6 +361,72 @@ fn admin_identity_backfill_keeps_evidence_only_occupancy() -> TestResult {
 }
 
 #[test]
+fn admin_identity_journal_evidence_survives_queue_retirement() -> TestResult {
+    run_case("identity_journal_evidence", Some(4419), async |connection, _| {
+        for backfill in [true, false] {
+            let [logical, delivery] = [Uuid::now_v7(), Uuid::now_v7()];
+            let envelope = request(Lane::Adm4, [logical, delivery])?;
+            let mut body = json!({
+                "request_id": delivery,
+                "admin_operation_id": logical,
+                "agent_id": "agent",
+                "agent_build": env!("CARGO_PKG_VERSION"),
+                "status": "rejected",
+                "error": {"code": "ADM_FORBIDDEN", "message": "This actor cannot read policy", "retryable": false},
+                "result": null,
+                "dry_run_preview": null,
+                "game_ledger_id": null,
+                "audit_event_ids": [],
+                "effective_revision": null,
+                "progress": null,
+                "completed_at": "2026-12-07T00:00:01Z"
+            });
+            sign(&mut body)?;
+            let mut agent = connection.begin().await?;
+            set_principal(&mut agent, "oteryn_game_admin_agent").await?;
+            assert_eq!(admin_journal(&mut agent, &envelope).await?, 1);
+            for result in [json!({"status": "succeeded"}), body.clone()] {
+                let updated = sqlx::query(
+                    "UPDATE admin_result_delivery SET body=$2 WHERE agent_id='agent' AND request_id=$1",
+                )
+                .bind(delivery)
+                .bind(result)
+                .execute(&mut *agent)
+                .await?;
+                assert_eq!(updated.rows_affected(), 1);
+            }
+            agent.commit().await?;
+            if backfill {
+                migrate(connection).await?;
+            }
+
+            let mut agent = connection.begin().await?;
+            set_principal(&mut agent, "oteryn_game_admin_agent").await?;
+            let deleted = sqlx::query(
+                "DELETE FROM admin_result_delivery WHERE agent_id='agent' AND request_id=$1",
+            )
+            .bind(delivery)
+            .execute(&mut *agent)
+            .await?;
+            assert_eq!(deleted.rows_affected(), 1);
+            agent.commit().await?;
+
+            let mut control = connection.begin().await?;
+            set_principal(&mut control, "oteryn_game_control").await?;
+            let retained: Value = sqlx::query_scalar(
+                "SELECT body FROM admin_identity_journal_evidence WHERE id=$1",
+            )
+            .bind(delivery)
+            .fetch_one(&mut *control)
+            .await?;
+            assert_eq!(retained, body);
+            control.rollback().await?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn admin_revision_zero_requires_control_activation() -> TestResult {
     run_case("identity_revision_zero", None, async |connection, _| {
         let untouched: bool = sqlx::query_scalar(
