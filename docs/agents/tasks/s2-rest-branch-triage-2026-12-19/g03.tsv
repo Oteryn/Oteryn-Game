@@ -73,7 +73,7 @@ b5x-int3	39bb28fd16	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/nati
 b5x-int3	ac7d41ccbd	PORTED 749b5062c581bd816757c6584bb9be26d7381cec
 b5x-int3	6689d93b47	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:3653
 b5x-int3	7ecd5129c4	PORTED 744cea145b7da801eab1598e08db5f4e249d4bf5
-b5x-int3	a50bbe9086	DECISION Should NOLOGOUT gain a distinct client wire disposition, replacing the current Busy mapping in crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:450?
+b5x-int3	a50bbe9086	OBSOLETE no new wire disposition without accepted protocol contract; current Busy mapping kept
 b5x-int3	bab1a3e021	OBSOLETE The current protocol intentionally keeps the existing logout wire disposition and tracks NoLogout separately in the idle owner
 b5x-int3	905858761e	ON_BASE crates/gameplay/spell/src/spell/owned_cast_facts.rs:447
 b5x-int3	e0b6368d59	OBSOLETE The old shared qualification hunt module and its seeded birth flow were replaced by current row-specific earned hunts and bundle navigation
@@ -390,12 +390,12 @@ b5x-int3	d9d04b813f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/conn
 b5x-int3	160b9b8848	ON_BASE apps/game-server/src/qualification/client_phases/harness_support/tests.rs:360
 b5x-int3	f72a647a8d	ON_BASE apps/game-server/src/qualification/client_phases/harness_support.rs:786
 b5x-int3	d028686ece	OBSOLETE The current C20b capture records the inventory domain directly on fresh admission at apps/game-server/src/qualification/client_phases/client_row_c20b.rs:13; the former corpse USE exchange is exercised by the separate earned full journey
-b5x-int3	59f8c7207b	DECISION Should disposable Cloud qualification support a user-namespace root even though the current runner requires filesystem root ownership and the operator state-directory opener enforces ordinary ownership checks?
+b5x-int3	59f8c7207b	OBSOLETE ownership checks kept; userns root not accepted
 b5x-int3	9fdab91a8d	OBSOLETE The S04c client replay deliberately consumes a server-observed, re-encoded chat transcript under apps/game-server/src/qualification/client_phases/client_row_s04c.rs:4
 b5x-int3	ae2c16791f	OBSOLETE Duplicate functions introduced by the historical integration were removed; current harness definitions are singular
 b5x-int3	052ea24d4b	OBSOLETE Compile and decoding corrections for the historical S04c raw capture format; current S04c uses the shipped capture/replay schema
 b5x-int3	9712d34581	OBSOLETE Compile and decoding corrections for the historical S04c raw capture format; current S04c uses the shipped capture/replay schema
-b5x-int3	08b20aeb70	DECISION Should disposable Cloud qualification support a user-namespace root even though the current runner requires filesystem root ownership and the operator state-directory opener enforces ordinary ownership checks?
+b5x-int3	08b20aeb70	OBSOLETE ownership checks kept; userns root not accepted
 b5x-int3	50bfd91176	ON_BASE tools/qualification/node_boot/client_replay.py:163
 b5x-int3	6a83e5bcd4	PORTED efc3c9d7e3c4ea96f41eb2002daada85ad8b46bd
 b5x-int3	bdb7daf15f	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_s04c_refusals.rs:479
@@ -431,7 +431,7 @@ b5x-int3	1ac429f0f8	OBSOLETE Generated pin and registry refreshes for the histor
 b5x-int3	61a73bad2e	OBSOLETE Generated pin and registry refreshes for the historical integrated content tree
 b5x-int3	8c6dc16708	ON_BASE tools/qualification/node_boot/run.sh:1134
 b5x-int3	f71e44a575	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_first_use.rs:24
-b5x-int3	3ed50d717c	DECISION Should public room access add a distinct negotiated RetryLater disposition after its existing bounded holder retry instead of returning ChatUnavailable?
+b5x-int3	3ed50d717c	OBSOLETE no new wire disposition; bounded retry then ChatUnavailable kept
 b5x-int3	5c029c08db	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w10_primal_lever.rs:212
 b5x-int3	41db090202	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/combat_intent.rs:46
 b5x-int3	6991fe1883	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m06_keys.rs:20
