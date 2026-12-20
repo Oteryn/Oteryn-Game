@@ -20,7 +20,7 @@ pub enum SessionError {
     CommandRefused {
         code: u32,
     },
-    /// The server diagnosed this admitted connection and closed it after this frame.
+    /// The server closed an admitted connection, or returned bootstrap join-unavailable.
     ServerProtocolError {
         code: u32,
         connection_trace: Option<[u8; 16]>,

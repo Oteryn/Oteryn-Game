@@ -50,12 +50,12 @@ jobs:
           set -euo pipefail
           test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
           git merge-base --is-ancestor "$GAME_SHA" HEAD
-          while IFS= read -r path; do
+          while IFS= read -r -d '' path; do
             case "$path" in
-              .github/workflows/oteryn-capacity.yml|Cargo.lock|tools/dev-client/Cargo.toml|tools/dev-client/examples/capacity_driver.rs|tools/qualification/capacity/*|tools/qualification/full_stack/docker.sh|tools/qualification/full_stack/game_node.sh|tools/qualification/full_stack/capacity_fixtures.py) ;;
+              .github/workflows/oteryn-capacity.yml|Cargo.lock|tools/dev-client/Cargo.toml|tools/dev-client/examples/capacity_driver.rs|tools/qualification/capacity/*|tools/qualification/full_stack/docker.sh|tools/qualification/full_stack/game_node.sh|tools/qualification/full_stack/capacity_fixtures.py|crates/session/Cargo.toml|crates/session/src/error.rs|crates/session/src/session_access.rs|crates/session/src/tests/admission_snapshot_tests.rs) ;;
               *) echo "Unexpected candidate path: $path" >&2; exit 1 ;;
             esac
-          done < <(git diff --name-only "$GAME_SHA" HEAD)
+          done < <(git diff --name-only --no-renames -z "$GAME_SHA" HEAD)
           bash -n tools/qualification/capacity/run_stage.sh
           bash -n tools/qualification/full_stack/docker.sh
           bash -n tools/qualification/full_stack/game_node.sh
@@ -86,8 +86,10 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install 1.100.1 --profile minimal
-          cargo test --locked --jobs 2 -p oteryn-dev-client --example capacity_driver
-          cargo build --locked --release --jobs 2 -p oteryn-dev-client --example capacity_driver
+          cargo test --locked --jobs 2 -p oteryn-session --features capacity-diag generation_zero_join_unavailable_is_diagnostic_and_never_admits | tee "$RUNNER_TEMP/capacity-session-tests.log"
+          grep -Eq 'test .+generation_zero_join_unavailable_is_diagnostic_and_never_admits .* ok' "$RUNNER_TEMP/capacity-session-tests.log"
+          cargo test --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
+          cargo build --locked --release --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
       - name: Measure one isolated simultaneous cohort
         env:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform

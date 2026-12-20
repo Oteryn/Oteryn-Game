@@ -76,6 +76,23 @@ class StageTest(unittest.TestCase):
         self.assertEqual(result["native_accepted_before_failure"], 1)
         self.assertNotIn("players", result)
 
+    def test_preaccepted_protocol_detail_exports_only_closed_fields(self):
+        data = {"target": 3, "players": [
+            {"failure": "game_bootstrap_join_unavailable", "failure_wire_code": 1051,
+             "failure_entry_message": 14, "server_accepted_before_failure": False, "trace": "secret"},
+            {"failure": "game_unexpected_entry_frame", "failure_entry_message": 4,
+             "failure_expected_entry_message": 2, "server_accepted_before_failure": False},
+            {"failure": "game_snapshot_invalid", "failure_entry_message": 1000001,
+             "failure_expected_entry_message": "11", "server_accepted_before_failure": True},
+        ]}
+        receipt = stage.safe_receipt(data, 3)
+        self.assertEqual(receipt["native_wire_refusal_counts"], {"1051": 1})
+        self.assertEqual(receipt["native_entry_frame_counts"], {"14": 1, "4": 1})
+        self.assertEqual(receipt["native_expected_entry_frame_counts"], {"2": 1})
+        self.assertEqual(receipt["native_entry_frame_phase_counts"], {"before_server_accepted": 2})
+        self.assertNotIn("players", receipt)
+        self.assertNotIn("trace", receipt)
+
     def test_exit_zero_is_not_a_complete_capacity_receipt(self):
         with self.assertRaises(stage.Refused):
             stage.verify_completed_stage({"target": 10, "passed": True}, 10, 120)

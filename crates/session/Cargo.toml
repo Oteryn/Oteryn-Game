@@ -14,6 +14,7 @@ release-role = "production"
 
 [features]
 test-support = []
+capacity-diag = []
 
 [dependencies]
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../protocol-oteryn" }

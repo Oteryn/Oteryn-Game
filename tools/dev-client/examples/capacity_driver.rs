@@ -3,7 +3,7 @@ use oteryn_dev_client::{
     DevClientError, DevClientSession, JoinRequest, SessionError, connect_session_attempt,
 };
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
-use oteryn_protocol_oteryn::{CharacterId, CommandStatus};
+use oteryn_protocol_oteryn::{CharacterId, CommandStatus, FoundationProtocolError, MessageType};
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -109,6 +109,8 @@ struct PlayerReport {
     completed_measurement: bool,
     failure: Option<&'static str>,
     failure_wire_code: Option<u32>,
+    failure_entry_message: Option<u32>,
+    failure_expected_entry_message: Option<u32>,
     server_accepted_before_failure: bool,
     attempted_steps: usize,
     server_replies: usize,
@@ -126,6 +128,8 @@ impl PlayerReport {
             completed_measurement: false,
             failure: None,
             failure_wire_code: None,
+            failure_entry_message: None,
+            failure_expected_entry_message: None,
             server_accepted_before_failure: false,
             attempted_steps: 0,
             server_replies: 0,
@@ -320,6 +324,11 @@ fn admission_failure(error: &DevClientError, server_accepted: bool) -> (&'static
         DevClientError::AlpnMismatch => ("game_alpn", None),
         DevClientError::Io(_) => ("game_connect_io", None),
         DevClientError::Timeout(_) => ("game_connect_timeout", None),
+        DevClientError::Session(SessionError::ServerProtocolError { code, .. })
+            if !server_accepted && *code == FoundationProtocolError::SessionJoinUnavailable.code() =>
+        {
+            ("game_bootstrap_join_unavailable", Some(*code))
+        }
         DevClientError::Session(
             SessionError::AdmissionRefused { code }
             | SessionError::ChannelFull { code }
@@ -359,6 +368,24 @@ fn admission_failure(error: &DevClientError, server_accepted: bool) -> (&'static
     }
 }
 
+fn entry_messages(error: &DevClientError, server_accepted: bool) -> (Option<u32>, Option<u32>) {
+    match underlying_error(error) {
+        DevClientError::Session(SessionError::NotAdmitted(actual)) => (
+            Some(*actual as u32),
+            Some(MessageType::ServerAccepted as u32),
+        ),
+        DevClientError::Session(SessionError::UnexpectedMessage { expected, actual }) => (
+            Some(*actual as u32),
+            Some(*expected as u32),
+        ),
+        DevClientError::Session(SessionError::ServerProtocolError { .. }) => (
+            Some(MessageType::ProtocolError as u32),
+            (!server_accepted).then_some(MessageType::ServerAccepted as u32),
+        ),
+        _ => (None, None),
+    }
+}
+
 async fn player_task(
     index: usize,
     player: Player,
@@ -390,9 +417,11 @@ async fn player_task(
         Ok(Ok(session)) => session,
         Ok(Err(error)) => {
             report.server_accepted_before_failure = error.accepted_session().is_some();
-            let (category, code) =
-                admission_failure(&error.into_source(), report.server_accepted_before_failure);
+            let error = error.into_source();
+            let (category, code) = admission_failure(&error, report.server_accepted_before_failure);
             report.failure_wire_code = code;
+            (report.failure_entry_message, report.failure_expected_entry_message) =
+                entry_messages(&error, report.server_accepted_before_failure);
             return report.fail(category);
         }
         Err(_) => return report.fail("admission_deadline"),
@@ -639,6 +668,22 @@ mod tests {
         );
         assert!(character_bytes("01934f10-7c04-7001-805b-3b112233440g").is_none());
         assert!(character_bytes("01934f107c047001805b3b1122334401").is_none());
+    }
+
+    #[test]
+    fn distinguishes_bootstrap_unavailable_and_reports_only_enum_fields() {
+        let wire = DevClientError::Session(SessionError::ServerProtocolError {
+            code: FoundationProtocolError::SessionJoinUnavailable.code(),
+            connection_trace: Some([19; 16]),
+        });
+        assert_eq!(admission_failure(&wire, false), ("game_bootstrap_join_unavailable", Some(1051)));
+        assert_eq!(admission_failure(&wire, true), ("game_wire_refusal", Some(1051)));
+        assert_eq!(entry_messages(&wire, false), (Some(MessageType::ProtocolError as u32), Some(MessageType::ServerAccepted as u32)));
+        let unexpected = DevClientError::Session(SessionError::NotAdmitted(MessageType::ServerResumeAccepted));
+        assert_eq!(
+            entry_messages(&unexpected, false),
+            (Some(MessageType::ServerResumeAccepted as u32), Some(MessageType::ServerAccepted as u32))
+        );
     }
 
     #[test]

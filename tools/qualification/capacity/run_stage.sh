@@ -91,6 +91,7 @@ uname -m >"$out/architecture.txt"
 nproc >"$out/logical-cpus.txt"
 grep '^MemTotal:' /proc/meminfo >"$out/host-memory.txt"
 status=0
+stage_since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 python3 "$here/stage.py" --work "$work" --driver "$driver" --stage "$stage" \
   --admission-timeout "${CAPACITY_ADMISSION_TIMEOUT:-$((stage * 14 + 150))}" --auth-workers "${CAPACITY_AUTH_WORKERS:-4}" \
   --measured-seconds "${CAPACITY_MEASURED_SECONDS:-120}" \
@@ -102,7 +103,7 @@ if (( status != 0 )); then
       --filter "label=com.oteryn.fullstack.run=$nonce" \
       --filter 'label=com.docker.compose.service=game')"
     if [[ "$game_id" =~ ^[0-9a-f]{12,64}$ ]]; then
-      docker logs --tail 600 "$game_id" 2>&1 | python3 "$here/sanitize_entry_log.py" \
+      timeout 15s docker logs --since "$stage_since" "$game_id" 2>&1 | python3 "$here/sanitize_entry_log.py" \
         > "$out/game-entry-diagnostics.txt" || :
     fi
   fi

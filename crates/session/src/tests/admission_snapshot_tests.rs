@@ -94,3 +94,37 @@ fn admission_snapshot_preserves_wire_evidence_through_replacement() -> Result<()
         .join()
         .map_err(|_| "admission snapshot test thread failed")?
 }
+
+#[cfg(feature = "capacity-diag")]
+#[test]
+fn generation_zero_join_unavailable_is_diagnostic_and_never_admits() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::{encode_command_protocol_error, encode_protocol_error_with_trace};
+
+    block_on(async {
+        let error = FoundationProtocolError::SessionJoinUnavailable;
+        let diagnostic = encode_protocol_error_with_trace(error, 0, &uuid_v7(19))?;
+        let correlated = encode_command_protocol_error(error, 0, 9, 0)?;
+        let nonfatal = encode_command_protocol_error(FoundationProtocolError::NotSupported, 0, 0, 0)?;
+        for (frame, expected_public_code) in [(diagnostic, true), (correlated, false), (nonfatal, false)] {
+            let (client, mut server) = tokio::io::duplex(8192);
+            let peer = tokio::spawn(async move {
+                let _ = read_frame(&mut server).await?;
+                write_frame(&mut server, &frame).await?;
+                Ok::<(), BoxError>(())
+            });
+            let refusal = Session::admit_with_acceptance(client, admission()?).await
+                .err().ok_or("preface ProtocolError cannot admit")?;
+            assert_eq!(refusal.accepted_session(), None);
+            if expected_public_code {
+                assert!(matches!(
+                    refusal.into_source(),
+                    SessionError::ServerProtocolError { code: 1051, connection_trace: None },
+                ));
+            } else {
+                assert!(!matches!(refusal.into_source(), SessionError::ServerProtocolError { .. }));
+            }
+            peer.await??;
+        }
+        Ok(())
+    })?
+}

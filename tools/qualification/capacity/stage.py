@@ -352,6 +352,9 @@ def safe_receipt(data, requested):
         result[key] = data[key]
     if "players" in data:
         failures, wire_codes = Counter(), Counter()
+        observed_frames, expected_frames, frame_phases = Counter(), Counter(), Counter()
+        # Exact oteryn_protocol_oteryn::MessageType repr for the pinned Game.
+        allowed_frames = set(range(1, 15)) | {6440}
         accepted_before_failure = 0
         players = data["players"]
         if not isinstance(players, list) or len(players) > requested:
@@ -369,16 +372,28 @@ def safe_receipt(data, requested):
                        "game_connect_timeout", "game_connect_io", "game_tls", "game_tls_server_name",
                        "game_alpn", "game_wire_refusal", "game_premium_required", "game_snapshot_timeout",
                        "game_admit_timeout", "game_snapshot_io", "game_admit_io", "game_unexpected_entry_frame",
-                       "game_snapshot_invalid", "game_admit_protocol"}
+                       "game_snapshot_invalid", "game_admit_protocol", "game_bootstrap_join_unavailable"}
             failures[reason if isinstance(reason, str) and reason in allowed else "other"] += 1
             code = player.get("failure_wire_code")
             if type(code) is int and 1000 <= code <= 9999:
                 wire_codes[str(code)] += 1
-            if player.get("server_accepted_before_failure") is True:
+            accepted = player.get("server_accepted_before_failure") is True
+            if accepted:
                 accepted_before_failure += 1
+            if isinstance(reason, str) and reason in allowed:
+                actual = player.get("failure_entry_message")
+                expected = player.get("failure_expected_entry_message")
+                if type(actual) is int and actual in allowed_frames:
+                    observed_frames[str(actual)] += 1
+                    frame_phases["after_server_accepted" if accepted else "before_server_accepted"] += 1
+                if type(expected) is int and expected in allowed_frames:
+                    expected_frames[str(expected)] += 1
         result["player_failure_counts"] = dict(failures)
         result["native_wire_refusal_counts"] = dict(wire_codes)
         result["native_accepted_before_failure"] = accepted_before_failure
+        result["native_entry_frame_counts"] = dict(observed_frames)
+        result["native_expected_entry_frame_counts"] = dict(expected_frames)
+        result["native_entry_frame_phase_counts"] = dict(frame_phases)
     if result["target"] != requested:
         raise Refused("driver_receipt_target")
     return result

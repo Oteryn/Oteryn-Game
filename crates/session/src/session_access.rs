@@ -92,13 +92,26 @@ impl<S: SessionStream> Session<S> {
             .map_err(|error| before_acceptance(error.into()))?;
         if accepted_envelope.message_type() == MessageType::ProtocolError
             && let Ok(refusal) = decode_protocol_error(accepted_envelope.payload())
-            && ADMISSION_REFUSAL_CODES.contains(&refusal.error_code)
             // N8 fixes the refusal shape; any other disposition or correlation fails closed below.
             && refusal.disposition == ProtocolDisposition::TransportFatal
             && refusal.related_command_id == 0
             && refusal.expected_command_id == 0
             && refusal.expected_server_sequence == 0
         {
+            // Game can commit its durable admission but fail to publish ServerAccepted.
+            // Retain this one registered bootstrap failure without making it a recoverable
+            // N8 refusal or recording any diagnostic trace from the wire.
+            if cfg!(feature = "capacity-diag")
+                && refusal.error_code == FoundationProtocolError::SessionJoinUnavailable.code()
+            {
+                return Err(before_acceptance(SessionError::ServerProtocolError {
+                    code: refusal.error_code,
+                    connection_trace: None,
+                }));
+            }
+            if !ADMISSION_REFUSAL_CODES.contains(&refusal.error_code) {
+                return Err(before_acceptance(SessionError::NotAdmitted(MessageType::ProtocolError)));
+            }
             if refusal.error_code == FoundationProtocolError::AdmissionPremiumRequired.code() {
                 let Some(trigger) =
                     premium_refusal::decode_premium_refusal(accepted_envelope.payload())
