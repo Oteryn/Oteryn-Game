@@ -2,17 +2,23 @@
 //! after its command result.
 use super::*;
 use crate::gameplay_transport::item_view::{InventoryItems, ViewItem};
-use oteryn_protocol_oteryn::{container_tree as bags, quick_loot as loot};
+use oteryn_protocol_oteryn::{
+    container_tree as bags, quick_loot as loot, world_object as use_wire,
+};
+use std::cell::RefCell;
 use std::num::NonZeroU32;
+use use_wire::{UseDisposition, UseIntent, UseTarget};
 
 struct InventoryAuthority {
     looted: Cell<bool>,
+    trade_read_failed: bool,
+    trade_reads: RefCell<Vec<u64>>,
     backpack: ViewItem,
     sliver: ViewItem,
 }
 
 impl InventoryAuthority {
-    fn new() -> Result<Self, Box<dyn Error>> {
+    fn new(trade_read_failed: bool) -> Result<Self, Box<dyn Error>> {
         let item = |id, definition| -> Result<ViewItem, Box<dyn Error>> {
             Ok(ViewItem {
                 key: ItemKey::Instance(uuid_v7(id)),
@@ -24,6 +30,8 @@ impl InventoryAuthority {
         };
         Ok(Self {
             looted: Cell::new(false),
+            trade_read_failed,
+            trade_reads: RefCell::new(Vec::new()),
             backpack: item(60, 1988)?,
             sliver: item(61, 37109)?,
         })
@@ -85,6 +93,16 @@ impl FreshAdmissionAuthority for InventoryAuthority {
                 .into_iter()
                 .collect(),
         })
+    }
+
+    async fn player_trade_item_available(
+        &self,
+        _: ExactActorRef,
+        command: UseCommand,
+        _: Option<ItemKey>,
+    ) -> Option<bool> {
+        self.trade_reads.borrow_mut().push(command.command_id);
+        (!self.trade_read_failed).then_some(true)
     }
 
     async fn quick_loot(
@@ -150,7 +168,7 @@ fn quick_loot_click_publishes_the_open_backpack_after_its_command_result()
 -> Result<(), Box<dyn Error>> {
     on_connection_stack(|| {
         run(async {
-            let authority = InventoryAuthority::new()?;
+            let authority = InventoryAuthority::new(false)?;
             let mut view = SessionItemView::resume(Default::default()).with_container_tree();
             let admitted = capabilities(&[4, 6, 12, 14, loot::CAPABILITY_QUICK_LOOT_V1])?;
             let inventory = authority
@@ -239,6 +257,67 @@ fn quick_loot_click_publishes_the_open_backpack_after_its_command_result()
                 clicked && published,
                 "Quick Loot must refresh an already open backpack"
             );
+            Ok(())
+        })
+    })
+}
+
+#[test]
+fn rune_use_read_failure_returns_correlated_refusals_without_disconnect()
+-> Result<(), Box<dyn Error>> {
+    on_connection_stack(|| {
+        run(async {
+            let authority = InventoryAuthority::new(true)?;
+            // This authority has an inventory but no bundle map snapshot. Positional
+            // Rune USE only needs the item view and the item/Rune USE extensions.
+            let admitted = capabilities(&[
+                4,
+                6,
+                use_wire::CAPABILITY_ITEM_USE_V1,
+                use_wire::CAPABILITY_RUNE_USE_V1,
+            ])?;
+            assert!(
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(use_wire::CAPABILITY_RUNE_USE_V1)
+            );
+            let payload = use_wire::encode_item_use_intent(&UseIntent {
+                target: UseTarget::Item(oteryn_protocol_oteryn::item_view::ItemHandle::MIN),
+                use_with: None,
+                use_with_position: Some(oteryn_protocol_oteryn::actor_spell::SpellTargetPosition {
+                    x: 1,
+                    y: 0,
+                    floor: 7,
+                }),
+                use_with_map_item: None,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let (_, frames) = drive_session(
+                &authority,
+                admitted,
+                &[
+                    connection_command(1, use_wire::COMMAND_TYPE_USE_INTENT, &payload)?,
+                    connection_command(2, use_wire::COMMAND_TYPE_USE_INTENT, &payload)?,
+                ],
+            )
+            .await?;
+            let mut refused = Vec::new();
+            for frame in &frames {
+                let frame = decode_wire_envelope(frame)?;
+                if frame.message_type() == MessageType::CommandResult {
+                    let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
+                    assert_eq!(result.status, crate::foundation::CommandStatus::Rejected);
+                    assert_eq!(
+                        use_wire::decode_use_result(result.payload)
+                            .map_err(|error| format!("{error:?}"))?,
+                        UseDisposition::Rejected
+                    );
+                    refused.push(result.command_id);
+                }
+            }
+            assert_eq!(refused, [1, 2], "each command must receive a typed refusal");
+            assert_eq!(*authority.trade_reads.borrow(), [1, 2]);
             Ok(())
         })
     })
