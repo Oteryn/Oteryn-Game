@@ -8,8 +8,9 @@ default branch; the pilot has an isolated push trigger so that it does not
 require landing anything on main or staging.
 
 - Game and Platform runtimes are loaded from build 50648438774, artifact
-  17377588665. Before using them, verify both immutable image config digests
-  against the original build logs and check the exact OCI source revisions.
+  17377588665. Before using them, verify the immutable inner archive SHA-256 and exact OCI source revisions
+  after loading. Docker engine versions can reserialize image metadata and
+  expose different local image IDs for the same verified archive.
   This does not require making GHCR public or obtaining a new PAT.
 - The only Rust target compiled here is the headless client example; neither
   runtime is rebuilt. Both databases are disposable and project-scoped.

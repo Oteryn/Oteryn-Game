@@ -16,11 +16,25 @@ if [[ "${FULL_STACK_IMAGES:-}" == ghcr ]]; then
   [[ "${FULL_STACK_PORTAL_IMAGE:-}" =~ @sha256:[0-9a-f]{64}$ ]]
 else
   [[ "${FULL_STACK_PREBUILT:-0}" == 1 && -z "${FULL_STACK_IMAGES:-}" ]]
-  image_id() { docker image inspect -f '{{.Id}}' "$1"; }
-  [[ "$(image_id "oteryn-full-stack-game:${GAME_SOURCE_SHA:?set exact Game source SHA}")" == \
-      sha256:dcaa5d11e0459c2201f563e7375adbe99cc0e7b054d8584a8d9803ad51fcc363 ]]
-  [[ "$(image_id "oteryn-full-stack-portal:${GAME_PLATFORM_REF:?set exact Platform source SHA}")" == \
-      sha256:3c49b6f1a0a115e5407787c9808adce3615dfb3e0d43b7504b0ff1c7fee11bcf ]]
+  archive="${CAPACITY_IMAGE_ARCHIVE:?set verified original Actions image archive path}"
+  expected_archive=c077e9b3acca2d3ed4e368d6c818fd5fc7d87ec7ac37ce0452015e09e351e447
+  actual_archive="$(sha256sum -- "$archive")"
+  [[ "${actual_archive%% *}" == "$expected_archive" ]] || { echo 'Unexpected image archive digest' >&2; exit 1; }
+  revision() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1"; }
+  game_revision="${GAME_SOURCE_SHA:?set exact Game source SHA}"
+  platform_revision="${GAME_PLATFORM_REF:?set exact Platform source SHA}"
+  [[ "$game_revision" == ca4a171c35e4e3715a3048a95e7ea4a5ac605b92 &&
+     "$platform_revision" == 615f3adaf8009f19eef4594fc3cf46f6cb91aca2 ]]
+  game_tag="oteryn-full-stack-game:$game_revision"
+  platform_tag="oteryn-full-stack-portal:$platform_revision"
+  for image in "$game_tag" "$platform_tag"; do
+    if existing="$(revision "$image" 2>/dev/null)"; then
+      [[ "$existing" == "${image##*:}" ]] || { echo 'Refusing to overwrite an unrelated local image tag' >&2; exit 1; }
+    fi
+  done
+  zstd -dc -- "$archive" | docker load
+  [[ "$(revision "$game_tag")" == "$game_revision" &&
+     "$(revision "$platform_tag")" == "$platform_revision" ]]
 fi
 
 mkdir -p -- "$out"

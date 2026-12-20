@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Oteryn/Oteryn-Platform
@@ -65,16 +65,12 @@ jobs:
           run-id: "50648438774"
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/capacity-images
-      - name: Load the exact original prebuilt archive
+      - name: Verify the exact original prebuilt archive
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/capacity-images/full-stack-images.tar.zst"
-          zstd -dc "$archive" | docker load
-          rm -- "$archive"
-          test "$(docker image inspect -f '{{.Id}}' "oteryn-full-stack-game:$GAME_SHA")" = \
-            sha256:dcaa5d11e0459c2201f563e7375adbe99cc0e7b054d8584a8d9803ad51fcc363
-          test "$(docker image inspect -f '{{.Id}}' "oteryn-full-stack-portal:$PLATFORM_SHA")" = \
-            sha256:3c49b6f1a0a115e5407787c9808adce3615dfb3e0d43b7504b0ff1c7fee11bcf
+          sum="$(sha256sum -- "$archive")"
+          test "${sum%% *}" = c077e9b3acca2d3ed4e368d6c818fd5fc7d87ec7ac37ce0452015e09e351e447
       - name: Build only the headless load client
         run: |
           set -euo pipefail
@@ -90,6 +86,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$PLAYER_COUNT" =~ ^(1|10|20|50|100|250|500|750|1000|1250|1500)$ ]]
+          export CAPACITY_IMAGE_ARCHIVE="$RUNNER_TEMP/capacity-images/full-stack-images.tar.zst"
           export CAPACITY_ADMISSION_TIMEOUT=$(( PLAYER_COUNT * 14 + 150 ))
           bash tools/qualification/capacity/run_stage.sh "$PLAYER_COUNT" \
             "$PWD/target/release/examples/capacity_driver" "$RUNNER_TEMP/capacity"
