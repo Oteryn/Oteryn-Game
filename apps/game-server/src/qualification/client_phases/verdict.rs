@@ -760,14 +760,14 @@ impl Row {
 }
 
 /// Journey groups `NODE_BOOT_E2E_ONLY` selects, each with the groups whose
-/// state it starts from. No group currently consumes another group's state:
-/// each row owns its admissions and cleanup.
+/// prerequisites or included rows. Each row owns its admissions and cleanup.
 const GROUPS: &[(&str, &[&str])] = &[
+    ("c19a", &[]),
     ("core", &[]),
     ("creature_sweep", &[]),
     ("f4", &[]),
     ("f5", &[]),
-    ("f6", &[]),
+    ("f6", &["c19a"]),
     ("f7add", &[]),
     ("f7clock", &[]),
     ("f7cont", &[]),
@@ -1227,6 +1227,9 @@ mod verdict_tests {
         assert!(Groups::parse(Some(" "), GROUPS)?.runs("core"));
         let some = Groups::parse(Some("f6, f7run"), GROUPS)?;
         assert!(some.runs("f6") && some.runs("f7run"));
+        assert!(some.runs("c19a"));
+        let starter = Groups::parse(Some("c19a"), GROUPS)?;
+        assert!(starter.runs("c19a") && !starter.runs("f6") && !starter.runs("core"));
         assert!(!some.runs("core") && !some.runs("f7clock"));
         assert!(Groups::parse(Some("f6,nope"), GROUPS).is_err());
         let rows = Groups::parse(Some("rows"), GROUPS)?;
