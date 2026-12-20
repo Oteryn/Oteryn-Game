@@ -1129,6 +1129,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quarry-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/windward-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/orc-king-greeting.json"),
     include_str!("../../../../../content/quests/npc-callbacks/podzilla-rathleton.json"),
     include_str!("../../../../../content/quests/npc-callbacks/q115-rookie-guard.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qc-programmes.json"),
@@ -4060,6 +4061,46 @@ pub fn primary_transition(callback: &RewardCallback) -> Result<QuestTransition, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn orc_king_greeting_catalogue_arms_only_the_first_visit() -> Result<(), String> {
+        let loaded = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = super::resolved_callbacks(loaded.catalogue())?;
+        let greeting = |key| {
+            callbacks
+                .iter()
+                .find(|row| row.key == key)
+                .ok_or_else(|| format!("missing callback {key}"))
+        };
+        let first = greeting("oteryn:quest-reward/orc-fortress/king-greeted")?;
+        assert_eq!(first.keywords, ["hi", "hello", "hail"]);
+        assert_eq!(first.greeting_encounter.len(), 8);
+        assert_eq!(first.storage.len(), 1);
+        assert_eq!(
+            (
+                first.storage[0].minimum,
+                first.storage[0].maximum,
+                first.storage[0].set
+            ),
+            (0, 0, 1)
+        );
+
+        let repeat = greeting("oteryn:quest-reward/orc-fortress/king-return-greeting")?;
+        assert_eq!(repeat.keywords, first.keywords);
+        assert!(repeat.greeting_encounter.is_empty());
+        assert_eq!(repeat.storage.len(), 1);
+        assert_eq!(
+            (
+                repeat.storage[0].minimum,
+                repeat.storage[0].maximum,
+                repeat.storage[0].set
+            ),
+            (1, 1, 1)
+        );
+        assert!(repeat.storage[0].preserve);
+        Ok(())
+    }
+
     #[test]
     fn rookie_guard_confirmation_limits_only_new_questlines() -> Result<(), String> {
         let callbacks = super::embedded_callbacks()?;
