@@ -18,21 +18,20 @@ pub(in crate::gameplay_transport) async fn reset_epochs(
 ) -> TestResult {
     sqlx::query("INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation) VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4),(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,2)")
         .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).execute(&h.pool).await?;
-    assert!(
-        h.root
-            .record_content_activation(
-                &crate::durability::content_activation::ContentActivationRequest {
-                    world_id: world,
-                    channel_id: channel,
-                    activation_sequence: 1,
-                    previous_sequence: None,
-                    server_artifact_digest: room.compiled().server_digest(),
-                    client_artifact_digest: room.compiled().client_digest(),
-                    frame_binding_digest: room.frame_binding().digest(),
-                }
-            )
-            .await?
-    );
+    // This Native Entry fixture has no House tiles. Publish its content
+    // without importing the full production House catalogue.
+    assert!(room.movement_cells().house_tiles().is_known_empty());
+    sqlx::query(
+        "SELECT game_content_record_activation(encode($1,'hex')::uuid,
+         encode($2,'hex')::uuid,1,NULL,$3,$4,$5)",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .bind(room.compiled().server_digest().as_slice())
+    .bind(room.compiled().client_digest().as_slice())
+    .bind(room.frame_binding().digest().as_slice())
+    .execute(&h.pool)
+    .await?;
     assert!(sqlx::query_scalar::<_, bool>("SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$2,$3,$2,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1)")
         .bind(world.as_bytes().as_slice()).bind(room.compiled().server_digest().as_slice())
         .bind(room.movement_cells().scope().map_revision.as_str()).bind(room.compiled().client_digest().as_slice())
