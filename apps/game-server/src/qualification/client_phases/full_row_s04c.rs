@@ -43,7 +43,7 @@ pub(super) async fn connect_speaker(
     request_fixture_control(
         uuid_text(original_session.as_bytes()),
         "--profile",
-        "sorcerer".into(),
+        "sorcerer".to_owned(),
     ).await?;
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)

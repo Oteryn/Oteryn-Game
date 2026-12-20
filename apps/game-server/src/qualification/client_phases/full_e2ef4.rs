@@ -1786,7 +1786,7 @@ async fn logout_peer(
                 logout::LogoutResult,
                 zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, NO_LOGOUT_MESSAGE, ServerMessage},
             };
-            if !peer.selected_capabilities().contains(CAPABILITY_ZONES_NOLOGOUT_V1) {
+            if !peer.selected_capabilities().contains(&CAPABILITY_ZONES_NOLOGOUT_V1) {
                 return Err("nologout: the server notice capability was not selected".into());
             }
             peer.take_events();

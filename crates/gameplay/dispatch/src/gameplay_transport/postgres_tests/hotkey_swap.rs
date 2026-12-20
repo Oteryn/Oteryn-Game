@@ -1,6 +1,7 @@
 //! I17c real dispatch, committed custody reload and replay for each durable transition.
 use super::TestResult;
 use super::hotkey_equip_fixtures::{ScenarioMode, swap_scenario};
+use super::kill_reward_e2e_fixtures::scenario_thread::run;
 use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 
 #[test]

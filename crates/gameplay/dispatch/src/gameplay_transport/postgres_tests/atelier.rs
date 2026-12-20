@@ -222,7 +222,7 @@ fn scenario() -> TestResult {
         assert_eq!(initial.gems.len(), 8);
         assert_eq!(initial.gold, 0);
         assert!(initial.unrevealed.is_empty() && initial.fragments.is_empty());
-        let gem = *initial.gems.keys().next().ok_or("initial Atelier gem")?;
+        let gem = initial.gems.keys().next().ok_or("initial Atelier gem")?.to_be_bytes();
         let rejected = owner.execute_gem_atelier(
             session,
             crate::gameplay_transport::atelier::GemBuildCommand::Atelier(AtelierRequest {

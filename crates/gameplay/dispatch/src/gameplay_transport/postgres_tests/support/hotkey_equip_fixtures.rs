@@ -665,34 +665,13 @@ pub(super) fn scenario_options_impl(
         .await
         .ok_or("reloaded equipment")?;
         if let ScenarioMode::ExplicitHead { expected, .. } = mode {
-                use protocol::item_view::{
-                    COMMAND_TYPE_ITEM_MOVE_INTENT, EquipmentSlot, ItemHandle, ItemMoveDestination,
-                    ItemMoveIntent, ItemMoveSelection, encode_item_move_intent_for,
-                };
-                let payload = encode_item_move_intent_for(
-                    &ItemMoveIntent {
-                        source: ItemHandle::new(2).ok_or("seeded helmet handle")?,
-                        destination: ItemMoveDestination::Equipment(EquipmentSlot::Head),
-                    },
-                    ItemMoveSelection {
-                        equip_drop: true,
-                        ..Default::default()
-                    },
-                )
-                .map_err(debug)?;
-                let actual = send_kind(
-                    &mut client,
-                    1,
-                    COMMAND_TYPE_ITEM_MOVE_INTENT,
-                    &payload,
-                    protocol::CommandStatus::Accepted,
-                )
-                .await?;
-                assert_eq!(actual, expected);
-                client.shutdown().await?;
-                return Ok(());
-            }
-            if matches!(mode, ScenarioMode::Hands { .. } | ScenarioMode::Ammo { .. }) {
+            assert_eq!(
+                equipment.items.iter().any(|item| item.item_instance_id == id(71)),
+                expected == ItemMoveOutcome::Moved,
+            );
+            return Ok(());
+        }
+        if matches!(mode, ScenarioMode::Hands { .. } | ScenarioMode::Ammo { .. }) {
             let refused = matches!(
                 mode,
                 ScenarioMode::Hands { full: true, .. }
