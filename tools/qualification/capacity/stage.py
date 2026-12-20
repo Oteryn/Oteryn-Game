@@ -332,7 +332,8 @@ def fixture_inputs(work, stage):
 def safe_receipt(data, requested):
     scalars = {"target", "measured_seconds", "min_concurrent_admitted", "unexpected_disconnects",
                "admitted", "planned_seconds", "command_attempts", "rejected_steps", "join_failures",
-               "scheduler_lag_max_ms", "admission_failures", "failed_players", "warmup_accepted_steps"}
+               "scheduler_lag_max_ms", "admission_failures", "failed_players", "warmup_accepted_steps",
+               "newhaven_entry_steps_verified"}
     arrays = {"accepted_steps_by_player", "accepted_step_latency_ms", "server_pacing_ms"}
     result = {"target": requested}
     for key in scalars & data.keys():
@@ -377,6 +378,9 @@ def safe_receipt(data, requested):
                        "warmup_actor_outside_lane", "warmup_map_missing", "warmup_map_lane_unverified",
                        "warmup_unexpected_landing", "warmup_step_protocol", "warmup_step_timeout",
                        "warmup_no_committed_movement", "ramp_wrong_server_route",
+                       "newhaven_entry_wrong_bundle", "newhaven_entry_wrong_spawn",
+                       "newhaven_entry_step_refused", "newhaven_entry_position_mismatch",
+                       "newhaven_entry_deadline", "newhaven_entry_liveness",
                        "ramp_unexpected_extra_player", "ramp_fresh_probe_missing"}
             failures[reason if isinstance(reason, str) and reason in allowed else "other"] += 1
             code = player.get("failure_wire_code")
@@ -409,11 +413,22 @@ def safe_receipt(data, requested):
     failure = data.get("native_ramp_failure")
     if failure in ("ramp_native_prefix_mismatch", "ramp_progress_write_failed", "ramp_incomplete_live_cohort"):
         result["native_ramp_failure"] = failure
-    if data.get("scenario") in ("movement", "native_login_ramp"):
+    if data.get("scenario") in ("movement", "native_login_ramp", "newhaven_entry_probe"):
         result["scenario"] = data["scenario"]
     if result["target"] != requested:
         raise Refused("driver_receipt_target")
     return result
+
+
+def verify_newhaven_entry_probe(receipt):
+    counters = {
+        "target": 1, "admitted": 1, "newhaven_entry_steps_verified": 5,
+        "measured_seconds": 0, "unexpected_disconnects": 0,
+        "admission_failures": 0, "failed_players": 0,
+    }
+    if (receipt.get("scenario") != "newhaven_entry_probe" or receipt.get("passed") is not True
+            or any(type(receipt.get(k)) is not int or receipt[k] != v for k, v in counters.items())):
+        raise Refused("newhaven_entry_probe_incomplete")
 
 
 def verify_completed_stage(receipt, requested, seconds):
@@ -532,6 +547,8 @@ def run(args):
             "admission_timeout_seconds": args.admission_timeout,
             "measured_seconds": args.measured_seconds, "step_delay_ms": args.step_delay_ms,
         }
+        if args.newhaven_entry_probe:
+            payload["newhaven_entry_probe"] = True
         if args.warmup_lanes is not None:
             payload["warmup"] = warmup_manifest(args.warmup_lanes, args.stage)
         progress = private / "ramp"
@@ -585,7 +602,9 @@ def run(args):
                                                - (time.monotonic() - begin)))
                 report = receipt()
                 if code == 0:
-                    if args.native_ramp:
+                    if args.newhaven_entry_probe:
+                        verify_newhaven_entry_probe(report)
+                    elif args.native_ramp:
                         verify_completed_ramp(report, args.stage, args.ramp_hold_seconds)
                         if report["native_ramp_marks"] != marks:
                             raise Refused("ramp_receipt_progress_mismatch")
@@ -626,6 +645,9 @@ def main():
     parser.add_argument("--native-ramp", action="store_true", help=(
         "Prove live World/Channel admissions at exact 10/20/50/100/250 gates; do not score movement."
     ))
+    parser.add_argument("--newhaven-entry-probe", action="store_true", help=(
+        "Run the five ordinary native entry steps for one account; no movement or ramp score."
+    ))
     parser.add_argument("--ramp-hold-seconds", type=int, default=30)
     parser.add_argument("--auth-workers", type=int, choices=range(1, 17), default=4)
     parser.add_argument("--admission-timeout", type=int)
@@ -633,6 +655,8 @@ def main():
     parser.add_argument("--measured-seconds", type=int, default=120)
     parser.add_argument("--step-delay-ms", type=int, default=250)
     args = parser.parse_args()
+    if args.newhaven_entry_probe and (args.stage != 1 or args.native_ramp or args.warmup_lanes):
+        parser.error("Newhaven preflight is exclusive to stage 1")
     if args.warmup_lanes is not None and not args.native_ramp:
         parser.error("warm-up manifest is supported only in native login ramp")
     if args.native_ramp and (

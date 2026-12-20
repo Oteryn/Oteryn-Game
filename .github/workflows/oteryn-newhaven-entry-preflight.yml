@@ -1,0 +1,171 @@
+name: Oteryn Newhaven entry preflight (isolated)
+on:
+  push:
+    branches: [capacity-newhaven-entry-preflight-20261220]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: oteryn-newhaven-entry-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-entry:
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-newhaven-entry-preflight-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PREFLIGHT_PARENT: b8f0a464a7e145ce87b84312cdec506b11e305c0
+      GAME_SOURCE_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
+      GAME_PLATFORM_REF: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+      WORLD_BUNDLE_SHA: 400534beb7fde4cf8ae9593ed2a5e90c4909fc2d701a226247ccbdae623dbf3e
+      STOCK_ARCHIVE_RUN: "50648438774"
+      STOCK_ARCHIVE_ID: "17377588665"
+      STOCK_ARCHIVE_SHA: c077e9b3acca2d3ed4e368d6c818fd5fc7d87ec7ac37ce0452015e09e351e447
+      FULL_STACK_PREBUILT: "1"
+      CAPACITY_NEWHAVEN_ENTRY_PROBE: "1"
+      CAPACITY_ADMISSION_TIMEOUT: "164"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+          path: _platform
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Check exact one-commit candidate and inherited epoch initializer
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$PREFLIGHT_PARENT"
+          test "$(git -C _platform rev-parse HEAD)" = "$GAME_PLATFORM_REF"
+          expected="$(printf '%s\n' \
+            .github/workflows/oteryn-newhaven-entry-preflight.yml \
+            tools/dev-client/examples/capacity_driver.rs \
+            tools/qualification/capacity/run_stage.sh \
+            tools/qualification/capacity/stage.py | LC_ALL=C sort)"
+          actual="$(git diff --name-only --no-renames "$PREFLIGHT_PARENT" HEAD | LC_ALL=C sort)"
+          test "$actual" = "$expected"
+          test "$(git rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
+          test "$(git rev-parse HEAD:tools/qualification/node_boot/world_epoch.sql)" = e786f4c6d680e50fae82cc6e0b53df66ccea2770
+          test "$(git rev-parse HEAD:tools/qualification/full_stack/game_node.sh)" = 0925610ecee5704b257b0560fbda1e3b81dd461e
+          python3 -c 'import json,os; from pathlib import Path; p=json.loads(Path("content/world/pins/oteryn.json").read_text()); assert not p["production"] and p["digest"] == os.environ["WORLD_BUNDLE_SHA"]'
+          bash -n tools/qualification/capacity/run_stage.sh
+          bash -n tools/qualification/full_stack/docker.sh
+          bash -n tools/qualification/full_stack/game_node.sh
+          python3 -m unittest discover -s tools/qualification/capacity -p 'test_*.py'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: full-stack-images
+          run-id: "50648438774"
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/newhaven-stock-images
+      - name: Verify the original stock Game and Platform image archive
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/newhaven-stock-images/full-stack-images.tar.zst"
+          printf '%s  %s\n' "$STOCK_ARCHIVE_SHA" "$archive" | sha256sum --check
+      - name: Compile only the lightweight headless route client
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 test --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
+          cargo +1.100.1 build --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
+      - name: Run one isolated native five-step route
+        env:
+          PLATFORM_SOURCE: ${{ github.workspace }}/_platform
+          COMPOSE_PROJECT_NAME: ofs-capacity-newhaven-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export CAPACITY_IMAGE_ARCHIVE="$RUNNER_TEMP/newhaven-stock-images/full-stack-images.tar.zst"
+          private="$RUNNER_TEMP/newhaven-private"
+          redacted="$RUNNER_TEMP/newhaven-redacted"
+          mkdir -m 0700 "$private" "$redacted"
+          binary="$PWD/target/debug/examples/capacity_driver"
+          binary_sum="$(sha256sum -- "$binary")"
+          export PREFLIGHT_BINARY_SHA="${binary_sum%% *}"
+          status=0
+          timeout --signal=TERM --kill-after=30s 12m \
+            bash tools/qualification/capacity/run_stage.sh 1 "$binary" "$private" \
+            >"$private/runner.log" 2>&1 || status=$?
+          python3 - "$status" "$private/stage.json" "$redacted/preflight.json" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          status = int(sys.argv[1])
+          p = Path(sys.argv[2])
+          raw = {}
+          if p.is_file() and p.stat().st_size <= 65536:
+              try:
+                  candidate = json.loads(p.read_bytes())
+                  if isinstance(candidate, dict):
+                      raw = candidate
+              except (UnicodeError, ValueError):
+                  pass
+          expected = {
+              "target": 1, "admitted": 1, "newhaven_entry_steps_verified": 5,
+              "measured_seconds": 0, "unexpected_disconnects": 0,
+              "admission_failures": 0, "failed_players": 0,
+          }
+          fail = not (
+              status == 0 and raw.get("scenario") == "newhaven_entry_probe"
+              and raw.get("passed") is True
+              and all(type(raw.get(k)) is int and raw[k] == v for k, v in expected.items())
+          )
+          counts = {k: raw[k] for k, bound in {
+              "target": 1, "admitted": 1, "newhaven_entry_steps_verified": 5,
+              "measured_seconds": 0, "unexpected_disconnects": 1,
+              "admission_failures": 1, "failed_players": 2,
+          }.items() if type(raw.get(k)) is int and 0 <= raw[k] <= bound}
+          safe_failures = {
+              "newhaven_entry_wrong_bundle", "newhaven_entry_wrong_spawn",
+              "newhaven_entry_step_refused", "newhaven_entry_position_mismatch",
+              "newhaven_entry_deadline", "newhaven_entry_liveness",
+              "game_bootstrap_join_unavailable", "game_admit_timeout", "game_snapshot_timeout",
+          }
+          failure_counts = raw.get("player_failure_counts", {})
+          if not isinstance(failure_counts, dict):
+              failure_counts = {}
+          failures = {k: v for k, v in failure_counts.items()
+                      if k in safe_failures and type(v) is int and 0 <= v <= 1}
+          report = {
+              "scenario": "newhaven_entry_probe",
+              "scope": "one normal login and EEESE; no throughput or capacity measurement",
+              "passed": not fail,
+              "runner_exit_code": status,
+              "candidate_sha": os.environ["GITHUB_SHA"],
+              "candidate_parent_sha": os.environ["PREFLIGHT_PARENT"],
+              "stock_game_source_sha": os.environ["GAME_SOURCE_SHA"],
+              "stock_platform_source_sha": os.environ["GAME_PLATFORM_REF"],
+              "stock_image_archive_run": int(os.environ["STOCK_ARCHIVE_RUN"]),
+              "stock_image_archive_id": int(os.environ["STOCK_ARCHIVE_ID"]),
+              "verified_stock_image_archive_sha256": os.environ["STOCK_ARCHIVE_SHA"],
+              "world_bundle_pin_sha256": os.environ["WORLD_BUNDLE_SHA"],
+              "headless_client_sha256": os.environ["PREFLIGHT_BINARY_SHA"],
+              "observed_counts": counts,
+              "failure_counts": failures,
+              "epoch_zero_and_image_labels_required_by_fixture": True,
+          }
+          Path(sys.argv[3]).write_text(json.dumps(report, indent=2) + "\n")
+          print("Newhaven one-player native entry:", "PASS" if not fail else "FAIL", counts)
+          raise SystemExit(1 if fail else 0)
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: oteryn-newhaven-entry-preflight-redacted
+          path: ${{ runner.temp }}/newhaven-redacted/preflight.json
+          if-no-files-found: warn
+          retention-days: 7

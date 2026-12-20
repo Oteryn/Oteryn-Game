@@ -132,6 +132,8 @@ struct Config {
     warmup: Option<WarmupConfig>,
     #[serde(default)]
     ramp: Option<RampConfig>,
+    #[serde(default)]
+    newhaven_entry_probe: bool,
 }
 
 fn default_measurement() -> u64 {
@@ -163,6 +165,7 @@ struct Runtime {
     admit_until: Instant,
     warmup: Option<RuntimeWarmup>,
     ramp: Option<RuntimeRamp>,
+    newhaven_entry_probe: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -187,6 +190,7 @@ struct Report {
     admission_failures: usize,
     failed_players: usize,
     accepted_steps_by_player: Vec<usize>,
+    newhaven_entry_steps_verified: usize,
     accepted_step_latency_ms: Vec<f64>,
     server_pacing_ms: Vec<u32>,
     warmup_accepted_steps: usize,
@@ -201,6 +205,7 @@ struct PlayerReport {
     index: usize,
     admitted: bool,
     completed_measurement: bool,
+    newhaven_entry_steps_verified: usize,
     failure: Option<&'static str>,
     failure_wire_code: Option<u32>,
     failure_entry_message: Option<u32>,
@@ -221,6 +226,7 @@ impl PlayerReport {
             index,
             admitted: false,
             completed_measurement: false,
+            newhaven_entry_steps_verified: 0,
             failure: None,
             failure_wire_code: None,
             failure_entry_message: None,
@@ -330,6 +336,11 @@ fn prepare(config: &Config) -> Result<(CertificateDer<'static>, Vec<Player>), &'
     }
     if config.players.is_empty() || config.players.len() > MAX_PLAYERS {
         return Err("unsupported_player_count");
+    }
+    if config.newhaven_entry_probe
+        && (config.players.len() != 1 || config.ramp.is_some() || config.warmup.is_some())
+    {
+        return Err("newhaven_entry_probe_requires_one_player");
     }
     if !(1..=600).contains(&config.measured_seconds)
         || !(100..=5_000).contains(&config.step_delay_ms)
@@ -605,6 +616,55 @@ fn entry_messages(error: &DevClientError, server_accepted: bool) -> (Option<u32>
     }
 }
 
+const NEWHAVEN_BUNDLE: [u8; 32] = [
+    0x40, 0x05, 0x34, 0xbe, 0xb7, 0xfd, 0xe4, 0xcf, 0x8a, 0xe9, 0x59, 0x3e, 0xd2, 0xa5, 0xe9, 0x0c,
+    0x49, 0x09, 0xfc, 0x2d, 0x70, 0x1a, 0x22, 0x62, 0x47, 0xcc, 0xbd, 0xae, 0x62, 0x3d, 0xbf, 0x3e,
+];
+const NEWHAVEN_SPAWN: ActorPosition = ActorPosition { x: 32534, y: 32513, floor: 7 };
+const NEWHAVEN_ENTRY: [(StepDirection, ActorPosition); 5] = [
+    (StepDirection::East, ActorPosition { x: 32535, y: 32513, floor: 7 }),
+    (StepDirection::East, ActorPosition { x: 32536, y: 32513, floor: 7 }),
+    (StepDirection::East, ActorPosition { x: 32537, y: 32513, floor: 7 }),
+    (StepDirection::South, ActorPosition { x: 32537, y: 32514, floor: 7 }),
+    // This is a regular east STEP onto the authored portal, not a teleport command.
+    (StepDirection::East, ActorPosition { x: 32544, y: 32515, floor: 7 }),
+];
+
+async fn probe_newhaven_entry(
+    session: &mut DevClientSession,
+    runtime: &Runtime,
+    verified: &mut usize,
+) -> Result<(), &'static str> {
+    let map = session.session_mut().world_map_snapshot().ok_or("newhaven_entry_wrong_bundle")?;
+    if map.header.bundle_digest != NEWHAVEN_BUNDLE || map.header.origin != NEWHAVEN_SPAWN {
+        return Err("newhaven_entry_wrong_bundle");
+    }
+    if session.world_spatial().actor_position != NEWHAVEN_SPAWN {
+        return Err("newhaven_entry_wrong_spawn");
+    }
+    for (direction, expected) in NEWHAVEN_ENTRY {
+        let until = (Instant::now() + STEP_TIMEOUT).min(runtime.admit_until);
+        let reply = timeout_at(until, session.step(direction))
+            .await.map_err(|_| "newhaven_entry_deadline")?
+            .map_err(|_| "newhaven_entry_step_refused")?;
+        if !accepted_movement(reply.status, reply.disposition) {
+            return Err("newhaven_entry_step_refused");
+        }
+        if session.world_spatial().actor_position != expected {
+            return Err("newhaven_entry_position_mismatch");
+        }
+        *verified += 1;
+        if *verified != NEWHAVEN_ENTRY.len() {
+            let wait = runtime.pace.max(Duration::from_millis(u64::from(reply.step_wait_ms) + 25));
+            timeout_at(runtime.admit_until, session.service_liveness(wait))
+                .await.map_err(|_| "newhaven_entry_deadline")?
+                .map_err(|_| "newhaven_entry_liveness")?;
+            let _ = session.take_events();
+        }
+    }
+    Ok(())
+}
+
 async fn player_task(
     index: usize,
     player: Player,
@@ -660,6 +720,14 @@ async fn player_task(
         return report.fail("ramp_wrong_server_route");
     }
     report.admitted = true;
+    if runtime.newhaven_entry_probe {
+        return match probe_newhaven_entry(
+            &mut session, &runtime, &mut report.newhaven_entry_steps_verified,
+        ).await {
+            Ok(()) => report,
+            Err(reason) => report.fail(reason),
+        };
+    }
     if ready.send(index).await.is_err() {
         return report.fail("stage_not_started");
     }
@@ -757,6 +825,7 @@ async fn run(config: Config) -> Result<Report, &'static str> {
         admit_until: Instant::now() + Duration::from_secs(config.admission_timeout_seconds),
         ramp,
         warmup,
+        newhaven_entry_probe: config.newhaven_entry_probe,
     });
     let (ready_tx, mut ready_rx) = mpsc::channel(count);
     let (ramp_tx, mut ramp_rx) = mpsc::channel(count);
@@ -896,7 +965,12 @@ async fn run(config: Config) -> Result<Report, &'static str> {
             server_pacing_ms.push(pace);
         }
     }
-    let passed = if ramp_mode {
+    let newhaven_entry_steps_verified =
+        results.iter().map(|player| player.newhaven_entry_steps_verified).sum();
+    let passed = if runtime.newhaven_entry_probe {
+        admitted == 1 && task_errors == 0 && newhaven_entry_steps_verified == NEWHAVEN_ENTRY.len()
+            && results.iter().all(|player| player.failure.is_none())
+    } else if ramp_mode {
         ramp_done && admitted == count && task_errors == 0
             && results.iter().all(|player| player.failure.is_none())
     } else {
@@ -904,7 +978,13 @@ async fn run(config: Config) -> Result<Report, &'static str> {
     };
     Ok(Report {
         schema: 1,
-        scenario: if ramp_mode { "native_login_ramp" } else { "movement" },
+        scenario: if runtime.newhaven_entry_probe {
+            "newhaven_entry_probe"
+        } else if ramp_mode {
+            "native_login_ramp"
+        } else {
+            "movement"
+        },
         target: count,
         admitted,
         min_concurrent_admitted: if ramp_mode {
@@ -927,6 +1007,7 @@ async fn run(config: Config) -> Result<Report, &'static str> {
             .count()
             + task_errors,
         accepted_steps_by_player,
+        newhaven_entry_steps_verified,
         accepted_step_latency_ms,
         server_pacing_ms,
         warmup_accepted_steps: results.iter().map(|p| p.warmup_accepted_steps).sum(),

@@ -10,6 +10,10 @@ driver="${2:?pass a trusted development client binary}"
 out="${3:?pass private report directory}"
 [[ -x "$driver" ]]
 [[ "$stage" =~ ^(1|10|20|50|100|250|500|750|1000|1250|1500)$ ]]
+if [[ "${CAPACITY_NEWHAVEN_ENTRY_PROBE:-0}" == 1 ]]; then
+  [[ "$stage" == 1 && "${CAPACITY_NATIVE_RAMP:-0}" == 0 && -z "${CAPACITY_WARMUP_LANES:-}" ]] \
+    || { echo 'Newhaven entry probe requires one isolated player and no ramp' >&2; exit 1; }
+fi
 if [[ "${CAPACITY_NATIVE_RAMP:-0}" == 1 ]]; then
   [[ "$stage" =~ ^(10|20|50|100|250)$ ]]
   if (( stage >= 100 )) && [[ ! -r "${CAPACITY_WARMUP_LANES:-}" ]]; then
@@ -101,6 +105,10 @@ status=0
 stage_since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 stage_mode="movement"
 declare -a stage_args=(--auth-workers "${CAPACITY_AUTH_WORKERS:-4}" --measured-seconds "${CAPACITY_MEASURED_SECONDS:-120}")
+if [[ "${CAPACITY_NEWHAVEN_ENTRY_PROBE:-0}" == 1 ]]; then
+  stage_mode="Newhaven native entry probe"
+  stage_args+=(--newhaven-entry-probe)
+fi
 if [[ "${CAPACITY_NATIVE_RAMP:-0}" == 1 ]]; then
   stage_mode="native login ramp"
   stage_args+=(--native-ramp --ramp-hold-seconds "${CAPACITY_RAMP_HOLD_SECONDS:-30}")
