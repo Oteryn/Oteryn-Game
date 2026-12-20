@@ -323,25 +323,21 @@ async fn play(h: &Harness) -> TestResult {
         talk(&mut owner, &mut a, orockle, &["hi", "kollos"]).await?;
         let mut corpses = Vec::new();
         for _ in 0..task.required {
-            let target = super::qengine_kill_stories_fixtures::death_actor(
-                &owner,
-                &a,
-                "oteryn:creature.kollos",
-                death_command,
-            )
-            .await?;
-            let mut runtime = owner.runtime.lock().await;
-            let corpse = runtime
+            use super::qengine_kill_stories_fixtures::{drain_deaths, queue_death};
+
+            let target = queue_death(&owner, &a, "oteryn:creature.kollos", death_command).await?;
+            drain_deaths(&owner, &a, &[target]).await?;
+            let corpse = owner
+                .runtime
+                .lock()
+                .await
                 .visible_corpses()
                 .into_iter()
                 .find(|corpse| corpse.identity == target.corpse_identity())
-                .ok_or("Kollos corpse")?;
+                .ok_or("Kollos corpse after its native death")?;
             corpses.push(corpse.item.item_instance_id);
-            runtime.remove_encounter_actor(target).map_err(debug)?;
             death_command += 1;
         }
-        // Accelerate natural decay between reports so consecutive hunts stay
-        // within the channel's live corpse limit.
         super::corpse_decay_fixtures::retire_hunted_corpses(&owner, h, &corpses).await?;
         assert_eq!(value(h, task.track).await?, task.required);
         owner.refresh_quest_session(a.game_session_id, false).await;
