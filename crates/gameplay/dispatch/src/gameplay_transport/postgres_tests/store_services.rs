@@ -19,7 +19,7 @@ fn store_wildcard_packs_credit_once_and_refuse_over_cap_before_debit() -> TestRe
 }
 
 #[test]
-fn store_xp_boost_replays_and_refuses_wrong_tier_and_an_active_boost() -> TestResult {
+fn store_xp_boost_projects_and_replays_tiers_until_the_next_server_save() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -139,13 +139,16 @@ fn scenario(scenario: Scenario) -> TestResult {
             .await
             .map_err(debug)?;
         let deps = Dependencies::new()?;
-        let content =
-            matches!(scenario, Scenario::Weekly | Scenario::RewardAccess { .. }).then(|| {
-                crate::content::native_gameplay::test_support::activated_with_loot_tables(
-                    deps.admitted.world_id,
-                    None,
-                )
-            });
+        let content = matches!(
+            scenario,
+            Scenario::Weekly | Scenario::RewardAccess { .. } | Scenario::XpBoost
+        )
+        .then(|| {
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(
+                deps.admitted.world_id,
+                None,
+            )
+        });
         let deps = if let Some((controller, pin)) = &content {
             let start = pin.entry_start();
             let channel_pin = crate::foundation::ChannelContentPin::from_activation(
@@ -224,6 +227,7 @@ fn scenario(scenario: Scenario) -> TestResult {
             balance: 800,
             premium_days: matches!(scenario, Scenario::Premium).then_some(30),
             service_grants: true,
+            enforce_active_import: matches!(scenario, Scenario::XpBoost),
             world: uuid(admitted.world_id.as_bytes()),
             ..Ledger::default()
         }));
@@ -242,7 +246,7 @@ fn scenario(scenario: Scenario) -> TestResult {
             }
             Scenario::XpBoost => {
                 xp_boost(&h, &owner, admitted).await?;
-                vec![30]
+                vec![30, 45, 90, 180, 360, 30]
             }
             Scenario::Blessings => {
                 blessings(&h, &owner, admitted).await?;
@@ -279,22 +283,12 @@ const PREMIUM: &str = "store:premium-30d";
 const ACCESS: &str = "store:instant-reward-access";
 const WEEKLY: &str = "store:permanent-weekly-task-expansion";
 const ALL_BLESSINGS: &str = "store:all-blessings-5";
-const XP_TIER_ONE: &str = "store:xp-boost-1";
-const XP_TIER_TWO: &str = "store:xp-boost-2";
 
 fn catalogue() -> TestResult<RuntimeCatalogue> {
     RuntimeCatalogue::from_json(&serde_json::to_vec(&serde_json::json!({
         "schema":"OTERYN_STORE_RUNTIME_CATALOGUE/v1",
         "source":{"crystal":"201189f871d23597b82caf88fd611454a2ddefb8"},
         "offers":[{
-            "key":XP_TIER_ONE, "category":"boosts", "title":"XP Boost",
-            "price":30, "currency":"TIBIA_COIN", "source_line":6485,
-            "service":{"kind":"xp_boost","tier":1}
-        }, {
-            "key":XP_TIER_TWO, "category":"boosts", "title":"XP Boost",
-            "price":45, "currency":"TIBIA_COIN", "source_line":6485,
-            "service":{"kind":"xp_boost","tier":2}
-        }, {
             "key":ALL_BLESSINGS, "category":"consumables.blessings", "title":"All Regular Blessings",
             "price":650, "currency":"TIBIA_COIN", "source_line":127,
             "service":{"kind":"blessings","count":5}
@@ -467,24 +461,142 @@ async fn xp_boost(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    let catalogue = catalogue()?;
-    sqlx::query(
-        "INSERT INTO game_world_reset_history(world_id,reset_epoch,reset_day,reset_at_unix_ms,committed_at_unix_ms)
-         SELECT world_id,1,1,118800000,118800000 FROM game_character_roots",
-    ).execute(&h.pool).await?;
-    let wrong_tier = buy(owner, admitted, &catalogue, 1, 60, (XP_TIER_TWO, 45)).await?;
-    assert_eq!(wrong_tier.code, wire::StorePurchaseCode::OfferUnavailable);
-    let purchase = buy(owner, admitted, &catalogue, 2, 61, (XP_TIER_ONE, 30)).await?;
-    assert_eq!(purchase.code, wire::StorePurchaseCode::Accepted);
-    let replay = buy(owner, admitted, &catalogue, 3, 61, (XP_TIER_ONE, 30)).await?;
+    use wire::StorePurchaseCode::{Accepted, OfferUnavailable};
+
+    super::daily_reward_fixtures::epoch(h, 1).await?;
+    assert_visible_xp_tier(owner, admitted, Some((1, 30))).await?;
+    let wrong_tier = buy_xp_tier(owner, admitted, 1, 60, 2, 45).await?;
+    assert_eq!(wrong_tier.code, OfferUnavailable);
+    let purchase = buy_xp_tier(owner, admitted, 2, 61, 1, 30).await?;
+    assert_eq!(purchase.code, Accepted);
+    let replay = buy_xp_tier(owner, admitted, 3, 61, 1, 30).await?;
     assert_eq!(replay, purchase);
-    let active = buy(owner, admitted, &catalogue, 4, 62, (XP_TIER_TWO, 45)).await?;
-    assert_eq!(active.code, wire::StorePurchaseCode::OfferUnavailable);
+    let active = buy_xp_tier(owner, admitted, 4, 62, 2, 45).await?;
+    assert_eq!(active.code, OfferUnavailable);
+    assert_visible_xp_tier(owner, admitted, None).await?;
     let settled: (i16, i16, i64) = sqlx::query_as(
         "SELECT b.remaining_minutes,p.amount,(SELECT count(*) FROM store_receipt_outbox)
          FROM game_store_hunting_xp_boosts b JOIN game_store_service_purchases p USING(operation_id)"
     ).fetch_one(&h.pool).await?;
     assert_eq!(settled, (60, 1, 1));
+
+    for (tier, price) in [(2, 45), (3, 90), (4, 180), (5, 360)] {
+        expire_xp_boost(h).await?;
+        assert_visible_xp_tier(owner, admitted, Some((tier, price))).await?;
+        let purchase =
+            buy_xp_tier(owner, admitted, u64::from(tier) + 4, 62 + tier, tier, price).await?;
+        assert_eq!(purchase.code, Accepted);
+    }
+    expire_xp_boost(h).await?;
+    assert_visible_xp_tier(owner, admitted, None).await?;
+    assert_eq!(
+        buy_xp_tier(owner, admitted, 10, 68, 5, 360).await?.code,
+        OfferUnavailable
+    );
+
+    super::daily_reward_fixtures::epoch(h, 2).await?;
+    assert_visible_xp_tier(owner, admitted, Some((1, 30))).await?;
+    assert_eq!(
+        buy_xp_tier(owner, admitted, 11, 69, 1, 30).await?.code,
+        Accepted
+    );
+    eprintln!("POSTGRES_EXECUTED Store XP boost tiers and server save");
+    Ok(())
+}
+
+async fn expire_xp_boost(h: &Harness) -> TestResult {
+    sqlx::query(
+        "UPDATE game_store_hunting_xp_boosts SET remaining_minutes=0 WHERE remaining_minutes>0",
+    )
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+async fn buy_xp_tier(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: u64,
+    seed: u8,
+    tier: u8,
+    price: u64,
+) -> TestResult<wire::StorePurchaseResult> {
+    let request = wire::StorePurchaseRequest {
+        requested_name: None,
+        purchase_request_id: id(seed),
+        offer_key: format!("store:xp-boost-{tier}"),
+        catalog_revision: active_catalogue_revision().into(),
+        price,
+        currency: "TIBIA_COIN".into(),
+    };
+    let payload = wire::encode_purchase_request(&request).map_err(debug)?;
+    let (status, bytes) = execute(
+        owner,
+        admitted,
+        command,
+        wire::COMMAND_TYPE_STORE_PURCHASE,
+        &payload,
+    )
+    .await;
+    assert_eq!(status, CommandStatus::Accepted);
+    wire::decode_purchase_result(&bytes).map_err(debug)
+}
+
+async fn assert_visible_xp_tier(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    tier: Option<(u8, u64)>,
+) -> TestResult {
+    let expected: Vec<_> = tier
+        .into_iter()
+        .map(|(tier, price)| (format!("store:xp-boost-{tier}"), price))
+        .collect();
+    let request = wire::StoreCatalogueRequest {
+        category: "boosts".into(),
+        page_cursor: String::new(),
+    };
+    let payload = wire::encode_catalogue_request(&request).map_err(debug)?;
+    let (status, bytes) = execute(
+        owner,
+        admitted,
+        80,
+        wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE,
+        &payload,
+    )
+    .await;
+    assert_eq!(status, CommandStatus::Accepted);
+    let page = wire::decode_catalogue_page(&bytes).map_err(debug)?;
+    assert_eq!(
+        page.offers
+            .into_iter()
+            .map(|offer| (offer.offer_key, offer.price))
+            .collect::<Vec<_>>(),
+        expected
+    );
+
+    let query = wire::browse::Query {
+        category: request.category,
+        search: String::new(),
+        sort: 0,
+        cursor: String::new(),
+    };
+    let (status, bytes) = execute(
+        owner,
+        admitted,
+        81,
+        wire::browse::COMMAND_TYPE,
+        &query.encode().map_err(debug)?,
+    )
+    .await;
+    assert_eq!(status, CommandStatus::Accepted);
+    let page = wire::browse::Page::decode(&bytes).map_err(debug)?;
+    assert_eq!(
+        page.products
+            .into_iter()
+            .map(|product| (product.offer.offer_key, product.offer.price))
+            .collect::<Vec<_>>(),
+        expected
+    );
     Ok(())
 }
 
