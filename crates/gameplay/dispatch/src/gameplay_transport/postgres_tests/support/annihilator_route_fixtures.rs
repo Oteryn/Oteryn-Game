@@ -629,10 +629,12 @@ fn run_route(route: Route, relog: bool) -> TestResult {
                 std::sync::atomic::Ordering::Relaxed,
             );
         }
-        assert_eq!(
-            use_target(&mut owner, &mut admitted[0], &lever).await?,
-            UseDisposition::Committed
-        );
+        let disposition = if route == Route::Entry {
+            check_wire_entry(&mut owner, &mut admitted[0], map, &lever).await?
+        } else {
+            use_target(&mut owner, &mut admitted[0], &lever).await?
+        };
+        assert_eq!(disposition, UseDisposition::Committed);
         let runtime = owner.runtime.lock().await;
         for (member, x) in admitted.iter().zip([33222, 33221, 33220, 33219]) {
             let at = runtime
@@ -661,6 +663,55 @@ fn run_route(route: Route, relog: bool) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn check_wire_entry(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    member: &mut AdmittedSession,
+    map: &crate::map::boot::BundleMap,
+    lever: &WorldObjectTarget,
+) -> TestResult<UseDisposition> {
+    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, encode_use_intent};
+
+    for x in 33219..=33222 {
+        let pos = crate::map::overlay::TilePos { x, y: 31659, floor: -13 };
+        let tile = map.overlay.base().tile(pos.x, pos.y, pos.floor)
+            .ok_or("authored Annihilator arrival tile missing")?;
+        assert!(tile.walkable(), "authored arrival is not walkable: {pos:?}");
+        assert!(
+            !map.facts.quest_callback_blocked(map.overlay.base(), pos, false),
+            "authored arrival is blocked: {pos:?}"
+        );
+    }
+    owner.clock_origin = owner.clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    member.item_fence = Some(
+        owner.current_quest_fence(member.game_session_id).await
+            .map_err(|_| "fence")?
+            .ok_or("current session")?
+            .item_fence(),
+    );
+    let command = member.continuity.next_command_id;
+    let replies = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        super::quest_world_callbacks_fixtures::wire_commands_observing(
+            owner,
+            member,
+            vec![
+                (command, COMMAND_TYPE_USE_INTENT, encode_use_intent(lever).map_err(debug)?),
+                (command + 1, u32::MAX, Vec::new()),
+            ],
+            |_| {},
+            |index, status| {
+                if index == 1 {
+                    assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Rejected);
+                }
+            },
+        ),
+    ).await??;
+    let reply = replies.first().ok_or("missing Annihilator lever reply")?;
+    oteryn_protocol_oteryn::world_object::decode_use_result(reply).map_err(debug)
 }
 
 pub(super) fn target(

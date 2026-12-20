@@ -1263,6 +1263,7 @@ impl PendingCallbacks {
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static ROOKIE_REVISION_WAIT: std::sync::Arc<tokio::sync::Notify>;
+    pub(super) static ROOKIE_SNAPSHOT_WAIT: std::sync::Arc<tokio::sync::Notify>;
 }
 
 /// Once a callback starts a bounded commit whose result drives publication,

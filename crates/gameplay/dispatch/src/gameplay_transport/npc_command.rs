@@ -1232,9 +1232,15 @@ pub(super) async fn npc_bank_talk(
     } else {
         None
     };
-    let stag_beaks = match stag_beaks::preview(admission, actor, command, &intent).await {
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let stag_beaks = match budget
+        .retry_command_guard(async || stag_beaks::preview(admission, actor, command, &intent).await)
+        .await
+    {
         Ok(proof) => proof,
-        Err(()) => return unknown(),
+        Err(error) => {
+            return NpcReadRefusal::Durability(error).reply(&intent, command, "stag_beaks_preview");
+        }
     };
     let source_discovery = catalogue::discovery(admission, actor, command, &intent).await;
     let source_appearance = catalogue::appearance(admission, actor, command, &intent).await;

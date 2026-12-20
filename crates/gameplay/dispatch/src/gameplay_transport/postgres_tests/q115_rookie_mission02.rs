@@ -27,6 +27,11 @@ fn q115_rookie_mission02_accepts_yes_after_the_offer() -> TestResult {
 }
 
 #[test]
+fn q115_rookie_mission02_accepts_yes_to_open_the_offer() -> TestResult {
+    scenario("opening_yes")
+}
+
+#[test]
 fn q115_rookie_mission02_level_six_cannot_open_or_confirm() -> TestResult {
     scenario("level")
 }
@@ -44,4 +49,9 @@ fn q115_rookie_mission02_pile_use_mints_a_carried_stone() -> TestResult {
 #[test]
 fn q115_rookie_mission02_waits_for_revision_without_holding_the_spell_lane() -> TestResult {
     scenario("revision_wait")
+}
+
+#[test]
+fn q115_rookie_mission02_snapshot_wait_leaves_channel_runtime_free() -> TestResult {
+    scenario("snapshot_wait")
 }
