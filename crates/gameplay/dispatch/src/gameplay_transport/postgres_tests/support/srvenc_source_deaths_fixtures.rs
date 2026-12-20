@@ -1045,6 +1045,36 @@ protected_victory: None,
             sqlx::query("DROP TRIGGER q115_refuse_second_grant ON game_account_appearance_unlock_receipts")
                 .execute(&h.pool).await?;
         }
+        if mode == "nrwicked_arbaziloth_outfit_fault" {
+            sqlx::raw_sql(
+                "CREATE SEQUENCE arbaziloth_outfit_attempt;
+                 CREATE FUNCTION refuse_arbaziloth_outfit() RETURNS trigger LANGUAGE plpgsql AS $$
+                 BEGIN
+                   PERFORM nextval('arbaziloth_outfit_attempt');
+                   RAISE EXCEPTION 'injected Fiend Slayer receipt failure' USING ERRCODE='23514';
+                 END $$;
+                 CREATE TRIGGER refuse_arbaziloth_outfit BEFORE INSERT
+                   ON game_account_appearance_unlock_receipts FOR EACH ROW
+                   WHEN (NEW.unlock_key='oteryn:outfit.fiend_slayer/quest-grant/0')
+                   EXECUTE FUNCTION refuse_arbaziloth_outfit();",
+            ).execute(&h.pool).await?;
+            assert_eq!(owner.drain_kill_rewards(drain_session).await, DrainOutcome::Deferred);
+            let attempted: bool = sqlx::query_scalar("SELECT is_called FROM arbaziloth_outfit_attempt")
+                .fetch_one(&h.pool).await?;
+            assert!(attempted, "the first clear reached the outfit receipt");
+            let counts: (i64, i64, i64) = sqlx::query_as(
+                "SELECT
+                    (SELECT count(*) FROM game_character_quest_tracks WHERE track_key=$1 AND value >= 2),
+                    (SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key=$2),
+                    (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$2)",
+            )
+            .bind("oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/kill_arbaziloth/questline")
+            .bind("oteryn:outfit.fiend_slayer/quest-grant/0")
+            .fetch_one(&h.pool).await?;
+            assert_eq!(counts, (0, 0, 0), "the first clear and its outfit roll back together");
+            sqlx::query("DROP TRIGGER refuse_arbaziloth_outfit ON game_account_appearance_unlock_receipts")
+                .execute(&h.pool).await?;
+        }
         let drained = owner.drain_kill_rewards(drain_session).await;
         if drained != DrainOutcome::Drained {
             let roots: Vec<(String, String)> = sqlx::query_as(

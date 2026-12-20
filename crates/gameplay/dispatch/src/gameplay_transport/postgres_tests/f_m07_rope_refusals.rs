@@ -16,6 +16,7 @@ enum Scenario {
     Offered,
     InvalidPin,
     TerrainFallback,
+    EmptyHole,
     FullLandings,
     StackedItems,
     DirectionalLanding(usize),
@@ -30,7 +31,8 @@ impl Scenario {
     fn pulls(self) -> bool {
         matches!(
             self,
-            Self::FullLandings
+            Self::EmptyHole
+                | Self::FullLandings
                 | Self::StackedItems
                 | Self::DirectionalLanding(_)
                 | Self::ObsoletePullGeneration
@@ -48,7 +50,7 @@ impl Scenario {
     fn disposition(self) -> UseDisposition {
         match self {
             Self::Offered | Self::InvalidPin | Self::ClientRefusal => UseDisposition::Rejected,
-            Self::FullLandings => UseDisposition::NotPossible,
+            Self::EmptyHole | Self::FullLandings => UseDisposition::NotPossible,
             Self::TerrainFallback
             | Self::StackedItems
             | Self::DirectionalLanding(_)
@@ -73,6 +75,11 @@ fn invalid_content_pin_rejects_rope_before_relocation() -> TestResult {
 #[test]
 fn agent_rope_declines_stone_pile_and_terrain_fallback_opens_it() -> TestResult {
     exercise("m07_terrain_fallback", Scenario::TerrainFallback)
+}
+
+#[test]
+fn rope_pull_refuses_an_empty_hole() -> TestResult {
+    exercise("m07_empty_rope_hole", Scenario::EmptyHole)
 }
 
 #[test]
@@ -194,7 +201,8 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
     };
     let start = match scenario {
         Scenario::DirectionalLanding(_) => (11, 10, 7),
-        Scenario::FullLandings
+        Scenario::EmptyHole
+        | Scenario::FullLandings
         | Scenario::StackedItems
         | Scenario::ObsoletePullGeneration
         | Scenario::ClientPull => (10, 10, 7),
@@ -282,10 +290,10 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
         .bind(room.frame_binding().digest().as_slice())
         .execute(&h.pool).await?;
 
-    let rope = if scenario == Scenario::TerrainFallback {
-        "oteryn:item.tibia.i9594"
-    } else {
-        "oteryn:item.tibia.i3003"
+    let rope = match scenario {
+        Scenario::EmptyHole => "oteryn:item.tibia.i646",
+        Scenario::TerrainFallback => "oteryn:item.tibia.i9594",
+        _ => "oteryn:item.tibia.i3003",
     };
     super::item_look_fixtures::seed_main_backpack(&h, &[(rope, 1)]).await?;
     let fence = current_fence(&owner, session).await?.item_fence();
@@ -319,7 +327,12 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
     ));
     let spot = oteryn_world_bundle::bundle::placement_key(spot.0, spot.1, 10, ordinal)
         .ok_or("selected placement")?;
-    if scenario.pulls() && scenario != Scenario::ObsoletePullGeneration {
+    if scenario.pulls()
+        && !matches!(
+            scenario,
+            Scenario::EmptyHole | Scenario::ObsoletePullGeneration
+        )
+    {
         offer(&owner, fence, (11, 10, -8), "oteryn:item.tibia.i3031", 7, 1).await?;
     }
     if scenario == Scenario::StackedItems {
@@ -428,6 +441,9 @@ async fn case(admin: String, name: &str, scenario: Scenario) -> TestResult {
         .await?;
     assert_eq!(after, inventory);
     let ground_after = ground_items(&h).await?;
+    if scenario == Scenario::EmptyHole {
+        assert!(ground_after.is_empty());
+    }
     if scenario == Scenario::StackedItems {
         assert_eq!(
             ground_before,

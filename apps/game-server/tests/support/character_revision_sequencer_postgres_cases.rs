@@ -137,6 +137,15 @@ fn fixture_result<T>(
     }
 }
 
+pub(crate) fn clone_database_name(name: &str, suffix: &str) -> String {
+    const PREFIX: &str = "crs_";
+    const POSTGRES_IDENTIFIER_BYTES: usize = 63;
+    // Reserve room for the entire per-clone suffix before adding the fixture tag.
+    let tag_bytes = POSTGRES_IDENTIFIER_BYTES - PREFIX.len() - 1 - suffix.len();
+    let tag = &name[..name.floor_char_boundary(tag_bytes)];
+    format!("{PREFIX}{tag}_{suffix}")
+}
+
 struct Database {
     admin_url: String,
     name: String,
@@ -154,8 +163,6 @@ impl Database {
         template: Option<&str>,
         before_type2_activation: bool,
     ) -> TestResult<Self> {
-        const PREFIX: &str = "crs_";
-        const POSTGRES_IDENTIFIER_BYTES: usize = 63;
         if !admin_url.starts_with("postgresql://oteryn_test_admin:")
             || !admin_url.rsplit_once('@').is_some_and(|(_, host)| {
                 host.strip_prefix("127.0.0.1:")
@@ -178,10 +185,7 @@ impl Database {
             oteryn_gameplay_durability::CANONICAL_POSTGRES_SERVER_VERSION_NUM,
             "canonical target is PostgreSQL 18.6"
         );
-        // Reserve room for the entire per-clone suffix before adding the fixture tag.
-        let tag_bytes = POSTGRES_IDENTIFIER_BYTES - PREFIX.len() - 1 - suffix.len();
-        let tag = &name[..name.floor_char_boundary(tag_bytes)];
-        let name = format!("{PREFIX}{tag}_{suffix}");
+        let name = clone_database_name(name, &suffix);
         let template = match template {
             Some(template) => template.to_owned(),
             // No tokio timer here: several suites run with paused tokio time, where a timer
