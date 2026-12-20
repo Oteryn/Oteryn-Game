@@ -1478,6 +1478,28 @@ fn terrain_allows_item_passage(entry: &PaletteEntry) -> bool {
     }
 }
 
+/// Some wooden-bar tiles were compiled before their routed Terrain records
+/// carried a projectile flag. Use the pinned Crystal collision for those appearances.
+pub(super) fn wooden_bar_tile_projectile(entry: &PaletteEntry) -> Option<bool> {
+    let terrain = entry.terrain?;
+    let appearance = entry
+        .key
+        .strip_prefix("oteryn:item.tibia.i")
+        .or_else(|| entry.key.strip_prefix("oteryn:terrain.tibia.i"))?
+        .parse::<u16>()
+        .ok()?;
+    if !matches!(
+        (terrain.kind, appearance),
+        (TerrainKind::Wall, 2291..=2296) | (TerrainKind::Ground, 7593)
+    ) {
+        return None;
+    }
+    oteryn_world_bundle::crystal_item_collision::for_key(&format!(
+        "oteryn:item.tibia.i{appearance}"
+    ))
+    .map(|collision| collision.blocks_projectile)
+}
+
 fn palette_facts(
     entry: &PaletteEntry,
     item: &impl Fn(&str) -> Option<ItemDefinition>,
@@ -1497,6 +1519,7 @@ fn palette_facts(
         blocks_projectile: entry.terrain.is_some_and(|terrain| {
             terrain
                 .blocks_projectile
+                .or_else(|| wooden_bar_tile_projectile(entry))
                 .unwrap_or(terrain.kind == TerrainKind::Wall)
         }),
         pickupable: false,
@@ -1549,6 +1572,7 @@ fn palette_facts(
         facts.blocks_projectile = entry
             .terrain
             .and_then(|terrain| terrain.blocks_projectile)
+            .or_else(|| wooden_bar_tile_projectile(entry))
             .unwrap_or(
                 definition.blocks_projectile
                     || entry

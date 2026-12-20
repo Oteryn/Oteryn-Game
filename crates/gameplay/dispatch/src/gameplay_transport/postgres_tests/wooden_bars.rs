@@ -44,7 +44,7 @@ enum Case {
     CarriedHotkey,
     Equipped,
     EquippedHotkey { carried_copy: bool },
-    Odds { weapon: u16, roll: u8, breaks: bool },
+    Odds { weapon: u16, breaks: bool },
     Refusals,
     Variant,
 }
@@ -70,23 +70,19 @@ fn world_wooden_bars_break_with_equipped_hotkey_postgres() -> TestResult {
 
 #[test]
 fn world_wooden_bars_use_global_destroy_odds_postgres() -> TestResult {
-    for (weapon, roll, breaks) in [
-        (3289, 11, false),
-        (10389, 28, true),
-        (10391, 41, true),
-        (14250, 44, true),
-        (17828, 40, true),
+    for (weapon, breaks) in [
+        (3289, false),
+        (10389, true),
+        (10391, true),
+        (14250, true),
+        (17828, true),
     ] {
         cut_bar(
             (33124, 32151),
             (33123, 32151),
             2295,
             3145,
-            Case::Odds {
-                weapon,
-                roll,
-                breaks,
-            },
+            Case::Odds { weapon, breaks },
         )?;
     }
     Ok(())
@@ -223,7 +219,7 @@ fn cut_bar(
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         admitted.item_fence = Some(fence);
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
+            SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 12, 15, 18])
                 .ok_or("use and map capabilities")?;
         owner
             .runtime
@@ -318,7 +314,7 @@ fn cut_bar(
                 );
                 assert_eq!(
                     next.continuity.server_sequence,
-                    before.continuity.server_sequence
+                    (admitted.continuity.server_sequence + 1).max(2),
                 );
                 admitted = next;
             }
@@ -348,9 +344,9 @@ fn cut_bar(
                         y: 1,
                         ..target
                     },
-                    UseDisposition::NothingToUse,
+                    UseDisposition::StaleState,
                 ),
-                (hidden, UseDisposition::NothingToUse),
+                (hidden, UseDisposition::StaleState),
                 (target, UseDisposition::NothingToUse),
                 (TilePos { y: 1, ..target }, UseDisposition::NothingToUse),
                 (TilePos { x: 9, ..target }, UseDisposition::TooFar),
@@ -390,8 +386,20 @@ fn cut_bar(
         }
         let boot_tile = spell_tile()?;
         assert!(boot_tile.flags().block_solid);
-        if let Case::Odds { roll, breaks, .. } = case {
+        if let Case::Odds { breaks, .. } = case {
+            use crate::content::ReferenceItemField::Known;
             use sha2::{Digest, Sha256};
+            let policy = native
+                .item_policy(&sword, "definition-r1")
+                .ok_or("weapon policy")?;
+            let Known(weapon) = &policy.record().semantics.weapon else {
+                return Err("missing weapon profile".into());
+            };
+            let Known(attack) = weapon.attack else {
+                return Err("missing weapon attack".into());
+            };
+            // Test the inclusive boundary of the active weapon profile.
+            let roll = u8::try_from(i64::from(attack.0).max(10) + i64::from(!breaks))?;
             let first = admitted.continuity.next_command_id;
             let command = (first..first + 2_000)
                 .find(|command| {
@@ -410,16 +418,24 @@ fn cut_bar(
                     ) == Some(roll)
                 })
                 .ok_or("command with required destroy roll")?;
-            admitted.continuity.next_command_id = command;
-            let (_, result, _) = super::item_craft_fixtures::exchange(
-                &owner,
-                admitted,
-                command,
-                &payload,
-                current_source,
-            )
-            .await?;
-            assert_eq!(result, UseDisposition::Committed);
+            use crate::gameplay_transport::connection::UseCommand;
+            use crate::gameplay_transport::house_destroy::wooden_bars::{Source, Target};
+            // Exercise the fenced Channel owner with the selected roll without
+            // changing command continuity on an otherwise fresh connection.
+            let result = owner
+                .destroy_map_bars(
+                    deps.actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: command,
+                        item_fence: admitted.item_fence,
+                    },
+                    Source::Definition(sword_ref),
+                    Target::Object(object(target, 0)?),
+                )
+                .await
+                .ok_or("weapon and bars qualified for destroy roll")?;
+            assert_eq!(result.disposition, UseDisposition::Committed);
             assert_eq!(map.facts().object_revision(key), u64::from(breaks));
             assert_eq!(current(), Some(if breaks { debris } else { appearance }));
             assert_eq!(map.enterable(target), breaks);
