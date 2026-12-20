@@ -1,5 +1,6 @@
 //! Starter-backpack, temple-respawn and first-vocation journeys on the ordinary Character.
 //! No provisioning: all assertions consume native admission, command or delta frames.
+use super::client_row_c20b::custody;
 use super::starter_inventory::{check_starter, newhaven_loadout};
 use super::*;
 use oteryn_dev_client::client_runtime::inventory;
@@ -1442,32 +1443,6 @@ fn death_frame(payload: &[u8]) -> TestResult<Vec<(i64, String)>> {
     Ok(entries)
 }
 
-// Handles are admission-local. Compare exact definitions/counts/subtypes and slots.
-fn custody(inventory: &CharacterInventory) -> Vec<(u8, u32, u32, u32, u16)> {
-    let item = |slot, entry: &items::ItemEntry| {
-        (
-            slot,
-            entry.item_definition_ref.get(),
-            entry.count.get(),
-            entry.sub_type,
-            entry.appearance_id,
-        )
-    };
-    let mut result = Vec::new();
-    if let Some(bag) = &inventory.main_backpack {
-        result.push(item(0, bag));
-    }
-    result.extend(inventory.entries.iter().map(|entry| item(255, entry)));
-    result.extend(
-        inventory
-            .equipment
-            .iter()
-            .map(|entry| item(entry.slot as u8, &entry.item)),
-    );
-    result.sort();
-    result
-}
-
 async fn wait_inventory(
     client: &mut DevClientSession,
     matches: impl Fn(&CharacterInventory) -> bool,
@@ -2861,53 +2836,6 @@ mod tests {
         assert!(death_frame(&trailing).is_err());
         assert_eq!(death_frame(&[2, 0, 0])?, []);
         assert!(death_frame(&[2, 51, 0]).is_err());
-        Ok(())
-    }
-
-    #[test]
-    #[allow(
-        dead_code,
-        reason = "Function-local mount requires the isolated helper unit-test harness."
-    )]
-    fn custody_ignores_only_admission_handles_and_entry_order() -> TestResult {
-        let first = items::ItemEntry {
-            appearance_id: 0,
-            handle: std::num::NonZeroU64::new(1).ok_or("handle")?,
-            item_definition_ref: NonZeroU32::new(1).ok_or("definition")?,
-            count: NonZeroU32::new(3).ok_or("count")?,
-            sub_type: 0,
-        };
-        let second = items::ItemEntry {
-            item_definition_ref: NonZeroU32::new(2).ok_or("other definition")?,
-            ..first
-        };
-        let before = CharacterInventory {
-            main_backpack: Some(first),
-            entries: vec![first, second],
-            ..Default::default()
-        };
-        let mut after = before.clone();
-        after.entries.reverse();
-        after.entries[0].handle = std::num::NonZeroU64::new(5).ok_or("new handle")?;
-        assert_eq!(custody(&before), custody(&after));
-        after.entries[0].count = NonZeroU32::new(2).ok_or("changed count")?;
-        assert_ne!(custody(&before), custody(&after));
-        after = before.clone();
-        after.main_backpack = None;
-        assert_ne!(custody(&before), custody(&after));
-        after = before.clone();
-        after.entries[0].sub_type = 1;
-        assert_ne!(custody(&before), custody(&after));
-        after = before.clone();
-        after.entries[0].appearance_id = 2853;
-        assert_ne!(custody(&before), custody(&after));
-        after = before.clone();
-        after.entries.remove(0);
-        after.equipment.push(items::EquippedItem {
-            slot: items::EquipmentSlot::Necklace,
-            item: first,
-        });
-        assert_ne!(custody(&before), custody(&after));
         Ok(())
     }
 

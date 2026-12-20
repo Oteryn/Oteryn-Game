@@ -6,6 +6,8 @@
 //! and `crates/session/src/session_access.rs::Session::inventory` exposes the resulting state.
 
 use super::*;
+use oteryn_dev_client::CharacterInventory;
+use oteryn_protocol_oteryn::item_view as items;
 
 mod journey {
     use super::*;
@@ -29,7 +31,7 @@ mod journey {
     fn capture(
         revision: u64,
         payload: &[u8],
-        inventory: &oteryn_dev_client::CharacterInventory,
+        inventory: &CharacterInventory,
     ) -> TestResult {
         let directory =
             std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C20b capture directory disappeared")?;
@@ -95,4 +97,75 @@ pub(super) fn require_amulet_price(price: u32) -> TestResult {
 fn c20b_rejects_wrong_quote_even_if_the_debit_would_be_correct() {
     assert!(require_amulet_price(49_999).is_err());
     assert!(require_amulet_price(50_000).is_ok());
+}
+
+// Handles are admission-local. Compare definitions, quantities, subtypes, appearances, and slots.
+pub(super) fn custody(inventory: &CharacterInventory) -> Vec<(u8, u32, u32, u32, u16)> {
+    let item = |slot, entry: &items::ItemEntry| {
+        (
+            slot,
+            entry.item_definition_ref.get(),
+            entry.count.get(),
+            entry.sub_type,
+            entry.appearance_id,
+        )
+    };
+    let mut result = Vec::new();
+    if let Some(bag) = &inventory.main_backpack {
+        result.push(item(0, bag));
+    }
+    result.extend(inventory.entries.iter().map(|entry| item(255, entry)));
+    result.extend(
+        inventory
+            .equipment
+            .iter()
+            .map(|entry| item(entry.slot as u8, &entry.item)),
+    );
+    result.sort();
+    result
+}
+
+#[test]
+fn custody_ignores_only_admission_handles_and_entry_order() -> TestResult {
+    use std::num::NonZeroU32;
+
+    let first = items::ItemEntry {
+        appearance_id: 0,
+        handle: std::num::NonZeroU64::new(1).ok_or("handle")?,
+        item_definition_ref: NonZeroU32::new(1).ok_or("definition")?,
+        count: NonZeroU32::new(3).ok_or("count")?,
+        sub_type: 0,
+    };
+    let second = items::ItemEntry {
+        item_definition_ref: NonZeroU32::new(2).ok_or("other definition")?,
+        ..first
+    };
+    let before = CharacterInventory {
+        main_backpack: Some(first),
+        entries: vec![first, second],
+        ..Default::default()
+    };
+    let mut after = before.clone();
+    after.entries.reverse();
+    after.entries[0].handle = std::num::NonZeroU64::new(5).ok_or("new handle")?;
+    assert_eq!(custody(&before), custody(&after));
+    after.entries[0].count = NonZeroU32::new(2).ok_or("changed count")?;
+    assert_ne!(custody(&before), custody(&after));
+    after = before.clone();
+    after.main_backpack = None;
+    assert_ne!(custody(&before), custody(&after));
+    after = before.clone();
+    after.entries[0].sub_type = 1;
+    assert_ne!(custody(&before), custody(&after));
+    after = before.clone();
+    after.entries[0].appearance_id = 2853;
+    assert_ne!(custody(&before), custody(&after));
+    after = before.clone();
+    after.entries.remove(0);
+    after.equipment.push(items::EquippedItem {
+        slot: items::EquipmentSlot::Necklace,
+        item: first,
+    });
+    assert_ne!(custody(&before), custody(&after));
+    Ok(())
 }
