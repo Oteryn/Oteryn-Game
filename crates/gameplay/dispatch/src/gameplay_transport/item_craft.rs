@@ -1386,7 +1386,7 @@ pub(in crate::gameplay_transport) use crate::durability::item_craft::gathering_r
 #[path = "item_craft_crystal_parity_tests.rs"]
 mod crystal_parity_tests;
 /// Draw for the baitless dirty-water table, out of `DIRTY_LOOT_DRAW`.
-fn dirty_loot_roll(
+pub(super) fn dirty_loot_roll(
     source_digest: [u8; 32],
     session: crate::foundation::GameSessionId,
     command_id: u64,
