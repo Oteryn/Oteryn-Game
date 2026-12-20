@@ -12,6 +12,7 @@ use gameplay_transport::composed_test_owner::fresh_fixture::fresh::Source;
 use gameplay_transport::composed_test_owner::{
     ProgressionBinding, ProgressionDurable, ProgressionRounds, bind_character_progression,
 };
+use native_admission_source::account_characters::{Availability, encode_snapshot};
 use native_admission_source::character_commands::{CREATE_COMMAND, Decision, Input};
 use oteryn_gameplay_content::content::character_progression_content::CharacterProgressionContent;
 use serde_json::Value;
@@ -31,7 +32,7 @@ fn portal_deletion_before_and_after_first_admission_postgres() -> TestResult {
             runtime()
                 .and_then(|runtime| {
                     runtime.block_on(async {
-                        for admit_first in [true, false] {
+                        for admit_first in [false, true] {
                             let db = Database::create(admin.clone(), "deletion_entry").await?;
                             let result = exercise(&db, admit_first).await;
                             let cleanup = db.cleanup().await;
@@ -129,6 +130,7 @@ async fn exercise(db: &Database, admit_first: bool) -> TestResult {
     }
 
     let deletion = uuid(id(creation + 1));
+    let mut scheduled = None;
     for (offset, command, variant) in [
         (1, "ScheduleCharacterDeletion", "PLATFORM_USER_DELETE"),
         (2, "CancelCharacterDeletion", "PLATFORM_USER_CANCEL_DELETE"),
@@ -157,6 +159,37 @@ async fn exercise(db: &Database, admit_first: bool) -> TestResult {
             command,
         )?;
         assert_eq!(receipt["character_revision"], (offset + 1).to_string());
+        let snapshot = root
+            .next_account_characters_snapshot(&authority)
+            .await
+            .map_err(debug)?
+            .ok_or("missing account characters export after deletion state change")?;
+        assert_eq!(snapshot.account_id, account);
+        assert_eq!(snapshot.characters.len(), 1);
+        assert_eq!(snapshot.characters[0].character_id, character);
+        let pair = (snapshot.projection_epoch, snapshot.projection_revision);
+        let wire: Value =
+            serde_json::from_str(&encode_snapshot(AUTHORITY, &snapshot).map_err(debug)?)?;
+        if let Some(previous) = scheduled {
+            assert!(
+                pair > previous,
+                "restore export {pair:?} must succeed schedule export {previous:?}"
+            );
+            assert_eq!(snapshot.characters[0].availability, Availability::Available);
+            assert_eq!(wire["characters"][0]["availability"], "AVAILABLE");
+            eprintln!(
+                "DELFIX-1 previously_admitted={admit_first}: schedule {previous:?}, restore {pair:?} AVAILABLE"
+            );
+        } else {
+            assert_eq!(
+                snapshot.characters[0].availability,
+                Availability::Unavailable
+            );
+            scheduled = Some(pair);
+        }
+        root.clear_account_characters(&authority, &account, pair.0, pair.1)
+            .await
+            .map_err(debug)?;
     }
 
     drop(authority);
