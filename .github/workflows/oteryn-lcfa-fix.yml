@@ -18,7 +18,7 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 378213804c99260d1233bd41f32112f6951d53db
+      APPROVED_PREDECESSOR: a7ae0f6e369eff332284bf082ecbb06aa19eba45
       GAME_FIX_SHA: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       FULL_STACK_PREBUILT: "1"
       PYTHONDONTWRITEBYTECODE: "1"
@@ -60,10 +60,9 @@ jobs:
           import os, subprocess
           approved = {
               b".github/workflows/oteryn-lcfa-fix.yml",
-              b"tools/qualification/capacity/build_lcfa_overlay.sh",
-              b"tools/qualification/capacity/lcfa_probe.py",
               b"tools/qualification/capacity/run_lcfa_repair.sh",
-              b"tools/qualification/capacity/test_lcfa_probe.py",
+              b"tools/qualification/capacity/sanitize_entry_log.py",
+              b"tools/qualification/capacity/test_sanitize_entry_log.py",
           }
           changed = set(subprocess.check_output(
               ["git", "diff", "--name-only", "--no-renames", "-z",
@@ -143,4 +142,5 @@ jobs:
             ${{ runner.temp }}/lcfa-report/stage-issuance.json
             ${{ runner.temp }}/lcfa-report/lcfa-aggregate.txt
             ${{ runner.temp }}/lcfa-report/game-events.txt
+            ${{ runner.temp }}/lcfa-report/game-entry-diagnostics.txt
           if-no-files-found: warn

@@ -96,31 +96,11 @@ for raw in Path(sys.argv[1]).read_text()[:65536].splitlines():
             issuance[label] = count
 print(json.dumps({"issuance": issuance}, sort_keys=True))
 PY
-# Scope from the exact start of the owned Game container. Fixed event names and bounded
-# aggregate counts only, never event payload, messages, credentials, IDs, or traces.
-if ! timeout 30s docker logs --since "$started_at" "$game_id" 2>&1 | timeout 32s python3 -c '
-import collections,json,re,sys
-keys=r"connection_admit_failed|connection_admitted|admission_refused|admission_entry_decision|join_read_refused|join_snapshot_refused|promotion_login_snapshot_unavailable|join_progress|transport_close"
-outcomes={"protocol_violation","refused_unavailable","refused_rejected","refused_classified","refused_queued","admitted_then_closed","admitted_then_frame_read_failed","admitted_then_disconnected","admitted_then_logged_out","transport_failed"}
-counts=collections.Counter()
-for line in sys.stdin.buffer:
-    if len(line)>32768:
-        continue
-    s=line.decode("utf-8",errors="replace")
-    m=re.search(r"\bevent=("+keys+r")\b",s)
-    if not m:
-        continue
-    event=m[1]
-    result=re.search(r"\b(?:end|outcome)=([a-z_]{1,48})\b",s)
-    code=re.search(r"\breason_code=([0-9]{4})\b",s)
-    if result and result[1] in outcomes:
-        event+=":"+result[1]
-    if code and 1000<=int(code[1])<=1299:
-        event+=":"+code[1]
-    counts[event if len(counts)<127 or event in counts else "overflow"]+=1
-print(json.dumps(dict(counts),sort_keys=True))
-' >"$out/game-events.txt"; then
-  printf 'event_capture_incomplete\n' >>"$out/game-events.txt"
+# Capture the owned Game node through the same bounded sanitizer as the stock probe.
+if ! timeout 30s docker logs --since "$started_at" "$game_id" 2>&1 | timeout 32s python3 \
+    "$here/sanitize_entry_log.py" --summary-file "$out/game-events.txt" \
+    >"$out/game-entry-diagnostics.txt"; then
+  printf 'event_capture_incomplete\n' >>"$out/game-entry-diagnostics.txt"
 fi
 printf 'phase=stage\nstage=10\nexit_code=%s\ncapacity_certified=false\n' "$status" >"$out/result.txt"
 exit "$status"
