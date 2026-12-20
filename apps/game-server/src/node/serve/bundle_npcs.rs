@@ -1878,70 +1878,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn timed_npc_blocked_arrival_emits_only_on_successful_retry() -> Result<(), &'static str> {
+    fn timed_npc_blocked_arrival_emits_only_on_successful_retry() -> Result<(), String> {
         let valindara = "oteryn:npc.valindara";
-        let mut timed = TimedNpcSpawns::from_boot(Some(&timed_boot(&[valindara])));
-        let mut runtime = channel_runtime();
-        let facts = BundleFacts::default();
         let (_, (x, y, z), _) = TIMED_NPCS
             .iter()
             .find(|entry| entry.0 == valindara)
             .ok_or("Valindara schedule")?;
-        let at = TilePos {
+        let tile = TilePos {
             x: *x,
             y: *y,
             floor: -*z,
-        };
-        let blocker = "oteryn:npc.rascalio";
-        runtime
-            .place_dynamic_npc(
-                blocker,
-                NpcPlacement {
-                    x: at.x,
-                    y: at.y,
-                    floor: at.floor,
-                    direction: MovementFacing::South,
-                },
-            )
-            .map_err(|_| "place arrival blocker")?;
-
-        let sunrise = at_minute(u64::from(crate::world_clock::SUNRISE_START));
-        for now in [sunrise - 1, sunrise] {
-            assert_eq!(
-                timed.tick_with_effects(&mut runtime, now, Some(&facts)),
-                Some(Ok(()))
-            );
-        }
-        let arrival = sunrise + day_night::ARRIVAL_DELAY_MS;
-        assert_eq!(
-            timed.tick_with_effects(&mut runtime, arrival, Some(&facts)),
-            Some(Err(NpcPlacementError::CellOccupied))
-        );
-        assert_eq!(runtime.visible_entities().npcs.len(), 1);
-        assert!(facts.movement_effects_since(0).is_empty());
-
-        runtime
-            .remove_dynamic_npc(blocker)
-            .map_err(|_| "free arrival cell")?;
-        for now in [arrival + 1, arrival + 2] {
-            timed
-                .tick_with_effects(&mut runtime, now, Some(&facts))
-                .ok_or("world clock")?
-                .map_err(|_| "place Valindara")?;
-            assert_eq!(runtime.visible_entities().npcs.len(), 1);
-            assert_eq!(timed_keys(&runtime), [valindara]);
-            assert_eq!(facts.movement_effects_since(0), [(1, at, 11)]);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn timed_npc_blocked_arrival_emits_only_on_successful_retry() -> Result<(), String> {
-        let valindara = "oteryn:npc.valindara";
-        let tile = TilePos {
-            x: 33_504,
-            y: 32_222,
-            floor: -7,
         };
         let mut timed = TimedNpcSpawns::from_boot(Some(&timed_boot(&[valindara])));
         let mut runtime = channel_runtime();
@@ -1982,6 +1928,7 @@ pub(crate) mod tests {
             timed.tick_with_effects(&mut runtime, arrival + 1, Some(&facts)),
             Some(Ok(()))
         );
+        assert_eq!(runtime.visible_entities().npcs.len(), 1);
         assert_eq!(timed_keys(&runtime), [valindara]);
         assert_eq!(
             facts.movement_effects_since(0),
@@ -1991,6 +1938,8 @@ pub(crate) mod tests {
             timed.tick_with_effects(&mut runtime, arrival + 2, Some(&facts)),
             Some(Ok(()))
         );
+        assert_eq!(runtime.visible_entities().npcs.len(), 1);
+        assert_eq!(timed_keys(&runtime), [valindara]);
         assert!(facts.movement_effects_since(1).is_empty());
         Ok(())
     }
