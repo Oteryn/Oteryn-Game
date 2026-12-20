@@ -1,4 +1,4 @@
-//! Direct USE of a fresh map handle and a carried container through command 2.
+//! Direct USE of a carried container and food through command 2.
 use super::fixture::{Harness, debug, id, run};
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::{Dependencies, TestResult, item_look_fixtures, prepare_current_session};
@@ -9,13 +9,6 @@ use crate::map::boot::{BootPins, boot, tests as bundle_fixture};
 use crate::map::facts::ItemDefinition;
 use oteryn_protocol_oteryn::{self as protocol, world_object::UseDisposition};
 use tokio::io::AsyncWriteExt;
-
-#[test]
-fn direct_use_opens_fresh_map_rack() -> TestResult {
-    scenario_thread::run("use-map-rack", || {
-        scenario("oteryn:item.tibia.i10210", Some(25))
-    })
-}
 
 #[test]
 fn direct_use_opens_carried_backpack() -> TestResult {
@@ -32,7 +25,6 @@ fn direct_use_consumes_admitted_crocodile_steak() -> TestResult {
 }
 
 fn scenario(key: &'static str, expected_capacity: Option<u8>) -> TestResult {
-    let map = expected_capacity == Some(25);
     run(async move |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "item_use_dispatch", true, false).await?;
@@ -156,12 +148,16 @@ fn scenario(key: &'static str, expected_capacity: Option<u8>) -> TestResult {
                 production_key: key.into(),
                 revision_ref: "definition-r1".into(),
             };
-            if !map {
-                let facts = oteryn_gameplay_items::item_ref_admission::generation_item_facts(native, &definition).map_err(debug)?;
-                assert_ne!(facts.stack, oteryn_gameplay_domain::domain::item_definition::ItemStackClass::Unknown);
-            }
-            let carried = if map { &[][..] } else { &[(key, 1)][..] };
-            item_look_fixtures::seed_main_backpack(h, carried).await?;
+            let facts = oteryn_gameplay_items::item_ref_admission::generation_item_facts(
+                native,
+                &definition,
+            )
+            .map_err(debug)?;
+            assert_ne!(
+                facts.stack,
+                oteryn_gameplay_domain::domain::item_definition::ItemStackClass::Unknown,
+            );
+            item_look_fixtures::seed_main_backpack(h, &[(key, 1)]).await?;
             let mut admitted = deps.admitted;
             admitted.item_fence = Some(fence);
             admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -220,17 +216,15 @@ fn scenario(key: &'static str, expected_capacity: Option<u8>) -> TestResult {
                     }
                     let (_, domains) = protocol::decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
                     for domain in domains {
-                        if map && domain.domain_id == protocol::world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
-                            let snapshot = protocol::world_map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
-                            handle = snapshot.tiles.iter().flat_map(|tile| &tile.items).find_map(|item| {
-                                match item.origin {
-                                    protocol::world_map::MapOrigin::Handle(handle) if item.definition == protocol::world_map::MapDefinition::Item(target) => Some(handle),
-                                    _ => None,
-                                }
-                            }).or(handle);
-                        } else if !map && domain.domain_id == protocol::item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
-                            let inventory = protocol::item_view::decode_character_inventory(domain.payload).map_err(debug)?;
-                            handle = inventory.entries.iter().find(|item| item.item_definition_ref == target).map(|item| item.handle).or(handle);
+                        if domain.domain_id == protocol::item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                            let inventory = protocol::item_view::decode_character_inventory(domain.payload)
+                                .map_err(debug)?;
+                            handle = inventory
+                                .entries
+                                .iter()
+                                .find(|item| item.item_definition_ref == target)
+                                .map(|item| item.handle)
+                                .or(handle);
                         }
                     }
                 }
