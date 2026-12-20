@@ -15,7 +15,7 @@ permissions:
   actions: read
 concurrency:
   group: oteryn-capacity-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/capacity-pilot-20261220' }}
+  cancel-in-progress: false
 
 jobs:
   movement:
@@ -67,6 +67,7 @@ jobs:
           set -euo pipefail
           count="${REQUESTED_COUNT:-$(<tools/qualification/capacity/stage.txt)}"
           [[ "$count" =~ ^(1|10|20|50|100|250|500|750|1000|1250|1500)$ ]]
+          (( count <= 256 )) || { echo "Pinned Game caps one listener at 256 connections"; exit 1; }
           echo "count=$count" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

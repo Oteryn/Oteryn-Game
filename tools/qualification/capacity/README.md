@@ -1,8 +1,8 @@
 # Oteryn capacity qualification on prebuilt runtimes
 
-The pilot branch starts an isolated **10-player, one-channel movement** run.
+The pilot branch normally starts an isolated **10-player, one-channel movement** run. Its checked-in stage may temporarily be 1 for an admission diagnostic, which is not a capacity measurement.
 The optional one-player stage is a smoke check. The stage choices are 10,
-20, 50, 100, 250, 500, 750, 1000, 1250, 1500. A newly added manual workflow
+20, 50, 100 and 250 on the pinned build. Requests for 500, 750, 1000, 1250 or 1500 fail early because the exact Game listener hard limit is 256 sockets. A newly added manual workflow
 is dispatchable through the Actions UI only once GitHub recognizes it on the
 default branch; the pilot has an isolated push trigger so that it does not
 require landing anything on main or staging.

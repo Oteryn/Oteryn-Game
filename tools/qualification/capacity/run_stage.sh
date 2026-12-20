@@ -10,6 +10,7 @@ driver="${2:?pass a trusted development client binary}"
 out="${3:?pass private report directory}"
 [[ -x "$driver" ]]
 [[ "$stage" =~ ^(1|10|20|50|100|250|500|750|1000|1250|1500)$ ]]
+(( stage <= 256 )) || { echo 'Pinned Game caps one listener at 256 connections' >&2; exit 1; }
 [[ "${COMPOSE_PROJECT_NAME:?missing project name}" =~ ^ofs-capacity-[a-z0-9-]+$ ]]
 if [[ "${FULL_STACK_IMAGES:-}" == ghcr ]]; then
   [[ "${FULL_STACK_GAME_IMAGE:-}" =~ @sha256:[0-9a-f]{64}$ ]]
@@ -94,6 +95,18 @@ python3 "$here/stage.py" --work "$work" --driver "$driver" --stage "$stage" \
   --admission-timeout "${CAPACITY_ADMISSION_TIMEOUT:-$((stage * 14 + 150))}" --auth-workers "${CAPACITY_AUTH_WORKERS:-4}" \
   --measured-seconds "${CAPACITY_MEASURED_SECONDS:-120}" \
   >"$out/stage.json" 2>"$out/stage-diagnostics.txt" || status=$?
+if (( status != 0 )); then
+  nonce="$(<"$work/run-nonce")"
+  if [[ "$nonce" =~ ^[0-9a-f]{32}$ ]]; then
+    game_id="$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+      --filter "label=com.oteryn.fullstack.run=$nonce" \
+      --filter 'label=com.docker.compose.service=game')"
+    if [[ "$game_id" =~ ^[0-9a-f]{12,64}$ ]]; then
+      docker logs --tail 600 "$game_id" 2>&1 | python3 "$here/sanitize_entry_log.py" \
+        > "$out/game-entry-diagnostics.txt" || :
+    fi
+  fi
+fi
 printf 'phase=stage\nstage=%s\nexit_code=%s\ncapacity_certified=false\n' "$stage" "$status" >"$out/result.txt"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   printf '### Oteryn movement probe: %s simultaneous players requested\nExit: %s. Not a certified hosting limit.\n' "$stage" "$status" >>"$GITHUB_STEP_SUMMARY"

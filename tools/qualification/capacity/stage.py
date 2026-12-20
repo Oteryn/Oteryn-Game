@@ -351,7 +351,8 @@ def safe_receipt(data, requested):
             raise Refused("driver_receipt_flag")
         result[key] = data[key]
     if "players" in data:
-        failures = Counter()
+        failures, wire_codes = Counter(), Counter()
+        accepted_before_failure = 0
         players = data["players"]
         if not isinstance(players, list) or len(players) > requested:
             raise Refused("driver_players_shape")
@@ -364,9 +365,20 @@ def safe_receipt(data, requested):
             allowed = {"grant_deadline", "malformed_grant_file", "grant_file_unreadable",
                        "admission_failed", "admission_deadline", "stage_not_started",
                        "unexpected_disconnect", "step_transport_or_protocol_error",
-                       "step_reply_timeout", "liveness_error", "task_aborted"}
+                       "step_reply_timeout", "liveness_error", "task_aborted",
+                       "game_connect_timeout", "game_connect_io", "game_tls", "game_tls_server_name",
+                       "game_alpn", "game_wire_refusal", "game_premium_required", "game_snapshot_timeout",
+                       "game_admit_timeout", "game_snapshot_io", "game_admit_io", "game_unexpected_entry_frame",
+                       "game_snapshot_invalid", "game_admit_protocol"}
             failures[reason if isinstance(reason, str) and reason in allowed else "other"] += 1
+            code = player.get("failure_wire_code")
+            if type(code) is int and 1000 <= code <= 9999:
+                wire_codes[str(code)] += 1
+            if player.get("server_accepted_before_failure") is True:
+                accepted_before_failure += 1
         result["player_failure_counts"] = dict(failures)
+        result["native_wire_refusal_counts"] = dict(wire_codes)
+        result["native_accepted_before_failure"] = accepted_before_failure
     if result["target"] != requested:
         raise Refused("driver_receipt_target")
     return result

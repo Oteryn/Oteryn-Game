@@ -1,6 +1,6 @@
 //! Movement-only capacity driver for isolated full-stack qualification.
 use oteryn_dev_client::{
-    DevClientError, DevClientSession, JoinRequest, SessionError, connect_session,
+    DevClientError, DevClientSession, JoinRequest, SessionError, connect_session_attempt,
 };
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use oteryn_protocol_oteryn::{CharacterId, CommandStatus};
@@ -108,6 +108,8 @@ struct PlayerReport {
     admitted: bool,
     completed_measurement: bool,
     failure: Option<&'static str>,
+    failure_wire_code: Option<u32>,
+    server_accepted_before_failure: bool,
     attempted_steps: usize,
     server_replies: usize,
     refused_or_unmoved: usize,
@@ -123,6 +125,8 @@ impl PlayerReport {
             admitted: false,
             completed_measurement: false,
             failure: None,
+            failure_wire_code: None,
+            server_accepted_before_failure: false,
             attempted_steps: 0,
             server_replies: 0,
             refused_or_unmoved: 0,
@@ -299,6 +303,62 @@ fn accepted_movement(status: CommandStatus, disposition: StepDisposition) -> boo
     status == CommandStatus::Accepted && disposition == StepDisposition::Moved
 }
 
+fn admission_failure(error: &DevClientError, server_accepted: bool) -> (&'static str, Option<u32>) {
+    match error {
+        DevClientError::Context {
+            phase: "connect",
+            source,
+            ..
+        } => match source.as_ref() {
+            DevClientError::Timeout(_) => ("game_connect_timeout", None),
+            DevClientError::Io(_) => ("game_connect_io", None),
+            other => admission_failure(other, server_accepted),
+        },
+        DevClientError::Context { source, .. } => admission_failure(source, server_accepted),
+        DevClientError::Tls(_) => ("game_tls", None),
+        DevClientError::InvalidServerName => ("game_tls_server_name", None),
+        DevClientError::AlpnMismatch => ("game_alpn", None),
+        DevClientError::Io(_) => ("game_connect_io", None),
+        DevClientError::Timeout(_) => ("game_connect_timeout", None),
+        DevClientError::Session(
+            SessionError::AdmissionRefused { code }
+            | SessionError::ChannelFull { code }
+            | SessionError::AdmissionQueued { code, .. }
+            | SessionError::ServerProtocolError { code, .. },
+        ) => ("game_wire_refusal", Some(*code)),
+        DevClientError::Session(SessionError::PremiumRequired(_)) => {
+            ("game_premium_required", None)
+        }
+        DevClientError::Session(SessionError::Timeout(_)) => (
+            if server_accepted {
+                "game_snapshot_timeout"
+            } else {
+                "game_admit_timeout"
+            },
+            None,
+        ),
+        DevClientError::Session(SessionError::Io(_)) => (
+            if server_accepted {
+                "game_snapshot_io"
+            } else {
+                "game_admit_io"
+            },
+            None,
+        ),
+        DevClientError::Session(SessionError::NotAdmitted(_)) => {
+            ("game_unexpected_entry_frame", None)
+        }
+        DevClientError::Session(_) => (
+            if server_accepted {
+                "game_snapshot_invalid"
+            } else {
+                "game_admit_protocol"
+            },
+            None,
+        ),
+    }
+}
+
 async fn player_task(
     index: usize,
     player: Player,
@@ -314,7 +374,7 @@ async fn player_task(
     let join_end = (Instant::now() + JOIN_TIMEOUT).min(runtime.admit_until);
     let mut session = match timeout_at(
         join_end,
-        connect_session(JoinRequest {
+        connect_session_attempt(JoinRequest {
             address: runtime.address,
             server_name: &runtime.server_name,
             root_certificate: &runtime.ca,
@@ -328,7 +388,13 @@ async fn player_task(
     .await
     {
         Ok(Ok(session)) => session,
-        Ok(Err(_)) => return report.fail("admission_failed"),
+        Ok(Err(error)) => {
+            report.server_accepted_before_failure = error.accepted_session().is_some();
+            let (category, code) =
+                admission_failure(&error.into_source(), report.server_accepted_before_failure);
+            report.failure_wire_code = code;
+            return report.fail(category);
+        }
         Err(_) => return report.fail("admission_deadline"),
     };
     drop(grant);

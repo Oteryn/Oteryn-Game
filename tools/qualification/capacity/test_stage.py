@@ -66,10 +66,14 @@ class StageTest(unittest.TestCase):
             stage.roster_ready(body, "unexpected-character", "expected-world")
 
     def test_driver_report_counts_failures_without_raw_fields(self):
-        data = {"target": 3, "players": [{"failure": "step_reply_timeout"}, {"failure": "private text"},
+        data = {"target": 3, "players": [{"failure": "step_reply_timeout"},
+                                         {"failure": "private text", "failure_wire_code": 1103,
+                                          "server_accepted_before_failure": True},
                                          {"failure": None}]}
         result = stage.safe_receipt(data, 3)
         self.assertEqual(result["player_failure_counts"], {"step_reply_timeout": 1, "other": 1})
+        self.assertEqual(result["native_wire_refusal_counts"], {"1103": 1})
+        self.assertEqual(result["native_accepted_before_failure"], 1)
         self.assertNotIn("players", result)
 
     def test_exit_zero_is_not_a_complete_capacity_receipt(self):
