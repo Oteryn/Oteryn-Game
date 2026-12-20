@@ -1,11 +1,13 @@
 //! Transaction-bound native tile reads shared by Movement, Creature and Spell owners.
 mod prepared;
+mod projectile;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 pub use prepared::{
     PreparedCreatureTileRead, ReadCreatureTile, observe_prepared_creature_tile,
     prepare_creature_tile_read, read_prepared_creature_tile_in_transaction,
 };
+pub use projectile::PreparedProjectileMap;
 
 /// Borrow the actual WorldObject owner; implementations preserve its scope/content checks.
 pub trait NativeWorldObjectRead {
@@ -16,6 +18,7 @@ pub trait NativeWorldObjectRead {
         runtime: &ChannelRuntimeV1,
     ) -> Result<bool, Self::Error>;
     fn blocks_movement(&self, position: MovementLocalPosition) -> bool;
+    fn blocking_cells(&self) -> &std::collections::BTreeSet<LogicalCell>;
 }
 
 #[derive(Debug)]
@@ -191,12 +194,25 @@ async fn initialized_tile_in_transaction<'owner, E>(
     Option<std::borrow::Cow<'owner, crate::content::QualifiedSpellTile>>,
     NativeWorldReadError<E>,
 > {
+    initialized_tile_at_binding(tx, room, runtime.binding(), runtime.content_pin(), position).await
+}
+
+async fn initialized_tile_at_binding<'owner, E>(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    room: &'owner crate::content::QualifiedNativeEntryRoom,
+    binding: oteryn_gameplay_entities::carrier::ChannelRuntimeAssignmentBinding,
+    pin: &oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
+    position: MovementLocalPosition,
+) -> Result<
+    Option<std::borrow::Cow<'owner, crate::content::QualifiedSpellTile>>,
+    NativeWorldReadError<E>,
+> {
     initialized_tile_for_scope(
         tx,
         room,
-        runtime.binding().runtime_scope(),
-        runtime.binding().scope_generation().get(),
-        runtime.content_pin().into(),
+        binding.runtime_scope(),
+        binding.scope_generation().get(),
+        pin.into(),
         position,
     )
     .await

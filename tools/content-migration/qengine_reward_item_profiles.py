@@ -98,6 +98,8 @@ IDS.update({19203, 19205, 19206, 19219})
 # Zizzle hands out the dream potion and the sheet bearing the dragon's word.
 IDS |= {11372, 11426}
 IDS |= q115_dream_warden.ITEM_IDS
+# Chester hands out the suspicious signet ring for the Coldfinger mission.
+IDS |= {349}
 # Knightwatch leader confirmations grant these two shields alongside the documents.
 IDS |= {6390, 6432}
 # Ferumbras chest: the Rift Tapestry and Teddy need portable reward custody.

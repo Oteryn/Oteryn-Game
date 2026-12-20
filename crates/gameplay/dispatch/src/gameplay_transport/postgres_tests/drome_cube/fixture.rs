@@ -1,5 +1,6 @@
 //! The same committed owner assembly as the neighbouring mining fixture.
 use super::*;
+use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
 
 pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     let label = match case {
@@ -8,6 +9,7 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         Case::HandleReplay => "drome_cube_handle",
         Case::ExistingStack => "drome_cube_stack",
         Case::ConcurrentLastUnit => "drome_cube_concurrent",
+        Case::Logout => "drome_cube_logout",
         Case::KooldownAid => "kooldown_aid",
         Case::KooldownAidBusyReceipt => "kooldown_busy_receipt",
         Case::KooldownAidCommitRace => "kooldown_commit_race",
@@ -17,9 +19,13 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         Case::ActionBarCooldown => "concoction_action_bar",
     };
     let action_bar = matches!(case, Case::ActionBarCooldown);
-    let harness = Harness::create_with_admission_seed(admin, label, true, !action_bar).await?;
+    let logout = matches!(case, Case::Logout);
+    let harness =
+        Harness::create_with_admission_seed(admin, label, true, !action_bar && !logout).await?;
+    if logout {
+        prepare_owned_session_on(&harness.root, &harness.node, &harness.pool).await?;
+    }
     let recovery = if action_bar {
-        use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
         let recovery = RecoverySource::start_on(&harness.root, &harness.node, None).await?;
         prepare_owned_session_on(&harness.root, &harness.node, &harness.pool).await?;
         Some(recovery)
@@ -206,9 +212,13 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         }
         Case::KooldownAidRouteDeadline | Case::KooldownAidReceiptFailureSuccessor => {
             super::kooldown_aid::recover_on_successor(
-                &owner, &harness, actor, session,
+                &owner,
+                &harness,
+                actor,
+                session,
                 matches!(case, Case::KooldownAidRouteDeadline),
-            ).await
+            )
+            .await
         }
         Case::KooldownAidInterruptedCommit => {
             super::kooldown_aid::interrupted_commit(&owner, &harness, actor, session).await
@@ -219,6 +229,7 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
             )
             .await
         }
+        Case::Logout => super::logout::run(&owner, &harness, actor, session, index).await,
         Case::FullRetry => super::run(&owner, &harness, actor, session, index).await,
         Case::HandleReplay => super::cases::handle_replay(&owner, &harness, actor, session).await,
         Case::ExistingStack => super::cases::stack(&owner, &harness, actor, session, index).await,
