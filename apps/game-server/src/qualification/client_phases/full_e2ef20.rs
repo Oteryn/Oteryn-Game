@@ -142,35 +142,18 @@ fn visible_npc(client: &DevClientSession, npc: &oteryn_world_bundle::npc::Npc) -
     }).map(|entity| entity.entity)
 }
 
-async fn approach(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    npc: &oteryn_world_bundle::npc::Npc,
-) -> TestResult<EntityRef> {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        npc.placements.iter().any(|placement| {
-            placement.floor == at.floor
-                && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
-        })
-    }).ok_or_else(|| format!("step=walk-npc observed=no-route:{}", npc.key))?;
-    walk(client, world, &path).await?;
-    visible_npc(client, npc).ok_or_else(|| format!("step=walk-npc observed=actor-not-visible:{}", npc.key).into())
-}
-
 async fn find_exchange_npc(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<(EntityRef, String)> {
     let mut attempted = Vec::new();
     for npc in &npcs.npcs {
-        if route(world, tile(client.world_spatial().actor_position)?, |at| {
-            npc.placements.iter().any(|placement| placement.floor == at.floor
-                && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3)
-        }).is_none() {
+        let Some(path) = npc_approach_path(client, world, npc).await? else {
             continue;
-        }
-        let actor = approach(client, world, npc).await?;
+        };
+        walk(client, world, &path).await?;
+        let actor = visible_npc(client, npc).ok_or_else(|| format!("step=walk-npc observed=actor-not-visible:{}", npc.key))?;
         let greeting = talk(client, actor, "hi").await?;
         attempted.push(format!("{}:hi={:?}", npc.key, greeting.lines));
         let reply = talk(client, actor, "change gold").await?;
@@ -196,22 +179,21 @@ async fn exchange(
 
 async fn earn_gold(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     refs: [std::num::NonZeroU32; 3],
 ) -> TestResult<[u64; 3]> {
     let mut observed = backpack_coins(client, refs)?;
     let mut attempts = Vec::new();
     for npc in &npcs.npcs {
-        if observed[0] >= 100
-            || route(world, tile(client.world_spatial().actor_position)?, |at| {
-                npc.placements.iter().any(|placement| placement.floor == at.floor
-                    && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3)
-            }).is_none()
-        {
-            continue;
+        if observed[0] >= 100 {
+            break;
         }
-        let actor = approach(client, world, npc).await?;
+        let Some(path) = npc_approach_path(client, world, npc).await? else {
+            continue;
+        };
+        walk(client, world, &path).await?;
+        let actor = visible_npc(client, npc).ok_or_else(|| format!("step=walk-npc observed=actor-not-visible:{}", npc.key))?;
         let greeting = talk(client, actor, "hi").await?;
         let trade = talk(client, actor, "trade").await?;
         attempts.push(format!("{}:hi={:?}:trade={:?}", npc.key, greeting.lines, trade.lines));

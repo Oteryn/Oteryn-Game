@@ -42,15 +42,30 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
         })
         .copied()
         .ok_or("hunt route has no visible monster")?;
+    let corpses: std::collections::BTreeSet<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.iter())
+        .filter(|entity| entity.kind == EntityKind::Corpse)
+        .map(|entity| entity.entity)
+        .collect();
+    client.take_events();
     let attack = client
         .session_mut()
         .attack_target(Some(&target.entity))
         .await?;
-    if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+    if attack.status != CommandStatus::Accepted
+        || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+    {
         return Err(format!("hunt attack: {attack:?}").into());
     }
+    verdict::Harness::global().progress("hunt-attack-accepted");
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     let mut damaged = false;
+    let mut lowest_health = match target.detail {
+        EntityDetail::Actor { health_percent, .. } => health_percent,
+        _ => 100,
+    };
     let mut last_position = target.position;
     let corpse = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
@@ -63,15 +78,23 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
                     .find(|entry| entry.entity == target.entity)
                 {
                     last_position = updated.position;
+                    if let EntityDetail::Actor { health_percent, .. } = updated.detail {
+                        damaged |= health_percent < 100;
+                        if health_percent < lowest_health {
+                            lowest_health = health_percent;
+                            verdict::Harness::global().progress("hunt-target-damaged");
+                        }
+                    }
                 }
-                damaged |= delta.value.update.iter().any(|entry| entry.entity == target.entity && matches!(entry.detail, EntityDetail::Actor { health_percent, .. } if health_percent < 100));
             }
         }
         if let Some(corpse) = client
             .world_entities()
             .and_then(|entities| {
                 entities.iter().find(|entry| {
-                    entry.kind == EntityKind::Corpse && entry.position == last_position
+                    entry.kind == EntityKind::Corpse
+                        && entry.position == last_position
+                        && !corpses.contains(&entry.entity)
                 })
             })
             .copied()
@@ -89,6 +112,7 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
     {
         return Err("hunt did not observe damage and target removal".into());
     }
+    verdict::Harness::global().progress("hunt-corpse-observed");
     let handle = corpse_handle(corpse.detail)?;
     let used = client.use_item(handle).await?;
     if used.status != CommandStatus::Accepted
