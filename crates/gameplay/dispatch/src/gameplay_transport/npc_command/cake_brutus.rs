@@ -67,8 +67,10 @@ pub(super) async fn apply(
     let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
     };
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return rejected();
+    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "cake_fence"),
     };
     if fence.item_fence() != expected {
         return rejected();

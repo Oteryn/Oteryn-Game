@@ -1129,6 +1129,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quarry-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/windward-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/orc-king-greeting.json"),
     include_str!("../../../../../content/quests/npc-callbacks/podzilla-rathleton.json"),
     include_str!("../../../../../content/quests/npc-callbacks/q115-rookie-guard.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qc-programmes.json"),
@@ -4060,6 +4061,31 @@ pub fn primary_transition(callback: &RewardCallback) -> Result<QuestTransition, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn orc_king_greeting_catalogue_arms_only_the_first_visit() -> Result<(), String> {
+        let loaded = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = super::resolved_callbacks(loaded.catalogue())?;
+        let first = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-reward/orc-fortress/king-greeted")
+            .ok_or("first Orc King greeting callback")?;
+        assert_eq!(first.keywords, ["hi", "hello", "hail"]);
+        assert_eq!(first.greeting_encounter.len(), 8);
+        assert_eq!(first.storage.len(), 1);
+        assert_eq!(
+            (
+                first.storage[0].minimum,
+                first.storage[0].maximum,
+                first.storage[0].set
+            ),
+            (0, 0, 1)
+        );
+
+        assert!(!first.storage[0].preserve);
+        Ok(())
+    }
+
     #[test]
     fn rookie_guard_confirmation_limits_only_new_questlines() -> Result<(), String> {
         let callbacks = super::embedded_callbacks()?;

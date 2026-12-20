@@ -1,11 +1,13 @@
 //! ITEM_INSCRIPTION_READ_V1: the stored text of one carried item for the writing window.
 //! Custody is the MAIL text writer's, proven under the same session item fence; the read may
 //! reconcile the carried death tree but never writes the item text.
-use super::{ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey};
+use super::{
+    AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey,
+};
 use crate::content::ReferenceItemField::Known;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::domain::item_definition::TypedDefinitionRef;
-use crate::durability::item_use::CarriedItemText;
+use crate::durability::item_use::{CarriedItemText, ItemUseError};
 use crate::durability::mail_text_policy::NativeGameplayMailTextPolicyExt;
 use oteryn_protocol_oteryn::item_inscription::{
     CAPABILITY_ITEM_INSCRIPTION_ATTRIBUTION_V1, CAPABILITY_ITEM_INSCRIPTION_READ_V1,
@@ -85,9 +87,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = admitted.item_fence?;
         let native = self.active_generation?.native_gameplay()?;
         let (definition, inscription) = match item? {
-            ItemKey::Instance(item) => self.root.read_carried_item_text(
-                self.character, self.holder, fence, self.resident_origin(admitted).await, item,
-            ).await.ok()??,
+            ItemKey::Instance(item) => {
+                let house_origin = self.resident_origin(admitted).await;
+                let read = AdmissionRetryBudget::for_command(self.root)
+                    .retry_command_guard(async || {
+                        match self
+                            .root
+                            .read_carried_item_text(self.character, self.holder, fence, house_origin, item)
+                            .await
+                        {
+                            Err(ItemUseError::Unavailable(error)) => Err(error),
+                            result => Ok(result),
+                        }
+                    })
+                    .await
+                    .ok()?;
+                read.ok()??
+            }
             ItemKey::InboxEntry(item) => {
                 use crate::durability::item_loop_move::{MailInboxRead, MailInboxView};
                 use oteryn_protocol_oteryn::container_tree::CAPABILITY_INBOX_CONTAINER_V1;

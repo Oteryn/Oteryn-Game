@@ -9,7 +9,7 @@ import uuid
 
 
 PROFILES = (
-    "c12-monk-augment", "c16c-sorcerer", "druid", "explorer", "g23", "gem-use", "i12", "knight", "knight-underlevel",
+    "c05-exiva", "c12-monk-augment", "c16c-sorcerer", "druid", "explorer", "g23", "gem-use", "i12", "knight", "knight-underlevel",
     "levitate", "magic-rope", "monk", "paladin", "premium", "sorcerer", "w10-primal",
     "w11-boss-chains", "w19a-shop",
 )

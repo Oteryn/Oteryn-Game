@@ -32,18 +32,46 @@ fn soulpit_shared_entry_debits_core_and_commits_real_instance_session_postgres()
             super::reset();
             let evidence = prepare_source(&h).await?;
             let deps = Dependencies::new()?;
-            initialize_below_soulseal_level(&h, deps.admitted.game_session_id).await?;
+            initialize_source_level(
+                &h,
+                deps.admitted.game_session_id,
+                crate::domain::soulpit::REQUIRED_LEVEL - 1,
+            ).await?;
             admit(&h, &deps, &evidence).await?;
             h.cleanup().await
         })
     })
 }
 
-async fn initialize_below_soulseal_level(h: &Harness, session: GameSessionId) -> TestResult {
+#[test]
+fn soulpit_shared_entry_preserves_level_one_without_staff_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("soulpit-level-one", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "soulpit_level_one", false, false)
+                .await?;
+            super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| {
+                super::reset();
+                let evidence = prepare_source(h).await?;
+                let deps = Dependencies::new()?;
+                initialize_source_level(h, deps.admitted.game_session_id, 1).await?;
+                let admitted = admit(h, &deps, &evidence).await?;
+                let level: i64 = sqlx::query_scalar(
+                    "SELECT level FROM game_character_progression_state WHERE character_id = encode($1,'hex')::uuid",
+                )
+                .bind(admitted.destination.character_id.as_bytes().as_slice())
+                .fetch_one(&h.pool)
+                .await?;
+                assert_eq!(level, 1, "ordinary Core-funded entry must preserve the starting level");
+                Ok(())
+            }).await
+        })
+    })
+}
+
+async fn initialize_source_level(h: &Harness, session: GameSessionId, level: u32) -> TestResult {
     use crate::domain::progression::{
         FiniteProgressionPolicy, LevelThreshold, ProgressionRevisionContext,
     };
-    use crate::domain::soulpit::REQUIRED_LEVEL;
     use crate::durability::character_progression::{
         ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
         ProgressionInitializationOutcome, ProgressionInitializationRequest,
@@ -103,7 +131,10 @@ async fn initialize_below_soulseal_level(h: &Harness, session: GameSessionId) ->
         initialized,
         ProgressionInitializationOutcome::Initialized(_)
     ));
-    // The initializer starts at level one. Reach level seven with a typed XP successor.
+    if level == 1 {
+        return Ok(());
+    }
+    // Higher fixture levels are reached through a typed XP successor.
     let award = h
         .root
         .commit_character_experience(
@@ -112,7 +143,7 @@ async fn initialize_below_soulseal_level(h: &Harness, session: GameSessionId) ->
             fence,
             ExperienceAwardRequest {
                 occurrence: ExperienceRewardOccurrence::from_bytes(id(97)).map_err(debug)?,
-                amount: ExactI64::new(600),
+                amount: ExactI64::new(i64::from(level - 1) * 100),
                 context: policy.context.clone(),
                 policy_revision: policy.policy_revision.clone(),
                 reward_revision: policy.reward_revision.clone(),
@@ -124,7 +155,7 @@ async fn initialize_below_soulseal_level(h: &Harness, session: GameSessionId) ->
     let ExperienceCommitOutcome::Committed(award) = award else {
         return Err("Soulpit fixture XP award was not committed".into());
     };
-    assert_eq!(award.level_after, REQUIRED_LEVEL - 1);
+    assert_eq!(award.level_after, level);
     Ok(())
 }
 
