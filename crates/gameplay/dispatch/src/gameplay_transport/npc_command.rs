@@ -1234,7 +1234,7 @@ pub(super) async fn npc_bank_talk(
     };
     let stag_beaks = match stag_beaks::preview(admission, actor, command, &intent).await {
         Ok(proof) => proof,
-        Err(()) => return unknown(),
+        Err(error) => return error.reply(&intent, command, "stag_beak_preview"),
     };
     let source_discovery = catalogue::discovery(admission, actor, command, &intent).await;
     let source_appearance = catalogue::appearance(admission, actor, command, &intent).await;

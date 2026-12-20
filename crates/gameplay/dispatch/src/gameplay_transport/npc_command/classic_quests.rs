@@ -184,8 +184,16 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &budget).await {
+        Ok(fence) => fence,
+        Err(error) => {
+            let outcome = error.reply(&intent, command, "classic_quests_fence");
+            if outcome.disposition == NpcIntentDisposition::RateLimited {
+                return outcome;
+            }
+            return unknown();
+        }
     };
     if fence.item_fence() != item_fence {
         return rejected();

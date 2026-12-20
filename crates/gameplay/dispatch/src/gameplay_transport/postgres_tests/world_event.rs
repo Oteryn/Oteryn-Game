@@ -32,6 +32,19 @@ fn world_event_postgres_real_dispatch_reset_restart_and_fences() -> TestResult {
 }
 
 #[test]
+fn flower_month_world_event_replays_june_after_july_reset() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| scenario_run(2, Some("Flower Month"), false, None).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "seasonal reset query thread panicked")??;
+    Ok(())
+}
+
+#[test]
 fn w05d_halloween_calendar_reaches_real_reset_query_and_replay() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

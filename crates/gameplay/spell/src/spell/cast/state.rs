@@ -910,6 +910,20 @@ mod divine_empowerment_tests {
         player.poll_divine_empowerment(caster, standing, 2_000_000);
         assert_eq!(player.divine_empowerment_percent(caster, 4_999_999), 6);
         assert_eq!(player.divine_empowerment_percent(caster, 5_000_000), 0);
+
+        player.install_divine_empowerment(
+            caster,
+            vec![field],
+            field,
+            10_000_000,
+            1_000_000,
+            6,
+            5_000_000,
+        );
+        player.health = 0;
+        player.poll_divine_empowerment(caster, standing, 5_000_001);
+        player.health = 1;
+        assert_eq!(player.divine_empowerment_percent(caster, 5_000_002), 0);
         Ok(())
     }
 }

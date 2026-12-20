@@ -238,9 +238,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let mut vice = sessions[0];
     let mut member = sessions[1];
     edit(&owner, &mut member, &motd, (2, None)).await?;
-    edit(&owner, &mut vice, &motd, (1, Some(2))).await?;
-
-    edit(&owner, &mut vice, &motd, (13, Some(2))).await?;
+    edit(&owner, &mut vice, &motd, (2, None)).await?;
+    edit(&owner, &mut leader, &motd, (1, Some(2))).await?;
+    edit(&owner, &mut leader, &motd, (13, Some(2))).await?;
 
     let mut title_body = seed::sid(91, 1).to_vec();
     title_body.extend_from_slice(b"Trail Scout");
@@ -318,7 +318,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     )
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(receipts, [(0, 3), (1, 3), (12, 3)]);
+    assert_eq!(receipts, [(0, 3), (1, 4), (12, 3)]);
 
     // A new transport reads the persisted guild summary through the existing query.
     let query_id = member.continuity.next_command_id;
@@ -344,6 +344,29 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         summary.ranks,
         ["Leader", "Vice Leader", "Ranger", "Visitor"]
     );
+
+    let clear = request(1, guild, 4, b"");
+    let command = leader.continuity.next_command_id;
+    let receipt = edit(&owner, &mut leader, &clear, (1, Some(5))).await?;
+    assert_eq!(
+        exchange(&owner, &mut leader, command, EDIT, &clear).await?,
+        (CommandStatus::DuplicateReplay, receipt)
+    );
+    let stored: (String, String) =
+        sqlx::query_as("SELECT motd, revision::text FROM game_guilds WHERE guild_id=$1::uuid")
+            .bind(seed::uuid(*guild.as_bytes()))
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(stored, (String::new(), "5".into()));
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_guild_operations o
+         JOIN game_guild_event_outbox e USING (occurrence)
+         WHERE o.guild_id=$1::uuid AND o.action=8 AND o.revision=5",
+    )
+    .bind(seed::uuid(*guild.as_bytes()))
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(rows, 1);
     Ok(())
 }
 
