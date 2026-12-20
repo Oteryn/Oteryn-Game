@@ -52,12 +52,13 @@ jobs:
           git merge-base --is-ancestor "$GAME_SHA" HEAD
           while IFS= read -r path; do
             case "$path" in
-              .github/workflows/oteryn-capacity.yml|Cargo.lock|tools/dev-client/Cargo.toml|tools/dev-client/examples/capacity_driver.rs|tools/qualification/capacity/*|tools/qualification/full_stack/docker.sh|tools/qualification/full_stack/capacity_fixtures.py) ;;
+              .github/workflows/oteryn-capacity.yml|Cargo.lock|tools/dev-client/Cargo.toml|tools/dev-client/examples/capacity_driver.rs|tools/qualification/capacity/*|tools/qualification/full_stack/docker.sh|tools/qualification/full_stack/game_node.sh|tools/qualification/full_stack/capacity_fixtures.py) ;;
               *) echo "Unexpected candidate path: $path" >&2; exit 1 ;;
             esac
           done < <(git diff --name-only "$GAME_SHA" HEAD)
           bash -n tools/qualification/capacity/run_stage.sh
           bash -n tools/qualification/full_stack/docker.sh
+          bash -n tools/qualification/full_stack/game_node.sh
           python3 -m unittest discover -s tools/qualification/capacity -p 'test_*.py'
       - name: Choose the requested cohort
         id: cohort
