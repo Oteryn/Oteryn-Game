@@ -180,12 +180,17 @@ impl SpellTilesBuilder {
                                             .is_none_or(|definition| definition.blocks_projectile)
                                     },
                                     |terrain| {
-                                        terrain.blocks_projectile.unwrap_or(
-                                            terrain.kind == TerrainKind::Wall
-                                                || definition.is_some_and(|definition| {
-                                                    definition.blocks_projectile
-                                                }),
-                                        )
+                                        terrain
+                                            .blocks_projectile
+                                            .or_else(|| {
+                                                super::facts::wooden_bar_tile_projectile(entry)
+                                            })
+                                            .unwrap_or(
+                                                terrain.kind == TerrainKind::Wall
+                                                    || definition.is_some_and(|definition| {
+                                                        definition.blocks_projectile
+                                                    }),
+                                            )
                                     },
                                 )
                             },
