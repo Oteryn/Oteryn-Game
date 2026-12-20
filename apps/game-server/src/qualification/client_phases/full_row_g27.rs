@@ -26,15 +26,6 @@ fn token(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
-    Ok(())
-}
-
 async fn character_name(clients: &SeamClients<'_>, index: usize) -> TestResult<String> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let name: String = sqlx::query_scalar(
@@ -230,8 +221,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=revoke observed=friend-still-listed".into());
     }
     let _ = name_a;
-    logout(&mut a).await?;
-    logout(&mut b).await?;
+    harness_support::asserted_logout(&mut a, clients.url).await?;
+    harness_support::asserted_logout(&mut b, clients.url).await?;
     if earned.is_empty() {
         return Err(format!("friends-invite-accept-revoke-proven;step=badge-visibility observed={badge_note};needed:earned-badge").into());
     }

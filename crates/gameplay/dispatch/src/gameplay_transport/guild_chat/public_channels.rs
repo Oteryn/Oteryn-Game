@@ -818,6 +818,28 @@ mod tests {
     }
 
     #[test]
+    fn burst_refills_at_the_exact_server_gate_boundary() {
+        use oteryn_gameplay_social_rules::spam::{ChatLimiter, ChatRefusal};
+
+        for (micros, expected) in [
+            (3_499_999, Err(ChatRefusal::Muted { seconds: 5 })),
+            (3_500_000, Ok(())),
+        ] {
+            let mut limiter = ChatLimiter::new(SemanticTimeMicros::from_micros(1_000_000));
+            for now in 1_000_000..=1_000_003 {
+                assert_eq!(
+                    limiter.pre_gate_relay(false, SemanticTimeMicros::from_micros(now)),
+                    Ok(())
+                );
+            }
+            assert_eq!(
+                limiter.pre_gate_relay(false, SemanticTimeMicros::from_micros(micros)),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn public_advertising_intervals_are_independent_and_gamemasters_bypass_them()
     -> Result<(), Box<dyn std::error::Error>> {
         let session =
@@ -844,6 +866,14 @@ mod tests {
                 })
             );
         }
+        let after_two_seconds = SemanticTimeMicros::from_micros(now.get() + 2_000_001);
+        assert_eq!(
+            chat.public_claim_interval(&admitted, ChatRoom::Advertising, after_two_seconds),
+            Some(ChatIntentResult {
+                disposition: ChatDisposition::Exhausted,
+                wait_seconds: 118,
+            })
+        );
         let before = SemanticTimeMicros::from_micros(now.get() + 119_999_999);
         assert_eq!(
             chat.public_claim_interval(&admitted, ChatRoom::AdvertisingRookgaard, before),

@@ -31,6 +31,7 @@ pub(in super::super) enum Case {
     GloothomotiveLostAck,
     NimbusBottle,
     RandomOutfit,
+    DollDrop,
     Glider { missing: bool },
 }
 
@@ -111,6 +112,7 @@ pub(in super::super) async fn execute(
         Case::Glider { missing } => {
             return super::glider::execute(owner, h, admitted, reference, missing).await;
         }
+        Case::DollDrop => return super::stock_drop::execute(owner, h, admitted).await,
         Case::RandomOutfit => {
             return super::stock::random_outfit(owner, h, admitted, reference, None).await;
         }

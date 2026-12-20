@@ -1953,8 +1953,16 @@ async fn buy_amulet(
         .open
         .filter(|(actor, _)| *actor == npc)
         .ok_or("Amulet of Loss shop did not open for approached NPC")?;
-    let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == definition.get())
-        .ok_or("Amulet of Loss prerequisite blocked: Eremo's real trade window has no oteryn:item.tibia.i3057 buy offer")?;
+    let mut offers = window.offers.iter().enumerate().filter(|(_, offer)| {
+        offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == definition.get()
+    });
+    let (offer_index, offer) = offers.next().ok_or(
+        "Amulet of Loss prerequisite blocked: Eremo's real trade window has no oteryn:item.tibia.i3057 buy offer",
+    )?;
+    if offers.next().is_some() {
+        return Err("Eremo published duplicate Amulet of Loss buy offers".into());
+    }
+    require_amulet_price(offer.unit_price)?;
     let disposition = npc_shop::buy(
         client.session_mut(),
         &wire::NpcTradeIntent {
@@ -1963,7 +1971,7 @@ async fn buy_amulet(
             offer_index: u32::try_from(offer_index)?,
             side: offer.side,
             quantity: 1,
-            expected_unit_price: offer.unit_price,
+            expected_unit_price: AMULET_PRICE,
         },
     )
     .await?;
@@ -1975,6 +1983,25 @@ async fn buy_amulet(
         .into());
     }
     Ok(())
+}
+
+// Crystal 201189f8 data-global/npc/eremo.lua:227 lists this 50,000 gold offer.
+const AMULET_PRICE: u32 = 50_000;
+
+fn require_amulet_price(price: u32) -> TestResult {
+    if price != AMULET_PRICE {
+        return Err(format!(
+            "Eremo advertised {price} gold for the Amulet of Loss, expected {AMULET_PRICE}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+#[test]
+fn c20b_rejects_wrong_quote_even_if_the_debit_would_be_correct() {
+    assert!(require_amulet_price(49_999).is_err());
+    assert!(require_amulet_price(50_000).is_ok());
 }
 
 async fn item_loss(

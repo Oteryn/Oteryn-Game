@@ -12,18 +12,18 @@ mod journey {
 
     pub(super) async fn run_and_capture(clients: &SeamClients<'_>) -> TestResult {
         let mut client = super::super::connect_character(clients, 0xcb, 0).await?;
-        let snapshot = client
-            .session_mut()
-            .gated_snapshot(oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
-            .ok_or("C20b fresh admission omitted the inventory snapshot")?
-            .clone();
         let inventory = client
             .inventory()
             .ok_or("C20b fresh admission did not install inventory")?;
         if inventory.main_backpack.is_some() || !inventory.entries.is_empty() {
             return Err("C20b final server-observed inventory retained backpack custody".into());
         }
-        capture(snapshot.revision, &snapshot.payload, inventory)
+        let inventory = inventory.clone();
+        let (_, revision, payload) = client
+            .session_mut()
+            .raw_inventory_snapshot()
+            .ok_or("C20b fresh admission omitted the inventory snapshot")?;
+        capture(revision, payload, &inventory)
     }
 
     fn capture(
@@ -70,7 +70,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             .and_then(|result| result);
     evidence(&format!(
         "SEAM_EVIDENCE e2e_all scenario=C20b.client status={} seconds={:.3} evidence=fresh-inventory-snapshot",
-        if result.is_ok() { "CAPTURED" } else { "FAIL" },
+        if result.is_ok() { "PASS" } else { "FAIL" },
         started.elapsed().as_secs_f64()
     ));
     if let Err(error) = result {

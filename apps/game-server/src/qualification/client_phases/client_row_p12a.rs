@@ -76,9 +76,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if refused.status != CommandStatus::Rejected {
         return Err(format!("unearned Select was not rejected: {refused:?}").into());
     }
-    if !refused.payload.is_empty() {
-        capture("p12a-refused.bin", &refused.payload);
+    if info::decode_ineligible_title(&refused.payload) != Some(unearned) {
+        return Err(
+            format!("unearned Select did not name the ineligible title: {refused:?}").into(),
+        );
     }
+    capture("p12a-refused.bin", &refused.payload);
     let after = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
     if after.status != CommandStatus::Accepted || after.payload != query.payload {
         return Err("unearned Select changed the earned or selected title".into());
@@ -95,7 +98,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
         Ok(Ok(expected)) => evidence(&format!(
-            "e2e_all scenario=P12a.client status=CAPTURED evidence={expected}"
+            "e2e_capture scenario=P12a.client status=CAPTURED evidence={expected}"
         )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=P12a.client status=FAIL evidence={error}"
