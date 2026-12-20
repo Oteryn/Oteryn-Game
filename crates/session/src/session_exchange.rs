@@ -775,6 +775,21 @@ impl<S: SessionStream> Session<S> {
             };
         }
 
+        if framing::frame_trace_enabled() {
+            let validation = framing::command_trace_validation(
+                command_type,
+                &self.selected_capabilities,
+                payload,
+            );
+            framing::trace_flushed_frame(
+                self.connection_generation,
+                frame.len(),
+                format_args!(
+                    "kind=ClientCommand id={command_id} type={command_type} validation={validation}"
+                ),
+            );
+        }
+
         loop {
             let (message_type, server_sequence, result_payload) =
                 match self.read_sequenced_push("CommandResult").await {

@@ -34,7 +34,18 @@ impl<S: SessionStream> Session<S> {
             "LivenessAck write",
             write_frame(&mut self.stream, &ack),
         )
-        .await
+        .await?;
+        if framing::frame_trace_enabled() {
+            framing::trace_flushed_frame(
+                self.connection_generation,
+                ack.len(),
+                format_args!(
+                    "kind=LivenessAck probe={probe_id} last_applied={}",
+                    self.last_server_sequence
+                ),
+            );
+        }
+        Ok(())
     }
 
     /// Sends the FND-02 `ClientCommand` type 1 `WORLD_ACTOR_STEP_INTENT` for `direction` and
