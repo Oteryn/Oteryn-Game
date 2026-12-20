@@ -389,16 +389,15 @@ pub(super) async fn apply(
         else {
             return unknown();
         };
-    slot
-            .commit_npc_purchase(
-                admission.root,
-                admission.character,
-                admission.holder,
-                fence,
-                request,
-                gate,
-            )
-            .await
+        slot.commit_npc_purchase(
+            admission.root,
+            admission.character,
+            admission.holder,
+            fence,
+            request,
+            gate,
+        )
+        .await
     };
     match outcome {
         Ok(PurchaseOutcome::Committed(receipt)) => {

@@ -880,7 +880,6 @@ fn profile_b_premium_hint_stops_the_shared_gate_without_granting() {
     assert!(!empty.premium_current(ACCOUNT, now));
 }
 
-
 #[tokio::test]
 async fn durable_consumer_waits_for_snapshot_publication() {
     use std::future::{Future, poll_fn};
