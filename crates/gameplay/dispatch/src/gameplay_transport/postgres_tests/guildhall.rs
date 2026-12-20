@@ -568,6 +568,32 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
         let (body, stale_reason) = split_command_refusal_detail(&stale).map_err(debug)?;
         assert!(body.is_empty());
 
+        tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            admitted_wire_fixtures::drive(&owner, &mut leader, async |peer| {
+                let ready = peer.send(peer.next, kind, &[]).await?;
+                assert_eq!(
+                    split_command_refusal_detail(&ready).map_err(debug)?.1,
+                    Some(RefusalDetail::InvalidRequest),
+                );
+                let held = owner.root.issue_ready_semantic_pass().await?;
+                let command = peer.next;
+                let (status, busy) = peer.send_result(command, kind, &request_bytes).await?;
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                assert_eq!(status, CommandStatus::Rejected);
+                assert_eq!(
+                    split_command_refusal_detail(&busy).map_err(debug)?,
+                    (&[][..], Some(RefusalDetail::Busy)),
+                );
+                assert_eq!(
+                    peer.send_result(command, kind, &request_bytes).await?,
+                    (CommandStatus::DuplicateReplay, busy),
+                );
+                Ok(())
+            }),
+        )
+        .await??;
+
         let invalid_successor =
             wire::encode_guildhall_leadership(wire::GuildhallLeadershipIntent {
                 successor: seed::sid(99, 1),

@@ -109,6 +109,75 @@ async fn expire_rent_fixture(h: &Harness) -> TestResult {
 }
 
 #[test]
+fn house_rent_earlier_grace_wins_when_disposition_worker_runs_first() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let h = Harness::create(admin, "house_rent_disposition_first").await?;
+        seed_due_rent(&h, 1).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        assert!(h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?);
+        let (notice, account, world): (String, String, String) = sqlx::query_as(
+            "WITH arrears AS (
+                UPDATE game_house_properties SET paid_until=statement_timestamp()-interval '9 days',
+                  revision=revision+1 WHERE house_key=$1 RETURNING *
+             ), expired AS (
+                UPDATE game_house_rent_state s SET grace_until=a.paid_until+interval '7 days',
+                  next_rent_at=a.paid_until+interval '7 days'
+                FROM arrears a WHERE (s.world_id,s.house_key)=(a.world_id,a.house_key)
+                RETURNING s.world_id,s.house_key
+             ), departure AS (
+                INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,
+                  ownership_revision,state,noticed_at,due_at,cause)
+                SELECT a.world_id,a.house_key,a.owner_character_id,a.ownership_generation,1,
+                  game_house_calendar_milliseconds(statement_timestamp()-interval '3 days'),
+                  game_house_calendar_milliseconds(statement_timestamp()-interval '1 day'),'MOVE_OUT'
+                FROM arrears a JOIN expired e USING(world_id,house_key)
+                RETURNING operation_id,world_id,house_key
+             )
+             SELECT d.operation_id::text,a.owner_account_id::text,d.world_id::text
+             FROM departure d JOIN arrears a USING(world_id,house_key)",
+        ).bind(HOUSE).fetch_one(&h.pool).await?;
+        let permit = crate::durability::spell_owner_commit::SpellLanePermit::of_fresh_scope(scope()?)
+            .await.map_err(debug)?;
+        // No rent tick between backdating both deadlines and the first advancement.
+        h.root.drain_house_dispositions(&permit, &authority, &h.node, scope()?, 1).await.map_err(debug)?;
+        let eviction: String = sqlx::query_scalar(
+            "SELECT eviction.operation_id::text FROM game_house_dispositions old
+             JOIN game_house_dispositions eviction USING(world_id,house_key)
+             JOIN game_house_disposition_audit_outbox cancelled ON cancelled.operation_id=old.operation_id
+             JOIN game_house_disposition_audit_outbox started ON started.operation_id=eviction.operation_id
+             WHERE old.operation_id=$1::uuid AND old.state=4 AND old.frozen_at IS NULL
+              AND eviction.cause='EVICTION' AND eviction.state=1
+              AND old.written_xact_id=eviction.written_xact_id
+              AND old.written_xact_id=cancelled.written_xact_id
+              AND eviction.written_xact_id=started.written_xact_id",
+        ).bind(&notice).fetch_one(&h.pool).await?;
+        let earliest_expiry: String = sqlx::query_scalar("SELECT (clock_timestamp()+interval '30 days')::text")
+            .fetch_one(&h.pool).await?;
+        h.root.drain_house_dispositions(&permit, &authority, &h.node, scope()?, 1).await.map_err(debug)?;
+        h.root.drain_house_dispositions(&permit, &authority, &h.node, scope()?, 1).await.map_err(debug)?;
+        let released: bool = sqlx::query_scalar(
+            "SELECT state=3 AND released_at IS NOT NULL FROM game_house_dispositions WHERE operation_id=$1::uuid",
+        ).bind(&eviction).fetch_one(&h.pool).await?;
+        let bans: (i64, Option<bool>) = sqlx::query_as(
+            "SELECT count(*),bool_and(world_id=$2::uuid AND
+              banned_until BETWEEN $3::timestamptz AND clock_timestamp()+interval '30 days')
+             FROM game_account_house_bans WHERE account_id=$1::uuid",
+        ).bind(&account).bind(&world).bind(&earliest_expiry).fetch_one(&h.pool).await?;
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        assert!(released, "the replacement eviction reaches release");
+        assert_eq!(bans, (1, Some(true)), "disposition-first writes the same 30-day World ban");
+        println!("PG_MARKER earlier rent grace wins disposition-first");
+        Ok(())
+    })
+}
+
+#[test]
 fn rent_payment_warning_and_grace_expiry_moves_items_to_inbox() -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());

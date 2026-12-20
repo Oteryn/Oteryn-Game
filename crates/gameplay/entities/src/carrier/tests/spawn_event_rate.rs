@@ -68,7 +68,7 @@ fn rapid_respawn_adds_the_eligible_home_spawn_boosts() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn initial_blocked_and_skipped_respawns_compose_all_rates() {
+fn initial_blocked_and_skipped_respawns_compose_all_rates() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
     let schedule = Schedule::parse(r#"{"events":[{"name":"boost","startdate":"01/01/2030","enddate":"01/02/2030","ingame":{"spawnrate":200}}]}"#).expect("schedule");
     let _clock = test_clock::set(schedule, 1_893_456_000);
@@ -83,7 +83,7 @@ fn initial_blocked_and_skipped_respawns_compose_all_rates() {
                 },
             )
             .expect("boost");
-        runtime.apply_cyclopedia_respawn(|_| true, |_| true).expect("area");
+        runtime.apply_cyclopedia_respawn(|_| true, |_| true)?;
         let dead = den_creature(&runtime).expect("rat");
         kill_creature(&mut runtime, dead);
         if blockable {
@@ -144,6 +144,7 @@ fn initial_blocked_and_skipped_respawns_compose_all_rates() {
             Some(now + delay)
         );
     }
+    Ok(())
 }
 
 #[test]
