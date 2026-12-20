@@ -68,7 +68,7 @@ b5x-int3	717f746c7e	PORTED d84f23a49d5d2594e7c69a3e1364342c8182d4e4
 b5x-int3	040bce7479	ON_BASE crates/gameplay/world/src/map/facts.rs:2763
 b5x-int3	010b1e4746	PORTED 7adc7bf4dd95a3639948cabc303330358b7d108e
 b5x-int3	2ddd7a713b	ON_BASE tools/qualification/game_platform/lifecycle.sh:26
-b5x-int3	b45648d742	PORTED 6709149ce0e86135d44a417b28b3e7576e690255
+b5x-int3	b45648d742	PORTED dc3b39c6a048c5e2d3d20582c6b77cf69d126b25
 b5x-int3	39bb28fd16	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:3156
 b5x-int3	ac7d41ccbd	PORTED 749b5062c581bd816757c6584bb9be26d7381cec
 b5x-int3	6689d93b47	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:3653
@@ -135,7 +135,7 @@ b5x-int3	d24dc50557	OBSOLETE Historical generated terrain records, collision cat
 b5x-int3	c13edb9d4c	OBSOLETE Typed USE outcomes and the current W19a retry path supersede retrying untyped dispatch rejections
 b5x-int3	56282e931f	PORTED 7e6c66b3305453980d914601bfd6c135b7ea5168
 b5x-int3	19261925de	ON_BASE apps/game-server/tests/content_world_project_repository.rs:89
-b5x-int3	d8e1b124a9	PORTED bdb4aab19963fceb2bb7ade7a684f60e766f71fe
+b5x-int3	d8e1b124a9	PORTED 1eca7808ba7a3cb3b4d8cf20b5fd3e431b15064f
 b5x-int3	a3bc3079b8	ON_BASE apps/game-server/tests/world_bundle_artifact_boot.rs:130
 b5x-int3	e7491addcd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:60
 b5x-int3	f777ad9d2e	OBSOLETE The runner compiles from the current authored NPC placement and service catalogues instead of the old standalone staged NPC digest
