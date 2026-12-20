@@ -776,6 +776,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("interaction_sweep", &[]),
     ("mp", &[]),
     ("npc_sweep", &[]),
+    ("p16", &[]),
     ("quest_sweep", &[]),
     ("rows", &[]),
 ];
@@ -1228,6 +1229,8 @@ mod verdict_tests {
         let some = Groups::parse(Some("f6, f7run"), GROUPS)?;
         assert!(some.runs("f6") && some.runs("f7run"));
         assert!(some.runs("c19a"));
+        let blessing = Groups::parse(Some("p16"), GROUPS)?;
+        assert!(blessing.runs("p16") && !blessing.runs("f6") && !blessing.runs("core"));
         let starter = Groups::parse(Some("c19a"), GROUPS)?;
         assert!(starter.runs("c19a") && !starter.runs("f6") && !starter.runs("core"));
         assert!(!some.runs("core") && !some.runs("f7clock"));
