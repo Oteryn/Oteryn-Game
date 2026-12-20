@@ -15,7 +15,7 @@
 //!    CAST again and require the committed cast owner to prove the exact augment on its original roll.
 
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
+use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::actor_spell::{ActorVitals, SpellCastDisposition, SpellTarget};
 use oteryn_protocol_oteryn::item_view as items;
 #[cfg(test)]
