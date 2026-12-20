@@ -1008,7 +1008,10 @@ fn every_gate_is_recorded_in_the_plan_row() {
             } => {
                 let owners = ["MAGIC-SUMMON-1", "MAGIC-ITEMS-1"];
                 for owner in owners {
-                    assert!(plan.lines().any(|line| line.starts_with(&format!("| {owner} |"))));
+                    assert!(
+                        plan.lines()
+                            .any(|line| line.starts_with(&format!("| {owner} |")))
+                    );
                 }
                 assert!(
                     clause(entry, &owners.map(str::to_owned)),
