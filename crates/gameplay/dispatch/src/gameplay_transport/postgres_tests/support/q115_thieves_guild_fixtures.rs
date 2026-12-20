@@ -579,6 +579,7 @@ pub(super) async fn journey(
         false,
     )
     .await?;
+    // The fixture drop bypasses the normal movement dispatcher.
     owner.states.loop_ground.invalidate();
     expect(h, 1, &[(3044, 0)]).await?;
     super::annihilator_route_fixtures::step(

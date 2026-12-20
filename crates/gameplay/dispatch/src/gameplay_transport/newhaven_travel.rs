@@ -466,3 +466,8 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PAID_CONFIRMATION_FENCE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}

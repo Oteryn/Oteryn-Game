@@ -1260,6 +1260,11 @@ impl PendingCallbacks {
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static ROOKIE_REVISION_WAIT: std::sync::Arc<tokio::sync::Notify>;
+}
+
 /// Once a callback starts a bounded commit whose result drives publication,
 /// keep its reserved world state alive until that result is resolved.
 async fn finish_quest_use(
@@ -2748,52 +2753,67 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let (permit, optional_pvp) = match selection_permit {
-                Some(permit) if source_lever => (permit, None),
-                Some(permit) => match self.special_movement_policy(&permit, actor, command.game_session_id).await {
-                    Ok(policy) => (permit, policy),
-                    Err(busy) => {
-                        drop(permit);
-                        super::flag_busy(busy);
-                        return UseDisposition::StaleState;
-                    }
-                },
-                None if source_lever => match self.optional_spell_lane_permit().await {
-                    Some(permit) => (permit, None),
-                    None => return UseDisposition::Rejected,
-                },
-                None => match self.command_special_movement_policy(actor, command.game_session_id, false).await {
-                    Some(value) => value,
-                    None => return UseDisposition::Rejected,
-                },
-            };
-            let fence = if source_lever {
-                source_fence
-            } else if character_fence_required(callback) {
-                // A busy holder can leave a valid fence unread. Retry before
-                // reserving or starting any write.
-                let retry = super::AdmissionRetryBudget::for_command(self.root);
-                retry
-                    .retry_command_guard(async || {
-                        #[cfg(test)]
-                        if self.states.quest_callbacks.use_fence_read_busy.swap(
-                            false,
-                            std::sync::atomic::Ordering::Relaxed,
-                        ) {
-                            return Err(crate::durability::DurabilityError::RootNotReady);
+            let rookie_pile = callback.key.starts_with("oteryn:quest-callback/rookie-stone-pile-");
+            let (permit, optional_pvp, fence, mut slot) = loop {
+                let (permit, optional_pvp) = match selection_permit.take() {
+                    Some(permit) if source_lever => (permit, None),
+                    Some(permit) => match self.special_movement_policy(&permit, actor, command.game_session_id).await {
+                        Ok(policy) => (permit, policy),
+                        Err(busy) => {
+                            drop(permit);
+                            super::flag_busy(busy);
+                            return UseDisposition::StaleState;
                         }
-                        self.current_quest_fence_durable(command.game_session_id).await
-                    })
-                    .await
-                    .ok()
-                    .flatten()
-            } else { None };
-            if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
-                return UseDisposition::Rejected;
-            }
-            let mut slot = match fence {
-                Some(f) => Some(self.revision_sequencer.acquire(f.character_id).await),
-                None => None,
+                    },
+                    None if source_lever => match self.optional_spell_lane_permit().await {
+                        Some(permit) => (permit, None),
+                        None => return UseDisposition::Rejected,
+                    },
+                    None => match self.command_special_movement_policy(actor, command.game_session_id, false).await {
+                        Some(value) => value,
+                        None => return UseDisposition::Rejected,
+                    },
+                };
+                let fence = if source_lever {
+                    source_fence
+                } else if character_fence_required(callback) {
+                    // A busy holder can leave a valid fence unread. Retry before
+                    // reserving or starting any write.
+                    let retry = super::AdmissionRetryBudget::for_command(self.root);
+                    retry
+                        .retry_command_guard(async || {
+                            #[cfg(test)]
+                            if self.states.quest_callbacks.use_fence_read_busy.swap(
+                                false,
+                                std::sync::atomic::Ordering::Relaxed,
+                            ) {
+                                return Err(crate::durability::DurabilityError::RootNotReady);
+                            }
+                            self.current_quest_fence_durable(command.game_session_id).await
+                        })
+                        .await
+                        .ok()
+                        .flatten()
+                } else { None };
+                if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
+                    return UseDisposition::Rejected;
+                }
+                let slot = match fence {
+                    Some(f) if rookie_pile => {
+                        let Some(slot) = self.revision_sequencer.try_acquire(f.character_id) else {
+                            // Preserve lane-before-slot ordering without holding the lane across a wait.
+                            drop(permit);
+                            #[cfg(test)]
+                            let _ = ROOKIE_REVISION_WAIT.try_with(|ready| ready.notify_one());
+                            drop(self.revision_sequencer.acquire(f.character_id).await);
+                            continue;
+                        };
+                        Some(slot)
+                    }
+                    Some(f) => Some(self.revision_sequencer.acquire(f.character_id).await),
+                    None => None,
+                };
+                break (permit, optional_pvp, fence, slot);
             };
             if callback.item_reward().is_some()
                 && let Ok(Some(claim)) = world_callbacks::legacy_world_claim(callback)

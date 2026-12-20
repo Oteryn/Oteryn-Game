@@ -256,6 +256,10 @@ fn scenario(case: Case) -> TestResult {
         assert!(deadline.is_some() && remaining.is_none());
 
         if matches!(case, Case::Moves | Case::Stages) {
+            let mut admitted = deps.admitted;
+            admitted.item_fence = Some(fence);
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            Box::pin(owner.admit_progression_session(&mut admitted)).await;
             let ground = LoopTarget::Ground(WorldTilePosition {
                 x: 6,
                 y: 0,

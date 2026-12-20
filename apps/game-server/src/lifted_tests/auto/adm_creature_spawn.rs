@@ -1,7 +1,7 @@
 use super::adm_raid_node::{AGENT, NOW, completed, delivery, register, world_epoch};
 use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, debug};
 use crate::foundation::ChannelRuntimeV1;
-use crate::map::boot::tests::{door_items, door_world_in};
+use crate::map::boot::tests::{floor_bundle, floor_items, floor_pins};
 use crate::node::{
     dispatch_spawn_fixture, reconcile_spawn_fixture, reserve_pending_spawn_fixture, uuid_text,
 };
@@ -15,7 +15,8 @@ use tokio::sync::Mutex;
 
 /// A Channel custody fence (FOR SHARE on the assignment row) held by another
 /// session.
-const FENCE_HELD: &str = "SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
+const FENCE_HELD: &str =
+    "SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
      WHERE c.relname='game_runtime_scope_assignments' AND l.mode='RowShareLock'
        AND l.granted AND l.pid<>pg_backend_pid())";
 
@@ -46,7 +47,8 @@ async fn exercise(h: &Harness) -> TestResult {
     let assignment = fixture::scope()?;
     let world = assignment.world_id();
     let channel = assignment.channel_id().ok_or("test channel missing")?;
-    let bundle = door_world_in(world, channel, door_items)?;
+    let (bytes, pins) = floor_bundle();
+    let bundle = crate::map::boot::boot(&bytes, &floor_pins(pins), world, channel, floor_items)?;
     let bundle_digest = bundle.base().digest();
     world_epoch(h, world, bundle_digest).await?;
     let (activation, pin) =
@@ -75,7 +77,7 @@ async fn exercise(h: &Harness) -> TestResult {
             pin.identity().client_artifact_digest(),
             bundle.frame_binding_digest(world),
             bundle.map_revision_digest(),
-            (2, 0, 7),
+            (2, 0, 8),
         ),
     )?;
     native
@@ -113,7 +115,7 @@ async fn exercise(h: &Harness) -> TestResult {
     request.target.world_id = Some(world_text);
     request.params = json!({"channel_id":channel_text, "count":2,
         "creature_key":"oteryn:creature.rat", "expected_bundle_digest":URL_SAFE_NO_PAD.encode(bundle_digest),
-        "position":{"x":2,"y":0,"z":7}});
+        "position":{"x":2,"y":0,"z":8}});
     let call = async |delivery| {
         dispatch_spawn_fixture(h, &runtime, &movement, bundle_digest, delivery).await
     };
@@ -179,7 +181,7 @@ async fn exercise(h: &Harness) -> TestResult {
     ));
     // A committed placement still pending in the runtime is published while
     // reconcile holds the Channel custody fence: an assignment move waits.
-    let position = serde_json::from_value(json!({"x":2,"y":0,"z":7}))?;
+    let position = serde_json::from_value(json!({"x":2,"y":0,"z":8}))?;
     let reserved = reserve_pending_spawn_fixture(
         &mut *runtime.lock().await,
         &movement,
@@ -237,7 +239,11 @@ async fn exercise(h: &Harness) -> TestResult {
     let (reconciled, moved) = tokio::join!(reconcile, mover);
     let (shared, code) = moved?;
     assert!(shared, "reconcile never took the custody fence");
-    assert_eq!(code.as_deref(), Some("55P03"), "assignment moved during publication");
+    assert_eq!(
+        code.as_deref(),
+        Some("55P03"),
+        "assignment moved during publication"
+    );
     assert!(matches!(reconciled?, Ok(true)));
     let current = runtime.lock().await;
     assert_eq!(current.pending_operator_spawn(), None);
@@ -246,7 +252,7 @@ async fn exercise(h: &Harness) -> TestResult {
 
     // A Channel turn that outlasts the holder's idle-transaction limit ends
     // the fence. Reconcile then decides nothing and the spawn stays pending.
-    let position = serde_json::from_value(json!({"x":2,"y":0,"z":7}))?;
+    let position = serde_json::from_value(json!({"x":2,"y":0,"z":8}))?;
     let reserved = reserve_pending_spawn_fixture(
         &mut *runtime.lock().await,
         &movement,

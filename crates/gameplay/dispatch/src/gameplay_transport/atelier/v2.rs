@@ -185,9 +185,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         },
                     ),
                 },
+                permit,
             )
             .await;
-        drop(permit);
         if let (FencedWheelChange::Done(None), Some(actor)) = (&outcome, admitted.runtime_actor) {
             self.refresh_wheel_vitals(actor, admitted.game_session_id)
                 .await;

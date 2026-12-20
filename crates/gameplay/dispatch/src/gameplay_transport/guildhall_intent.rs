@@ -91,6 +91,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(receipt) => Ok(leadership_result(receipt, intent.guild)
                 .map_or(GuildReply::Unavailable, GuildReply::Payload)),
             Err(GuildError::Unavailable(error)) if error.is_holder_unavailable() => {
+                super::command_write::record_prewrite_read_error(&error);
                 Err(Reason::Busy)
             }
             Err(GuildError::Unavailable(_)) => Ok(GuildReply::Unavailable),

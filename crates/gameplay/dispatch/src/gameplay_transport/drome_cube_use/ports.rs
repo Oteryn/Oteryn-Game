@@ -5,6 +5,15 @@ mod kooldown_aid;
 
 macro_rules! authority_methods {
     () => {
+        /// A published definition may exclude the Drome preflight. Unknown
+        /// definitions still probe for retained Cube and Kooldown Aid receipts.
+        fn drome_use_candidate(
+            &self,
+            _definition: std::num::NonZeroU32,
+        ) -> impl std::future::Future<Output = bool> {
+            async { true }
+        }
+
         fn use_drome_cube(
             &self,
             _actor: $crate::foundation::ExactActorRef,
@@ -34,6 +43,19 @@ pub(in crate::gameplay_transport) use authority_methods;
 
 macro_rules! composed_methods {
     () => {
+        async fn drome_use_candidate(&self, definition: std::num::NonZeroU32) -> bool {
+            use crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY;
+            use oteryn_gameplay_items::drome_cube::DROME_CUBE_KEY;
+
+            let runtime = self.runtime.lock().await;
+            crate::gameplay_transport::item_ref_admission::pinned_index(
+                &runtime,
+                self.active_generation,
+            )
+            .and_then(|index| index.definition_at(definition))
+            .is_none_or(|(key, _)| key == DROME_CUBE_KEY || key == KOOLDOWN_AID_KEY)
+        }
+
         async fn use_drome_cube(
             &self,
             actor: $crate::foundation::ExactActorRef,

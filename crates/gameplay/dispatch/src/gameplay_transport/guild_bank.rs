@@ -163,8 +163,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(e) => return failure(e),
             };
             if receipt.result == GuildResult::Ok {
-                // One bounded World step pays out. Existing guild_scheduler resumes cleanup/restart.
-                if let Err(e) = self
+                // The start is durable. The World scheduler can continue a busy cleanup step.
+                drop(runtime);
+                if let Err(error) = self
                     .root
                     .advance_guild_disband(
                         self.character,
@@ -175,8 +176,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         },
                     )
                     .await
+                    && !matches!(&error, GuildError::Unavailable(cause) if cause.is_holder_unavailable())
                 {
-                    return failure(e);
+                    return GuildReply::Unavailable;
                 }
             }
             return reply(Ok(disband_reply(receipt.result)));
@@ -232,8 +234,10 @@ fn reply(result: Result<GuildBankReply, GuildError>) -> GuildReply {
 }
 fn failure(error: GuildError) -> GuildReply {
     match error {
-        // No semantic pass was issued, so this command cannot have committed.
-        GuildError::Unavailable(error) if error.is_holder_unavailable() => GuildReply::Rejected,
+        GuildError::Unavailable(error) if error.is_holder_unavailable() => {
+            super::command_write::record_prewrite_read_error(&error);
+            GuildReply::Unavailable
+        }
         GuildError::InvalidInput | GuildError::NotCurrent | GuildError::ConflictingOccurrence => {
             GuildReply::Rejected
         }

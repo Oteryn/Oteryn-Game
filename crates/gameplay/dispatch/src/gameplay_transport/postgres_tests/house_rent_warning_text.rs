@@ -396,7 +396,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         }
         148
     } else {
-        210
+        7
     };
 
     let movement = if let Case::RestoredInbox(Some(movement)) = case {
@@ -713,6 +713,9 @@ async fn rewind_rent_warning_schema(h: &Harness) -> TestResult {
         .ok_or("old rent tick")?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("ALTER TABLE game_house_properties DROP COLUMN display_name")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DROP FUNCTION game_house_rent_tick(UUID,UUID,NUMERIC,BYTEA)")
         .execute(&mut *tx)
         .await?;
     sqlx::raw_sql(&old[start..]).execute(&mut *tx).await?;

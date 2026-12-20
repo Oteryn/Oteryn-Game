@@ -104,6 +104,7 @@ pub(super) async fn execute(
         Ok(prepared) => prepared,
         // A busy root issued no semantic pass; no new VIP write has started.
         Err(error) if error.is_holder_unavailable() => {
+            super::command_write::record_prewrite_read_error(&error);
             let detail = if admitted
                 .continuity
                 .selected_capabilities

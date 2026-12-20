@@ -40,3 +40,8 @@ fn q115_rookie_mission02_report_requires_yes() -> TestResult {
 fn q115_rookie_mission02_pile_use_mints_a_carried_stone() -> TestResult {
     scenario("pile")
 }
+
+#[test]
+fn q115_rookie_mission02_waits_for_revision_without_holding_the_spell_lane() -> TestResult {
+    scenario("revision_wait")
+}

@@ -3,6 +3,7 @@ use super::*;
 use crate::durability::character_last_position::LastVitals;
 use crate::durability::quest_world_callback::paid_projection::PaidArrival;
 use crate::foundation::SourceStepCommitProof;
+use crate::gameplay_transport::{AdmissionRetryBudget, serving::read_startup_owner};
 pub(super) const DREAD_LORD_SCROLL: &str = "oteryn:quest-callback/dreamer-dread-lord-scroll";
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -45,7 +46,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !source_loaded {
             return Some(());
         }
-        let permit = self.optional_spell_lane_permit().await?;
         let (binding, frame) = {
             let runtime = self.runtime.lock().await;
             runtime.owner_fence().ok()?;
@@ -54,19 +54,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.content_pin().frame_binding_digest(),
             )
         };
-        let scenes = self
-            .root
-            .read_paid_scroll_scenes(
-                self.character,
-                self.holder,
-                &permit,
-                binding.runtime_scope(),
-                binding.scope_generation().get(),
-                crate::map::overlay::map_revision(map.overlay.base()),
-                frame,
-            )
-            .await
-            .ok()?;
+        let (_permit, scenes) = read_startup_owner(
+            &AdmissionRetryBudget::for_initial_read(self.root),
+            async || {
+                // A busy read drops the permit before the retry waits for the holder.
+                let permit = self.spell_lane_permit().await?;
+                let scenes = self
+                    .root
+                    .read_paid_scroll_scenes(
+                        self.character,
+                        self.holder,
+                        &permit,
+                        binding.runtime_scope(),
+                        binding.scope_generation().get(),
+                        crate::map::overlay::map_revision(map.overlay.base()),
+                        frame,
+                    )
+                    .await?;
+                Ok((permit, scenes))
+            },
+        )
+        .await
+        .ok()?;
         let runtime = self.runtime.lock().await;
         runtime.owner_fence().ok()?;
         if runtime.binding() != binding || runtime.content_pin().frame_binding_digest() != frame {

@@ -187,13 +187,9 @@ async fn journey(h: &Harness) -> TestResult {
     owner.premium_coordinator = Some(&premium);
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    let offered = crate::gameplay_transport::appearance_change::offer::offered(
-        owner.offered_capabilities(),
-        owner.appearance_available(),
-    );
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-            &offered,
+            owner.offered_capabilities(),
             &[
                 3,
                 4,
@@ -393,6 +389,7 @@ async fn exercise(
                 phase += 1;
             }
             Trigger::Collect { .. } => {
+                // Reach the Green Claw ticket vault through its mission door.
                 let door = Position {
                     x: 32872,
                     y: 31957,
@@ -650,6 +647,7 @@ async fn use_item(
     })
     .map_err(debug)?;
     if bare {
+        // Bare USE needs the kit's live inventory handle.
         owner.clock_origin = owner
             .clock_origin
             .checked_sub(std::time::Duration::from_secs(2))
@@ -797,7 +795,8 @@ async fn step_to(
         _ => return Err("invalid recon approach".into()),
     };
     position(owner, admitted, from).await?;
-    if (at.x, at.y) == (32772, 31582) {
+    if (at.x, at.y, at.floor) == (32772, 31582, -11) {
+        // The Hellgate door guards the reconnaissance STEP trigger.
         let payload = encode_use_intent(&target(owner, at, 5131)?).map_err(debug)?;
         confirmed_use(owner, admitted, payload).await?;
         position(owner, admitted, from).await?;

@@ -32,18 +32,19 @@ fn w05d_an_event_spawn_rate_scales_the_scheduled_respawn_only_inside_its_window(
 }
 
 #[test]
-fn rapid_respawn_stacks_with_either_home_spawn_boost() {
+fn rapid_respawn_adds_the_eligible_home_spawn_boosts() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
     let schedule = Schedule::parse(r#"{"events":[{"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/02/2030",
-        "ingame":{"spawnrate":500}}]}"#).expect("schedule");
+        "ingame":{"spawnrate":500}}]}"#).map_err(|error| format!("{error:?}"))?;
     let _clock = test_clock::set(schedule, 1_893_456_000);
-    // Improved areas halve the interval. The daily boost doubles the event rate.
-    for (improved, boosted, expected) in [
-        (true, false, SPAWN_DELAY / 10),
-        (false, true, SPAWN_DELAY / 10),
+    for (improved, boosted, factor) in [
+        (false, false, 5),
+        (true, false, 7),
+        (false, true, 7),
+        (true, true, 9),
     ] {
         let mut runtime = spawned_runtime(den_definition());
-        runtime.apply_cyclopedia_respawn(|_, _| improved).expect("area");
+        runtime.apply_cyclopedia_respawn(|_| improved, |_| true)?;
         if boosted {
             runtime.install_daily_boost(
                 oteryn_gameplay_content::content::daily_boost::DailyBoostSelection {
@@ -51,18 +52,19 @@ fn rapid_respawn_stacks_with_either_home_spawn_boost() {
                     creature: "oteryn:creature/rat".into(),
                     boss: "test:boss".into(),
                 },
-            ).expect("boost");
+            )?;
         }
-        let dead = den_creature(&runtime).expect("rat");
+        let dead = den_creature(&runtime).ok_or("live rat")?;
         kill_creature(&mut runtime, dead);
-        runtime.drive_spawn_respawns(0, reference_view).expect("observe");
+        runtime.drive_spawn_respawns(0, reference_view)?;
         let point = runtime.spawn_point_creatures()[0].0;
         assert_eq!(
             runtime.pending_respawn(point).map(|p| p.due_micros),
-            Some(expected),
+            Some(SPAWN_DELAY / factor),
             "improved={improved}, boosted={boosted}",
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -81,7 +83,7 @@ fn initial_blocked_and_skipped_respawns_compose_all_rates() {
                 },
             )
             .expect("boost");
-        runtime.apply_cyclopedia_respawn(|_, _| true).expect("area");
+        runtime.apply_cyclopedia_respawn(|_| true, |_| true).expect("area");
         let dead = den_creature(&runtime).expect("rat");
         kill_creature(&mut runtime, dead);
         if blockable {
@@ -185,6 +187,96 @@ fn rapid_respawn_excludes_a_world_change_boss_on_a_home_point() {
         runtime.pending_respawn(point).map(|p| p.due_micros),
         Some(now + SPAWN_DELAY)
     );
+}
+
+#[test]
+fn rapid_respawn_keeps_source_boss_and_special_home_deadlines()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_gameplay_content::content::native_gameplay::callback_native_policy_fixture_at;
+    use oteryn_gameplay_foundation::scheduled_events::{content_schedule, test_clock};
+
+    // Tibia news 9068, at Oteryn's December opening server save.
+    let _clock = test_clock::set(content_schedule().clone(), 1_796_360_400);
+    let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
+    let native = callback_native_policy_fixture_at(&content.join("spells.manifest.json"))
+        .map_err(|err| format!("{err:?}"))?;
+    let mut mismatches = Vec::new();
+    for (name, shard) in [
+        ("blood_guardian", "08000-09999"),
+        ("bone_capsule", "50000-51999"),
+        ("cart_packed_with_gold", "crystal-201189f8"),
+        ("demon_goblin", "46000-47999"),
+        ("salamander_trainer", "32000-33999"),
+        ("spider_queen", "42000-43999"),
+        ("sun_marked_goanna", "08000-09999"),
+        ("wild_fire_magic", "44000-45999"),
+        ("wild_fury_magic", "44000-45999"),
+        ("wild_nature_magic", "44000-45999"),
+        ("wild_water_magic", "44000-45999"),
+    ] {
+        let key = format!("oteryn:creature.{name}");
+        let spawns: serde_json::Value = serde_json::from_reader(std::fs::File::open(
+            content.join(format!("world/spawns/spawns-{shard}.json")),
+        )?)?;
+        let home = spawns["records"]
+            .as_array()
+            .ok_or("spawn records")?
+            .iter()
+            .filter_map(|record| record["declaration"]["points"].as_array())
+            .flatten()
+            .find(|point| {
+                point["creature"].as_str() == Some(key.as_str()) && point["boss_policy"].is_null()
+            })
+            .ok_or_else(|| format!("missing home spawn for {key}"))?;
+        let cell = &home["cell"];
+        let position = (
+            i32::try_from(cell["x"].as_u64().ok_or("spawn x")?)?,
+            i32::try_from(cell["y"].as_u64().ok_or("spawn y")?)?,
+            -i16::try_from(cell["floor"].as_u64().ok_or("spawn floor")?)?,
+        );
+        let respawn_ms = home["respawn_ms"].as_u64().ok_or("spawn delay")?;
+        let mut runtime = runtime(8);
+        let mut policies = native.policies().clone();
+        policies.bind_qualified_outer_artifact(runtime.content_pin().server_artifact_digest())?;
+        runtime.install_companion_policies(policies)?;
+        let policy = runtime.companion_policy(&key)?;
+        let health = policy.maximum_health;
+        let point = ActivationSpawnPoint {
+            weight: None,
+            position,
+            respawn_ms,
+            creature: key.clone(),
+            initial_health: u64::try_from(health)?,
+            blockable: policy.blocked_by_nearby_players,
+            eligibility: runtime.bundle_spawn_eligibility(&key),
+        };
+        assert_eq!(
+            runtime.begin_activation_spawn_sources(vec![(vec![point], 5_000)])?,
+            1
+        );
+        assert_eq!(runtime.realize_activation_spawn_window(0)?.realized, 1);
+        let (point, _, live) = runtime.spawn_point_creatures()[0];
+        let hit = runtime.borrow_exact_actor_commit().commit_damage(
+            live.ok_or("live home spawn")?,
+            OwnerDamageCommand {
+                target: key.as_bytes(),
+                occurrence: b"kill",
+                binding: b"kill\0rapid-respawn-source-exclusion.v1",
+                damage: health,
+            },
+        )?;
+        assert_eq!((hit.health_before, hit.health_after), (health, 0), "{key}");
+        runtime.drive_spawn_respawns(0, reference_view)?;
+        let actual = runtime
+            .pending_respawn(point)
+            .map(|pending| pending.due_micros);
+        let expected = respawn_ms * 1_000;
+        if actual != Some(expected) {
+            mismatches.push((key, expected, actual));
+        }
+    }
+    assert!(mismatches.is_empty(), "{mismatches:?}");
+    Ok(())
 }
 
 #[test]

@@ -379,7 +379,17 @@ pub(super) async fn apply(
     let Some(gate) = admission.premium_coordinator else {
         return rejected();
     };
-    match slot
+    let consumer = gate.consumer();
+    let Ok(publication) = tokio::time::timeout_at(
+        holder_budget.deadline,
+        consumer.lock_snapshot_publication(account),
+    )
+    .await
+    else {
+        // The purchase has not checked for a prior receipt.
+        return unknown();
+    };
+    let result = slot
         .commit_npc_purchase(
             admission.root,
             admission.character,
@@ -388,8 +398,9 @@ pub(super) async fn apply(
             request,
             gate,
         )
-        .await
-    {
+        .await;
+    drop(publication);
+    match result {
         Ok(PurchaseOutcome::Committed(receipt)) => {
             drop(slot);
             if matches!(&receipt.service, PurchaseService::Promotion(_)) {

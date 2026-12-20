@@ -105,6 +105,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 item,
                 intent: encode_item_use_intent(intent).map_err(|_| ())?,
                 position,
+                // The current SQL owner checks the digest of the stored map revision.
                 map_digest: pin.map_revision_digest(),
                 frame_digest: pin.frame_binding_digest(),
                 content_digest: pin.server_artifact_digest(),

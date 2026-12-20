@@ -78,6 +78,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         item_fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         request: crate::durability::character_wheel::WheelChangeRequest,
+        permit: crate::durability::spell_owner_commit::SpellLanePermit,
     ) -> FencedWheelChange {
         use crate::durability::character_progression::CharacterProgressionError as Error;
         use crate::durability::character_wheel::WheelCommitOutcome;
@@ -96,6 +97,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(item_fence),
                 None,
             )
+            .await;
+        drop(permit);
+        let change = self
+            .finish_gem_build(admitted.game_session_id, item_fence.character_id, change)
             .await;
         match change {
             Ok(super::atelier::GemBuildOutcome::Wheel(outcome)) => match *outcome {
@@ -171,6 +176,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             crate::durability::character_wheel::WheelVesselIntent::LegacyCells,
                         ),
                     },
+                    permit,
                 )
                 .await
             {
@@ -181,9 +187,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         } else {
+            drop(permit);
             false
         };
-        drop(permit);
         let allocation = self
             .states
             .wheel_sessions

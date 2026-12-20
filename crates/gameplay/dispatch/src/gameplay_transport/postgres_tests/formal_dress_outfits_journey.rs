@@ -398,7 +398,7 @@ impl Journey<'_, '_, '_, '_> {
     async fn talk(&mut self, text: &str, expected: NpcIntentDisposition) -> TestResult {
         self.advance_clock()?;
         let first = self.admitted.continuity.next_command_id;
-        let commands = ["hi", text]
+        let commands = ["Hail King!", text]
             .into_iter()
             .zip(first..)
             .map(|(word, id)| {

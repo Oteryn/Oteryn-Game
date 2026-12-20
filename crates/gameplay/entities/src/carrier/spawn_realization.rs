@@ -81,6 +81,7 @@ struct SpawnPointDefinition {
     world_change: Option<(String, u64)>,
     /// Assigned only by the admitted map owner.
     cyclopedia_improved: bool,
+    cyclopedia_standalone: bool,
     /// D115: 60,000,000 (60 s, in the owner clock's microsecond unit).
     respawn_delay_micros: u64,
     creature_target_identity: String,
@@ -157,6 +158,7 @@ impl SpawnDefinition {
                             enabled: true,
                             world_change: None,
                             cyclopedia_improved: false,
+                            cyclopedia_standalone: false,
                             respawn_delay_micros,
                             creature_target_identity: creature_target_identity.clone(),
                             creature_initial_health,
@@ -277,6 +279,7 @@ impl SpawnDefinition {
                     enabled: true,
                     world_change: None,
                     cyclopedia_improved: false,
+                    cyclopedia_standalone: false,
                     respawn_delay_micros,
                     creature_target_identity: creature,
                     creature_initial_health: initial_health,
@@ -396,7 +399,7 @@ impl SpawnDefinition {
         let point = self.point(ordinal)?;
         Ok(spawn::PointTiming {
             respawn_delay_micros: point.respawn_delay_micros
-                / if point.cyclopedia_improved { 2 } else { 1 },
+                / if point.cyclopedia_standalone { 2 } else { 1 },
             occupancy_retry_interval_micros: self.occupancy_retry_interval_micros,
             blockable: point.blockable,
         })
@@ -1225,7 +1228,8 @@ impl ChannelRuntimeV1 {
     /// Reassignment is idempotent; raids, summons and other non-home actors have no point.
     pub fn apply_cyclopedia_respawn(
         &mut self,
-        improved: impl Fn(LocalPosition, &str) -> bool,
+        improved: impl Fn(LocalPosition) -> bool,
+        standalone_eligible: impl Fn(&str) -> bool,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
         for source in &mut self.carrier.spawns {
@@ -1241,7 +1245,8 @@ impl ChannelRuntimeV1 {
                 } else {
                     &point.creature_target_identity
                 };
-                point.cyclopedia_improved = improved(*cell, key);
+                point.cyclopedia_improved = improved(*cell);
+                point.cyclopedia_standalone = point.cyclopedia_improved && standalone_eligible(key);
             }
         }
         Ok(())
@@ -1260,17 +1265,27 @@ impl ChannelRuntimeV1 {
         point: spawn::SpawnPoint,
     ) -> Result<spawn::PointTiming, CarrierError> {
         let definition = &self.spawn_realization(point)?.definition;
-        let ordinal = usize::from(point.ordinal);
+        self.spawn_definition_timing(definition, usize::from(point.ordinal), true)
+    }
+
+    pub(super) fn spawn_definition_timing(
+        &self,
+        definition: &SpawnDefinition,
+        ordinal: usize,
+        apply_standalone_boosts: bool,
+    ) -> Result<spawn::PointTiming, CarrierError> {
         let mut timing = definition.timing(ordinal)?;
         use oteryn_gameplay_foundation::scheduled_events;
-        let mut rate = scheduled_events::current_rates().home_spawn_rate();
+        let rates = scheduled_events::current_rates();
+        let mut rate = rates.spawn;
         let trial_rate = self
             .competitive_respawn
-            .filter(|(_, until)| std::time::Instant::now() < *until)
+            .filter(|(_, until)| apply_standalone_boosts && std::time::Instant::now() < *until)
             .map_or(scheduled_events::NEUTRAL_RATE, |(rate, _)| rate);
         let definition_point = definition.point(ordinal)?;
         // A World change can project a reward boss onto an existing home point.
-        if (self.seasonal_spawn_rate(rate) > scheduled_events::NEUTRAL_RATE
+        if (rates.rapid_respawn
+            || self.seasonal_spawn_rate(rate) > scheduled_events::NEUTRAL_RATE
             || trial_rate > scheduled_events::NEUTRAL_RATE)
             && definition_point.world_change.is_some()
             && self
@@ -1285,11 +1300,24 @@ impl ChannelRuntimeV1 {
         } else {
             &definition_point.creature_target_identity
         };
-        if self
+        let boosted = self
             .daily_boost
             .as_ref()
-            .is_some_and(|choice| choice.creature == *creature)
+            .is_some_and(|choice| choice.creature == *creature);
+        if rates.rapid_respawn
+            && self
+                .companion_policies
+                .as_ref()
+                .is_none_or(|policies| policies.rapid_respawn_eligible(creature))
         {
+            let event_rate = scheduled_events::RAPID_RESPAWN_RATE
+                + 200 * u32::from(definition_point.cyclopedia_improved)
+                + 200 * u32::from(boosted);
+            timing.respawn_delay_micros = scheduled_events::scale_respawn_delay_micros(
+                definition_point.respawn_delay_micros,
+                event_rate,
+            );
+        } else if boosted && apply_standalone_boosts {
             rate = rate.saturating_mul(2);
         }
         timing.respawn_delay_micros = scheduled_events::scale_respawn_delay_micros(
@@ -1940,7 +1968,7 @@ mod daily_boost_tests {
             1_000_000
         );
         runtime.carrier.spawns[0].definition.points[0].respawn_delay_micros = 60_000_000;
-        runtime.apply_cyclopedia_respawn(|_, _| true)?;
+        runtime.apply_cyclopedia_respawn(|_| true, |_| true)?;
         assert_eq!(
             runtime
                 .spawn_timing(spawn::SpawnPoint {
