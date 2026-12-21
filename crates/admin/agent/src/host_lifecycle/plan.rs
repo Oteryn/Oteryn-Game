@@ -127,8 +127,8 @@ pub(super) fn observed(unit: UnitState, launch: Launch, reconciling: bool) -> Ef
 pub(super) fn drain_receipt(action: &HostAction) -> Option<&HostHash> {
     match action {
         HostAction::Stop(HostTransition { drain_receipt })
-        | HostAction::Restart(HostTransition { drain_receipt })
-        | HostAction::Deploy(HostDeploy { drain_receipt, .. }) => Some(drain_receipt),
+        | HostAction::Restart(HostTransition { drain_receipt }) => Some(drain_receipt),
+        HostAction::Deploy(HostDeploy { drain_receipt, .. }) => drain_receipt.as_ref(),
         _ => None,
     }
 }
@@ -148,9 +148,10 @@ pub(super) enum Plan {
     },
     Stop(StopEvidence),
     /// Restart on the next launch, after switching the release for a deploy.
+    /// Without `stop`, the unit was already stopped before the command.
     Relaunch {
-        stop: StopEvidence,
-        next: String,
+        stop: Option<StopEvidence>,
+        next: Option<String>,
         release: Option<ReleaseSwitch>,
     },
     /// Replace configuration or transport material and leave the unit alone.
@@ -186,21 +187,30 @@ pub(super) async fn plan(
         HostAction::Status(_) => Ok(Plan::Observe),
         HostAction::Start(_) => match (&observation.unit, &observation.launch) {
             (UnitState::Running(_), Launch::Ready(_)) => Ok(Plan::Observe),
-            (unit, Launch::Available) if unit.is_quiescent() => Ok(Plan::Start { next: None }),
             (unit, _) if unit.is_quiescent() => Ok(Plan::Start {
-                next: Some(staged_launch(machine, observation)?),
+                next: unused_launch(machine, observation)?,
             }),
             _ => refused(),
         },
         HostAction::Stop(_) => Ok(Plan::Stop(stop(observation)?)),
         HostAction::Restart(_) => Ok(Plan::Relaunch {
-            stop: stop(observation)?,
-            next: staged_launch(machine, observation)?,
+            stop: Some(stop(observation)?),
+            next: Some(staged_launch(machine, observation)?),
             release: None,
         }),
+        HostAction::Deploy(deploy) if deploy.drain_receipt.is_none() => {
+            if !observation.unit.is_quiescent() {
+                return refused();
+            }
+            Ok(Plan::Relaunch {
+                stop: None,
+                next: unused_launch(machine, observation)?,
+                release: Some(staged_release(machine, observation, deploy).await?),
+            })
+        }
         HostAction::Deploy(deploy) => Ok(Plan::Relaunch {
-            stop: stop(observation)?,
-            next: staged_launch(machine, observation)?,
+            stop: Some(stop(observation)?),
+            next: Some(staged_launch(machine, observation)?),
             release: Some(staged_release(machine, observation, deploy).await?),
         }),
         HostAction::ApplyNodespec(spec) => {
@@ -286,6 +296,17 @@ fn stop(observation: &Observation) -> Result<StopEvidence, HostError> {
     })
 }
 
+/// The launch a stopped unit moves to, or `None` to use its unused current one.
+fn unused_launch(
+    machine: &impl Machine,
+    observation: &Observation,
+) -> Result<Option<String>, HostError> {
+    match observation.launch {
+        Launch::Available => Ok(None),
+        _ => staged_launch(machine, observation).map(Some),
+    }
+}
+
 /// A node that cannot be started again is never stopped for a restart.
 fn staged_launch(machine: &impl Machine, observation: &Observation) -> Result<String, HostError> {
     let (Some(store), Some(next)) = (machine.store(), &observation.next_launch) else {
@@ -298,7 +319,7 @@ fn staged_launch(machine: &impl Machine, observation: &Observation) -> Result<St
 }
 
 /// The signature and `rollback_safe` were checked at admission. These are the
-/// local compatibility rules, all proven before the running node is stopped.
+/// local compatibility rules, all proven before a running node is stopped.
 async fn staged_release(
     machine: &impl Machine,
     observation: &Observation,

@@ -174,7 +174,7 @@ closed!(HostRelease {
 closed!(HostDeploy {
     release: HostRelease,
     mode: HostDeployMode,
-    drain_receipt: HostHash
+    drain_receipt: Option<HostHash>
 });
 closed!(HostNodeSpec {
     nodespec_digest: HostHash,
@@ -428,6 +428,10 @@ pub fn verify_host_command(e: &HostEnvelope, c: &HostVerification<'_>) -> Result
             .map_err(|_| HostError::ReleaseUntrusted)?;
         if args.mode == HostDeployMode::Rollback && !args.release.rollback_safe {
             return Err(HostError::UnsafeRollback);
+        }
+        // Only a rollback of a node that already stopped has nothing to drain.
+        if args.mode != HostDeployMode::Rollback && args.drain_receipt.is_none() {
+            return Err(HostError::InvalidParams);
         }
     }
     Ok(())

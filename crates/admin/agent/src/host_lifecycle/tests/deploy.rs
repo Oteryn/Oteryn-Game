@@ -463,3 +463,182 @@ async fn deploy_with_the_same_content_keeps_the_selected_configuration() -> Resu
     assert_eq!(fs::read_dir(deployment.root.path("nodespecs"))?.count(), 1);
     Ok(())
 }
+
+fn undrained(bench: &Bench, package: &str, mode: &str) -> Result<serde_json::Value, WireError> {
+    let mut arguments = arguments(bench, package, mode)?;
+    arguments["drain_receipt"] = json!(null);
+    Ok(arguments)
+}
+
+/// The new release was selected, but its node never became ready.
+#[tokio::test(start_paused = true)]
+async fn a_release_that_does_not_start_is_rolled_back_after_the_incident_is_cleared()
+-> Result<(), WireError> {
+    let deployment = Deployment::new()?;
+    let (bench, host) = (&deployment.bench, &deployment.host);
+    let mut state = bench.open()?;
+    let forward = arguments(bench, &deployment.new, "forward")?;
+    let wire = deployment.wire(&state, forward, false)?;
+    host.fail.set(Some("readiness"));
+    let receipt = result(bench.send(&mut state, host, &wire).await)?;
+    assert_eq!(receipt.state, HostState::Reconciling);
+    let incident = last(&state)?.accepted.audit_id.clone();
+    host.fail.set(None);
+    host.unit.replace(UnitState::Failed);
+    host.next.replace(Some("launch-1".into()));
+
+    let rollback = undrained(bench, &deployment.old, "rollback")?;
+    let wire = deployment.wire(&state, rollback.clone(), false)?;
+    let outcome = bench.send(&mut state, host, &wire).await;
+    assert!(
+        matches!(outcome, Err(Refusal::Host(HostError::PreconditionFailed))),
+        "open incident: {outcome:?}"
+    );
+    let evidence = bench
+        .preview(&mut state, host, "status", &json!({}))
+        .await?;
+    let clear = json!({
+        "reconciliation_id": incident, "evidence_digest": evidence.expected_revision
+    });
+    let wire = bench
+        .previewed(&mut state, host, "clear-reconciliation", clear)
+        .await?;
+    result(bench.send(&mut state, host, &wire).await)?;
+
+    let effects = host.effects().len();
+    let preview = deployment.wire(&state, rollback.clone(), true)?;
+    let receipt = result(bench.send(&mut state, host, &preview).await)?;
+    assert!(receipt.impact.is_some(), "{:?}", receipt.error);
+    deployment.assert_active(&deployment.new, "preview")?;
+    let wire = deployment.wire(&state, rollback, false)?;
+    let receipt = result(bench.send(&mut state, host, &wire).await)?;
+    assert_eq!(
+        (receipt.status, receipt.state, receipt.safe_point),
+        (
+            HostReceiptStatus::Succeeded,
+            HostState::Running,
+            HostSafePoint::AfterSwitch
+        ),
+        "{:?}",
+        receipt.error
+    );
+    assert_eq!(host.effects()[effects..], ["advance", "start"]);
+    assert_eq!(
+        deployment.root.selected("current")?,
+        Path::new("../releases").join(&deployment.old)
+    );
+    // The values return. The file is rewritten, so its digest differs.
+    assert_eq!(
+        deployment.active_spec()?.parse::<toml::Table>()?,
+        spec(&pins("one", 10)).parse::<toml::Table>()?
+    );
+    let effect = serde_json::to_value(&last(&state)?.effect)?;
+    assert_eq!(effect["Transitioned"]["stop"], json!(null));
+    assert_eq!(
+        effect["Transitioned"]["release"]["current"],
+        json!(deployment.old)
+    );
+
+    drop(state);
+    let mut state = bench.open()?;
+    let replay = result(bench.send(&mut state, host, &wire).await)?;
+    assert_eq!(
+        serde_json::to_value(replay)?,
+        serde_json::to_value(receipt)?
+    );
+    assert_eq!(host.effects().len(), effects + 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_stopped_rollback_uses_an_unused_launch_without_advancing() -> Result<(), WireError> {
+    let deployment = Deployment::new()?;
+    let (bench, host) = (&deployment.bench, &deployment.host);
+    host.unit.replace(UnitState::Stopped);
+    host.launch.set("available");
+    host.next.replace(None);
+    let mut state = bench.open()?;
+    let rollback = undrained(bench, &deployment.new, "rollback")?;
+    let wire = deployment.wire(&state, rollback, false)?;
+    let receipt = result(bench.send(&mut state, host, &wire).await)?;
+    assert_eq!(receipt.state, HostState::Running, "{:?}", receipt.error);
+    assert_eq!(host.effects(), ["start"]);
+    deployment.assert_active(&deployment.new, "unused launch")
+}
+
+#[tokio::test]
+async fn only_a_rollback_of_a_stopped_unit_needs_no_drain_receipt() -> Result<(), WireError> {
+    let deployment = Deployment::new()?;
+    let (bench, host) = (&deployment.bench, &deployment.host);
+    let mut state = bench.open()?;
+    host.unit.replace(UnitState::Stopped);
+    let forward = undrained(bench, &deployment.new, "forward")?;
+    let wire = deployment.wire(&state, forward, false)?;
+    let outcome = bench.send(&mut state, host, &wire).await;
+    assert!(
+        matches!(outcome, Err(Refusal::Host(HostError::InvalidParams))),
+        "{outcome:?}"
+    );
+    assert_eq!(host.reads.get(), 0);
+
+    let rollback = undrained(bench, &deployment.new, "rollback")?;
+    let drained = arguments(bench, &deployment.new, "rollback")?;
+    for (case, unit, arguments, next) in [
+        (
+            "running",
+            UnitState::Running("invocation-1".into()),
+            &rollback,
+            Some("launch-2"),
+        ),
+        ("unknown", UnitState::Unknown, &rollback, Some("launch-2")),
+        (
+            "receipt of a stopped unit",
+            UnitState::Stopped,
+            &drained,
+            Some("launch-2"),
+        ),
+        ("no successor", UnitState::Stopped, &rollback, None),
+        (
+            "unstaged successor",
+            UnitState::Stopped,
+            &rollback,
+            Some("launch-9"),
+        ),
+    ] {
+        host.unit.replace(unit);
+        host.launch.set("registered");
+        host.next.replace(next.map(Into::into));
+        for dry_run in [true, false] {
+            let wire = deployment.wire(&state, arguments.clone(), dry_run)?;
+            let receipt = result(bench.send(&mut state, host, &wire).await)?;
+            assert_eq!(receipt.error, Some(HostError::PreconditionFailed), "{case}");
+        }
+        assert!(host.effects().is_empty(), "{case}");
+        deployment.assert_active(&deployment.old, case)?;
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_stopped_rollback_requires_reconciliation() -> Result<(), WireError> {
+    for (crash, effects) in [
+        ("after-advance", &["advance"][..]),
+        ("after-start", &["advance", "start"]),
+    ] {
+        let deployment = Deployment::new()?;
+        let (bench, host) = (&deployment.bench, &deployment.host);
+        host.unit.replace(UnitState::Stopped);
+        host.launch.set("consumed");
+        let state = bench.open()?;
+        let rollback = undrained(bench, &deployment.new, "rollback")?;
+        let wire = deployment.wire(&state, rollback, false)?;
+        host.crash.set(Some(crash));
+        let mut state = bench.crash(state, host, &wire).await?;
+        host.crash.set(None);
+        let receipt = result(bench.send(&mut state, host, &wire).await)?;
+        assert_eq!(receipt.state, HostState::Reconciling, "{crash}");
+        assert_eq!(host.effects(), effects, "{crash}");
+        deployment.assert_active(&deployment.new, crash)?;
+    }
+    Ok(())
+}

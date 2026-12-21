@@ -452,7 +452,11 @@ async fn restart_consumes_the_next_launch_and_waits_for_new_readiness() -> Resul
         "the unit reads the superseding launch"
     );
     match &last(&state)?.effect {
-        Some(Effect::Transitioned { stop, running, .. }) => {
+        Some(Effect::Transitioned {
+            stop: Some(stop),
+            running,
+            ..
+        }) => {
             assert_eq!(stop.stopped_invocation, "invocation-1");
             assert_eq!(running.invocation_id, "invocation-2");
             assert_ne!(running.readiness.node_id, old_node);

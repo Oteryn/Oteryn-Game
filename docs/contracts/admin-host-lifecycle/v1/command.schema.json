@@ -391,7 +391,14 @@
       "type": "object",
       "properties": {
         "drain_receipt": {
-          "$ref": "#/$defs/HostHash"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HostHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "mode": {
           "$ref": "#/$defs/HostDeployMode"

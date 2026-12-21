@@ -18,7 +18,7 @@ envelope is unchanged.
 | `start` | Unused launch, or a staged successor launch | Starts the unit and waits for readiness |
 | `stop` | Current drain receipt | Stops the unit and proves that its process exited |
 | `restart` | Current drain receipt, staged successor launch | Stops, selects the next launch, starts, waits for readiness |
-| `deploy` | As `restart`, plus a signed and staged release | Switches the release and its content pins between stop and start |
+| `deploy` | As `restart`, plus a signed and staged release. A rollback of a stopped unit needs no drain receipt | Switches the release and its content pins between stop and start |
 | `apply-nodespec` | Selected revision, allowlisted keys | Replaces the configuration link |
 | `install-cert` | Staged chain and matching key | Replaces the certificate link |
 | `provision-node` | Quiescent unit, installed profile | Creates the node root layout |
@@ -276,12 +276,12 @@ or the host enters reconciliation when the outcome is unknown. The supervisor
 never switches back by itself. It cannot check `image_digest` for a native
 package.
 
-`deploy` needs a running, drained node in both modes, `forward` and `rollback`.
-When a new release does not start, no command can roll the host back. The owner
-recovers it while the unit is stopped: link `activation/current` and
-`activation/nodespec` to the earlier pair, stage a successor launch if the failed
-start consumed the last one, and clear any open reconciliation before the next
-`start`.
+`deploy` needs a running node and a drain receipt that is current for it. The one
+exception is a `rollback` of a stopped or failed unit, for a release that does not
+start. It sets `drain_receipt` to null, switches the release and its configuration
+and starts the node. The host refuses it while the unit runs. If the failed start
+opened a reconciliation, clear that first. If it consumed its launch, stage a
+successor.
 
 Each release carries `nodespec/content.toml` with the pins of its content.
 

@@ -460,9 +460,22 @@ impl ExecutorState {
                 next,
                 release,
             } => {
-                self.boundary(HostState::Running, HostSafePoint::AfterSave, emit)?;
-                if let Err(effect) = exit(machine, &stop).await {
-                    return Ok((*effect, None));
+                if let Some(stop) = &stop {
+                    self.boundary(HostState::Running, HostSafePoint::AfterSave, emit)?;
+                    if let Err(effect) = exit(machine, stop).await {
+                        return Ok((*effect, None));
+                    }
+                } else {
+                    // Verifying the release took time. The unit must still be stopped.
+                    match machine.unit(Instant::now() + READ_BUDGET).await {
+                        Ok(unit) if unit.is_quiescent() => {}
+                        Ok(_) => {
+                            let error = HostError::PreconditionFailed;
+                            return Ok((Effect::NotIssued(error), None));
+                        }
+                        Err(()) => return Ok((Effect::ReadFailed, None)),
+                    }
+                    self.boundary(HostState::Stopped, HostSafePoint::BeforeEffect, emit)?;
                 }
                 let release = match switch_release(machine, release).await {
                     Ok(release) => release,
@@ -479,7 +492,7 @@ impl ExecutorState {
                     }
                     Err(SelectError::Unknown) => return Ok((Effect::IssuedUnknown, None)),
                 };
-                match select(machine, Some(&next)).await {
+                match select(machine, next.as_deref()).await {
                     Ok(()) => {}
                     Err(SelectError::Refused(error)) => {
                         return Ok((

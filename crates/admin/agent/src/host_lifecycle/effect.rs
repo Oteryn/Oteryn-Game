@@ -49,17 +49,18 @@ pub(super) enum Effect {
     },
     Committed(RunningEvidence),
     Stopped(StopEvidence),
-    /// The process exited, then a later step was refused before any effect.
+    /// The process exited, before or by this command, then a later step was refused before any effect.
     /// The unit is known to be stopped, so a fresh start may follow. A release
     /// that was already switched stays selected and is recorded here.
     Halted {
-        stop: StopEvidence,
+        /// Absent when the unit was already stopped.
+        stop: Option<StopEvidence>,
         error: HostError,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         release: Option<ReleaseEvidence>,
     },
     Transitioned {
-        stop: StopEvidence,
+        stop: Option<StopEvidence>,
         running: RunningEvidence,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         release: Option<ReleaseEvidence>,
