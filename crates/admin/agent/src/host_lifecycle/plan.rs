@@ -10,11 +10,16 @@ use super::{
     transition::DrainEvidence,
 };
 use oteryn_admin_contracts::{
-    HostAction, HostEnvelope, HostError, HostHash, HostId, HostRisk, HostState, HostTransition,
-    WireError, canonical,
+    HostAction, HostDeploy, HostDeployMode, HostEnvelope, HostError, HostHash, HostId,
+    HostMigrationScope, HostRisk, HostState, HostTransition, WireError, canonical,
 };
 use serde::Serialize;
-use tokio::time::Instant;
+use std::time::Duration;
+use tokio::{task::spawn_blocking, time::Instant};
+
+/// Hashing a complete staged release, once before the stop and once under the
+/// switch lock.
+pub(super) const RELEASE_BUDGET: Duration = Duration::from_secs(60);
 
 /// Everything an impact preview binds. The revision changes with any field.
 #[derive(Serialize)]
@@ -60,7 +65,7 @@ impl Observation {
         };
         let relaunches = match &command.action {
             HostAction::Start(_) => unit.is_quiescent() && launch != Launch::Available,
-            HostAction::Restart(_) => true,
+            HostAction::Restart(_) | HostAction::Deploy(_) => true,
             _ => false,
         };
         let next_launch = if relaunches {
@@ -111,7 +116,8 @@ pub(super) fn observed(unit: UnitState, launch: Launch, reconciling: bool) -> Ef
 pub(super) fn drain_receipt(action: &HostAction) -> Option<&HostHash> {
     match action {
         HostAction::Stop(HostTransition { drain_receipt })
-        | HostAction::Restart(HostTransition { drain_receipt }) => Some(drain_receipt),
+        | HostAction::Restart(HostTransition { drain_receipt })
+        | HostAction::Deploy(HostDeploy { drain_receipt, .. }) => Some(drain_receipt),
         _ => None,
     }
 }
@@ -130,14 +136,22 @@ pub(super) enum Plan {
         next: Option<String>,
     },
     Stop(StopEvidence),
-    Restart {
+    /// Restart on the next launch, after switching the release for a deploy.
+    Relaunch {
         stop: StopEvidence,
         next: String,
+        release: Option<ReleaseSwitch>,
     },
 }
 
+/// The active package the deploy replaces, compared again under the lock.
+pub(super) struct ReleaseSwitch {
+    pub expected: Option<HostHash>,
+    pub package: HostHash,
+}
+
 /// Decide what the observed host permits. A dry run makes the same decision.
-pub(super) fn plan(
+pub(super) async fn plan(
     machine: &impl Machine,
     command: &HostEnvelope,
     observation: &Observation,
@@ -154,9 +168,15 @@ pub(super) fn plan(
             _ => refused,
         },
         HostAction::Stop(_) => Ok(Plan::Stop(stop(observation)?)),
-        HostAction::Restart(_) => Ok(Plan::Restart {
+        HostAction::Restart(_) => Ok(Plan::Relaunch {
             stop: stop(observation)?,
             next: staged_launch(machine, observation)?,
+            release: None,
+        }),
+        HostAction::Deploy(deploy) => Ok(Plan::Relaunch {
+            stop: stop(observation)?,
+            next: staged_launch(machine, observation)?,
+            release: Some(staged_release(machine, observation, deploy).await?),
         }),
         _ => refused,
     }
@@ -187,4 +207,39 @@ fn staged_launch(machine: &impl Machine, observation: &Observation) -> Result<St
         .verify_launch(next)
         .map_err(|_| HostError::PreconditionFailed)?;
     Ok(next.clone())
+}
+
+/// The signature and `rollback_safe` were checked at admission. These are the
+/// local compatibility rules, all proven before the running node is stopped.
+async fn staged_release(
+    machine: &impl Machine,
+    observation: &Observation,
+    deploy: &HostDeploy,
+) -> Result<ReleaseSwitch, HostError> {
+    let refused = HostError::PreconditionFailed;
+    let (Some(store), Some(inventory)) = (machine.store(), &observation.inventory) else {
+        return Err(refused);
+    };
+    let release = &deploy.release;
+    let expected = inventory.release.clone();
+    // No installed authority attests an applied migration, so a release that
+    // needs one cannot be proven compatible here.
+    if release.migration_scope != HostMigrationScope::None
+        || store.rules_abi.as_ref() != Some(&release.rules_abi)
+        || expected.as_ref() == Some(&release.package_digest)
+        || (deploy.mode == HostDeployMode::Rollback && expected.is_none())
+    {
+        return Err(refused);
+    }
+    let (store, package) = (store.clone(), release.package_digest.clone());
+    let deadline = (Instant::now() + RELEASE_BUDGET).into_std();
+    let verified = spawn_blocking(move || store.verify_release(&package, deadline)).await;
+    match verified {
+        Ok(Ok(())) => Ok(ReleaseSwitch {
+            expected,
+            package: release.package_digest.clone(),
+        }),
+        Ok(Err(_)) => Err(refused),
+        Err(_) => Err(HostError::Internal),
+    }
 }

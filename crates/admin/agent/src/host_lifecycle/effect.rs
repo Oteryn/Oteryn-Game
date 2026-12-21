@@ -1,7 +1,7 @@
 //! Durable outcome of one admitted command and the evidence behind it.
 
 use super::{readiness::Readiness, transition::DrainEvidence};
-use oteryn_admin_contracts::{HostError, HostReceiptStatus, HostSafePoint, HostState};
+use oteryn_admin_contracts::{HostError, HostHash, HostReceiptStatus, HostSafePoint, HostState};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -19,6 +19,14 @@ pub(super) struct StopEvidence {
     pub drain: DrainEvidence,
 }
 
+/// The package the active-build link left and the one it now selects.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReleaseEvidence {
+    pub previous: Option<HostHash>,
+    pub current: HostHash,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub(super) enum Effect {
     NotIssued(HostError),
@@ -31,14 +39,19 @@ pub(super) enum Effect {
     Committed(RunningEvidence),
     Stopped(StopEvidence),
     /// The process exited, then a later step was refused before any effect.
-    /// The unit is known to be stopped, so a fresh start may follow.
+    /// The unit is known to be stopped, so a fresh start may follow. A release
+    /// that was already switched stays selected and is recorded here.
     Halted {
         stop: StopEvidence,
         error: HostError,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        release: Option<ReleaseEvidence>,
     },
     Transitioned {
         stop: StopEvidence,
         running: RunningEvidence,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        release: Option<ReleaseEvidence>,
     },
 }
 

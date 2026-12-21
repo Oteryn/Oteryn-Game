@@ -4,6 +4,7 @@ use oteryn_admin_contracts::{HostHash, sign};
 use serde_json::json;
 use std::{cell::Cell, fs, path::Path};
 
+mod deploy;
 mod transitions;
 
 struct TestDirectory(PathBuf);

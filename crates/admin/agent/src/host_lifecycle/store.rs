@@ -27,6 +27,12 @@ pub struct NodeStore {
     /// The one rules ABI this host's durable World state is compatible with.
     #[serde(default)]
     pub(super) rules_abi: Option<HostId>,
+    /// Dotted leaf keys that `apply-nodespec` may change. Empty allows none.
+    #[serde(default)]
+    pub(super) nodespec_allowed_keys: Vec<String>,
+    /// Root-owned directory of the closed local provisioning profiles.
+    #[serde(default)]
+    pub(super) profile_root: Option<PathBuf>,
     #[cfg(test)]
     #[serde(skip)]
     pub(super) fixture_owner: Option<u32>,
@@ -46,6 +52,8 @@ impl NodeStore {
         Self {
             root,
             rules_abi: None,
+            nodespec_allowed_keys: Vec::new(),
+            profile_root: None,
             fixture_owner: Some(owner),
         }
     }

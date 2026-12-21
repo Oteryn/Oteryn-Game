@@ -19,7 +19,7 @@ mod systemd;
 mod transition;
 
 use ed25519_dalek::SigningKey;
-use effect::{Effect, RunningEvidence, StopEvidence};
+use effect::{Effect, ReleaseEvidence, RunningEvidence, StopEvidence};
 use journal::{Entry, Journal, ReceiptSigner};
 use machine::{LocalMachine, Machine};
 use oteryn_admin_contracts::{
@@ -27,7 +27,7 @@ use oteryn_admin_contracts::{
     HostId, HostImpact, HostReceipt, HostReceiptStatus, HostSafePoint, HostState, HostVerification,
     WireError, canonical, parse_json, signed_bytes, verify_host_command, verify_signature,
 };
-use plan::{Observation, Plan, observed, preview_required};
+use plan::{Observation, Plan, RELEASE_BUDGET, ReleaseSwitch, observed, preview_required};
 use process_effect::{StopOutcome, StopRefusal};
 pub use readiness::RuntimeTarget;
 use readiness::{Launch, ReservationError};
@@ -39,7 +39,10 @@ use std::{
 };
 pub use store::NodeStore;
 use systemd::{UnitCall, UnitState};
-use tokio::time::{Instant, sleep};
+use tokio::{
+    task::spawn_blocking,
+    time::{Instant, sleep},
+};
 use transition::AdvanceError;
 use uuid::Uuid;
 
@@ -342,7 +345,7 @@ impl ExecutorState {
         else {
             return Ok((Effect::ReadFailed, None));
         };
-        let plan = match plan::plan(machine, &command, &observation) {
+        let plan = match plan::plan(machine, &command, &observation).await {
             Ok(plan) => plan,
             // A direct start preview reports the host even if a start would refuse.
             Err(_) if command.dry_run && matches!(command.action, HostAction::Start(_)) => {
@@ -392,22 +395,56 @@ impl ExecutorState {
                     Err(effect) => effect,
                 }
             }
-            Plan::Restart { stop, next } => {
+            Plan::Relaunch {
+                stop,
+                next,
+                release,
+            } => {
                 self.boundary(HostState::Running, HostSafePoint::AfterSave, emit)?;
                 if let Err(effect) = exit(machine, &stop).await {
                     return Ok((effect, None));
                 }
+                let release = match switch_release(machine, release).await {
+                    Ok(release) => release,
+                    Err(SelectError::Refused(error)) => {
+                        let release = None;
+                        return Ok((
+                            Effect::Halted {
+                                stop,
+                                error,
+                                release,
+                            },
+                            None,
+                        ));
+                    }
+                    Err(SelectError::Unknown) => return Ok((Effect::IssuedUnknown, None)),
+                };
                 match select(machine, Some(&next)).await {
                     Ok(()) => {}
                     Err(SelectError::Refused(error)) => {
-                        return Ok((Effect::Halted { stop, error }, None));
+                        return Ok((
+                            Effect::Halted {
+                                stop,
+                                error,
+                                release,
+                            },
+                            None,
+                        ));
                     }
                     Err(SelectError::Unknown) => return Ok((Effect::IssuedUnknown, None)),
                 }
                 self.boundary(HostState::Stopped, HostSafePoint::AfterSwitch, emit)?;
                 match start(machine, attempt).await {
-                    Effect::Committed(running) => Effect::Transitioned { stop, running },
-                    Effect::NotIssued(error) => Effect::Halted { stop, error },
+                    Effect::Committed(running) => Effect::Transitioned {
+                        stop,
+                        running,
+                        release,
+                    },
+                    Effect::NotIssued(error) => Effect::Halted {
+                        stop,
+                        error,
+                        release,
+                    },
                     effect => effect,
                 }
             }
@@ -579,6 +616,31 @@ async fn exit(machine: &impl Machine, stop: &StopEvidence) -> Result<(), Effect>
         StopOutcome::ReadFailed => Err(Effect::ReadFailed),
         StopOutcome::Committed { .. } | StopOutcome::IssuedUnknown => Err(Effect::IssuedUnknown),
     }
+}
+
+/// Verify the package again and select it while the unit is stopped. A later
+/// failure never selects the previous release again by itself.
+async fn switch_release(
+    machine: &impl Machine,
+    release: Option<ReleaseSwitch>,
+) -> Result<Option<ReleaseEvidence>, SelectError> {
+    let Some(ReleaseSwitch { expected, package }) = release else {
+        return Ok(None);
+    };
+    let store = machine
+        .store()
+        .cloned()
+        .ok_or(SelectError::Refused(HostError::PreconditionFailed))?;
+    let deadline = (Instant::now() + RELEASE_BUDGET).into_std();
+    // A lost worker leaves the link unproven.
+    let receipt =
+        spawn_blocking(move || store.switch_release(expected.as_ref(), &package, deadline))
+            .await
+            .map_err(|_| SelectError::Unknown)??;
+    Ok(Some(ReleaseEvidence {
+        previous: receipt.previous,
+        current: receipt.current,
+    }))
 }
 
 /// Point the stopped unit at the launch it will consume.

@@ -85,7 +85,8 @@ impl Machine for Host {
                 }))
                 .map_err(|_| ())?,
             ),
-            "registered" => Launch::Registered,
+            // A stopped incarnation keeps its registration.
+            "registered" | "consumed" => Launch::Registered,
             "available" => Launch::Available,
             _ => Launch::Unavailable,
         })
@@ -192,8 +193,12 @@ impl NodeRoot {
     }
 
     pub fn store(&self) -> Result<Option<NodeStore>, WireError> {
+        self.configured().map(Some)
+    }
+
+    pub fn configured(&self) -> Result<NodeStore, WireError> {
         let owner = fs::metadata(&self.0.0)?.uid();
-        Ok(Some(NodeStore::fixture(self.0.0.clone(), owner)))
+        Ok(NodeStore::fixture(self.0.0.clone(), owner))
     }
 
     pub fn selected(&self, link: &str) -> Result<PathBuf, WireError> {
@@ -302,6 +307,27 @@ impl Bench {
         self.sign(value)
     }
 
+    /// Run a complete command, then restore the journal to its last in-progress
+    /// record, as if the supervisor died before the final receipt.
+    pub async fn interrupt(
+        &self,
+        mut state: ExecutorState,
+        machine: &impl Machine,
+        wire: &[u8],
+    ) -> Result<ExecutorState, WireError> {
+        let path = self.directory.0.join("journal.json");
+        let mut recorded = None;
+        let run = state.execute_emitting(wire, self.authority.context(), machine, |receipt| {
+            if receipt.status == HostReceiptStatus::InProgress {
+                recorded = Some(fs::read(&path));
+            }
+        });
+        result(run.await)?;
+        drop(state);
+        fs::write(&path, recorded.ok_or("no in-progress receipt")??)?;
+        self.open()
+    }
+
     /// Run the command until the host stops answering, then reopen the journal.
     pub async fn crash(
         &self,
@@ -322,7 +348,7 @@ pub(super) fn drained() -> serde_json::Value {
     json!({ "drain_receipt": RECEIPT })
 }
 
-fn last(state: &ExecutorState) -> Result<&Entry, WireError> {
+pub(super) fn last(state: &ExecutorState) -> Result<&Entry, WireError> {
     Ok(state.journal.entries.last().ok_or("empty journal")?)
 }
 
@@ -415,7 +441,7 @@ async fn restart_consumes_the_next_launch_and_waits_for_new_readiness() -> Resul
         "the unit reads the superseding launch"
     );
     match &last(&state)?.effect {
-        Some(Effect::Transitioned { stop, running }) => {
+        Some(Effect::Transitioned { stop, running, .. }) => {
             assert_eq!(stop.stopped_invocation, "invocation-1");
             assert_eq!(running.invocation_id, "invocation-2");
             assert_ne!(running.readiness.node_id, old_node);
