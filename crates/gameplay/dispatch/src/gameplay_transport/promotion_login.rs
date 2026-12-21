@@ -13,35 +13,57 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::durability::DurabilityError;
         use crate::durability::character_progression::CharacterProgressionError;
         let budget = AdmissionRetryBudget::for_root(&session, self.root);
-        let promoted = match budget
+        let mut terminal_checkout = None;
+        let result = budget
             .retry_command_guard(async || {
-                // Committed admission already carries the session and lease binding.
-                // The promotion transaction rechecks that exact binding before reading.
-                let fence = match admission_fence {
-                    Some(fence) if fence.game_session_id == session => fence,
-                    Some(_) => return Err(DurabilityError::CommitRejected),
-                    None => self
-                        .current_quest_fence_durable(session)
-                        .await?
-                        .ok_or(DurabilityError::CommitRejected)?
-                        .item_fence(),
-                };
-                let _slot = self.revision_sequencer.acquire(fence.character_id).await;
-                self.root
-                    .read_promotion_for_session(self.character, self.holder, fence)
-                    .await
-                    .map_err(|error| match error {
-                        CharacterProgressionError::Unavailable(error) => error,
-                        _ => DurabilityError::CommitRejected,
+                let (result, observed) =
+                    crate::durability::observe_holder_checkout_refusal(async {
+                        // Committed admission already carries the session and lease binding.
+                        // The promotion transaction rechecks that exact binding before reading.
+                        let fence = match admission_fence {
+                            Some(fence) if fence.game_session_id == session => fence,
+                            Some(_) => return Err(DurabilityError::CommitRejected),
+                            None => self
+                                .current_quest_fence_durable(session)
+                                .await?
+                                .ok_or(DurabilityError::CommitRejected)?
+                                .item_fence(),
+                        };
+                        let _slot = self.revision_sequencer.acquire(fence.character_id).await;
+                        self.root
+                            .read_promotion_for_session(self.character, self.holder, fence)
+                            .await
+                            .map_err(|error| match error {
+                                CharacterProgressionError::Unavailable(error) => error,
+                                _ => DurabilityError::CommitRejected,
+                            })
                     })
+                    .await;
+                terminal_checkout = observed;
+                result
             })
-            .await
-        {
+            .await;
+        let promoted = match result {
             Ok(promoted) => promoted,
             Err(error) if checkout_outcome(&error).is_some() => {
                 // Admission already committed. Keep the session when the holder
                 // stays busy through the bounded promotion snapshot read.
-                operator_event("event=promotion_login_snapshot_unavailable reason=busy_holder");
+                let waiter = terminal_checkout
+                    .map(|refusal| promotion_holder_family(Some(Some(refusal.waiter.file()))))
+                    .unwrap_or("unobserved");
+                let blocker = promotion_holder_family(terminal_checkout.map(|refusal| {
+                    refusal.owner.map(|owner| owner.caller.file())
+                }));
+                if let Some(owner) = terminal_checkout.and_then(|refusal| refusal.owner) {
+                    let held_ms = owner.held.as_millis().min(120_000);
+                    operator_event(&format!(
+                        "event=promotion_login_snapshot_unavailable reason=busy_holder waiter_family={waiter} blocker_family={blocker} blocker_held_ms={held_ms}"
+                    ));
+                } else {
+                    operator_event(&format!(
+                        "event=promotion_login_snapshot_unavailable reason=busy_holder waiter_family={waiter} blocker_family={blocker}"
+                    ));
+                }
                 return Ok(());
             }
             Err(_) => return Err(AdmissionRefusal::Unavailable),
@@ -70,6 +92,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         Ok(())
     }
+}
+
+fn promotion_holder_family(site: Option<Option<&str>>) -> &'static str {
+    match site {
+        None => "unobserved",
+        Some(None) => "no_active_owner",
+        Some(Some("crates/gameplay/durability/src/durability/character_promotion.rs")) => "promotion",
+        Some(Some("crates/gameplay/durability/src/durability/character_authority.rs")) => {
+            "character_authority"
+        }
+        Some(Some("crates/gameplay/durability/src/durability/admission_journal.rs")) => {
+            "admission_journal"
+        }
+        Some(Some("crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle.rs")) => {
+            "monster_profile"
+        }
+        Some(Some("crates/gameplay/dispatch/src/gameplay_transport/spell_timer_callbacks.rs")) => {
+            "spell_timer"
+        }
+        Some(Some(
+            "crates/gameplay/dispatch/src/gameplay_transport/pvp_expert.rs"
+            | "crates/gameplay/dispatch/src/gameplay_transport/pvp_live.rs",
+        )) => "pvp",
+        Some(Some(_)) => "other",
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn promotion_holder_families_require_an_exact_site() {
+    let known = "crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle.rs";
+    assert_eq!(promotion_holder_family(None), "unobserved");
+    assert_eq!(promotion_holder_family(Some(None)), "no_active_owner");
+    assert_eq!(promotion_holder_family(Some(Some(known))), "monster_profile");
+    assert_eq!(
+        promotion_holder_family(Some(Some("private/monster_profile_cycle.rs"))),
+        "other"
+    );
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -29,6 +29,60 @@ static FAMILIAR_LAST_OWNER_LOCK_MICROS: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 static FAMILIAR_MAX_OWNER_LOCK_MICROS: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
+// Join-only observational timing. Declare before the runtime/spell guards so
+// synchronous log output happens after all guards/TX/permits owned here drop.
+struct FamiliarLoginAccessTiming {
+    since: std::time::Instant,
+    stage_at: std::time::Instant,
+    elapsed_ms: [u128; 7],
+    stage: usize,
+    deadline_check: &'static str,
+}
+
+impl FamiliarLoginAccessTiming {
+    const STAGES: [&str; 8] = [
+        "fence", "equipment", "runtime_wait", "spell_states_wait",
+        "owner_check", "access", "owned_facts", "ready",
+    ];
+
+    fn new() -> Self {
+        let now = std::time::Instant::now();
+        Self {
+            since: now,
+            stage_at: now,
+            elapsed_ms: [0; 7],
+            stage: 0,
+            deadline_check: "not_reached",
+        }
+    }
+
+    fn advance(&mut self) {
+        let now = std::time::Instant::now();
+        if let Some(elapsed) = self.elapsed_ms.get_mut(self.stage) {
+            *elapsed = now.duration_since(self.stage_at).as_millis();
+        }
+        self.stage_at = now;
+        self.stage += 1;
+    }
+}
+
+impl Drop for FamiliarLoginAccessTiming {
+    fn drop(&mut self) {
+        let total = self.since.elapsed().as_millis();
+        if self.stage == Self::STAGES.len() - 1 && total < 50 {
+            return;
+        }
+        if let Some(elapsed) = self.elapsed_ms.get_mut(self.stage) {
+            *elapsed = self.stage_at.elapsed().as_millis();
+        }
+        let [fence, equipment, runtime, spells, owner, access, owned] = self.elapsed_ms;
+        super::super::operator_event(&format!(
+            "event=familiar_login_access_timing stopped_at={} deadline_check={} elapsed_ms={total} fence_ms={fence} equipment_ms={equipment} runtime_wait_ms={runtime} spell_states_wait_ms={spells} owner_check_ms={owner} access_ms={access} owned_facts_ms={owned}",
+            Self::STAGES[self.stage], self.deadline_check,
+        ));
+    }
+}
+
 struct FamiliarOwnerTurnMeasurement(std::time::Instant);
 #[cfg(test)]
 tokio::task_local! {
@@ -713,7 +767,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         access: &impl super::super::spell_access_facts::CurrentSpellAccessOwner,
         login_budget: Option<&AdmissionRetryBudget<'_>>,
     ) -> Result<(CurrentCharacterGameplayFence, OwnedCastFacts), FamiliarLoginError> {
+        let mut timing = login_budget.map(|_| FamiliarLoginAccessTiming::new());
         let fence = self.familiar_lifecycle_fence(session, login_budget).await?;
+        if let Some(timing) = timing.as_mut() {
+            timing.advance();
+        }
         let raw = familiar_login_checkout(
             login_budget,
             async || {
@@ -730,8 +788,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
         .map_err(|error| FamiliarLoginError::equipment("equipment", error))?;
+        if let Some(timing) = timing.as_mut() {
+            timing.advance();
+        }
         let runtime = self.runtime.lock().await;
+        if let Some(timing) = timing.as_mut() {
+            timing.advance();
+        }
         let states = self.states.spell_states.lock().await;
+        if let Some(timing) = timing.as_mut() {
+            timing.advance();
+        }
         let state = states.get(&runtime, actor, session).ok_or(())?;
         if !current_owner(&runtime, &fence, actor, session)
             || runtime.content_pin().server_artifact_digest() != content.source_digest()
@@ -758,10 +825,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .any(|p| p.actor == actor && p.session == session),
         };
+        if let Some(timing) = timing.as_mut() {
+            timing.advance();
+        }
         if let Some(budget) = login_budget {
-            budget
-                .check_deadline()
-                .map_err(|error| FamiliarLoginError::Preparation("access", error))?;
+            let check = budget.check_deadline();
+            if let Some(timing) = timing.as_mut() {
+                timing.deadline_check = if check.is_ok() { "ready" } else { "elapsed" };
+            }
+            check.map_err(|error| FamiliarLoginError::Preparation("access", error))?;
         }
         let projections = super::super::spell_access_facts::CurrentSpellAccessOwner::read_current(
             &retry_access,
@@ -783,9 +855,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => FamiliarLoginError::Refused("access"),
             }
         })?;
-        OwnedCastFacts::from_owner_reads(binding, raw.build, raw.level, raw.equipment, projections)
-            .map(|facts| (fence, facts))
-            .map_err(|_| FamiliarLoginError::Refused("owned_facts"))
+        if let Some(timing) = timing.as_mut() {
+            timing.advance();
+        }
+        let result =
+            OwnedCastFacts::from_owner_reads(binding, raw.build, raw.level, raw.equipment, projections)
+                .map(|facts| (fence, facts))
+                .map_err(|_| FamiliarLoginError::Refused("owned_facts"));
+        if result.is_ok()
+            && let Some(timing) = timing.as_mut()
+        {
+            timing.advance();
+        }
+        result
     }
     async fn familiar_lifecycle_fence(
         &self,

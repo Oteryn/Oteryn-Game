@@ -434,6 +434,25 @@
       "note": "Trace-correlated exercise timing on the server owner clock. Stage start or reuse means a successful START, with the first charge due time. Charge means one live charge counted, on the START trace and command, with its scheduled due time. Reuse_running means START refused during a run and reports its next tick. Reuse_cooldown means START refused before reuse was eligible and reports the eligibility time. Charges are remaining live charges where supplied. The envelope timestamp is emission time. No player or item identifiers."
     },
     {
+      "event": "familiar_login_access_timing",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stopped_at",
+        "deadline_check",
+        "elapsed_ms",
+        "fence_ms",
+        "equipment_ms",
+        "runtime_wait_ms",
+        "spell_states_wait_ms",
+        "owner_check_ms",
+        "access_ms",
+        "owned_facts_ms"
+      ],
+      "codes": [],
+      "note": "Cold Familiar Login only, per attempt. stopped_at is fence, equipment, runtime_wait, spell_states_wait, owner_check, access, owned_facts or ready; an incomplete stage includes cancelled work. deadline_check is not_reached, ready or elapsed from the original synchronous deadline check. Fence/equipment times include queueing, retries and issued SQL, not just holder ownership. Unreached timings are zero. Slow successes and every incomplete attempt are emitted after local guards are released. No identifiers in fields."
+    },
+    {
       "event": "familiar_login_failure",
       "level": "warn",
       "span": false,
@@ -926,10 +945,13 @@
       "level": "info",
       "span": false,
       "fields": [
-        "reason"
+        "reason",
+        "waiter_family",
+        "blocker_family",
+        "blocker_held_ms"
       ],
       "codes": [],
-      "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. No account or session identifiers."
+      "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. Bounded static source families describe only the last retry step: unobserved (no checkout sampled), no_active_owner (no owner at refusal), promotion, character_authority, admission_journal, monster_profile, spell_timer, pvp or other. blocker_held_ms is present only for a sampled owner and capped at 120000. No raw owner source paths or identifiers."
     },
     {
       "event": "qualification_logout_release",
