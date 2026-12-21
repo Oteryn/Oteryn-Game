@@ -441,10 +441,12 @@ async fn assert_current_equipment_with_revision(
             expected_character_revision: crate::domain::CharacterRevision::new(number(revision)?)
                 .map_err(|_| rejected("equipment Character revision"))?,
         };
-        super::character_progression::assert_gameplay_fence(tx, &gameplay, node)
-            .await?
-            .map_err(|_| rejected("equipment current lifecycle fence"))?;
-        None
+        // Reuse the revision and account proved by the same locked Character read.
+        let (locked, account) =
+            super::character_progression::assert_gameplay_fence_with_account(tx, &gameplay, node)
+                .await?
+                .map_err(|_| rejected("equipment current lifecycle fence"))?;
+        Some((locked.revision, uuid(account)?))
     };
     assert_equipment_content(tx, world.as_bytes(), channel.as_bytes(), content_digest).await?;
     let (character_revision, account) = if let Some(character) = locked_character {
