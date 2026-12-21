@@ -150,8 +150,11 @@ fn intent(case: &Case) -> Result<Vec<u8>, Error> {
     Ok(encode_item_use_intent(&intent).map_err(debug)?)
 }
 
-/// The domain, its base revision, the delta type and the payload of the committed change.
-fn committed(commit: Commit) -> Result<Option<(u32, u64, u32, Vec<u8>)>, Error> {
+/// The domain, its base revision, the delta type and the payload.
+type Delta = (u32, u64, u32, Vec<u8>);
+
+/// The committed change as the server sends it.
+fn committed(commit: Commit) -> Result<Option<Delta>, Error> {
     Ok(match commit {
         Commit::Object(appearance) => {
             let delta = WorldMapViewDelta {
