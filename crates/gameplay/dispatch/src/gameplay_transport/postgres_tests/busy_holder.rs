@@ -13,8 +13,20 @@ use std::time::Duration;
 
 #[test]
 fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run("first-entry-busy-holder", || {
-        run(async |admin| {
+    committed_actor_enters_after_busy_holder(false)
+}
+
+#[test]
+fn g17_first_entry_uses_the_final_partial_holder_window_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    committed_actor_enters_after_busy_holder(true)
+}
+
+fn committed_actor_enters_after_busy_holder(final_window: bool) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("first-entry-busy-holder", move || {
+        run(async move |admin| {
             let h =
                 Harness::create_with_admission_seed(admin, "first_entry_busy_holder", false, false)
                     .await?;
@@ -30,16 +42,28 @@ fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestRe
             let session = dependencies.admitted.game_session_id;
             // One background pass holds the holder past the whole blind retry span the first
             // entry used to have (RECONCILE_ATTEMPTS rounds of RECONCILE_BACKOFF).
-            let busy = hold_holder(&h.root, Duration::from_millis(1_500))?;
-            let budget = AdmissionRetryBudget::for_root(&session, &h.root);
-            let (outcome, item_fence, _) = Box::pin(owner.enter_committed_actor(
+            let mut budget = AdmissionRetryBudget::for_root(&session, &h.root);
+            let hold = if final_window {
+                // A whole retry interval would overshoot the deadline.
+                budget.backoff = Duration::from_secs(1);
+                budget.deadline = tokio::time::Instant::now() + Duration::from_millis(800);
+                Duration::from_millis(100)
+            } else {
+                Duration::from_millis(1_500)
+            };
+            let busy = hold_holder(&h.root, hold)?;
+            let entry = Box::pin(owner.enter_committed_actor(
                 &budget,
                 &request,
                 session,
                 AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
                 dependencies.actor,
-            ))
-            .await;
+            ));
+            let (outcome, item_fence, _) = if final_window {
+                crate::durability::with_holder_deadline(budget.deadline, entry).await
+            } else {
+                entry.await
+            };
             busy.await??;
             assert!(
                 matches!(

@@ -16,7 +16,7 @@ fn t135_house_transfer_catalogue_real_dispatch() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(SaleCase::Catalogue).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "T135 sale thread failed")??;
     Ok(())
@@ -29,13 +29,32 @@ fn first_house_transfer_offer_accepts_and_settles_at_server_save() -> TestResult
     drop(admin);
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(true).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(SaleCase::FirstOffer).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "house transfer thread failed")??;
     Ok(())
 }
 
-fn scenario(first_offer: bool) -> TestResult {
+#[test]
+fn g26_house_sale_catalogue_survives_busy_holder_after_settlement_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    use super::super::kill_reward_e2e_fixtures::scenario_thread;
+    scenario_thread::run_with_stack("g26-settled-sale", scenario_thread::LARGE_STACK_BYTES, || {
+        scenario(SaleCase::BusyAfterSettlement)
+    })
+}
+
+#[derive(Clone, Copy)]
+enum SaleCase {
+    BusyAfterSettlement,
+    Catalogue,
+    FirstOffer,
+}
+
+fn scenario(case: SaleCase) -> TestResult {
+    let first_offer = matches!(case, SaleCase::FirstOffer);
     run(async move |admin| {
         reset();
         let mut h =
@@ -110,6 +129,19 @@ fn scenario(first_offer: bool) -> TestResult {
             owner.drain_source_house_dispositions().await.map_err(debug)?;
             let owner_id:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(owner_character_id) FROM game_house_properties WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?;
             assert_eq!(owner_id,setup::buyer());
+            if matches!(case, SaleCase::BusyAfterSettlement) {
+                let page = HOLD_HOUSE_COMMAND_CHECKOUT.scope(
+                    (),
+                    send(&owner, &mut buyer, &sale::HouseSaleRequest::catalogue(String::new())),
+                ).await?;
+                let [row] = page.rows.as_slice() else {
+                    return Err("expected the settled house in the catalogue".into());
+                };
+                assert_eq!(row.house, HOUSE);
+                assert_eq!(row.owner, "House Recipient");
+                assert_eq!(row.transfer_state, 0);
+                assert!(row.recipient.is_empty());
+            }
             assert_eq!(setup::balance(&h,id(40)).await?,300);
             assert_eq!(setup::balance(&h,setup::account()).await?,buyer_gold - rent - 200);
             seed::assert_wrapped(&h,wrapped).await?;
