@@ -61,6 +61,13 @@ impl Outbox {
         {
             return Ok(PlayCommand::Feature(refresh));
         }
+        if !mailbox.activity_reset_commands
+            && std::mem::take(&mut mailbox.chat.console.guests.refresh_due)
+        {
+            return Ok(PlayCommand::Guild(
+                oteryn_client_runtime::guild::GuildCommand::GuestRooms,
+            ));
+        }
         let retiring = mailbox.activity_reset_commands;
         drain_cyclopedia_intents(&mut mailbox);
         let command = super::feature_local_death_respawn::protocol::receive_command(

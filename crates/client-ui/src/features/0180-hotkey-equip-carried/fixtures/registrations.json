@@ -2,16 +2,23 @@
   {
     "mechanic": "0180-hotkey-equip-carried",
     "kind": "handlers",
-    "id": "0180-hotkey-equip-carried-unsupported",
-    "status": "unsupported",
-    "reason": "The existing hotkey command and equipment decoder are reused; native hotkey input binding remains unfinished.",
+    "id": "0180-hotkey-equip-carried-handler",
+    "status": "supported",
     "commands": [],
+    "direction": "client_to_server",
+    "capability": 180,
+    "entry_owner": "native",
+    "entry": "features/0179-hotkey-equip/input.rs::PlayLink::hotkey_equip_input",
+    "test": "features/0179-hotkey-equip/tests/play.rs::item_hotkeys_persist_per_character_and_negotiate_smart_sources",
+    "shared_commands": [
+      348
+    ],
     "not_applicable": {
-      "state": "Existing inventory and equipment domains.",
-      "protocol": "Supplemental selection capability with no new message format.",
-      "view": "No additional view.",
-      "input": "Native hotkey input remains unfinished.",
-      "settings": "No additional settings."
+      "state": "The existing hotkey, inventory and equipment state carries the result.",
+      "protocol": "The selected capability lets command 348 use every carried source.",
+      "view": "The hotkey panel shows the smart equip choice.",
+      "input": "The saved smart equip choice selects the capability; the item key sends command 348.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

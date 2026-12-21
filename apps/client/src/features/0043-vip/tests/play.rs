@@ -672,3 +672,32 @@ async fn vip_remove_survives_eof_during_first_page_refresh()
     assert!(link.terminal_outcomes().contains("VIP contact removed."));
     Ok(())
 }
+
+#[test]
+fn vip_unavailable_detail_reaches_the_panel_and_keeps_the_list()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.vip_initialize(true);
+    let reply = |code, view: &str| -> Result<VipResponse, Box<dyn std::error::Error>> {
+        let payload = vip::encode_result(code, 4, 0, 0, view).map_err(|_| "encode")?;
+        Ok(VipResponse {
+            status: CommandStatus::Accepted,
+            result: vip::decode_result(&payload).map_err(|_| "decode")?,
+        })
+    };
+    let alice = r#"{"entries":[{"entry":1,"name":"Alice"}],"groups":[],"consents":[]}"#;
+    outbox.vip_result(&reply(1, alice)?);
+    for (detail, message) in [
+        (
+            r#"{"reason":"holder_unavailable"}"#,
+            "VIP data is temporarily unavailable. Try again in a moment.",
+        ),
+        ("", "VIP service unavailable"),
+    ] {
+        outbox.vip_result(&reply(9, detail)?);
+        let text = panel_text(&link.vip_panel());
+        assert!(text.contains(message), "{text}");
+        assert!(text.contains("Alice"), "{text}");
+    }
+    Ok(())
+}

@@ -2,17 +2,24 @@
   {
     "mechanic": "0671-vip-unavailable-detail",
     "kind": "handlers",
-    "id": "0671-vip-unavailable-detail-qualification-only",
-    "status": "unsupported",
+    "id": "0671-vip-unavailable-detail-handler",
+    "status": "supported",
     "commands": [],
     "direction": "server_to_client",
-    "reason": "The S7 P12c qualification client negotiates this result extension. The gameplay UI uses the base capability.",
+    "capability": 671,
+    "entry_owner": "native",
+    "entry": "features/0043-vip/protocol.rs::Outbox::vip_result",
+    "test": "features/0043-vip/tests/play.rs::vip_unavailable_detail_reaches_the_panel_and_keeps_the_list",
+    "push_messages": [
+      "VipResponse"
+    ],
+    "reducer": "features/0043-vip/protocol.rs::Outbox::vip_result",
     "not_applicable": {
-      "state": "The result carries a refusal detail only.",
-      "protocol": "The P12c qualification session owns the opt-in.",
-      "view": "The gameplay UI uses the base result.",
+      "state": "The VIP list stays as it was after the refusal.",
+      "protocol": "Session decodes the negotiated unavailable detail.",
+      "view": "The VIP panel shows the unavailable message.",
       "input": "The extension owns no commands.",
-      "settings": "The P12c qualification session selects the extension."
+      "settings": "This capability adds no client settings."
     }
   }
 ]

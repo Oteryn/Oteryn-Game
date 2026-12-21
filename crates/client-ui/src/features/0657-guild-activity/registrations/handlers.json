@@ -2,15 +2,21 @@
   "mechanic": "0657-guild-activity",
   "kind": "handlers",
   "id": "0657-guild-activity-handler",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
   "direction": "client_to_server",
-  "reason": "Guild activity native client consumer pending S6.",
+  "capability": 657,
+  "entry_owner": "native",
+  "entry": "features/0040-guild/input.rs::PlayLink::guild_request",
+  "test": "features/0040-guild/tests/play.rs::guild_panel_buttons_page_through_the_member_activity",
+  "shared_commands": [
+    41
+  ],
   "not_applicable": {
-    "state": "Activity is read from the guild membership journal.",
-    "protocol": "Activity extends GUILD_QUERY with a paged section.",
-    "view": "The guild panel will show a member activity history.",
-    "input": "The guild panel will request the initial page and subsequent pages.",
-    "settings": "The extension has no separate settings."
+    "state": "The guild panel state keeps the loaded pages and the next cursor.",
+    "protocol": "The negotiated activity section extends command 41.",
+    "view": "The guild panel shows the member activity history.",
+    "input": "The guild panel buttons request the first and the following pages.",
+    "settings": "This capability adds no client settings."
   }
 }

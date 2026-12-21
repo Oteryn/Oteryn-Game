@@ -186,6 +186,8 @@ use oteryn_protocol_oteryn::attack::{self, CAPABILITY_ATTACK_V1};
 pub use oteryn_protocol_oteryn::attack::{
     ActorCombatState, AttackIntentDisposition, ChaseMode, FightMode, FightModes,
 };
+/// Guild chat guest values (capability 656) for the guild chat consumer.
+pub use oteryn_protocol_oteryn::chat::guild_guest;
 pub use oteryn_protocol_oteryn::chat::guild_room::{GuildChatLine, GuildRoomState};
 /// Capability-80 channel list and command values used by typed client adapters.
 pub use oteryn_protocol_oteryn::chat::private_channel::{
@@ -474,6 +476,8 @@ pub struct Session<S> {
     container_revision: u64,
     inventory: Option<CharacterInventory>,
     inventory_npc_purchase_ids: Vec<u64>,
+    /// Purchases delivered since the client last asked, newest last.
+    delivered_npc_purchases: Vec<u64>,
     open_container: Option<OpenContainer>,
     container_views: Option<container_tree::ContainerViews>,
     /// `Some` exactly when capability 7 is selected.

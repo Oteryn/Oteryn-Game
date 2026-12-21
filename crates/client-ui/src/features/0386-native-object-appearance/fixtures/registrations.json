@@ -3,16 +3,23 @@
     "mechanic": "0386-native-object-appearance",
     "kind": "handlers",
     "id": "0386-native-object-appearance-projection",
-    "status": "unsupported",
+    "status": "supported",
     "commands": [],
     "direction": "server_to_client",
-    "reason": "Native object codec and inherited scene resource projection are under focused source-capture validation.",
+    "capability": 386,
+    "entry_owner": "native",
+    "entry": "features/0006-world-spatial-entities/view.rs::PlayView::set_presentations",
+    "test": "features/0006-world-spatial-entities/tests/scene.rs::srx3_native_object_pixels_use_explicit_resource_not_opaque_definition_reference",
+    "push_messages": [
+      "WorldSpatialEntities"
+    ],
+    "reducer": "features/0006-world-spatial-entities/protocol.rs::entities",
     "not_applicable": {
-      "state": "Uses the authoritative domain1 object snapshot and delta.",
-      "view": "Native Item pixels extend the existing world scene; no independent panel.",
+      "state": "The domain 1 object snapshot and delta own the state.",
+      "protocol": "Session decodes the negotiated appearance field of domain 1 objects.",
+      "view": "The world scene draws the object from its explicit appearance.",
       "input": "Appearance metadata grants no command.",
-      "settings": "The current source generation owns native appearance identity.",
-      "protocol": "Negotiated optional domain1 field15 preserves the existing object reference and handle."
+      "settings": "This capability adds no client settings."
     }
   }
 ]

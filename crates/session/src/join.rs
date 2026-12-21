@@ -237,6 +237,7 @@ impl<S: SessionStream> Session<S> {
             container_revision,
             inventory,
             inventory_npc_purchase_ids: Vec::new(),
+            delivered_npc_purchases: Vec::new(),
             open_container,
             container_views,
             chat,

@@ -25,6 +25,8 @@ pub enum ChannelTab {
     Conversation(String),
     /// The guild channel, offered in the channel list to guild members.
     Guild,
+    /// Another guild's channel this session was invited to as a guest (capability 656).
+    GuildGuest([u8; 16]),
     /// Client-local views over messages the client already receives; they take no input.
     Loot,
     ServerLog,
@@ -37,7 +39,7 @@ impl ChannelTab {
             ChannelTab::Room(room) => crate::chat_public_channels::room_name(*room).to_owned(),
             ChannelTab::Private(id) => lfmt!("Channel {id}", id = id),
             ChannelTab::Conversation(name) => name.clone(),
-            ChannelTab::Guild => tr!("Guild").to_owned(),
+            ChannelTab::Guild | ChannelTab::GuildGuest(_) => tr!("Guild").to_owned(),
             ChannelTab::Loot => tr!("Loot").to_owned(),
             ChannelTab::ServerLog => tr!("Server Log").to_owned(),
             ChannelTab::Npc => tr!("NPC").to_owned(),
@@ -115,6 +117,8 @@ pub struct Console {
     /// The latest NPC conversation, kept for the NPC tab after the conversation closed.
     pub npc_lines: Vec<String>,
     pub dialog: super::ChannelDialog,
+    /// Capability 656: the guild chats this session was invited to.
+    pub guests: crate::chat_guild_guest::GuestChats,
     /// Capability 495: the owner of each private channel, for its tab caption.
     pub owners: std::collections::BTreeMap<u16, String>,
     /// Capability 495: the participants of each private channel the character is in.
@@ -156,6 +160,7 @@ impl Default for Console {
             focus: None,
             npc_lines: Vec::new(),
             dialog: Default::default(),
+            guests: Default::default(),
             owners: Default::default(),
             participants: Default::default(),
             channel_notices: Vec::new(),
@@ -190,7 +195,7 @@ impl Console {
         if let Some(channel) = self
             .channels
             .iter()
-            .find(|tab| super::view::channel_line(tab, line, None))
+            .find(|tab| super::view::channel_line(self, tab, line, None))
         {
             if visible
                 && self.current.as_ref() != Some(channel)
@@ -380,6 +385,8 @@ impl Console {
                 || tab.label(),
                 |owner| crate::chat_channel_participants::channel_label(owner),
             ),
+            ChannelTab::GuildGuest(guild) => crate::chat_guild_guest::room(self, *guild)
+                .map_or_else(|| tab.label(), |room| room.name.clone()),
             _ => tab.label(),
         }
     }

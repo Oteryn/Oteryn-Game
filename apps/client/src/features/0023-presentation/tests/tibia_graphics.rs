@@ -330,3 +330,60 @@ fn guild_emblems_fall_back_to_builtin_glyphs_without_the_bundle() -> TestResult 
     }
     Ok(())
 }
+
+fn hit(value: u64, perfect_shot: bool) -> SessionEvent {
+    SessionEvent::Presentation(AppliedDelta {
+        server_sequence: value,
+        base_revision: value - 1,
+        new_revision: value,
+        value: vec![PresentationEvent {
+            decision_ordinal: 1,
+            emission_ordinal: 0,
+            kind: PresentationEventKind::ValueText {
+                kind: PresentationValueKind::DamageDealt,
+                position: ActorPosition { x: 2, y: 2, floor: 0 },
+                target: EntityRef { identity: [1; 16], generation: 1 },
+                attacker: None,
+                primary: PresentationValue { value: 70, color: PresentationColor::Red },
+                secondary: None,
+                perfect_shot,
+            },
+        }],
+    })
+}
+
+#[test]
+fn a_perfect_shot_hit_names_itself_above_its_damage() -> TestResult {
+    let (fixture, pins) = bundle_root()?;
+    let drawn = |events: Vec<SessionEvent>| -> Result<_, Box<dyn std::error::Error>> {
+        let (link, _commands, outbox) = play_channel();
+        let mut view = PlayView::new(TileCoord::new(0, 0), 0, &[])?;
+        view.scene
+            .prime_tibia_graphics(fixture.path().to_path_buf(), pins.clone());
+        let base = view.scene().sprites().len();
+        for event in events {
+            outbox.push(vec![event]);
+        }
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        Ok(view.scene().sprites().instances()[base..].to_vec())
+    };
+    let plain = drawn(vec![hit(1, false)])?;
+    let marked = drawn(vec![hit(1, true)])?;
+    assert_eq!(drawn_pixels(&plain), normalised(expected_pixels("70")));
+    assert_eq!(
+        drawn_pixels(&marked[plain.len()..]),
+        normalised(expected_pixels("Perfect Shot"))
+    );
+    let bottom = |quads: &[QuadInstance]| {
+        quads.iter().map(|quad| quad.position[1]).fold(f32::MIN, f32::max)
+    };
+    assert!(bottom(&marked[plain.len()..]) < bottom(&marked[..plain.len()]));
+    // Hits merged into one number keep the marker, whichever hit carried it.
+    let total = drawn(vec![hit(1, false), hit(2, false)])?;
+    let merged = drawn(vec![hit(1, true), hit(2, false)])?;
+    assert_eq!(
+        drawn_pixels(&merged[total.len()..]).len(),
+        drawn_pixels(&marked[plain.len()..]).len()
+    );
+    Ok(())
+}

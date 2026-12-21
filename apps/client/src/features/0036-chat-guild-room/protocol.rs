@@ -97,6 +97,7 @@ pub(in crate::play) fn refresh_membership(mailbox: &mut Mailbox) {
             guild_id: own.guild, rank: own.own_rank, motd: own.message.clone(),
         };
     }
+    oteryn_client_ui::chat_guild_guest::close_own_guild(&mut mailbox.chat);
 }
 
 #[cfg(test)]
@@ -116,6 +117,9 @@ mod membership_tests {
     }
 }
 
-#[cfg(all(test, bevy_shell))]
+#[cfg(test)]
+#[path = "tests/guest.rs"]
+mod guest_tests;
+#[cfg(test)]
 #[path = "tests/wire.rs"]
 pub(crate) mod wire_tests;
