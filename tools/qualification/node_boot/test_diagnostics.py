@@ -180,10 +180,10 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
         ]
         lines = [
             f"oteryn-game-server event={event} stage={stage} "
-            "account=secret transport=secret receipt=secret"
+            "elapsed_ms=900 account=secret transport=secret receipt=secret"
             for event, stage in expected
         ]
-        lines.append("oteryn-game-server event=logout_busy stage=secret")
+        lines.append("oteryn-game-server event=logout_busy stage=secret elapsed_ms=secret")
         script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines)
         result = subprocess.run(
             [sys.executable, "-c", script, "unused", "test", "1", "0"],
@@ -193,6 +193,7 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
         )
         for event, stage in expected:
             self.assertIn(f"event={event} failure_stage={stage}", result.stdout)
+        self.assertIn("event=logout_busy failure_stage=release_retry_lifted elapsed_ms=900 observed_ms=", result.stdout)
         self.assertNotIn("secret", result.stdout)
 
     def test_loss_publication_and_grace_keep_only_fixed_results_and_stages(self):
