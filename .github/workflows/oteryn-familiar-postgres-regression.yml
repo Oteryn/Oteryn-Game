@@ -17,14 +17,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      HARNESS_PARENT: 7f2864cec617166e7ee14277cae8d04787c240b4
-      HARNESS_PARENT_TREE: 301f9cc580be78d6f8bea6510a15a5a12bac00bb
+      HARNESS_PARENT: 9204d89ada4b9339e1aac20e0f8088dbe0fae278
+      HARNESS_PARENT_TREE: 024721628704a1b4e979be65441f6452dd0a9059
       EXACT_PRODUCT: 0e92ad23fb29afe41bdb55698872f1157182937c
       EXACT_PRODUCT_TREE: 8ee84157ed2683054334d4c63fbba0a10932b768
       PRODUCT_PARENT: 7fb890c242d2b778289d9aaba616f183c2eab749
       PG_IMAGE: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
       PG_CASE: gameplay_transport::monk_save::postgres_tests::chat_speaker_projection::chat_speaker_projection_matches_durable_name_level_and_mute_postgres
-      CARGO_BUILD_JOBS: "2"
+      CARGO_BUILD_JOBS: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
