@@ -415,3 +415,32 @@ fn drift_watch_progress_and_reward_require_each_prior_stage_once() -> Result<(),
     );
     Ok(())
 }
+
+#[test]
+fn dreamer_published_predecessor_defaults_to_unentered_and_keeps_puzzle_progress()
+-> Result<(), String> {
+    use crate::quest::published_quest_pins::hash;
+    use crate::quest::{dreamer_death_ring::ENTRANCE_TRACK, dreamer_fire_bug, loader, npc_rules};
+
+    let quest = dreamer_fire_bug::QUEST;
+    let previous = hash(b"4e701f2f9b66ca58b590d8a09ef2ee0025b2189c8d5f905d77869d215ea78f46");
+    let terminal = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4";
+    let loaded = loader::load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
+    let active = loaded.catalogue();
+    assert_ne!(active.definition_hash(quest), Some(previous));
+    let defaults = npc_rules::legacy_defaults(active, quest, &previous)
+        .ok_or("published Dreamer predecessor")?;
+    let entrance = active
+        .track(ENTRANCE_TRACK)
+        .ok_or("Dreamer entrance track")?;
+    assert_eq!(
+        defaults
+            .get(ENTRANCE_TRACK)
+            .copied()
+            .unwrap_or(entrance.initial),
+        0
+    );
+    assert!(active.track(terminal).is_some());
+    assert!(!defaults.contains_key(terminal));
+    Ok(())
+}

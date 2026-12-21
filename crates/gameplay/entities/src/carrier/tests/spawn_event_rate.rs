@@ -319,3 +319,48 @@ fn seasonal_reward_scales_the_home_spawn_deadline() {
         );
     }
 }
+
+#[test]
+fn w13_slow_event_combines_daily_boost_before_clamping_respawn()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_gameplay_content::content::daily_boost::DailyBoostSelection;
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
+    const RAT: &str = "oteryn:creature/rat";
+    const BAT: &str = "oteryn:creature/bat";
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"w13","startdate":"01/01/2030","enddate":"01/02/2030",
+            "ingame":{"spawnrate":80}}]}"#,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let _clock = test_clock::set(schedule, 1_893_456_000);
+    let mut runtime = runtime(8);
+    let source: ActivationSpawnSourceFacts = (
+        vec![
+            ((2, 0, 7), 1_500, RAT.into(), 20, false),
+            ((3, 0, 7), 1_500, BAT.into(), 20, false),
+        ],
+        5_000,
+    );
+    assert_eq!(runtime.begin_activation_spawn_sources(vec![source]), Ok(2));
+    let progress = runtime.realize_activation_spawn_window(0)?;
+    assert_eq!((progress.realized, progress.remaining), (2, 0));
+    runtime.install_daily_boost(DailyBoostSelection {
+        reset_epoch: 0,
+        creature: RAT.into(),
+        boss: "oteryn:creature/wolf".into(),
+    })?;
+
+    let points = runtime.spawn_point_creatures();
+    for &(_, _, actor) in &points {
+        kill_creature(&mut runtime, actor.ok_or("live creature")?);
+    }
+    runtime.drive_spawn_respawns(0, reference_view)?;
+    // The rat's 1.5 s / 1.6 is below the minimum. The bat only gets the 80% event.
+    assert_eq!(
+        [points[0].0, points[1].0]
+            .map(|point| runtime.pending_respawn(point).map(|p| p.due_micros)),
+        [Some(1_000_000), Some(1_875_000)],
+    );
+    Ok(())
+}
