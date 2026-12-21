@@ -3371,7 +3371,8 @@ fn node_boot_readiness_serves_the_interpreted_content_revision() {
         .lines()
         .find_map(|line| line.strip_prefix("readonly INTERPRETATION=("))
         .and_then(|rest| rest.split_whitespace().nth(2));
-    let readiness = script
+    let provisioning = include_str!("../../../tools/qualification/node_boot/provision_stack.sh");
+    let readiness = provisioning
         .split("[readiness]")
         .nth(1)
         .and_then(|section| {
