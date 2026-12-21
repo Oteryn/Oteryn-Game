@@ -740,6 +740,7 @@ class KnownFailRowsTests(unittest.TestCase):
                 'python3() { [[ "${1:-}" == */client_replay.py || "${2:-}" == */client_replay.py ]] '
                 '|| command python3 "$@"; }',
                 helpers,
+                function("stage_fail_rows"),
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
                 function("stage"),
@@ -754,6 +755,7 @@ class KnownFailRowsTests(unittest.TestCase):
             ("12:1", client, "FAIL(rows)"),
             ("216:1", client, "PASS"),
             ("216:1", full, "FAIL(rows)"),
+            ("216:1", "e2e_all scenario=W19a.client status=PASS", "FAIL(rows)"),
             ("+12:1", "", "FAIL(rows)"),
             ("+12:+1", full, "PASS"),
             ("0:18446744073709551615", "", "FAIL(rows)"),

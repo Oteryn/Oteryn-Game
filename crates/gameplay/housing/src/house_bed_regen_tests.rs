@@ -58,6 +58,15 @@ fn house_bed_regen_food_boundaries_caps_and_remainders() {
         settle(
             [1, 0, 0],
             [100, 100, 100],
+            oteryn_gameplay_domain::domain::condition::FOOD_REGENERATION_MAX_DURATION_MS,
+            900,
+        ),
+        Some(([31, 30, 1], 64_635_000))
+    );
+    assert_eq!(
+        settle(
+            [1, 0, 0],
+            [100, 100, 100],
             oteryn_gameplay_domain::domain::condition::FOOD_REGENERATION_MAX_DURATION_MS + 1,
             900,
         ),

@@ -144,9 +144,22 @@ class ConvertPlacementsTest(unittest.TestCase):
         }
         actual = {}
         for r in self.records:
-            actual.setdefault(r["declaration"]["npc"], []).append(r["declaration"]["cell"])
+            row = r["declaration"]
+            actual.setdefault(row["npc"], []).append(row)
         for name, (x, y) in expected.items():
-            self.assertEqual(actual.get(f"oteryn:npc.{name}"), [{"x": x, "y": y, "floor": 7}], name)
+            rows = actual.get(f"oteryn:npc.{name}", [])
+            self.assertEqual([row["cell"] for row in rows], [{"x": x, "y": y, "floor": 7}], name)
+            provenance = [
+                source for source in rows[0]["provenance"]
+                if source["source_row"].startswith("data-global/world/world-npc.xml:")
+            ]
+            self.assertEqual(len(provenance), 1, name)
+            self.assertEqual(provenance[0]["revision"], "201189f871d23597b82caf88fd611454a2ddefb8", name)
+            self.assertEqual(
+                provenance[0]["source_sha256"],
+                "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029",
+                name,
+            )
 
     def test_marid_journey_npcs_use_crystal_global_anchors(self):
         expected = {
