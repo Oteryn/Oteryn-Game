@@ -1,0 +1,23 @@
+# N4P-4 §19.11 S4. Three additional scopes on the existing staging World.
+host = "oteryn-vps"
+world_id = "01a12cf7-c826-728d-8945-95bf96df3e26"
+existing_channel_key = "oteryn-staging-1"
+existing_channel_id = "01a12cf7-c832-72f0-bb82-109de367acda"
+
+[[channel]]
+key = "antica"
+node_config = "antica/node.toml"
+report_config = "antica/report.toml"
+holder_slot = 1
+
+[[channel]]
+key = "obscura"
+node_config = "obscura/node.toml"
+report_config = "obscura/report.toml"
+holder_slot = 2
+
+[[channel]]
+key = "pythera"
+node_config = "pythera/node.toml"
+report_config = "pythera/report.toml"
+holder_slot = 3

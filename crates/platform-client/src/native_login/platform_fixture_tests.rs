@@ -140,7 +140,14 @@ fn gateway_login_maps_every_platform_error_vector() -> TestResult {
             // One HTTP exchange exposes retryable rows without consuming retries.
             let endpoint = client.gateway.join("v1/login")?;
             let (error, retry_after) = runtime
-                .block_on(client.login_once(&endpoint, REQUEST.as_bytes(), &attempt()))
+                .block_on(client.gateway_once(
+                    &endpoint,
+                    REQUEST.as_bytes(),
+                    &attempt(),
+                    GATEWAY_PROTOCOL_VERSION,
+                    false,
+                    |body, received| parse_login_success(body, &attempt(), received),
+                ))
                 .err()
                 .ok_or("expected gateway error")?;
             let code = expected_error(expected["error"]["code"].as_str().ok_or("wire code")?)?;

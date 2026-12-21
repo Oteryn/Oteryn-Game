@@ -10,6 +10,8 @@ mod channel_probe_fixtures;
 mod directory_fixtures;
 #[path = "platform_fixture_tests.rs"]
 mod platform_fixtures;
+#[path = "protocol3_tests.rs"]
+mod protocol3;
 
 use super::*;
 use std::sync::{Arc, Mutex};

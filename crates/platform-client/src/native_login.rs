@@ -15,6 +15,7 @@ mod gateway_request;
 pub use challenge::{ChallengeProof, LoginChallenge, TokenExchange};
 mod owner_characters;
 pub mod premium;
+mod protocol3;
 mod ticket;
 use gateway_refusal::maintenance_deadline;
 #[cfg(test)]
@@ -24,6 +25,10 @@ pub use gateway_refusal::{
     parse_gateway_refusal, parse_login_error,
 };
 pub use owner_characters::{CharacterAvailability, GatewayLogin, OwnerCharacter};
+pub use protocol3::{
+    ChannelSelection, GatewayChannel, Protocol3Login, RecoveryAttempt, RecoveryGrant,
+    RecoveryHandle,
+};
 
 use crate::updates::{UpdateChannel, valid_release_sequence};
 use crate::{PlatformClientConfig, PlatformClientError};
@@ -191,10 +196,15 @@ pub enum NativeLoginError {
     TicketRefused(PublicClass),
     /// The Gateway answered one of its N4-P §11 codes and no retry applies or remains.
     Gateway(GatewayErrorCode),
+    /// Select another candidate with a new attempt and the same ticket.
+    ChannelUnavailable(Vec<GatewayChannel>),
+    RecoveryExpired,
     /// Terminal for this running build, regardless of the remaining ticket budget.
     UpdateRequired(UpdatePointer),
     /// Retry with a fresh sign-in once this monotonic deadline passes.
-    Maintenance { retry_at: Instant },
+    Maintenance {
+        retry_at: Instant,
+    },
     /// The ticket's lifetime or its Gateway request budget is spent; a fresh login is needed.
     TicketSpent,
 }
@@ -210,7 +220,8 @@ impl NativeLoginError {
             Self::TokenRefused | Self::DeviceRefused(_) => PublicClass::RetryLogin,
             Self::TicketRefused(class) => class,
             Self::Gateway(code) => code.public_class(),
-            Self::TicketSpent => PublicClass::RetryLogin,
+            Self::TicketSpent | Self::RecoveryExpired => PublicClass::RetryLogin,
+            Self::ChannelUnavailable(_) => PublicClass::TemporarilyUnavailable,
         }
     }
 }
@@ -226,7 +237,11 @@ impl Display for NativeLoginError {
                 refusal.status, refusal.error
             ),
             Self::TicketRefused(class) => write!(formatter, "native ticket refused ({class:?})"),
-            Self::Gateway(code) => write!(formatter, "Gateway login refused: {}", code.wire_code()),
+            Self::Gateway(code) => write!(formatter, "Gateway refused: {}", code.wire_code()),
+            Self::ChannelUnavailable(_) => formatter.write_str("NATIVE_LOGIN_CHANNEL_UNAVAILABLE"),
+            Self::RecoveryExpired => {
+                formatter.write_str("recovery handle lifetime or attempt budget spent")
+            }
             Self::UpdateRequired(_) => formatter.write_str("NATIVE_LOGIN_CLIENT_UPDATE_REQUIRED"),
             Self::Maintenance { .. } => formatter.write_str("NATIVE_LOGIN_MAINTENANCE"),
             Self::TicketSpent => {
@@ -553,11 +568,29 @@ impl NativeLoginClient {
         login: &GatewayLogin<'_>,
         cancellation: CancellationToken,
     ) -> Result<NativeLoginGrant, NativeLoginError> {
+        self.gateway_login_version(
+            ticket,
+            login,
+            GATEWAY_PROTOCOL_VERSION,
+            cancellation,
+            |body, received| parse_login_success(body, login.attempt_ref, received),
+        )
+        .await
+    }
+
+    async fn gateway_login_version<T>(
+        &self,
+        ticket: &NativeTicket,
+        login: &GatewayLogin<'_>,
+        protocol_version: u64,
+        cancellation: CancellationToken,
+        parse: impl Fn(&[u8], Instant) -> Result<T, PlatformClientError>,
+    ) -> Result<T, NativeLoginError> {
         let endpoint = self
             .gateway
             .join(GATEWAY_LOGIN_PATH)
             .map_err(|_error| PlatformClientError::InvalidBaseUrl)?;
-        let body = self.login_request(ticket, login, GATEWAY_PROTOCOL_VERSION)?;
+        let body = self.login_request(ticket, login, protocol_version)?;
         let mut span = oteryn_error_codes::Span::start(
             oteryn_error_codes::Level::Info,
             "platform",
@@ -578,11 +611,20 @@ impl NativeLoginClient {
                     return Err(NativeLoginError::TicketSpent);
                 }
                 attempts_made = attempts_made.saturating_add(1);
-                let (error, retry_after) =
-                    match self.login_once(&endpoint, &body, login.attempt_ref).await {
-                        Ok(grant) => return Ok(grant),
-                        Err(failure) => failure,
-                    };
+                let (error, retry_after) = match self
+                    .gateway_once(
+                        &endpoint,
+                        &body,
+                        login.attempt_ref,
+                        protocol_version,
+                        false,
+                        &parse,
+                    )
+                    .await
+                {
+                    Ok(grant) => return Ok(grant),
+                    Err(failure) => failure,
+                };
                 let retryable = match error {
                     NativeLoginError::Gateway(code) => code.progression() == Progression::Retryable,
                     // A lost or cut response: the identical request returns the identical
@@ -659,12 +701,15 @@ impl NativeLoginClient {
     }
 
     /// One Gateway request. On failure, returns the error and the server's `Retry-After`.
-    async fn login_once(
+    async fn gateway_once<T>(
         &self,
         endpoint: &Url,
         body: &[u8],
         attempt_ref: &AttemptRef,
-    ) -> Result<NativeLoginGrant, (NativeLoginError, Option<Duration>)> {
+        protocol_version: u64,
+        recovery: bool,
+        parse: impl FnOnce(&[u8], Instant) -> Result<T, PlatformClientError>,
+    ) -> Result<T, (NativeLoginError, Option<Duration>)> {
         let response = self
             .client
             .post(endpoint.clone())
@@ -678,18 +723,29 @@ impl NativeLoginClient {
         let status = response.status();
         let retry_after = response.headers().get(RETRY_AFTER).cloned();
         let retry_after = retry_after.as_ref().and_then(|value| value.to_str().ok());
-        let body = read_bounded(response, MAX_LOGIN_RESPONSE_BYTES)
+        let max_bytes = if protocol_version == 3 && !recovery {
+            8192
+        } else {
+            MAX_LOGIN_RESPONSE_BYTES
+        };
+        let body = read_bounded(response, max_bytes)
             .await
             .map_err(|error| (error.into(), None))?;
         if status == StatusCode::OK {
-            return parse_login_success(&body, attempt_ref, received)
-                .map_err(|error| (error.into(), None));
+            return parse(&body, received).map_err(|error| (error.into(), None));
         }
-        let refusal = parse_gateway_refusal(
-            GATEWAY_PROTOCOL_VERSION,
+        if protocol_version == 3
+            && !recovery
+            && let Some(channels) = protocol3::channel_refusal(status, &body, attempt_ref)
+        {
+            return Err((NativeLoginError::ChannelUnavailable(channels), None));
+        }
+        let refusal = gateway_refusal::parse_refusal(
+            protocol_version,
             status.as_u16(),
             &body,
             attempt_ref,
+            recovery,
         )
         .map_err(|error| (error.into(), None))?;
         match (refusal, self.release) {
@@ -800,9 +856,25 @@ pub fn parse_login_success(
     }
     let success: LoginSuccess =
         serde_json::from_slice(body).map_err(|_error| PlatformClientError::InvalidPayload)?;
+    checked_grant(
+        success,
+        attempt_ref,
+        GATEWAY_PROTOCOL_VERSION,
+        GRANT_PROFILE,
+        received,
+    )
+}
+
+fn checked_grant(
+    success: LoginSuccess,
+    attempt_ref: &AttemptRef,
+    protocol_version: u64,
+    profile: &str,
+    received: Instant,
+) -> Result<NativeLoginGrant, PlatformClientError> {
     let endpoint = success.endpoint;
     let grant = success.grant;
-    let valid = success.protocol_version == GATEWAY_PROTOCOL_VERSION
+    let valid = success.protocol_version == protocol_version
         && success.attempt_ref == attempt_ref.as_str()
         && parse_uuid_v7(&success.world_id).is_some()
         && parse_uuid_v7(&success.channel_id).is_some()
@@ -812,7 +884,7 @@ pub fn parse_login_success(
         && endpoint.alpn == GAME_ALPN
         && endpoint.protocol_major == 1
         && endpoint.transport_profile == 1
-        && grant.profile == GRANT_PROFILE
+        && grant.profile == profile
         && is_jws_compact(&grant.token)
         && grant.valid_for_seconds >= 1;
     if !valid {
