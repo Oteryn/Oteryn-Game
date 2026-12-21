@@ -6,6 +6,80 @@ use super::*;
 use crate::map::boot::tests as fixture;
 
 #[test]
+fn parchment_pickup_admits_only_the_exact_inscribed_seal() -> Result<(), String> {
+    use oteryn_gameplay_items::map_pickup::{PARCHMENT_SEAL_ITEM, PARCHMENT_SEAL_PLACEMENT};
+
+    let (bytes, _) = fixture::bundle_with_item_ids(("item:box", 0), (PARCHMENT_SEAL_ITEM, 1));
+    let bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(|error| format!("{error:?}"))?;
+    let mut sector = bundle.sectors.first().ok_or("sector")?.clone();
+    let mut tile = sector
+        .tiles
+        .iter()
+        .find(|tile| tile.x == 7)
+        .ok_or("seal template tile")?
+        .clone();
+    let (source, ordinal) = view::placement_of(PARCHMENT_SEAL_PLACEMENT).ok_or("seal placement")?;
+    sector.floor = source.floor;
+    tile.x = source.x;
+    tile.y = source.y;
+    let mut seal = tile.items.get(1).ok_or("seal template item")?.clone();
+    seal.attrs = Attrs {
+        action: Some(104),
+        text: Some("The Parchment Room seal".into()),
+        ..Attrs::default()
+    };
+    tile.items.push(seal);
+    let mut nearby = tile.clone();
+    nearby.x += 1;
+    sector.tiles = vec![tile, nearby];
+
+    let items = |key: &str| {
+        fixture::items(if key == PARCHMENT_SEAL_ITEM {
+            "item:coin"
+        } else {
+            key
+        })
+    };
+    let mut facts =
+        BundleFacts::palette(&bundle.manifest, items).map_err(|error| format!("{error:?}"))?;
+    facts.push(&bundle.manifest, &sector, &mut BTreeSet::new());
+    facts.finish();
+
+    let admitted = facts
+        .pickup_entry(source, ordinal, 1)
+        .map_err(|error| format!("seal refused: {error:?}"))?;
+    assert_eq!(
+        (admitted.placement_key, admitted.quantity),
+        (PARCHMENT_SEAL_PLACEMENT, 1)
+    );
+    assert_eq!(
+        facts.base_text(admitted.placement_key),
+        Some("The Parchment Room seal")
+    );
+    assert!(
+        !facts
+            .base_entry(source, ordinal, 1)
+            .ok_or("seal view")?
+            .bound
+    );
+    let adjacent = TilePos {
+        x: source.x + 1,
+        ..source
+    };
+    assert_eq!(
+        facts.pickup_entry(adjacent, ordinal, 1),
+        Err(pickup::Ineligible::Action)
+    );
+    assert!(
+        facts
+            .base_entry(adjacent, ordinal, 1)
+            .ok_or("adjacent view")?
+            .bound
+    );
+    Ok(())
+}
+
+#[test]
 fn map_pickup_preserves_wrapper_refusals_and_original_view_normalization() {
     use oteryn_world_bundle::sector::Item;
     let (bytes, _) = fixture::bundle();

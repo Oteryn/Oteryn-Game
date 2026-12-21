@@ -48,7 +48,9 @@ class ItemholdQTests(unittest.TestCase):
         claim = next(row['definition'] for row in json.loads(path.read_bytes())['records']
                      if row['definition']['identity']['key'].endswith('.kv.ornamentedshield'))
         self.assertEqual(claim['data_holds'], [])
+        self.assertEqual(claim['readiness'], 'waiting_implementation')
         witness, = claim['source_variant']['charge_dispositions']
+        self.assertEqual(witness['data_status'], 'CONFLICT')
         self.assertEqual(witness['reason'], 'SOURCE_CHARGE_MISMATCH')
         self.assertEqual(witness['definition_charges'], {'state': 'KNOWN', 'value': 150})
         self.assertEqual(witness['source_raw_argument'], 1)

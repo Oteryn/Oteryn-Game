@@ -161,23 +161,26 @@ pub(super) async fn execute(
     let Some(_permit) = owner.optional_spell_lane_permit().await else {
         return Ok(rejected());
     };
-    {
+    let locker_access = async || {
         let mut runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
-        if super::equipment_move::native_for_move(
-            &runtime,
-            owner.active_generation,
-            states.is_dead(actor),
-            states.has_pending_spell_commit(actor, admitted.game_session_id),
-        )
-        .is_none()
-            || super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
+        runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            && super::equipment_move::native_for_move(
+                &runtime,
+                owner.active_generation,
+                states.is_dead(actor),
+                states.has_pending_spell_commit(actor, admitted.game_session_id),
+            )
+            .is_some()
+            && super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
                 .as_ref()
                 .and_then(super::depot::locker)
-                .is_none()
-        {
-            return Ok(rejected());
-        }
+                .is_some()
+    };
+    if !locker_access().await {
+        return Ok(rejected());
     }
     if let Request::Retrieve { client_id, all } = request {
         let Ok(command_id) = CommandId::new(command) else {
@@ -211,11 +214,14 @@ pub(super) async fn execute(
         // This is intentionally one balance/revision, so the operation keeps the
         // stash owner's immutable replay receipt and all-or-nothing capacity checks.
         let key = format!("oteryn:item.tibia.i{client_id}");
-        let row = match owner
+        let row = owner
             .root
             .read_stash_definition(owner.character, fence.character_id, &key)
-            .await
-        {
+            .await;
+        if !locker_access().await {
+            return Ok(rejected());
+        }
+        let row = match row {
             Ok(Some(row)) => row,
             // Without a stash balance, retrieval moves the depot and Inbox items, nested
             // entries included, as one batch of conserved item-loop moves.
