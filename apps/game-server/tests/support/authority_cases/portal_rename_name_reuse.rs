@@ -1,12 +1,10 @@
+use super::character_services_node_replay::historical_portal_rename;
 use super::{
     CharacterAuthorityError, CharacterRecoveryStore, Database, DurabilityRoot, TestResult, Wire,
     allow, assign_world, configure, fence_parent, id, initialize_s2, register, uuid,
 };
 use crate::native_admission_source::character_commands::{Decision, Input};
 use oteryn_gameplay_durability::durability::character_services::RELEASED_NAME_HOLD_SECONDS;
-
-#[path = "../historical_portal_rename.rs"]
-mod historical_portal_rename;
 
 #[test]
 fn portal_rename_replay_preserves_name_ownership_after_the_global_hold_expires() -> TestResult {
