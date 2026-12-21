@@ -448,6 +448,21 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(9),9),Input::Intent(&raw)).await)?;
             let deadline: i64 = sqlx::query_scalar("SELECT effective_at FROM game_character_service_deletions WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
             assert_eq!(deadline-now,60*86400);
+            stage.set("exclusive deletion deadline");
+            sqlx::query("UPDATE service_test_clock SET value=$1").bind(deadline-1).execute(&h.pool).await?;
+            assert!(!finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
+            sqlx::query("UPDATE service_test_clock SET value=$1").bind(deadline).execute(&h.pool).await?;
+            sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(deadline).execute(&h.pool).await?;
+            super::HOST_NOW.replace(Some(deadline));
+            source.clock.store(deadline as u64,std::sync::atomic::Ordering::SeqCst);
+            source.evidence.refresh_account(&h.root,&h.node,&account).await.map_err(debug)?;
+            let boundary_cancel=intent("cancel",11,revision+5,deadline,&account,&character,Some(9))?;
+            let boundary_operation=operation(11);
+            let boundary_entry=("CancelCharacterDeletion",boundary_operation.as_str(),11);
+            assert_eq!(h.root.replay_character_service(&authority,&h.node,boundary_entry.0,boundary_entry.1,boundary_entry.2,Input::Intent(&boundary_cancel)).await?,None);
+            assert!(!sqlx::query_scalar::<_,bool>("SELECT pending_cancel_issued_at IS NOT NULL FROM game_character_service_deletions WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?);
+            let boundary_result=h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",boundary_entry,Input::Intent(&boundary_cancel)).await;
+            rejected(boundary_result.clone(),"CHAR_CMD_DELETION_WINDOW_CLOSED")?;
             let finalization_time = deadline + MAX_INTENT_TTL_SECONDS as i64;
             sqlx::query("UPDATE service_test_clock SET value=$1").bind(finalization_time).execute(&h.pool).await?;
             sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(finalization_time).execute(&h.pool).await?;
@@ -458,6 +473,29 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let late_cancel=intent("cancel",10,revision+5,deadline+1,&account,&character,Some(9))?;
             stage.set("finalization and name retention boundary");
             if race {
+                stage.set("lease advancement between selection and finalization");
+                let mut lease_writer = h.pool.begin().await?;
+                let changed = sqlx::query(
+                    "UPDATE game_durability_admission_character_guards
+                     SET lease_generation=lease_generation+1
+                     WHERE character_id=$1::uuid AND holder_game_session_id IS NULL",
+                ).bind(&character).execute(&mut *lease_writer).await?;
+                assert_eq!(changed.rows_affected(), 1);
+                let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                    .fetch_one(&mut *lease_writer).await?;
+                let attempt = finalize(&h.root, &authority, &h.node);
+                tokio::pin!(attempt);
+                tokio::select! {
+                    result = &mut attempt => {
+                        return Err(format!("finalizer completed before re-acquiring the admission fence: {result:?}").into());
+                    }
+                    waiting = wait_for_review_lock(&h.pool, "LOCK TABLE", blocker) => { waiting?; }
+                }
+                lease_writer.commit().await?;
+                assert!(!attempt.await.map_err(debug)?);
+                assert_eq!(sqlx::query_scalar::<_,i16>("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?,3);
+
+                stage.set("finalization and late cancel race");
                 let other=h.independent_root()?;
                 assert!(other.maintain_ready_once().await?);
                 let other_authority=other.open_character_authority(&seal).await.map_err(debug)?;
@@ -471,6 +509,12 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             }
             assert!(!finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
             assert_eq!(sqlx::query_scalar::<_,i16>("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?,4);
+            assert_eq!(h.root.replay_character_service(&authority,&h.node,boundary_entry.0,boundary_entry.1,boundary_entry.2,Input::Intent(&boundary_cancel)).await?,Some(boundary_result));
+            let terminal: Value = sqlx::query_scalar("SELECT snapshot FROM game_character_service_outbox WHERE account_id=$1::uuid AND character_id=$2::uuid").bind(&account).bind(&character).fetch_one(&h.pool).await?;
+            assert_eq!(terminal["lifecycle"], "DELETED");
+            assert_eq!(terminal["deletion_operation_id"], operation(9));
+            assert!(!sqlx::query_scalar::<_,bool>("SELECT game_public_v2_character_visible($1::uuid)").bind(&character).fetch_one(&h.pool).await?);
+
             sqlx::query("UPDATE service_test_clock SET value=$1").bind(finalization_time+30*86400).execute(&h.pool).await?;
             sqlx::query("SELECT game_character_service_release_name($1)").bind(&held.0).execute(&h.pool).await?;
             assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_name_reservations WHERE name_key=$1").bind(&held.0).fetch_one(&h.pool).await?,0);

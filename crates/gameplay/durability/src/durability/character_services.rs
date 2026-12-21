@@ -36,6 +36,7 @@ struct DeletionSchedule {
     character_id: String,
     account_id: String,
     operation_id: String,
+    offline_fence: Option<String>,
 }
 
 /// Last schedule visited, including schedules skipped for a pending cancel or obligation.
@@ -196,7 +197,8 @@ impl DurabilityRoot {
                 |(time, character)| (*time, character.as_str()),
             );
             Ok(sqlx::query_as::<_, DeletionSchedule>(
-                "SELECT effective_at,character_id::text,account_id::text,operation_id::text
+                "SELECT effective_at,character_id::text,account_id::text,operation_id::text,
+                        game_character_deletion_offline_fence(character_id, account_id) AS offline_fence
                  FROM game_character_service_deletions
                  WHERE finalized_at IS NULL
                    AND effective_at <= game_character_service_now() - $1
@@ -234,9 +236,17 @@ impl DurabilityRoot {
         proof: &NodeIncarnationProof,
         schedule: DeletionSchedule,
     ) -> Result<bool, DurabilityError> {
+        let DeletionSchedule {
+            character_id: character,
+            account_id: account,
+            operation_id: operation,
+            effective_at,
+            offline_fence: Some(offline_fence),
+        } = schedule else {
+            return Ok(false);
+        };
         let recovery = recovery.clone();
         let proof = proof.clone();
-        let DeletionSchedule { character_id: character, account_id: account, operation_id: operation, effective_at } = schedule;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
@@ -252,18 +262,22 @@ impl DurabilityRoot {
                 .fetch_optional(&mut *tx).await?;
             let Some(schedule) = schedule else { return Ok(false); };
             let now = trusted_now(&mut tx, Some(&account)).await?;
-            // Any unseen intent issued at or before effective_at has expired by
+            // Any unseen intent issued before effective_at has expired by
             // this point. A timely intent already recorded under these locks wins.
             if root.try_get::<i16,_>("lifecycle")? != 3
                 || now - (MAX_INTENT_TTL_SECONDS as i64) < effective_at
                 || schedule.try_get::<Option<i64>, _>("pending_cancel_issued_at")?
-                    .is_some_and(|issued| issued <= effective_at)
+                    .is_some_and(|issued| issued < effective_at)
             {
                 return Ok(false);
             }
             let revision: String = root.try_get("character_revision")?;
             let closing:bool=sqlx::query_scalar("SELECT game_account_closure_closed($1::uuid)").bind(&account).fetch_one(&mut *tx).await?;
-            if closing || in_session(&mut tx, &character, &account).await?
+            // The portfolio acquisition locks the admission relations through commit.
+            let current_fence: Option<String> =
+                sqlx::query_scalar("SELECT game_character_deletion_offline_fence($1::uuid, $2::uuid)")
+                    .bind(&character).bind(&account).fetch_one(&mut *tx).await?;
+            if closing || current_fence.as_deref() != Some(offline_fence.as_str())
                 || deletion_blocked(&mut tx, &character).await?
             {
                 return Ok(false);
@@ -406,7 +420,7 @@ async fn record_pending_cancel(
     let result = sqlx::query(
         "UPDATE game_character_service_deletions SET pending_cancel_issued_at=$3,pending_cancel_sha256=sha256($4)
          WHERE character_id=$1::uuid AND operation_id=$2::uuid AND finalized_at IS NULL
-           AND $3 <= effective_at AND (pending_cancel_issued_at IS NULL OR $3 < pending_cancel_issued_at)",
+           AND $3 < effective_at AND (pending_cancel_issued_at IS NULL OR $3 < pending_cancel_issued_at)",
     )
     .bind(character).bind(text(intent, "deletion_operation_id")?).bind(issued).bind(raw)
     .execute(&mut **tx).await?;
@@ -708,7 +722,7 @@ async fn execute(
                 .map_err(|_| DurabilityError::Unavailable)?;
             // The intent's authenticated submission time determines which side
             // of the deadline it belongs to. The deciding clock still enforces TTL.
-            if issued_at > deletion.try_get::<i64, _>("effective_at")? as u64 {
+            if issued_at >= deletion.try_get::<i64, _>("effective_at")? as u64 {
                 return Ok("CHAR_CMD_DELETION_WINDOW_CLOSED");
             }
             sqlx::query("DELETE FROM game_character_service_deletions WHERE character_id=$1::uuid")
