@@ -74,13 +74,16 @@ both already workspace dependencies.
   cases return early without a database, so they prove nothing here.
 - `cargo test --offline -p oteryn-admin-contracts`: pass
 - `python3 deploy/admin-host-lifecycle/smoke-postgres-socket.py --dry-run`: pass
+- `python3 deploy/admin-host-lifecycle/test_stage_release.py`: pass, 5 tests. No CI job
+  runs it. The host's own verifier and pin check also accepted one package, made with
+  a small test World bundle and a stand-in executable
 - `python tools/agents/validate_governance.py`: pass
 - `python -m unittest discover -s tools/agents/tests`: 5 failures in the `test_gpo0_*`
   modules, the same 5 on the base commit
 - Game unit in an isolated Ubuntu 24.04 container with systemd 255, with a stand-in
   executable that uses the node's `secure_file` checks: start, stop and restart with
   switched selections pass; a missing certificate or NPC pin ends in `failed`
-- Not run: Clippy, the PostgreSQL cases, migrations 5200 and 5201 on a server,
+- Not run: `stage_release.py` with a real Game build and World bundle, Clippy, the PostgreSQL cases, migrations 5200 and 5201 on a server,
   the architecture check, the supervisor or the Game server under systemd
 
 To run on the PC or in CI: the agent library tests with

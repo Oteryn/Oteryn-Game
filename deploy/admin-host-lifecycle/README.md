@@ -380,6 +380,30 @@ A release for this unit contains these entries, all listed in `SHA256SUMS`.
 | `world/world.otbundle` | World bundle build |
 | `nodespec/content.toml` | Content pins, from `content/world/pins/oteryn.json` |
 
+`stage_release.py` assembles all of them for test/staging. It needs Python 3.11 or
+later. Run it as an unprivileged user in a clean checkout of the release commit.
+
+```sh
+OTERYN_BUILD_SHA="$(git rev-parse HEAD)" \
+  cargo build --locked --release -p oteryn-game-server --bin oteryn-game-server
+cargo run --locked --release -p oteryn-world-bundle-compiler -- pin-check . "$bundles"
+python3 deploy/admin-host-lifecycle/stage_release.py \
+  --server-binary "$target/release/oteryn-game-server" \
+  --world-bundle "$bundles/oteryn-$world_digest.otwb" \
+  --content-revision "$content_revision" "$output"
+```
+
+The script creates `$output/<package_digest>` and prints the digest for the signed
+release. It refuses a bundle that is not the pinned one, and it never replaces a
+package. It cannot tell which commit built the binary. `$content_revision` becomes
+`readiness.content_revision`. The quest and Task Board catalogues refuse a Character
+with another content revision, so it must equal the `--content` token of the host's
+`oteryn-game-ops character interpretation`.
+The script signs nothing and installs nothing. The owner copies the package into
+`releases/` as root, so that root owns every file and the modes stay.
+
+`python3 deploy/admin-host-lifecycle/test_stage_release.py` tests the script.
+
 The unit refuses to start without the NPC pin. The supervisor checks only the
 manifest and the executable, so a release that lacks another entry fails at start.
 
