@@ -5661,7 +5661,9 @@ dependencies = [
  "httpdate",
  "oteryn-error-codes",
  "oteryn-foundation",
+ "oteryn-gameplay-native-admission-source",
  "oteryn-platform-contracts",
+ "rcgen",
  "reqwest",
  "rustls",
  "serde",
@@ -5669,6 +5671,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+ "tokio-rustls",
  "tough",
  "url",
 ]

@@ -32,7 +32,11 @@ tough = { version = "=0.24.1", default-features = false }
 url = "=2.5.9"
 
 [dev-dependencies]
+oteryn-gameplay-native-admission-source = { version = "=0.1.0", path = "../gameplay/native-admission-source" }
+rcgen.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+
+tokio-rustls.workspace = true
 
 [lints]
 workspace = true

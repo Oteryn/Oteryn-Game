@@ -75,3 +75,37 @@ The database administrator grants the runtime login `SET` on
 `log_parameter_max_length`, `log_statement`, and `log_min_duration_statement`
 as documented in migration 0122. The node uses its configured PostgreSQL
 endpoint and runtime login for the relay.
+
+## N4P-4 staging channels
+
+`staging-topology.toml` assigns Antica, Obscura and Pythera one node and one
+Game ops assignment each on the existing staging World on oteryn-vps. The
+existing `oteryn-staging-1` Registry entry and route remain in service. The
+three new node configs share the WorldId and each use their own Registry-issued
+ChannelId, published route revision, holder slot, control socket and launch
+authorization. Install each node and assignment report config at its listed
+path under the staging configuration directory.
+
+1. Collect the Platform Registry and route publication receipts for the new
+   channels and the existing channel. Record them as TOML tables
+   `[route.oteryn-staging-1]`, `[route.antica]`, `[route.obscura]` and
+   `[route.pythera]`. Each table has `world_id`, `channel_id`, `host`,
+   integer `port`, `tls_server_name` and `route_revision` from the receipt. Set each node's
+   `[readiness].route_revision` from its own route. Configure the edge
+   to reach that node's gameplay listener and use the route's published
+   `tls_server_name` for its gameplay certificate.
+2. Provision each node's Platform evidence, runtime-status and dedicated
+   locator certificates. Set `[platform.runtime_status]` and
+   `[platform.recovery_locator]` in each node config. The locator section takes
+   `client_certificate_file` and `client_key_file`. The node and its Game ops
+   report config use the same Platform peer and assignment epoch. Set one
+   `[[scope]]` entry in each report config with that scope and its assigned
+   runtime-status DNS identity. Issue each assignment with
+   `oteryn-game-ops assignment assign` for the exact scope and registered node
+   incarnation, using the existing durable launch-authorization path.
+3. Before activation, run
+   `python3 deploy/oracle/check-staging-topology.py STAGING_CONFIG_DIR PUBLISHED_ROUTES_TOML`.
+   The check compares every staged node and report config to the supplied
+   receipts and checks that the existing route is still represented. The
+   operator supplies the real receipts, edge mapping and certificate paths.
+   Apply protocol 3 and device-binding flags only after the §19 rollout gates.

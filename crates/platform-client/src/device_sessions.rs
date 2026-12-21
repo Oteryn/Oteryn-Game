@@ -2,6 +2,7 @@
 use crate::PlatformClientError;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fmt;
 #[derive(Clone, PartialEq, Eq)]
 pub struct DeviceCredential(String);
@@ -88,41 +89,87 @@ pub fn now() -> Result<u64, PlatformClientError> {
         .map(|t| t.as_secs())
         .map_err(|_| PlatformClientError::InvalidPayload)
 }
-/// A session-class key never leaves process memory. Remembered enrollment uses the
-/// accepted original unbound variant, without inventing a non-exportable key store.
+/// Ed25519 signing for one device family. A remembered implementation keeps its
+/// key in an OS vault or non-exportable store and exposes only signing and the
+/// public key. Generate a fresh key for every enrollment.
+pub trait DeviceSigningKey: Sync {
+    fn public_key(&self) -> [u8; 32];
+    fn sign(&self, input: &[u8]) -> Result<[u8; 64], PlatformClientError>;
+}
+
+/// A device signer backed by OS key custody. Implementors must keep the key
+/// in an OS vault or non-exportable store for the lifetime of the family.
+pub trait RememberedDeviceKey: DeviceSigningKey {}
+
+/// A session-class key never leaves process memory.
 pub struct SessionKey(ed25519_dalek::SigningKey);
+
 impl SessionKey {
     pub fn generate() -> Result<Self, PlatformClientError> {
         let mut seed = [0_u8; 32];
         crate::native_login::secure_random(&mut seed)?;
         Ok(Self(ed25519_dalek::SigningKey::from_bytes(&seed)))
     }
+
     pub fn enrollment(
         &self,
         token: &str,
         client_id: &str,
     ) -> Result<serde_json::Value, PlatformClientError> {
-        use ed25519_dalek::Signer;
-        use sha2::{Digest, Sha256};
-        let public = URL_SAFE_NO_PAD.encode(self.0.verifying_key().as_bytes());
-        let digest = Sha256::digest(token.as_bytes())
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
-        // serde_json's map is sorted by key: precisely the contract's JCS lexical order.
-        let input = serde_json::json!({"access_token_sha256":digest,"client_id":client_id,"persistence":"session","public_key":public,"purpose":"oteryn-native-device-enroll-v1"});
-        let proof = self
-            .0
-            .sign(&serde_json::to_vec(&input).map_err(|_| PlatformClientError::InvalidPayload)?);
-        Ok(
-            serde_json::json!({"protocol_version":1,"remember_device":false,"device_public_key":public,"enrollment_proof":URL_SAFE_NO_PAD.encode(proof.to_bytes())}),
-        )
+        enrollment(self, token, client_id, false)
     }
+
+    #[cfg(test)]
+    pub(crate) fn from_fixture_seed(seed: &[u8; 32]) -> Self {
+        Self(ed25519_dalek::SigningKey::from_bytes(seed))
+    }
+}
+
+impl DeviceSigningKey for SessionKey {
+    fn public_key(&self) -> [u8; 32] {
+        self.0.verifying_key().to_bytes()
+    }
+
+    fn sign(&self, input: &[u8]) -> Result<[u8; 64], PlatformClientError> {
+        use ed25519_dalek::Signer;
+        Ok(self.0.sign(input).to_bytes())
+    }
+}
+
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+pub(crate) fn enrollment(
+    key: &dyn DeviceSigningKey,
+    token: &str,
+    client_id: &str,
+    remembered: bool,
+) -> Result<serde_json::Value, PlatformClientError> {
+    let public = URL_SAFE_NO_PAD.encode(key.public_key());
+    let persistence = if remembered { "remembered" } else { "session" };
+    let input = serde_jcs::to_vec(&serde_json::json!({
+        "access_token_sha256": sha256_hex(token.as_bytes()),
+        "client_id": client_id,
+        "persistence": persistence,
+        "public_key": public,
+        "purpose": "oteryn-native-device-enroll-v1",
+    }))
+    .map_err(|_| PlatformClientError::InvalidPayload)?;
+    let proof = key.sign(&input)?;
+    Ok(serde_json::json!({
+        "protocol_version": 1,
+        "remember_device": remembered,
+        "device_public_key": public,
+        "enrollment_proof": URL_SAFE_NO_PAD.encode(proof),
+    }))
 }
 
 /// Vault namespace binds the exact canonical trusted origin and first-party client UUID.
 pub fn vault_key(origin: &str, client: &str) -> Result<String, PlatformClientError> {
-    use sha2::{Digest, Sha256};
     let url = url::Url::parse(origin).map_err(|_| PlatformClientError::InvalidBaseUrl)?;
     if url.scheme() != "https"
         || !url.username().is_empty()
@@ -132,10 +179,7 @@ pub fn vault_key(origin: &str, client: &str) -> Result<String, PlatformClientErr
         return Err(PlatformClientError::InvalidBaseUrl);
     }
     let input = format!("{}\n{client}", url.origin().ascii_serialization());
-    Ok(Sha256::digest(input.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
+    Ok(sha256_hex(input.as_bytes()))
 }
 
 pub fn canonical_uuid(value: &str) -> bool {
@@ -147,4 +191,31 @@ pub fn canonical_uuid(value: &str) -> bool {
                 b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
             }
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bound_enrollment_matches_both_platform_classes() -> Result<(), Box<dyn std::error::Error>> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/contracts/fixtures/remembered-device-v1/"
+        );
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(format!("{path}manifest.json"))?)?;
+        let token = manifest["synthetic_bearer"]
+            .as_str()
+            .ok_or("fixture bearer")?;
+        let client = manifest["client_id"].as_str().ok_or("fixture client")?;
+        let key = SessionKey::from_fixture_seed(&[7; 32]);
+        for (class, remembered) in [("session", false), ("remembered", true)] {
+            let expected: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(format!("{path}{class}-enroll.json"))?)?;
+            let actual = enrollment(&key, token, client, remembered)?;
+            assert_eq!(actual, expected);
+        }
+        Ok(())
+    }
 }

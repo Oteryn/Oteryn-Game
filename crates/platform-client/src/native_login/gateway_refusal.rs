@@ -57,6 +57,14 @@ pub enum GatewayErrorCode {
     AttemptReconciliationRequired,
     GrantExpired,
     Unavailable,
+    RecoveryMalformed,
+    RecoveryAttemptConflict,
+    RecoveryAttemptPending,
+    RecoveryCharacterConflict,
+    RecoveryWorldStale,
+    RecoveryRouteUnavailable,
+    RecoveryGrantExpired,
+    RecoveryReconciliationRequired,
 }
 
 /// (wire code, code, HTTP status, progression, public class), one row per N4-P §11.2 public code.
@@ -162,17 +170,85 @@ pub(super) const GATEWAY_ERROR_ROWS: [(&str, GatewayErrorCode, u16, Progression,
     ]
 };
 
+const RECOVERY_ERROR_ROWS: [(&str, GatewayErrorCode, u16, Progression, PublicClass); 8] = {
+    use GatewayErrorCode as C;
+    use Progression::{Retryable, Terminal};
+    use PublicClass::{RetryLogin, SessionUnavailable, TemporarilyUnavailable};
+    [
+        (
+            "NATIVE_RECOVERY_REQUEST_MALFORMED",
+            C::RecoveryMalformed,
+            400,
+            Terminal,
+            RetryLogin,
+        ),
+        (
+            "NATIVE_RECOVERY_ATTEMPT_CONFLICT",
+            C::RecoveryAttemptConflict,
+            409,
+            Terminal,
+            RetryLogin,
+        ),
+        (
+            "NATIVE_RECOVERY_ATTEMPT_PENDING",
+            C::RecoveryAttemptPending,
+            409,
+            Retryable,
+            TemporarilyUnavailable,
+        ),
+        (
+            "NATIVE_RECOVERY_CHARACTER_CONFLICT",
+            C::RecoveryCharacterConflict,
+            409,
+            Terminal,
+            SessionUnavailable,
+        ),
+        (
+            "NATIVE_RECOVERY_WORLD_STALE",
+            C::RecoveryWorldStale,
+            409,
+            Terminal,
+            RetryLogin,
+        ),
+        (
+            "NATIVE_RECOVERY_ROUTE_UNAVAILABLE",
+            C::RecoveryRouteUnavailable,
+            503,
+            Retryable,
+            TemporarilyUnavailable,
+        ),
+        (
+            "NATIVE_RECOVERY_GRANT_EXPIRED",
+            C::RecoveryGrantExpired,
+            409,
+            Terminal,
+            RetryLogin,
+        ),
+        (
+            "RECOVERY_ATTEMPT_RECONCILIATION_REQUIRED",
+            C::RecoveryReconciliationRequired,
+            503,
+            Retryable,
+            TemporarilyUnavailable,
+        ),
+    ]
+};
+
 impl GatewayErrorCode {
     fn row(self) -> (&'static str, u16, Progression, PublicClass) {
-        GATEWAY_ERROR_ROWS.iter().find(|row| row.1 == self).map_or(
-            (
-                "",
-                0,
-                Progression::Terminal,
-                PublicClass::TemporarilyUnavailable,
-            ),
-            |&(wire, _, status, progression, class)| (wire, status, progression, class),
-        )
+        GATEWAY_ERROR_ROWS
+            .iter()
+            .chain(&RECOVERY_ERROR_ROWS)
+            .find(|row| row.1 == self)
+            .map_or(
+                (
+                    "",
+                    0,
+                    Progression::Terminal,
+                    PublicClass::TemporarilyUnavailable,
+                ),
+                |&(wire, _, status, progression, class)| (wire, status, progression, class),
+            )
     }
 
     #[must_use]
@@ -227,7 +303,7 @@ struct LoginErrorDetail {
 }
 
 /// A present member that may be `null` (a missing one still fails: no `default`).
-fn required_nullable<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+pub(super) fn required_nullable<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     Option::<T>::deserialize(deserializer)
@@ -272,6 +348,16 @@ pub fn parse_gateway_refusal(
     body: &[u8],
     attempt_ref: &AttemptRef,
 ) -> Result<GatewayRefusal, PlatformClientError> {
+    parse_refusal(protocol_version, status, body, attempt_ref, false)
+}
+
+pub(super) fn parse_refusal(
+    protocol_version: u64,
+    status: u16,
+    body: &[u8],
+    attempt_ref: &AttemptRef,
+    recovery: bool,
+) -> Result<GatewayRefusal, PlatformClientError> {
     let invalid = PlatformClientError::InvalidPayload;
     let JsonObject(error): JsonObject<LoginErrorBody> =
         serde_json::from_slice(body).map_err(|_| invalid)?;
@@ -286,6 +372,18 @@ pub fn parse_gateway_refusal(
     let class = PublicClass::parse(&error.error.public_class).ok_or(invalid)?;
     let code = GATEWAY_ERROR_ROWS
         .iter()
+        .filter(|row| {
+            !recovery
+                || matches!(
+                    row.1,
+                    GatewayErrorCode::UnsupportedVersion
+                        | GatewayErrorCode::OfferUnsupported
+                        | GatewayErrorCode::AuthenticationRequired
+                        | GatewayErrorCode::RateLimited
+                        | GatewayErrorCode::Unavailable
+                )
+        })
+        .chain(RECOVERY_ERROR_ROWS.iter().filter(|_| recovery))
         .find(|row| row.0 == error.error.code && row.2 == status && row.4 == class)
         .map(|row| row.1)
         .ok_or(invalid)?;
@@ -328,7 +426,7 @@ fn valid_update(update: &UpdatePointer) -> bool {
 #[serde(bound(deserialize = "T: Deserialize<'de>"))]
 struct JsonObject<T>(#[serde(deserialize_with = "deserialize_object")] T);
 
-fn deserialize_object<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+pub(super) fn deserialize_object<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<T, D::Error> {
     struct ObjectVisitor<T>(std::marker::PhantomData<T>);
