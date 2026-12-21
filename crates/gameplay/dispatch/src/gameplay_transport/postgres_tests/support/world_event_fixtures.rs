@@ -20,6 +20,8 @@ use oteryn_protocol_oteryn::{
 
 #[path = "world_event/reset_fixture.rs"]
 pub(super) mod event_fixture;
+#[path = "world_event/flower_month.rs"]
+mod flower_month;
 
 pub(super) fn scenario_with_consumers(epochs: u64, consumers: bool) -> TestResult {
     scenario_run(epochs, None, consumers, None)
@@ -149,21 +151,12 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
             .await?;
         event_fixture::reset_epochs(&h, &authority, room, world, channel, epochs).await?;
         if seasonal == Some("Flower Month") {
-            assert_eq!(h.root.world_change_calendar(world, 2).await?, (7, 1));
-            let decisions: Vec<(i16, i16, bool)> = sqlx::query_as(
-                "SELECT c.month, c.day,
-                        (convert_from(o.decision, 'UTF8')::jsonb #>> '{native,flower_month}')::boolean
-                 FROM game_world_change_occurrences o JOIN game_world_change_calendar c USING (world_id, reset_epoch)
-                 WHERE o.world_id=encode($1,'hex')::uuid ORDER BY o.reset_epoch",
-            )
-            .bind(world.as_bytes().as_slice())
-            .fetch_all(&h.pool)
-            .await?;
-            assert_eq!(decisions, [(6, 30, true), (7, 1, false)]);
-            assert_eq!(h.root.active_world_event_epoch(world).await?, Some(2));
-            drop(authority);
-            drop(seal);
-            return h.cleanup().await;
+            flower_month::assert_reset_decisions(&h, world).await?;
+            if client.is_none() {
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
         }
         if matches!(seasonal, Some("The Lightbearer" | "Fafnar")) {
             use oteryn_gameplay_quests::quest::lightbearer::{BASINS, EVENT};
@@ -414,6 +407,15 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
         );
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(offered, &[6, 11, 53]).ok_or("capability 53")?;
+        if seasonal == Some("Flower Month") {
+            let mut restarted = deps.owner(&h, &authority);
+            restarted.active_generation = controller.active();
+            flower_month::exchange_across_reset(&h, world, &mut owner, restarted, admitted).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if let Some(announcement) = client {
             let mut stale = deps.owner(&h, &authority);
             stale.active_generation = controller.active();

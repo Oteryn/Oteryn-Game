@@ -10,6 +10,9 @@ use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 
+#[path = "standard_fishing/sewer_shock_replay.rs"]
+mod sewer_shock_replay;
+
 #[test]
 fn m09_standard_fishing_wire_consumes_bait_and_replays_without_duplicate_fish() -> TestResult {
     run_fishing_case(false, false, None)
@@ -847,7 +850,7 @@ fn m09_gathering_wire_mechanical_sewer_water_reaches_complete_classifier() -> Te
     run_gathering(9306, 4597, Some(4609), Some(9307), true)
 }
 #[test]
-fn mechanical_sewer_shock_costs_health_and_applies_temporary_outfit() -> TestResult {
+fn mechanical_sewer_shock_costs_health_and_applies_temporary_outfit_once() -> TestResult {
     run_gathering_at(
         9306,
         4597,
@@ -856,6 +859,12 @@ fn mechanical_sewer_shock_costs_health_and_applies_temporary_outfit() -> TestRes
         false,
         true,
         SculptureSetup::SewerShock,
+    )
+}
+#[test]
+fn mechanical_sewer_shock_restores_the_preexisting_outfit() -> TestResult {
+    run_gathering_at(
+        9306, 4597, Some(4597), None, false, true, SculptureSetup::SewerShockWithPriorOutfit,
     )
 }
 #[test]
@@ -962,6 +971,7 @@ enum SculptureSetup {
     RiverTerrain,
     RiverRetired,
     SewerShock,
+    SewerShockWithPriorOutfit,
     ShimmerCoolingDown,
     ShimmerCooldownExpired,
     Base,
@@ -1974,7 +1984,7 @@ fn gathering_scenario(
                     &actual,
                 )
                 .unwrap_or(0);
-                if setup == SculptureSetup::SewerShock {
+                if matches!(setup, SculptureSetup::SewerShock | SculptureSetup::SewerShockWithPriorOutfit) {
                     return catch_roll > 50_000 && (1..=10_000).contains(&roll);
                 }
                 // Exercise the wire at a donor-qualified roll outside the old Crystal tiers.
@@ -2046,31 +2056,14 @@ fn gathering_scenario(
                     .is_none()
             );
         }
-        let before_shock = if setup == SculptureSetup::SewerShock {
-            owner
-                .runtime
-                .lock()
-                .await
-                .bind_attacker_lease(
-                    deps.actor,
-                    admitted.game_session_id,
-                    crate::foundation::CharacterLease::new(
-                        crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
-                            .map_err(debug)?,
-                        fence.character_lease_generation,
-                    )
-                    .map_err(debug)?,
-                )
-                .map_err(debug)?;
-            let runtime = owner.runtime.lock().await;
-            let states = owner.states.spell_states.lock().await;
-            Some(
-                states
-                    .get(&runtime, deps.actor, session)
-                    .ok_or("before shock")?
-                    .vitals()
-                    .health,
-            )
+        let sewer_shock = matches!(
+            setup, SculptureSetup::SewerShock | SculptureSetup::SewerShockWithPriorOutfit,
+        );
+        let _shock_clock = sewer_shock.then(|| owner.freeze_owner_clock_for_test());
+        let before_shock = if sewer_shock {
+            Some(sewer_shock_replay::prepare(
+                &owner, native, deps.actor, fence, setup == SculptureSetup::SewerShockWithPriorOutfit,
+            ).await?)
         } else {
             None
         };
@@ -2181,26 +2174,11 @@ fn gathering_scenario(
         } else {
             exchange(&owner, admitted, command_id, &payload, reference(rod)).await?
         };
-        if let Some(health) = before_shock {
-            use oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance;
-            let runtime = owner.runtime.lock().await;
-            let states = owner.states.spell_states.lock().await;
-            let player = states
-                .get(&runtime, deps.actor, session)
-                .ok_or("after shock")?;
-            assert_eq!(player.vitals().health, health - 35);
-            let now = owner.owner_now().get();
-            assert!(matches!(
-                player.owned_conditions().displayed_temporary_appearance_at(now),
-                Some(TemporaryDisplayedAppearance::Outfit(selection))
-                    if selection.outfit_key == "oteryn:outfit.source.canary.look33"
-            ));
-            assert!(
-                player
-                    .owned_conditions()
-                    .displayed_temporary_appearance_at(now + 4_000_000)
-                    .is_none()
-            );
+        if let Some(before) = before_shock {
+            sewer_shock_replay::assert_exactly_once(
+                &owner, next, deps.actor, command_id, &actual, result, before, target_pos,
+            )
+            .await?;
         }
         if deposit {
             assert_eq!(result, UseDisposition::Committed);

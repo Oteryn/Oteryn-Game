@@ -101,6 +101,14 @@ fn ordinary_spell_protects_party_summon_but_can_hit_unrelated_summon() -> TestRe
 }
 
 #[test]
+fn pvp_live_energy_beam_casts_outside_protection_without_a_stance() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(super::pvp_live_fixtures::ENERGY_BEAM_WITHOUT_STANCE))
+}
+
+#[test]
 fn pvp_live_selection_allows_unrelated_guild_write() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(60))
 }

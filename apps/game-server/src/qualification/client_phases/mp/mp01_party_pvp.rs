@@ -269,14 +269,20 @@ async fn party_journey(bots: &mut [Bot<'_, '_>], world: &BundleWorld) -> TestRes
         })
         .await??;
     }
-    // The fourth bot stays a live witness: drain every peer before its own checks.
-    bots::pump(bots).await?;
-    let outside = bots.last_mut().ok_or("MP01 non-member missing")?;
-    if !party(outside, None).await?.members.is_empty() || !durable_party(outside).await?.is_empty()
-    {
-        return Err("MP01 D unexpectedly belongs to the party".into());
-    }
-    Ok(())
+    // The fourth bot stays a live witness while the members remain connected.
+    let (outside, members) = bots.split_last_mut().ok_or("MP01 non-member missing")?;
+    super::observations::while_servicing_liveness(
+        async {
+            if !party(outside, None).await?.members.is_empty()
+                || !durable_party(outside).await?.is_empty()
+            {
+                return Err("MP01 D unexpectedly belongs to the party".into());
+            }
+            Ok(())
+        },
+        async || bots::pump(members).await.map(|_| ()),
+    )
+    .await?
 }
 
 async fn party_views(bots: &mut [Bot<'_, '_>]) -> TestResult {
@@ -788,7 +794,11 @@ async fn pvp_world_rows(
         );
         check(
             "pvp-relog",
-            bounded("pvp-relog", 1100, relog(&mut bots, false, PVP_VOCATIONS[1])).await,
+            bounded("pvp-relog", 1100, async {
+                bots::walk_victim_to_logout_rest(&mut bots, world).await?;
+                relog(&mut bots, false, PVP_VOCATIONS[1]).await
+            })
+            .await,
             failures,
         );
     } else {

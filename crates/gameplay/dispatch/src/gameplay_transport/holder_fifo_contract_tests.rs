@@ -199,9 +199,13 @@ async fn cancelled_logout_hands_its_fence_to_control_loss() -> Result<(), Box<dy
 /// The busy-holder routes: a refused holder checkout issued nothing, so it is mapped
 /// only by `checkout_outcome` (to `HolderBusy`) and never matched, swallowed, retried
 /// as a stale move or reported as an unknown outcome at a call site.
-const CHECKOUT_ROUTES: [(&str, &str); 11] = [
+const CHECKOUT_ROUTES: [(&str, &str); 12] = [
     ("field_removal.rs", include_str!("field_removal.rs")),
     ("item_craft.rs", include_str!("item_craft.rs")),
+    (
+        "item_craft/conversion.rs",
+        include_str!("item_craft/conversion.rs"),
+    ),
     ("item_craft/rope.rs", include_str!("item_craft/rope.rs")),
     (
         "item_craft/skinning.rs",

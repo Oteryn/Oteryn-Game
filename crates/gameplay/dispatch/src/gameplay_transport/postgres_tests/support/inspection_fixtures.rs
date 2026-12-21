@@ -1,9 +1,11 @@
 use tokio::io::AsyncWriteExt;
+use super::holder_turn::complete_after_holder_turn;
 use super::{TestResult, item_look_fixtures as item_look};
 
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
-    connection::{AdmittedSession, IDLE_LIVENESS, serve_admitted},
+    connection::{AdmittedSession, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted},
+    item_view::SessionItemView,
 };
 
 use oteryn_protocol_oteryn::{
@@ -14,12 +16,36 @@ use oteryn_protocol_oteryn::{
 
 use std::{future::Future, task::Poll};
 
+async fn inspect_backpack_when_holder_busy(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("inspection actor")?;
+    let inventory = owner.observe_character_inventory(actor, admitted.game_session_id).await
+        .ok_or("inspection inventory")?;
+    let key = inventory.main_backpack.as_ref().ok_or("inspection backpack")?.key;
+    let mut view = SessionItemView::resume(admitted.continuity.item_view);
+    view.snapshot(inventory, None).map_err(super::debug)?;
+    let handle = view.table().handle(&key).ok_or("inspection backpack handle")?;
+    let reply = complete_after_holder_turn(
+        owner.root,
+        owner.inspection_command(admitted, admitted.continuity.next_command_id, Request::Item(handle), Some(&view)),
+    ).await?;
+    assert_eq!(reply.status, 1, "{reply:?}");
+    assert_eq!(reply.items.len(), 1);
+    assert!(reply.items[0].attributes.iter().any(|(label, _)| label == "Total Weight"));
+    Ok(())
+}
+
 pub(super) async fn serve_inspections(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     own: EntityRef,
     enabled: bool,
 ) -> TestResult {
+    if enabled {
+        inspect_backpack_when_holder_busy(owner, admitted).await?;
+    }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serve = async {
         serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
