@@ -2,6 +2,7 @@
 //! player sees. The scripted peer answers with the result and the domain delta that the server
 //! commits for the mechanic.
 use super::use_receipts::{Error, admit, admit_item_peer, exchange, identity};
+use crate::play::feature_0004_item_view_move::state::GroundItem;
 use crate::play::{PlayLink, PlayView, play_channel, run_session};
 use oteryn_client_ui::world_interaction::menu::Menu;
 use oteryn_client_runtime::world_interaction::{Action, Target};
@@ -247,9 +248,12 @@ fn act(case: &Case, view: &mut PlayView, link: &PlayLink) -> Result<(), Error> {
 
 /// Whether the player sees the committed change.
 fn shown(case: &Case, view: &PlayView, link: &PlayLink) -> Result<bool, Error> {
-    let drawn = |appearance: u16| {
-        view.scene()
-            .native_item_rendered_at(SPOT, u32::from(appearance))
+    // The view's own map objects: what its scene draws and its clicks hit on the used tile.
+    let on_tile = |appearance: u16| {
+        view.ground_items.iter().any(|target| {
+            matches!(target.item, Some(GroundItem::Map { position, item, .. })
+                if position == SPOT && item.appearance_id == appearance)
+        })
     };
     let rows = |carried| -> Result<bool, Error> {
         let expected = items(carried)?;
@@ -260,13 +264,13 @@ fn shown(case: &Case, view: &PlayView, link: &PlayLink) -> Result<bool, Error> {
             .chain(expected.entries)))
     };
     Ok(match case.commit {
-        Commit::Object(after) => drawn(after) && !case.object.is_some_and(drawn),
-        Commit::Carried(after) => rows(after)? && case.object.is_none_or(drawn),
+        Commit::Object(after) => on_tile(after) && !case.object.is_some_and(on_tile),
+        Commit::Carried(after) => rows(after)? && case.object.is_none_or(on_tile),
         Commit::Moved(position) => {
             view.own() == TileCoord::new(position.x, position.y) && view.floor() == position.floor
         }
         Commit::Refused(_) => {
-            rows(case.carried)? && case.object.is_none_or(drawn) && view.floor() == OWN.floor
+            rows(case.carried)? && case.object.is_none_or(on_tile) && view.floor() == OWN.floor
         }
     })
 }
