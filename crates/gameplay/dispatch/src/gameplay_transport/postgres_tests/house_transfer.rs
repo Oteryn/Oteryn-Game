@@ -1631,7 +1631,9 @@ enum SavedHouseJoinCase {
     AccessLostAfterPlacement,
     ReadWaiting,
     ResumeBusy,
+    ResumeCollisionBusy,
     RecoveryHolderBusy,
+    RecoveryCollisionBusy,
     TempleRelocation,
     Tracker,
     WideSelectionRestore,
@@ -1672,6 +1674,25 @@ fn house_resume_retries_placement_when_the_holder_is_busy_before_prepare_postgre
     run_saved_house_join_case(
         "house_resume_placement_busy",
         SavedHouseJoinCase::ResumeBusy,
+    )
+}
+
+#[path = "house_transfer/collision.rs"]
+mod collision;
+
+#[test]
+fn committed_house_resume_retries_runtime_contention_postgres() -> TestResult {
+    run_saved_house_join_case(
+        "house_resume_runtime_busy",
+        SavedHouseJoinCase::ResumeCollisionBusy,
+    )
+}
+
+#[test]
+fn live_saved_house_recovery_retries_runtime_contention_postgres() -> TestResult {
+    run_saved_house_join_case(
+        "house_recovery_runtime_busy",
+        SavedHouseJoinCase::RecoveryCollisionBusy,
     )
 }
 
@@ -2123,7 +2144,10 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         step.await
     };
     assert_eq!(step.disposition, StepDisposition::Moved);
-    if case == SavedHouseJoinCase::ResumeBusy {
+    if matches!(
+        case,
+        SavedHouseJoinCase::ResumeBusy | SavedHouseJoinCase::ResumeCollisionBusy
+    ) {
         owner.note_house_input(inside).await?;
         assert!(
             h.root
@@ -2139,22 +2163,50 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             crate::gameplay_transport::connection::ControlLossResult::Recorded
         );
         let token = RecoverySource::token(7)?;
+        let check_runtime = case == SavedHouseJoinCase::ResumeCollisionBusy;
+        let collision_busy = Arc::new(Notify::new());
         let barrier = Arc::new(crate::gameplay_transport::resume::PrepareTestBarrier {
-            pause_before_house_placement: true,
+            pause_before_house_placement: !check_runtime,
+            pause_after_house_commit: check_runtime,
             ..Default::default()
         });
         let mut resume = std::pin::pin!(
-            crate::gameplay_transport::resume::PREPARE_TEST_BARRIER.scope(
-                barrier.clone(),
-                resume_same_session(
-                    &owner,
-                    inside.game_session_id,
-                    &token,
-                    10,
-                    inside.continuity.selected_capabilities.as_slice(),
+            crate::gameplay_transport::house_transfer::HOUSE_RESUME_COLLISION_BUSY.scope(
+                Arc::clone(&collision_busy),
+                crate::gameplay_transport::resume::PREPARE_TEST_BARRIER.scope(
+                    Arc::clone(&barrier),
+                    resume_same_session(
+                        &owner,
+                        inside.game_session_id,
+                        &token,
+                        10,
+                        inside.continuity.selected_capabilities.as_slice(),
+                    )
                 )
             )
         );
+        if check_runtime {
+            wait_for_resume_barrier(resume.as_mut(), &barrier.committed).await?;
+            barrier.readback_release.notify_one();
+            // The read first borrows the runtime to take its snapshot. Hold it
+            // only after the detached SQL has begun, so the installation races.
+            collision::contend_resume_collision_runtime(
+                h,
+                &owner,
+                HOUSE,
+                &collision_busy,
+                resume.as_mut(),
+            )
+            .await?;
+            let resumed = resume.await?;
+            assert_eq!(resumed.runtime_actor, inside.runtime_actor);
+            assert_eq!(resumed.game_session_id, inside.game_session_id);
+            assert_eq!(
+                resumed.continuity.connection_generation,
+                inside.continuity.connection_generation + 1
+            );
+            return Ok(());
+        }
         wait_for_resume_barrier(resume.as_mut(), &barrier.ready).await?;
         let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
         barrier.release.notify_one();
@@ -2568,7 +2620,10 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             .await?
             .ok_or("committed receipt")?;
         assert_eq!(receipt.ack.transfer, house.request.ack.transfer);
-        if case == SavedHouseJoinCase::RecoveryHolderBusy {
+        if matches!(
+            case,
+            SavedHouseJoinCase::RecoveryHolderBusy | SavedHouseJoinCase::RecoveryCollisionBusy
+        ) {
             assert!(receipt.admission_restore && !receipt.started);
         }
     } else {
@@ -2580,7 +2635,10 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
                 .is_none()
         );
     }
-    if case == SavedHouseJoinCase::RecoveryHolderBusy {
+    if matches!(
+        case,
+        SavedHouseJoinCase::RecoveryHolderBusy | SavedHouseJoinCase::RecoveryCollisionBusy
+    ) {
         use crate::gameplay_transport::house_transfer::{
             RECOVERED_HOUSE_TEST_BARRIER, RecoveredHouseTestBarrier,
         };
@@ -2599,16 +2657,28 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         wait_for_resume_barrier(resume.as_mut(), &barrier.committed).await?;
         barrier.read_current.notify_one();
         wait_for_resume_barrier(resume.as_mut(), &barrier.installing).await?;
-        let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
-        barrier.install.notify_one();
-        let pending = std::future::poll_fn(|cx| {
-            std::task::Poll::Ready(std::future::Future::poll(resume.as_mut(), cx).is_pending())
-        }).await;
-        assert!(pending, "a refused holder checkout must keep committed House installation pending");
-        assert_eq!(
-            held.return_to_pool_observed_until(Instant::now() + budget).await,
-            sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle,
-        );
+        if case == SavedHouseJoinCase::RecoveryCollisionBusy {
+            let runtime = owner.runtime.lock().await;
+            barrier.install.notify_one();
+            wait_for_resume_barrier(resume.as_mut(), &barrier.collision_busy).await?;
+            drop(runtime);
+        } else {
+            let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
+            barrier.install.notify_one();
+            let pending = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(resume.as_mut(), cx).is_pending())
+            })
+            .await;
+            assert!(
+                pending,
+                "a refused holder checkout must keep committed House installation pending"
+            );
+            assert_eq!(
+                held.return_to_pool_observed_until(Instant::now() + budget)
+                    .await,
+                sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle,
+            );
+        }
         let replacement = resume.await?;
         assert_eq!(replacement.runtime_actor, recovered.runtime_actor);
         assert_eq!(

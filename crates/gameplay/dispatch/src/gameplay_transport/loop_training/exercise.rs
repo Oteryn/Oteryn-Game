@@ -164,13 +164,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         actor: ExactActorRef,
     ) -> bool {
-        self.states
-            .training
-            .sessions
+        let Some(exercise) = self.states.training.exercise_session(session).await else {
+            return false;
+        };
+        exercise
             .lock()
             .await
-            .get(&session)
-            .and_then(|state| state.exercise.as_ref())
+            .run
+            .as_ref()
             .is_some_and(|run| run.actor == actor)
     }
 
@@ -231,20 +232,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         stop: bool,
         bound: Option<CurrentCharacterItemFence>,
     ) -> Option<Advance> {
-        let mut sessions = self.states.training.sessions.lock().await;
-        let Some(state) = sessions.get_mut(&session) else {
+        let Some(exercise) = self.states.training.exercise_session(session).await else {
             return Some(Advance::Stopped);
         };
-        let Some(mut run) = state.exercise.take() else {
+        let mut state = exercise.lock().await;
+        // Keep the run in its owner across SQL and admission deadlines. A
+        // cancelled caller must leave the occurrence for the next pass.
+        let Some(run) = state.run.as_mut() else {
             return Some(Advance::Stopped);
         };
         if run.actor != actor || bound.is_some_and(|fence| fence != run.fence) {
-            state.exercise = Some(run);
             return None;
         }
         let now = self.owner_now().get();
         let result = loop {
-            let result = self.advance_exercise(&mut run, stop, now).await;
+            let result = self.advance_exercise(run, stop, now).await;
             if stop
                 && result == Some(Advance::Running)
                 && run.pending.is_none()
@@ -254,13 +256,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             break result;
         };
+        if result == Some(Advance::Stopped) {
+            self.release_house_dummy(run).await;
+        }
         if matches!(result, Some(Advance::Running | Advance::Stopped)) {
             state.last_weapon = Some(run.latest_weapon().clone());
         }
         if result == Some(Advance::Stopped) {
-            self.release_house_dummy(&run).await;
-        } else {
-            state.exercise = Some(run);
+            state.run = None;
         }
         result
     }
@@ -636,22 +639,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if command.item_fence != Some(item) || self.training_fence(item).await.is_none() {
             return Some(TrainingResult::REFUSED);
         }
+        let mut exercise = self
+            .states
+            .training
+            .exercise_session(admitted.game_session_id)
+            .await;
         if let ExerciseIntent::Start { .. } = intent {
             let trace = super::super::connection::diagnostic_connection_trace();
             // Serialize Starts for this session through spell save and run installation.
             // A forced spell save also stops exercise, so refuse before calling it.
-            let start = {
-                let mut sessions = self.states.training.sessions.lock().await;
-                let state = sessions.entry(admitted.game_session_id).or_default();
-                Arc::clone(&state.exercise_start)
-            };
+            let state = self
+                .states
+                .training
+                .exercise_session_for_start(admitted.game_session_id)
+                .await;
+            exercise = Some(Arc::clone(&state));
+            let start = Arc::clone(&state.lock().await.start);
             let _start = start.lock().await;
             {
-                let sessions = self.states.training.sessions.lock().await;
-                if let Some(run) = sessions
-                    .get(&admitted.game_session_id)
-                    .and_then(|s| s.exercise.as_ref())
-                {
+                if let Some(run) = &state.lock().await.run {
                     log_exercise_timing(
                         trace,
                         "reuse_running",
@@ -680,8 +686,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(TrainingResult::REFUSED);
             };
             let now = self.owner_now().get();
-            let mut sessions = self.states.training.sessions.lock().await;
-            let state = sessions.entry(admitted.game_session_id).or_default();
+            let mut state = state.lock().await;
             if now < state.ready_at_us {
                 log_exercise_timing(
                     trace,
@@ -784,7 +789,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let remaining = durable.charges;
             let next_tick = now.checked_add(EXERCISE_INTERVAL_US)?;
             state.ready_at_us = now.checked_add(EXERCISE_START_EXHAUST_US)?;
-            state.exercise = Some(Run {
+            state.run = Some(Run {
                 actor,
                 fence: item,
                 weapon,
@@ -831,18 +836,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_current_character(self.character, item.character_id)
             .await
             .ok()?;
-        let sessions = self.states.training.sessions.lock().await;
-        let run = sessions
-            .get(&admitted.game_session_id)
-            .and_then(|state| state.exercise.as_ref());
+        let state = match exercise {
+            Some(exercise) => Some(exercise.lock_owned().await),
+            None => None,
+        };
+        let run = state.as_ref().and_then(|state| state.run.as_ref());
         Some(TrainingResult {
             disposition: if run.is_some() { 1 } else { 2 },
             revision: root.revision.get(),
             pool_seconds: 0,
             charges: run.map_or_else(
                 || {
-                    sessions
-                        .get(&admitted.game_session_id)
+                    state
+                        .as_ref()
                         .and_then(|state| state.last_weapon.as_ref())
                         .map_or(0, |weapon| weapon.charges)
                 },

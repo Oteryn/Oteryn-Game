@@ -86,6 +86,7 @@ fn journal_quest_launcher_selection_and_tracking_reach_existing_owner() -> Resul
         tab: Tab::Quests,
     };
     let mut state = State {
+        displayed_quest: Some(73),
         key: Some(key),
         ..default()
     };
@@ -708,6 +709,7 @@ fn questlog_track_toggle() -> Result {
         tab: Tab::Quests,
     };
     let mut state = State {
+        displayed_quest: Some(73),
         key: Some(key),
         ..default()
     };

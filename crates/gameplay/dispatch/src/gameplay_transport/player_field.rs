@@ -798,7 +798,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let binding = cycle_binding(&before, &next, position, &ticks);
         crate::durability::pvp_live::record_field_cycle_in_transaction(tx, write, cycle, binding)
             .await
-            .map_err(|_| DurabilityError::Unavailable)?;
+            .map_err(|error| match error {
+                storage::SpellItemError::Database(error) => DurabilityError::from(error),
+                storage::SpellItemError::Durability(error) => error,
+                _ => DurabilityError::Unavailable,
+            })?;
         Ok(PendingPlayerField {
             actor,
             session,
@@ -919,9 +923,17 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     pending.now_us, pending.initial, pending.before.clone(),
                     pending.condition_next.clone(), pending.ticks.clone(),
                 ).await;
-                let Ok(replacement) = replacement else {
-                    tx.into_inner().rollback().await?;
-                    return Ok(false);
+                let replacement = match replacement {
+                    Ok(replacement) => replacement,
+                    // A refused INSERT proves no replacement was committed.
+                    // Keep the original occurrence for the next lane turn.
+                    Err(error @ DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)) => {
+                        return Err(error);
+                    }
+                    Err(_) => {
+                        tx.into_inner().rollback().await?;
+                        return Ok(false);
+                    }
                 };
                 if replacement.next != pending.next || replacement.receipts != pending.receipts
                     || replacement.cycle != pending.cycle || replacement.binding != pending.binding

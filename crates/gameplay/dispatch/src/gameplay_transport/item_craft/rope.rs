@@ -248,14 +248,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     });
             }
             RopeTurn::Hole { spot, placement } => {
+                let facts = map.facts.pinned();
+                let facts = ground.facts(&facts);
+                let ground_source = crate::gameplay_transport::world_map::MapViewSource {
+                    overlay: ground.overlay(),
+                    facts: &facts,
+                    content_generation: runtime.content_pin().client_artifact_digest(),
+                    reset_epoch: self.reset_epoch,
+                };
                 match pull::pull(
                     &mut runtime,
                     &mut states,
                     self.movement_cells(),
                     map,
-                    &ground,
+                    &ground_source,
                     &self.states,
-                    self.reset_epoch,
                     spot,
                     now,
                     optional_pvp,

@@ -51,6 +51,12 @@ impl SoulKills {
         }
     }
 
+    fn pending_for(&self, character: CharacterId) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|marked| marked.contains_key(&character))
+    }
+
     /// An eligible open hook stays queued until promotion can be observed.
     fn take_change_with(
         &self,
@@ -106,10 +112,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(character) = CharacterId::from_bytes(*lease.character_id().as_bytes()) else {
                 return;
             };
-            // A pending cast commit installs its own successor; the hook waits for the next tick.
-            if states.has_pending_spell_commit(actor, session) {
+            if !self.states.soul_kills.pending_for(character)
+                || states.has_pending_spell_commit(actor, session)
+            {
                 return;
             }
+            // A receipt parked by field damage can be newer than the live
+            // state. Keep the hook queued until the lane can install it.
+            let Some(lane) = self.spell_lane.try_acquire_unparked() else {
+                return;
+            };
             let Some(state) = states.get_mut(&runtime, actor, session) else {
                 return;
             };
@@ -131,6 +143,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // the next tick. On success, recheck the live binding before taking the hook.
             drop(states);
             drop(runtime);
+            drop(lane);
             let Ok(promoted) = self
                 .root
                 .read_character_promotion(self.character, character)

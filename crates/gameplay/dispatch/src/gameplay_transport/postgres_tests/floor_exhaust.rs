@@ -20,7 +20,7 @@ fn floor_exhaust_postgres_real_session_step_then_aggressive_cast() -> TestResult
     std::thread::Builder::new()
         .name("floor-exhaust-postgres".into())
         .stack_size(SCENARIO_STACK_BYTES)
-        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "floor exhaust scenario thread panicked")?
         .map_err(Into::into)
@@ -28,10 +28,15 @@ fn floor_exhaust_postgres_real_session_step_then_aggressive_cast() -> TestResult
 
 #[test]
 fn floor_exhaust_postgres_same_floor_teleport_uses_commit_time() -> TestResult {
-    super::item_look_fixtures::large_stack(|| scenario(true))
+    super::item_look_fixtures::large_stack(|| scenario(true, false))
 }
 
-fn scenario(teleport: bool) -> TestResult {
+#[test]
+fn bundle_step_postgres_logs_stale_origin_after_releasing_the_runtime() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(false, true))
+}
+
+fn scenario(teleport: bool, stale_origin: bool) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "floor_exhaust", true, false).await?;
         eprintln!("POSTGRES_STARTED FLOOR-EXHAUST-1");
@@ -97,6 +102,13 @@ fn scenario(teleport: bool) -> TestResult {
                 .ok_or("spell state")?;
         }
         let session = deps.admitted.game_session_id;
+        if stale_origin {
+            stale_origin_step(&owner, deps.actor, session).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let intent = SpellCastIntent {
             spell: NonZeroU32::new(1).ok_or("index")?,
             target: SpellTarget::None,
@@ -415,4 +427,56 @@ fn pz_exit_scenario(case: PzExit) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn stale_origin_step(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::paced_movement::STEP_PREFLIGHT_BARRIER;
+    use std::future::{Future, poll_fn};
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let expected = owner
+        .runtime
+        .lock()
+        .await
+        .borrow_movement_position()
+        .read(actor)
+        .map_err(debug)?;
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let step = STEP_PREFLIGHT_BARRIER.scope(
+        Arc::clone(&barrier),
+        owner.ordinary_paced_step(actor, session, StepDirection::East, Some(expected), None),
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::pin!(step);
+        tokio::select! {
+            () = barrier.0.notified() => {}
+            result = &mut step => return Err(format!("bundle STEP never detached: {result:?}").into()),
+        }
+        let mut runtime = owner.runtime.lock().await;
+        let from = runtime.read_actor_position(actor).map_err(debug)?;
+        let mut destination = from.position();
+        destination.x += 1;
+        runtime.borrow_movement_position().commit_cardinal(from, destination).map_err(debug)?;
+        drop(runtime);
+        barrier.1.notify_one();
+
+        let mut events = Vec::new();
+        let (result, delay) = poll_fn(|cx| {
+            let mut result = std::task::Poll::Pending;
+            events.extend(oteryn_error_codes::capture(|| {
+                result = step.as_mut().poll(cx);
+            }));
+            result
+        }).await;
+        assert_eq!(result.disposition, StepDisposition::Rejected);
+        assert!(delay.is_none());
+        assert!(events.iter().any(|line| line.contains("event=step_rejected_stale_position")));
+        assert_eq!(owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(), destination);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }).await?
 }

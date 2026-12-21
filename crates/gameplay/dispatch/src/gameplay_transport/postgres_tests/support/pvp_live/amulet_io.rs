@@ -150,6 +150,34 @@ pub(super) async fn exercise(
         assert_eq!(selection.map_err(debug)?, AttackIntentDisposition::TargetNotVisible);
         return Ok(());
     }
+    if mode == 34 {
+        use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+
+        let (arrived, resume) = pause_equipment(EquipmentCheckpoint::Selection);
+        let change_modes = async {
+            tokio::time::timeout(DEADLINE, arrived).await??;
+            let lane = tokio::time::timeout(Duration::from_millis(250), owner.spell_lane.acquire())
+                .await?
+                .map_err(|_| "equipment staging held the spell lane")?;
+            drop(lane);
+            assert_eq!(
+                owner.set_fight_modes(actor, session, attack::FightModes::DEFAULT).await,
+                AttackIntentDisposition::Ok,
+            );
+            resume.send(()).map_err(|_| "selection dropped the equipment checkpoint")?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (selection, ()) = tokio::time::timeout(DEADLINE, async {
+            tokio::try_join!(async { Ok(select().await) }, change_modes)
+        }).await??;
+        assert_eq!(selection, Err(RefusalDetail::TargetNotAllowed));
+        let attack = owner.states.attack.lock().await;
+        assert_eq!(attack.combat_state(actor, session, owner.owner_now()).target, None);
+        drop(attack);
+        assert_eq!(health(owner, target).await?, before);
+        assert_eq!(protective_charges(h).await?, vec![(1, 2, true); 2]);
+        return Ok(());
+    }
     if mode == 32 {
         let (arrived, resume) = pause_equipment(EquipmentCheckpoint::Selection);
         let stop = async {
