@@ -141,6 +141,8 @@ struct Config {
     #[serde(default)]
     newhaven_entry_probe: bool,
     #[serde(default)]
+    diagnostic_native_admission: bool,
+    #[serde(default)]
     parking_pacing_diagnostics: bool,
 }
 
@@ -187,6 +189,7 @@ struct Runtime {
     warmup: Option<RuntimeWarmup>,
     ramp: Option<RuntimeRamp>,
     newhaven_entry_probe: bool,
+    diagnostic_native_admission: bool,
     parking_pacing_diagnostics: bool,
 }
 
@@ -239,6 +242,7 @@ struct ParkingReply {
 struct PlayerReport {
     index: usize,
     admitted: bool,
+    wire_attempted: bool,
     completed_measurement: bool,
     newhaven_entry_steps_verified: usize,
     failure: Option<&'static str>,
@@ -264,6 +268,7 @@ impl PlayerReport {
         Self {
             index,
             admitted: false,
+            wire_attempted: false,
             completed_measurement: false,
             newhaven_entry_steps_verified: 0,
             failure: None,
@@ -461,6 +466,14 @@ fn prepare(config: &Config) -> Result<(CertificateDer<'static>, Vec<Player>), &'
             || !config.warmup.as_ref().is_some_and(|warmup| warmup.parking_paths.is_some()))
     {
         return Err("parking_pacing_diagnostics_requires_canary");
+    }
+    if config.diagnostic_native_admission
+        && (config.players.len() != 10
+            || config.ramp.as_ref().is_none_or(|ramp| ramp.parking_canary)
+            || config.warmup.is_some()
+            || config.newhaven_entry_probe)
+    {
+        return Err("diagnostic_requires_ten_without_measurement");
     }
     if config.newhaven_entry_probe
         && (config.players.len() != 1 || config.ramp.is_some() || config.warmup.is_some())
@@ -958,6 +971,7 @@ async fn player_task(
             Err(code) => return report.fail(code),
         },
     };
+    report.wire_attempted = true;
     let join_end = (Instant::now() + JOIN_TIMEOUT).min(runtime.admit_until);
     let join = timeout_at(
         join_end,
@@ -1114,6 +1128,7 @@ async fn run(config: Config) -> Result<Report, &'static str> {
         ramp,
         warmup,
         newhaven_entry_probe: config.newhaven_entry_probe,
+        diagnostic_native_admission: config.diagnostic_native_admission,
         parking_pacing_diagnostics: config.parking_pacing_diagnostics,
     });
     let (ready_tx, mut ready_rx) = mpsc::channel(count);
@@ -1142,7 +1157,34 @@ async fn run(config: Config) -> Result<Report, &'static str> {
     let mut ramp_failure = None;
     let thresholds = runtime.ramp.as_ref()
         .map_or_else(|| vec![count], |ramp| ramp.thresholds.clone());
+    if runtime.diagnostic_native_admission {
+        // Preserve the load from already admitted peers while attributing every
+        // offered join. Unlike qualification, one refusal cannot stop the cohort.
+        let mut resolved = BTreeSet::new();
+        while resolved.len() + task_errors < count {
+            tokio::select! {
+                result = tasks.join_next(), if !tasks.is_empty() => match result {
+                    Some(Ok(report)) => {
+                        let _ = resolved.insert(report.index);
+                        results.push(report);
+                    }
+                    Some(Err(_)) => task_errors += 1,
+                    None => break,
+                },
+                player = ready_rx.recv() => {
+                    let Some(index) = player else { break };
+                    let _ = ready.insert(index);
+                    let _ = resolved.insert(index);
+                }
+                () = tokio::time::sleep_until(runtime.admit_until) => break,
+            }
+        }
+        let _ = gate_tx.send(Gate::RampDone);
+    }
     'stages: for threshold in thresholds {
+        if runtime.diagnostic_native_admission {
+            break;
+        }
         while ready.len() < threshold {
             tokio::select! {
                 biased;
@@ -1208,10 +1250,12 @@ async fn run(config: Config) -> Result<Report, &'static str> {
         }
     }
     let ramp_done = ramp_mode && ramp_marks.last().is_some_and(|mark| mark.threshold == count);
-    if ramp_mode && !ramp_done && ramp_failure.is_none() {
+    if !runtime.diagnostic_native_admission && ramp_mode && !ramp_done && ramp_failure.is_none() {
         ramp_failure = Some("ramp_incomplete_live_cohort");
     }
-    if ramp_done {
+    if runtime.diagnostic_native_admission {
+        // The diagnostic deliberately has no qualification gate.
+    } else if ramp_done {
         let _ = gate_tx.send(Gate::RampDone);
     } else if !ramp_mode && ready.len() == count && results.is_empty() && task_errors == 0 {
         let end = Instant::now() + Duration::from_secs(config.measured_seconds);
@@ -1253,7 +1297,9 @@ async fn run(config: Config) -> Result<Report, &'static str> {
     }
     let newhaven_entry_steps_verified =
         results.iter().map(|player| player.newhaven_entry_steps_verified).sum();
-    let passed = if runtime.newhaven_entry_probe {
+    let passed = if runtime.diagnostic_native_admission {
+        false
+    } else if runtime.newhaven_entry_probe {
         admitted == 1 && task_errors == 0 && newhaven_entry_steps_verified == NEWHAVEN_ENTRY.len()
             && results.iter().all(|player| player.failure.is_none())
     } else if ramp_mode {
@@ -1264,7 +1310,9 @@ async fn run(config: Config) -> Result<Report, &'static str> {
     };
     Ok(Report {
         schema: 1,
-        scenario: if runtime.newhaven_entry_probe {
+        scenario: if runtime.diagnostic_native_admission {
+            "native_admission_diagnostic"
+        } else if runtime.newhaven_entry_probe {
             "newhaven_entry_probe"
         } else if ramp_mode {
             "native_login_ramp"

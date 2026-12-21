@@ -376,6 +376,8 @@ def safe_receipt(data, requested, parking_canary=False):
         if not isinstance(players, list) or len(players) > requested:
             raise Refused("driver_players_shape")
         parking_diagnostics = []
+        diagnostic = data.get("scenario") == "native_admission_diagnostic"
+        diagnostic_players = []
         for player in players:
             if not isinstance(player, dict):
                 raise Refused("driver_player_shape")
@@ -383,8 +385,6 @@ def safe_receipt(data, requested, parking_canary=False):
             if parking_canary and pacing is not None:
                 parking_diagnostics.append(checked_parking_reply(pacing))
             reason = player.get("failure")
-            if reason is None:
-                continue
             allowed = {"grant_deadline", "malformed_grant_file", "grant_file_unreadable",
                        "admission_failed", "admission_deadline", "stage_not_started",
                        "unexpected_disconnect", "step_transport_or_protocol_error",
@@ -407,6 +407,28 @@ def safe_receipt(data, requested, parking_canary=False):
                        "newhaven_entry_step_refused", "newhaven_entry_position_mismatch",
                        "newhaven_entry_deadline", "newhaven_entry_liveness",
                        "ramp_unexpected_extra_player", "ramp_fresh_probe_missing"}
+            if diagnostic:
+                index = player.get("index")
+                attempted = player.get("wire_attempted")
+                admitted = player.get("admitted")
+                if (type(index) is not int or not 0 <= index < requested
+                        or type(attempted) is not bool or type(admitted) is not bool
+                        or (admitted and not attempted)):
+                    raise Refused("diagnostic_player_shape")
+                native = {"ordinal": index + 1, "wire_attempted": attempted, "snapshot_accepted": admitted,
+                          "server_accepted_before_failure": player.get("server_accepted_before_failure") is True,
+                          "failure": None if reason is None else (
+                              reason if isinstance(reason, str) and reason in allowed else "other")}
+                for name in ("failure_entry_message", "failure_expected_entry_message"):
+                    value = player.get(name)
+                    if type(value) is int and value in allowed_frames:
+                        native[name] = value
+                code = player.get("failure_wire_code")
+                if type(code) is int and 1000 <= code <= 9999:
+                    native["wire_code"] = code
+                diagnostic_players.append(native)
+            if reason is None:
+                continue
             failures[reason if isinstance(reason, str) and reason in allowed else "other"] += 1
             code = player.get("failure_wire_code")
             if type(code) is int and 1000 <= code <= 9999:
@@ -422,6 +444,14 @@ def safe_receipt(data, requested, parking_canary=False):
                     frame_phases["after_server_accepted" if accepted else "before_server_accepted"] += 1
                 if type(expected) is int and expected in allowed_frames:
                     expected_frames[str(expected)] += 1
+        if diagnostic:
+            diagnostic_players.sort(key=lambda row: row["ordinal"])
+            if ([row["ordinal"] for row in diagnostic_players] != list(range(1, requested + 1))
+                    or data.get("passed") is not False or data.get("measured_seconds") != 0
+                    or data.get("min_concurrent_admitted") != 0):
+                raise Refused("diagnostic_receipt_incomplete")
+            result["diagnostic_players"] = diagnostic_players
+            result["qualification"] = False
         result["player_failure_counts"] = dict(failures)
         if parking_diagnostics:
             result["parking_last_replies"] = parking_diagnostics
@@ -440,7 +470,8 @@ def safe_receipt(data, requested, parking_canary=False):
     failure = data.get("native_ramp_failure")
     if failure in ("ramp_native_prefix_mismatch", "ramp_progress_write_failed", "ramp_incomplete_live_cohort"):
         result["native_ramp_failure"] = failure
-    if data.get("scenario") in ("movement", "native_login_ramp", "newhaven_entry_probe"):
+    if data.get("scenario") in ("movement", "native_login_ramp", "newhaven_entry_probe",
+                                "native_admission_diagnostic"):
         result["scenario"] = data["scenario"]
     if result["target"] != requested:
         raise Refused("driver_receipt_target")
@@ -703,11 +734,13 @@ def run(args):
         elif args.warmup_lanes is not None:
             payload["warmup"] = warmup_manifest(args.warmup_lanes, args.stage)
         progress = private / "ramp"
-        if args.native_ramp:
+        if args.native_ramp or args.native_admission_diagnostic:
             progress.mkdir(mode=0o700)
             payload["ramp"] = {"world_id": fixture[2], "channel_id": fixture[3],
                                "hold_seconds": args.ramp_hold_seconds, "progress_directory": str(progress),
                                "parking_canary": args.parking_canary}
+        if args.native_admission_diagnostic:
+            payload["diagnostic_native_admission"] = True
         private_write(config, json.dumps(payload))
         with (private / "driver.out").open("w+") as output, (private / "driver.err").open("w") as errors:
             driver = subprocess.Popen([str(args.driver.resolve()), "--config", str(config)],
@@ -722,10 +755,12 @@ def run(args):
                     private_write(grants[index], token)
                     return "issued"
                 except Refused as failure:
-                    abort.set()
+                    if not args.native_admission_diagnostic:
+                        abort.set()
                     return failure.label
                 except (KeyError, TypeError, ValueError, UnicodeError, OSError):
-                    abort.set()
+                    if not args.native_admission_diagnostic:
+                        abort.set()
                     return "fixture_or_response_invalid"
 
             def receipt():
@@ -736,12 +771,16 @@ def run(args):
             try:
                 first = 0
                 marks = []
+                diagnostic_issuance = []
                 gates = (ramp_thresholds(args.stage, args.parking_canary)
                          if args.native_ramp else (args.stage,))
                 with ThreadPoolExecutor(max_workers=args.auth_workers) as pool:
                     for threshold in gates:
                         if args.parking is None:
-                            results = Counter(pool.map(issue, range(first, threshold)))
+                            outcomes = list(pool.map(issue, range(first, threshold)))
+                            results = Counter(outcomes)
+                            if args.native_admission_diagnostic:
+                                diagnostic_issuance.extend(outcomes)
                         else:
                             results = Counter()
                             for index in range(first, threshold):
@@ -754,7 +793,8 @@ def run(args):
                                 mark = wait_parked_mark(progress, index, len(args.parking["parking_paths"][index]),
                                                         begin + args.admission_timeout, driver)
                                 print(json.dumps({"parking_progress": mark}), file=sys.stderr, flush=True)
-                        if results.get("issued", 0) != threshold - first:
+                        if (not args.native_admission_diagnostic
+                                and results.get("issued", 0) != threshold - first):
                             print(json.dumps({"stage": threshold, "issuance": dict(results)}), file=sys.stderr)
                             raise Refused("ramp_or_stage_issuance_incomplete")
                         if args.native_ramp:
@@ -768,6 +808,19 @@ def run(args):
                 code = driver.wait(timeout=max(5.0, args.admission_timeout + tail
                                                - (time.monotonic() - begin)))
                 report = receipt()
+                if args.native_admission_diagnostic:
+                    if (code != 1 or report.get("scenario") != "native_admission_diagnostic"
+                            or len(diagnostic_issuance) != args.stage
+                            or len(report.get("diagnostic_players", [])) != args.stage):
+                        raise Refused("diagnostic_receipt_incomplete")
+                    for row, issuance in zip(report["diagnostic_players"], diagnostic_issuance):
+                        row["issuance"] = {
+                            "issued": "issued",
+                            "admission_cancelled_or_deadline": "cancelled_or_deadline",
+                            "identity_budget_cancelled_or_deadline": "cancelled_or_deadline",
+                        }.get(issuance, "refused")
+                    print(json.dumps(report))
+                    return 0
                 if code == 0:
                     if args.newhaven_entry_probe:
                         verify_newhaven_entry_probe(report)
@@ -820,6 +873,9 @@ def main():
     parser.add_argument("--park-plan", type=Path, help=(
         "Pinned Newhaven route/parking manifest. Exactly one admitted actor is in transit at a time."
     ))
+    parser.add_argument("--native-admission-diagnostic", action="store_true", help=(
+        "CI-only ten-attempt attribution without a ramp, measurement, or qualification."
+    ))
     parser.add_argument("--native-ramp", action="store_true", help=(
         "Prove live World/Channel admissions at exact 10/20/50/100/250 gates; do not score movement."
     ))
@@ -837,6 +893,13 @@ def main():
     parser.add_argument("--step-delay-ms", type=int, default=250)
     parser.add_argument("--parking-pacing-diagnostics", action="store_true")
     args = parser.parse_args()
+    if args.native_admission_diagnostic and (
+        os.environ.get("GITHUB_ACTIONS") != "true" or args.stage != 10
+        or args.native_ramp or args.parking_canary or args.newhaven_entry_probe
+        or args.warmup_lanes is not None or args.park_plan is not None
+        or args.auth_workers != 1 or args.auth_spacing_ms != 3300
+    ):
+        parser.error("native admission diagnostic is restricted to the stock CI ten-attempt fixture")
     if args.newhaven_entry_probe and (args.stage != 1 or args.native_ramp or args.warmup_lanes or args.park_plan):
         parser.error("Newhaven preflight is exclusive to stage 1")
     if (args.warmup_lanes is not None or args.park_plan is not None) and not args.native_ramp:
