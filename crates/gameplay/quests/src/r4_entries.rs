@@ -14,6 +14,7 @@ macro_rules! entries {
 
 entries!(R4_AUTHORED_BINDINGS, "authored_bindings");
 entries!(R4_CLAIM_SETS, "claim_sets");
+entries!(R4_JOURNALS, "journals");
 entries!(R4_NATIVE_COUNTERPARTS, "native_counterparts");
 entries!(R4_NATIVE_DEATH_BINDINGS, "native_death_bindings");
 entries!(R4_NATIVE_REWARD_CALLBACKS, "native_reward_callbacks");
@@ -36,4 +37,23 @@ const fn unpack<const N: usize>(
         i += 1;
     }
     entries
+}
+
+/// Rows of one array field, read without the loaders whose totals they check.
+#[cfg(test)]
+pub(crate) fn rows(
+    entries: &[(&str, &str)],
+    field: &str,
+) -> Result<Vec<serde_json::Value>, String> {
+    let mut rows = Vec::new();
+    for (name, text) in entries {
+        let mut document: serde_json::Value =
+            serde_json::from_str(text).map_err(|error| format!("{name}: {error}"))?;
+        if let Some(serde_json::Value::Array(added)) =
+            document.get_mut(field).map(serde_json::Value::take)
+        {
+            rows.extend(added);
+        }
+    }
+    Ok(rows)
 }

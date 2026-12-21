@@ -727,7 +727,43 @@ mod main_native_contract {
         // The Nightmare pledges read the authored entrance and follower-report tracks.
         // q116 adds three secret-service package tracks and the Krailos flask clock track.
         // The Orc King greeting adds oteryn:quest-progress/orc-fortress/king-greeted.
-        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 8 + 2 + 4 + 1);
+        // Windward Survey and Quarry Survey moved to entries. Entry tracks are counted from
+        // the files: each NPC declaration, counter and World write on a track of its own Quest.
+        let mut entry_tracks = std::collections::BTreeSet::new();
+        let mut own = |row: &serde_json::Value, key: &serde_json::Value| {
+            if let Some(key) = key.as_str()
+                && before
+                    .tracks
+                    .get(key)
+                    .is_none_or(|track| row["quest"] == track.quest)
+            {
+                entry_tracks.insert(key.to_owned());
+            }
+        };
+        for row in crate::r4_entries::rows(crate::r4_entries::R4_NPC_CALLBACKS, "tracks")? {
+            own(&row, &row["key"]);
+        }
+        for row in crate::r4_entries::rows(crate::r4_entries::R4_NPC_CALLBACKS, "callbacks")? {
+            own(&row, &row["counter"]["track"]);
+        }
+        for row in crate::r4_entries::rows(crate::r4_entries::R4_WORLD_CALLBACKS, "callbacks")? {
+            // Donor entries of published Quests bind tracks counted above.
+            if !row["key"]
+                .as_str()
+                .is_some_and(|key| key.starts_with("oteryn:quest-callback/authored-"))
+            {
+                continue;
+            }
+            for field in ["storage", "state_ops", "state_operations"] {
+                for write in row[field].as_array().into_iter().flatten() {
+                    own(&row, &write["track"]);
+                }
+            }
+        }
+        assert_eq!(
+            before.tracks.len(),
+            2_767 + 6 + 1 + 8 + 2 + 4 + 1 - 2 + entry_tracks.len()
+        );
         let dreamer_report = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7";
         assert_eq!(
             before.tracks.get(dreamer_report),

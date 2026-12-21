@@ -9,6 +9,8 @@ use std::collections::HashMap;
 
 mod caller_scope;
 mod dark_trails;
+#[cfg(test)]
+mod entry_tests;
 mod isle_of_evil;
 mod literal_contacts;
 mod questpc7_reward_bounds;
@@ -25,6 +27,7 @@ use crate::content::{NpcServiceModel, ProjectV2ServiceOffer};
 use crate::foundation::speech::ChatPosition;
 use crate::greeting::{DEFAULT_TALK_RANGE, contains_words, words};
 use crate::greeting::{GreetingNpc, greeted_npc, matches_greeting};
+use crate::r4_entries::{R4_DIALOGUES_QUESTS, R4_NPC_CALLBACKS};
 
 /// Words that start a conversation, until an NPC carries its own.
 const GREETINGS: [&str; 3] = ["hi", "hello", "hail"];
@@ -136,6 +139,7 @@ const REWARD_GREETINGS: &[&str] = &[
 mod quest_merchant;
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RewardMessages {
     npc: String,
     greet: String,
@@ -143,39 +147,53 @@ struct RewardMessages {
     walkaway: String,
     #[serde(default)]
     greeting_words: Vec<String>,
+    #[serde(default, rename = "sources")]
+    _sources: serde::de::IgnoredAny,
 }
 
-fn reward_messages(key: &str) -> Option<&'static RewardMessages> {
+fn load_reward_messages(entries: &[(&str, &str)]) -> Result<Vec<RewardMessages>, String> {
     #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     struct Document {
         schema: u32,
         npcs: Vec<RewardMessages>,
     }
-    static DATA: std::sync::OnceLock<Option<Vec<RewardMessages>>> = std::sync::OnceLock::new();
-    let rows = DATA.get_or_init(|| {
-        let mut rows = Vec::new();
-        let mut keys = std::collections::BTreeSet::new();
-        for source in REWARD_GREETINGS {
-            let document = serde_json::from_str::<Document>(source).ok()?;
-            if document.schema != 1 {
-                return None;
-            }
-            for row in document.npcs {
-                if !keys.insert(row.npc.clone()) {
-                    return None;
-                }
-                rows.push(row);
-            }
+    let mut rows = Vec::new();
+    let mut keys = std::collections::BTreeSet::new();
+    let listed = REWARD_GREETINGS
+        .iter()
+        .map(|text| ("listed greeting", *text));
+    for (name, source) in listed.chain(entries.iter().copied()) {
+        let document =
+            serde_json::from_str::<Document>(source).map_err(|error| format!("{name}: {error}"))?;
+        if document.schema != 1 {
+            return Err(format!("{name}: greeting schema"));
         }
-        (rows.len() <= 256).then_some(rows)
-    });
+        for row in document.npcs {
+            if !keys.insert(row.npc.clone()) {
+                return Err(format!("{name}: duplicate greeting {}", row.npc));
+            }
+            rows.push(row);
+        }
+    }
+    if rows.len() > 256 {
+        return Err("greeting bounds".into());
+    }
+    Ok(rows)
+}
+
+fn reward_messages(key: &str) -> Option<&'static RewardMessages> {
+    static DATA: std::sync::OnceLock<Option<Vec<RewardMessages>>> = std::sync::OnceLock::new();
+    let rows = DATA.get_or_init(|| load_reward_messages(R4_DIALOGUES_QUESTS).ok());
     (reward_callback_npc(key) || quest_merchant::contains(key)).then_some(())?;
     rows.as_ref()?.iter().find(|r| r.npc == key)
 }
 
 // Project only the identities here. The Quest loader owns validation of the
 // complete callback; admitting a greeting grants no durable reward authority.
-fn reward_callback_npc(key: &str) -> bool {
+fn load_reward_callback_npcs(
+    entries: &[(&str, &str)],
+) -> Option<std::collections::BTreeSet<String>> {
     #[derive(serde::Deserialize)]
     struct Document {
         schema: u32,
@@ -185,30 +203,37 @@ fn reward_callback_npc(key: &str) -> bool {
     struct Identity {
         npc: String,
     }
+    let sources = REWARD_CALLBACKS.len() + entries.len();
+    let mut count = 0_usize;
+    let mut keys = std::collections::BTreeSet::new();
+    for source in with_entries(REWARD_CALLBACKS, entries) {
+        let document = serde_json::from_str::<Document>(source).ok()?;
+        if document.schema != 1 || document.callbacks.len() > questpc7_reward_bounds::PER_DOCUMENT {
+            return None;
+        }
+        count = count.checked_add(document.callbacks.len())?;
+        if !questpc7_reward_bounds::within_registered_total(count, sources) {
+            return None;
+        }
+        keys.extend(document.callbacks.into_iter().map(|c| c.npc));
+    }
+    Some(keys)
+}
+
+fn reward_callback_npc(key: &str) -> bool {
     static NPCS: std::sync::OnceLock<std::collections::BTreeSet<String>> =
         std::sync::OnceLock::new();
-    NPCS.get_or_init(|| {
-        let parse = || -> Option<std::collections::BTreeSet<String>> {
-            let mut count = 0_usize;
-            let mut keys = std::collections::BTreeSet::new();
-            for source in REWARD_CALLBACKS {
-                let document = serde_json::from_str::<Document>(source).ok()?;
-                if document.schema != 1
-                    || document.callbacks.len() > questpc7_reward_bounds::PER_DOCUMENT
-                {
-                    return None;
-                }
-                count = count.checked_add(document.callbacks.len())?;
-                if !questpc7_reward_bounds::within_registered_total(count, REWARD_CALLBACKS.len()) {
-                    return None;
-                }
-                keys.extend(document.callbacks.into_iter().map(|c| c.npc));
-            }
-            Some(keys)
-        };
-        parse().unwrap_or_default()
-    })
-    .contains(key)
+    NPCS.get_or_init(|| load_reward_callback_npcs(R4_NPC_CALLBACKS).unwrap_or_default())
+        .contains(key)
+}
+
+/// The listed documents in order, then the entry documents by file name.
+fn with_entries<'a>(listed: &'a [&'a str], entries: &'a [(&'a str, &'a str)]) -> Vec<&'a str> {
+    listed
+        .iter()
+        .copied()
+        .chain(entries.iter().map(|(_, text)| *text))
+        .collect()
 }
 
 // Closed World-change native NPC consumers, never a general Dialogue fallback.
@@ -676,8 +701,12 @@ impl NpcTalkBook {
                     OROCKLE_TRADE
                 ),
                 isle_of_evil::revision_material(),
-                format_args!("{}\0{}", REWARD_CALLBACKS.join("\0"), source),
-                REWARD_GREETINGS.join("\0"),
+                format_args!(
+                    "{}\0{}",
+                    with_entries(REWARD_CALLBACKS, R4_NPC_CALLBACKS).join("\0"),
+                    source
+                ),
+                with_entries(REWARD_GREETINGS, R4_DIALOGUES_QUESTS).join("\0"),
                 crate::content::npc_catalogue::healing::DATA,
                 format_args!(
                     "{}\0{}\0{}",

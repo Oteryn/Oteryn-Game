@@ -985,9 +985,19 @@ impl Callback {
 #[serde(deny_unknown_fields)]
 struct Document {
     schema: u32,
+    #[serde(default)]
+    provenance: Option<Provenance>,
     callbacks: Vec<Callback>,
     #[serde(default)]
     light_period_items: Vec<light_period::Binding>,
+}
+
+/// An entry document names its own provenance. Hand-listed documents take it
+/// from their registration and refuse the field.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Provenance {
+    Authored,
 }
 
 const NEW_FRONTIER_PRISON_CALLBACKS: &str =
@@ -1428,14 +1438,6 @@ fn load_callback_documents(
         include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),
         true,
     )?);
-    callbacks.extend(parse_with_provenance(
-        include_str!("../../../../../content/quests/world-callbacks/quarry-survey.json"),
-        true,
-    )?);
-    callbacks.extend(parse_with_provenance(
-        include_str!("../../../../../content/quests/world-callbacks/windward-survey.json"),
-        true,
-    )?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/the-first-dragon.json"
     ))?);
@@ -1556,7 +1558,7 @@ fn load_callback_documents(
     callbacks.extend(parse(spike_mound::DOCUMENT)?);
     let shared_count = callbacks.len();
     for (name, text) in entries {
-        let added = parse(text).map_err(|error| format!("{name}: {error}"))?;
+        let added = parse_entry(text).map_err(|error| format!("{name}: {error}"))?;
         if callbacks.len() + added.len() > MAX_EMBEDDED_CALLBACKS {
             return Err(format!("{name}: callback runtime registry bounds"));
         }
@@ -1858,7 +1860,24 @@ fn validate_feaster_vengoth(callback: &Callback) -> Result<(), String> {
 }
 
 fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, String> {
-    let mut document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if document.provenance.is_some() {
+        return Err("callback provenance outside an entry document".into());
+    }
+    validate_document(text, document, authored)
+}
+
+fn parse_entry(text: &str) -> Result<Vec<Callback>, String> {
+    let document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let authored = matches!(document.provenance, Some(Provenance::Authored));
+    validate_document(text, document, authored)
+}
+
+fn validate_document(
+    text: &str,
+    mut document: Document,
+    authored: bool,
+) -> Result<Vec<Callback>, String> {
     if text == cradle::SOURCE {
         cradle::expand(document.callbacks.first_mut().ok_or("Cradle lever")?)?;
     }
@@ -4145,6 +4164,67 @@ mod tests {
             serde_json::from_str(source).map_err(|e| e.to_string())?;
         value["callbacks"][0]["key"] = "oteryn:quest-callback/source-masquerade".into();
         assert!(parse_with_provenance(&value.to_string(), true).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn authored_world_entry_registers_from_its_document_alone() -> Result<(), String> {
+        let mut document = serde_json::json!({
+            "schema": 1,
+            "provenance": "authored",
+            "callbacks": [{
+                "key": "oteryn:quest-callback/authored-entry-test/inspect",
+                "quest": "oteryn:quest.authored.entry_test",
+                "trigger": "step_in",
+                "selector": {
+                    "position": {"x": 1, "y": 1, "floor": -9},
+                    "unique": null, "action": null, "appearance": null
+                },
+                "lever": null,
+                "reversible": false,
+                "passages": [],
+                "teleport": null,
+                "storage": [{
+                    "track": "oteryn:quest-progress/entry-test/stage",
+                    "minimum": 1, "maximum": 1, "set": 2
+                }],
+                "offerings": [],
+                "return_on_failure": false,
+                "success_message": "Noted.",
+                "requires_world_admission": true,
+                "sources": ["oteryn-authored:content/quests/authored-recipes/entry-test.json"]
+            }]
+        });
+        let load = |document: &serde_json::Value| {
+            load_callback_documents(&[("r4_entry_test.json", &document.to_string())], &[])
+        };
+        let key = "oteryn:quest-callback/authored-entry-test/inspect";
+        let callbacks = load(&document)?;
+        assert!(callbacks.iter().any(|callback| callback.key == key));
+        // Only an entry names its provenance.
+        for authored in [false, true] {
+            assert!(parse_with_provenance(&document.to_string(), authored).is_err());
+        }
+
+        for (pointer, value) in [
+            ("/provenance", serde_json::json!("donor")),
+            ("/provenance", serde_json::Value::Null),
+            (
+                "/callbacks/0/key",
+                serde_json::json!("oteryn:quest-callback/entry-test/inspect"),
+            ),
+            (
+                "/callbacks/0/sources/0",
+                serde_json::json!("oteryn:content/quests/authored-recipes/entry-test.json"),
+            ),
+        ] {
+            let mut bad = document.clone();
+            *bad.pointer_mut(pointer).ok_or(pointer)? = value;
+            let error = load(&bad).err().ok_or(pointer)?;
+            assert!(error.starts_with("r4_entry_test.json: "), "{error}");
+        }
+        document["callbacks"][0]["unknown"] = true.into();
+        assert!(load(&document).is_err());
         Ok(())
     }
 

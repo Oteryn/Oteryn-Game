@@ -242,7 +242,10 @@ mod tests {
         // q115 train 5 adds six: the three New Frontier prison callbacks and the three
         // Skeleton Decoration and Wedding Ring chest journey entries. q115 train 6 adds nine.
         // q116 adds the Krailos Floating Green Flask callback.
-        assert_eq!(base.len(), 2_467);
+        // The per-entry World documents are counted from their files.
+        let entry_rows =
+            crate::r4_entries::rows(crate::r4_entries::R4_WORLD_CALLBACKS, "callbacks")?.len();
+        assert_eq!(base.len(), 2_461 + entry_rows);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -262,7 +265,14 @@ mod tests {
         // Kissing a Pig adds three authored World callbacks. q115 train 5 adds the six
         // Secret Service map-use and step-in stages (s2, s4, s5, s6, s7 and the
         // Technomancer lever). q115 train 6 adds fourteen.
-        assert_eq!(bindings.world_callbacks().count(), 433);
+        let bound_rows =
+            crate::r4_entries::rows(crate::r4_entries::R4_AUTHORED_BINDINGS, "quests")?
+                .iter()
+                .filter_map(|quest| quest["stages"].as_array())
+                .flatten()
+                .filter(|stage| stage["trigger"].get("callback").is_some())
+                .count();
+        assert_eq!(bindings.world_callbacks().count(), 433 + bound_rows);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
@@ -270,7 +280,7 @@ mod tests {
         // the 20 First Dragon source callbacks. Awash adds three. q115 train 5 adds six
         // base and six authored callbacks. q115 train 6 adds 22. q116 adds the Krailos
         // Floating Green Flask callback.
-        assert_eq!(callbacks.len(), 2_899);
+        assert_eq!(callbacks.len(), 2_893 + entry_rows + bound_rows);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         // The authored ring reset replaces its base callback in the composed registry.

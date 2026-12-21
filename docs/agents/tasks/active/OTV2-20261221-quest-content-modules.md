@@ -16,7 +16,7 @@ final_head_sha: null
 final_head_frozen_at: null
 owner: content lane (S5)
 created_at: 2026-12-21T21:20:00Z
-updated_at: 2026-12-21T21:20:00Z
+updated_at: 2026-12-21T21:45:47Z
 execution_policy: continuous_progress
 owned_paths:
   - crates/gameplay/quests/
@@ -111,4 +111,16 @@ the existing accessors, whose signatures do not change. `npc_talk` is read by
 
 ## Validation
 
-- pending
+- Step 1 items 1 to 5 are written. Nothing was compiled in the authoring container;
+  `rustfmt --check` of the changed files is clean.
+- Pending on the PC: capture the pilot fixtures on the base, then the `quests` and
+  `npc` tests, clippy and the PostgreSQL journeys of both pilots. The two
+  `quest_entry_pilot` tests are red until `tests/fixtures/quest_entry_pilot.txt`
+  (`quests`) and `tests/fixtures/npc_entry_pilot.txt` (`npc`) are captured on the base
+  with `OTERYN_QUEST_CAPTURE`.
+- The `npc` catalogue revision covers entry texts. It is unchanged without entries, so
+  it changes once with the pilot's two NPC entries, as with any NPC content change.
+- Needed before landing, outside the owned paths:
+  `tools/content-schema/world-authoring/banner_survey_room.py` names
+  `world-callbacks/windward-survey.json`, and its test matches `windward-survey`. Both
+  need the new file name; with that change its 16 tests pass, without it 8 fail.
