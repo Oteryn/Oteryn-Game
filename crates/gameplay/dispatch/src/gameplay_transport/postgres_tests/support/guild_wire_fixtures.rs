@@ -25,10 +25,30 @@ pub(super) async fn exchange(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
+    exchange_with_holder_pressure(owner, admitted, id, kind, payload, false).await
+}
+
+pub(super) async fn exchange_with_holder_pressure(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+    hold_during_command: bool,
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED};
+
+    let queued = std::sync::Arc::new(tokio::sync::Notify::new());
+    let registered = queued.clone();
     let before = *admitted;
     let (mut server, mut client) = tokio::io::duplex(1024);
     let serving = async move {
-        let ended = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
+        let ended = HOLDER_TICKET_REGISTERED
+            .scope(
+                registered,
+                serve_admitted(&mut server, before, owner, IDLE_LIVENESS),
+            )
+            .await;
         drop(server);
         ended
     };
@@ -41,6 +61,17 @@ pub(super) async fn exchange(
                 break;
             }
         }
+        let held = if hold_during_command {
+            Some(
+                tokio::time::timeout(
+                    COMMAND_HOLDER_WINDOW,
+                    owner.root.issue_ready_semantic_pass(),
+                )
+                .await??,
+            )
+        } else {
+            None
+        };
         write_frame(
             &mut client,
             &encode_client_command(
@@ -54,6 +85,10 @@ pub(super) async fn exchange(
             .map_err(debug)?,
         )
         .await?;
+        if let Some(held) = held {
+            tokio::time::timeout(COMMAND_HOLDER_WINDOW, queued.notified()).await?;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        }
         let reply = loop {
             let frame = read_frame(&mut client).await?;
             let env = decode_wire_envelope(&frame).map_err(debug)?;

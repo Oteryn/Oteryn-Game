@@ -345,6 +345,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends.
         let queue = self.states.attack.lock().await.kills().clone();
+        #[cfg(test)]
+        super::super::logout::pause_durability_retry("release_kill_reward_fence").await;
         *kills = match self.seal_kill_rewards(session).await {
             KillRelease::Send(mark) => mark,
             KillRelease::Deferred => return ReleaseAttempt::Retry("release_kill_rewards"),
@@ -354,6 +356,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Once a clean end is committed or its write is in doubt, this
         // token belongs to terminal completion. Its actor must not resume.
         use actor_spell::FamiliarLogoutSave::{CheckoutBusy, Saved, Unknown};
+        #[cfg(test)]
+        super::super::logout::pause_durability_retry("release_familiar_fence").await;
         let familiar = self
             .save_familiar_at_actor_end(actor, session, logout)
             .await;
