@@ -728,7 +728,7 @@ mod main_native_contract {
         // q116 adds three secret-service package tracks and the Krailos flask clock track.
         // The Orc King greeting adds oteryn:quest-progress/orc-fortress/king-greeted.
         // Windward Survey and Quarry Survey moved to entries. Entry tracks are counted from
-        // the files: each NPC declaration, counter and World write on a track of its own Quest.
+        // the files: each reward declaration, counter and World write on a track of its own Quest.
         let mut entry_tracks = std::collections::BTreeSet::new();
         let mut own = |row: &serde_json::Value, key: &serde_json::Value| {
             if let Some(key) = key.as_str()
@@ -740,11 +740,16 @@ mod main_native_contract {
                 entry_tracks.insert(key.to_owned());
             }
         };
-        for row in crate::r4_entries::rows(crate::r4_entries::R4_NPC_CALLBACKS, "tracks")? {
-            own(&row, &row["key"]);
-        }
-        for row in crate::r4_entries::rows(crate::r4_entries::R4_NPC_CALLBACKS, "callbacks")? {
-            own(&row, &row["counter"]["track"]);
+        for entries in [
+            crate::r4_entries::R4_NATIVE_REWARD_CALLBACKS,
+            crate::r4_entries::R4_NPC_CALLBACKS,
+        ] {
+            for row in crate::r4_entries::rows(entries, "tracks")? {
+                own(&row, &row["key"]);
+            }
+            for row in crate::r4_entries::rows(entries, "callbacks")? {
+                own(&row, &row["counter"]["track"]);
+            }
         }
         for row in crate::r4_entries::rows(crate::r4_entries::R4_WORLD_CALLBACKS, "callbacks")? {
             // Donor entries of published Quests bind tracks counted above.

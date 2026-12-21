@@ -5743,6 +5743,15 @@ mod tests {
         for callback in super::super::world_change_journals::npc_callbacks()? {
             assert!(expected.insert(callback.key));
         }
+        for entries in [
+            crate::r4_entries::R4_NATIVE_REWARD_CALLBACKS,
+            crate::r4_entries::R4_NPC_CALLBACKS,
+        ] {
+            for row in crate::r4_entries::rows(entries, "callbacks")? {
+                let key = row["key"].as_str().ok_or("entry callback key")?;
+                assert!(expected.insert(key.to_owned()), "{key}");
+            }
+        }
         let registered = load()?;
         let storkus_dust = registered
             .iter()

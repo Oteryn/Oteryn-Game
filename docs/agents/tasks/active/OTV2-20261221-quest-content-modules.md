@@ -16,7 +16,7 @@ final_head_sha: null
 final_head_frozen_at: null
 owner: content lane (S5)
 created_at: 2026-12-21T21:20:00Z
-updated_at: 2026-12-21T22:08:51Z
+updated_at: 2026-12-21T22:12:20Z
 execution_policy: continuous_progress
 owned_paths:
   - crates/gameplay/quests/
@@ -39,9 +39,9 @@ external_repositories: []
 ## Outcome
 
 The owner asked on 2026-12-21 for content that is really modular and approved
-starting with this design and step 1. Later steps are direction only; each needs
-its own go-ahead. ADR-0019 (*Change-impact objective*) already asks that a data-only
-change be a new Content revision. No ADR changes here.
+starting with this design and step 1; the approved order is below. ADR-0019
+(*Change-impact objective*) already asks that a data-only change be a new Content
+revision. No ADR changes here.
 
 ## Evidence (base SHA above)
 
@@ -69,7 +69,8 @@ change be a new Content revision. No ADR changes here.
 ## What forced a Rust edit for a new Quest on the base
 
 1. World callbacks: entries parse in the donor mode, which also admits canonical
-   and some qualified native sources. A purely Oteryn-authored row needs `parse_with_provenance(.., true)`, reachable only from the hand list.
+   and some qualified native sources. A purely Oteryn-authored row needs
+   `parse_with_provenance(.., true)`, reachable only from the hand list.
 2. Journal: a survey-style Quest needs a Rust function in `quest/log/loader.rs`. Only
    some families, such as the World-change journals, already come from data.
 3. NPC talk: `crates/gameplay/npc/src/npc_talk.rs` keeps its own hand lists
@@ -80,7 +81,8 @@ change be a new Content revision. No ADR changes here.
 
 In step 1 an ordinary Quest is made of World callbacks, NPC callbacks with their
 tracks, NPC offers, plain greetings, journals, authored bindings, claim sets, native
-counterparts, native deaths and native reward callbacks, each in an entry file. These still need Rust:
+counterparts, native deaths and native reward callbacks, each in an entry file. These
+still need Rust:
 
 - a new original definition shard: `ORIGINAL_SHARDS`
   (`quest/authored_bindings/embedded.rs:10`), checked against its index;
@@ -145,30 +147,40 @@ the existing accessors, whose signatures do not change. `npc_talk` is read by
   Rows of `authored-bindings` are added later and only the keys are compared
   (`reward_callbacks.rs:1486`, `authored_bindings.rs:699`). An entry for Neris Vale
   with topic 0 and `survey` loads beside Drift Watch; when both are eligible neither
-  is selected (`accepts_npc_match`, `unique_eligible`). The gap existed before. It
-  must be closed before step 3 mass-authors Quests.
-- **A changed served Content revision strands existing Characters.** The operator sets
+  is selected (`accepts_npc_match`, `unique_eligible`). The gap existed before.
+  Step 2 closes it.
+- **Two entry kinds still edit a test total.** A claim-set entry, or a native-death
+  entry with a new track, changes the track inventory in
+  `authored_bindings/embedded_tests.rs`, which counts entry rows only for reward and
+  World callbacks. No such entry exists yet. Step 2 closes it.
+- **BLOCKER for the first deploy that changes the served Content revision.** It is
+  independent of step 5. Such a deploy strands existing Characters. The operator sets
   `readiness.content_revision` in `node.toml`; it is not derived from content. The boot
   loads the Quests under it (`channel_boot.rs:293`) with no earlier journal revision
   (`log/loader.rs:595`). A Quest stores the revision it started under
   (`quest_state/writer.rs:1946`, `:3142`), so after a change an unfinished Quest leaves
   the log (`log.rs:488`). Progress stops too: the writer refuses a Character whose own
   revision differs (`writer.rs:1727`), and the database keeps that revision immutable
-  (`0022_character_name.sql:77`). Step 1 does not change the value. The preproduction
-  manifest derives it from the Game commit (`preprod-topology.toml:45`), so a release
-  that renders it again hits this today.
+  (`0022_character_name.sql:77`). Step 1 changes neither the value nor a deploy
+  file. But `preprod-topology.toml:45` and `:71` name it `game.<GAME_COMMIT_12HEX>`, to
+  be filled in at deploy time, so a deploy of any new commit that refreshes the token,
+  this one included, hits the blocker.
 
-## Later steps (not authorised here)
+## Order of work (approved by the owner on 2026-12-21)
 
-2. Load Quest data at boot from a digest-verified pack, fail closed, with the
-   published hashes as data. This is what removes the compile time; step 1 does not.
-   Mandatory: a new Content revision must keep existing Characters playable, with
-   unfinished Quests visible and able to finish (see *Known gaps*).
-3. Ordinary journeys as scenario data under ADR-0007; rollback and fault tests stay
-   in Rust.
-4. The same route for Creatures and Items.
-5. Replace one-off Quest code with generic mechanics when it is touched. Splitting
-   `dispatch` needs an ADR-0022 change and is out of scope.
+This replaces the earlier step order.
+
+1. This step.
+2. Close the gaps: one compose-and-validate path over the whole Quest document set,
+   including overlap with `authored-bindings`, plus the still-Rust kinds that recur.
+3. Quest tests as data. The pilot is the remaining Quests of the journey-test batch.
+4. Write Quests.
+5. Load Quests from a verified pack at boot. Last, and only when Quests must ship
+   without a server build. Only this removes the compile time.
+
+Done for 1 to 3: the PR of an ordinary Quest contains no `.rs` file, tests included,
+and its journey passes on PostgreSQL. Creatures, Items and a `dispatch` split are not
+authorised.
 
 ## Validation
 
