@@ -24,6 +24,7 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 enum FirstUse {
     Open,
     RefuseInitialRead,
+    StalledRead,
     InvalidateGround,
 }
 
@@ -44,6 +45,16 @@ fn corpse_use_recovers_initial_durable_read_failure_postgres() -> TestResult {
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-use-retry", || {
         scenario(FirstUse::RefuseInitialRead)
+    })
+}
+
+#[test]
+fn corpse_use_refuses_a_stalled_durable_read_and_keeps_connection_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-use-stalled-read", || {
+        scenario(FirstUse::StalledRead)
     })
 }
 
@@ -151,6 +162,7 @@ fn scenario(first_use: FirstUse) -> TestResult {
             };
             let before = custody().await?;
             let result = use_published_corpse(
+                &h.pool,
                 &owner,
                 admitted,
                 usize::try_from(killed.corpse_entries)?,
@@ -168,6 +180,7 @@ fn scenario(first_use: FirstUse) -> TestResult {
 }
 
 async fn use_published_corpse(
+    pool: &sqlx::PgPool,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
     entries: usize,
@@ -253,6 +266,33 @@ async fn use_published_corpse(
             }
         }
 
+        let mut next_command = command_id + 1;
+        if first_use == FirstUse::StalledRead {
+            let mut blocker = pool.begin().await?;
+            sqlx::query("LOCK TABLE game_item_corpse_container_entries IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *blocker)
+                .await?;
+            assert_use(
+                &mut client,
+                next_command,
+                &payload,
+                UseDisposition::Rejected,
+            )
+            .await?;
+            blocker.rollback().await?;
+            assert!(owner.root.maintain_ready_once().await?);
+            next_command += 1;
+            // The same socket and previously issued corpse handle remain valid.
+            assert_use(
+                &mut client,
+                next_command,
+                &payload,
+                UseDisposition::Committed,
+            )
+            .await?;
+            next_command += 1;
+        }
+
         // Simulate the projection update after the live corpse set loses this corpse.
         owner
             .runtime
@@ -262,7 +302,7 @@ async fn use_published_corpse(
             .map_err(debug)?;
         assert_use(
             &mut client,
-            command_id + 1,
+            next_command,
             &payload,
             UseDisposition::StaleState,
         )
@@ -278,6 +318,11 @@ async fn use_published_corpse(
     result?;
     assert_eq!(refused, first_use == FirstUse::RefuseInitialRead);
     assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+    if first_use == FirstUse::StalledRead {
+        eprintln!(
+            "POSTGRES_CASE_EXECUTED corpse_use_refuses_a_stalled_durable_read_and_keeps_connection_postgres"
+        );
+    }
     Ok(())
 }
 
@@ -294,7 +339,12 @@ async fn assert_use(
         if envelope.message_type() == MessageType::CommandResult {
             let reply = decode_command_result(envelope.payload())?;
             assert_eq!(reply.command_id, id);
-            assert_eq!(reply.status, CommandStatus::Accepted);
+            let status = if expected == UseDisposition::Rejected {
+                CommandStatus::Rejected
+            } else {
+                CommandStatus::Accepted
+            };
+            assert_eq!(reply.status, status);
             assert_eq!(decode_use_result(reply.payload).map_err(debug)?, expected);
             return Ok(());
         }

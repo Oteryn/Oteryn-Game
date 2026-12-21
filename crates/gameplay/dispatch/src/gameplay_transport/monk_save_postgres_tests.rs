@@ -333,6 +333,22 @@ impl Dependencies {
         actor: ExactActorRef,
         session: GameSessionId,
     ) {
+        use crate::gameplay_transport::spell_character_facts::{
+            CastFactsLoad, load_character_cast_facts,
+        };
+
+        let facts = if q115_rookie_mission02_fixtures::ADMIT_DURABLE_CAST_FACTS.get()
+            && let Ok(Some(fence)) = owner.current_quest_fence(session).await
+            && let CastFactsLoad::Ready { facts, .. } =
+                load_character_cast_facts(owner.root, owner.character, fence.character_id).await
+        {
+            facts
+        } else {
+            crate::spell::cast::CharacterCastFacts {
+                vocation: crate::spell::Vocation::Monk,
+                ..crate::gameplay_transport::actor_spell::tests::FACTS
+            }
+        };
         let runtime = self.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         assert!(
@@ -341,10 +357,7 @@ impl Dependencies {
                     &runtime,
                     actor,
                     session,
-                    crate::spell::cast::CharacterCastFacts {
-                        vocation: crate::spell::Vocation::Monk,
-                        ..crate::gameplay_transport::actor_spell::tests::FACTS
-                    },
+                    facts,
                     (3, 7_000_000),
                     owner.owner_now(),
                 )

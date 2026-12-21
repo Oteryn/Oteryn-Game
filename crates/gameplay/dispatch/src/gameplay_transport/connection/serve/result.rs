@@ -314,12 +314,17 @@ pub(super) fn encode(
         Dispatch::UseItem(decision, _) => {
             let disposition = match decision {
                 OpenDecision::Open => UseDisposition::Committed,
+                OpenDecision::Rejected => UseDisposition::Rejected,
                 OpenDecision::TooFar => UseDisposition::TooFar,
                 OpenDecision::StaleState => UseDisposition::StaleState,
                 OpenDecision::NothingToUse => UseDisposition::NothingToUse,
             };
             (
-                CommandStatus::Accepted,
+                if disposition == UseDisposition::Rejected {
+                    CommandStatus::Rejected
+                } else {
+                    CommandStatus::Accepted
+                },
                 detailed(
                     session,
                     encode_use_result(disposition).unwrap_or_default(),

@@ -30,6 +30,25 @@ impl HolderCheckoutProbe {
         self.read_failed.notified().await;
         holder.run(|_, _| Box::pin(async { Ok(()) })).await
     }
+
+    pub(in crate::gameplay_transport) async fn contend_until_waiting(
+        &self,
+        root: &DurabilityRoot,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        self.before_read.notified().await;
+        let holder = super::super::fixture_checkout(root.checkout_semantic_pass())?;
+        self.proceed.notify_one();
+        let read_failed = self.read_failed.notified();
+        tokio::select! {
+            () = read_failed => {}
+            () = async {
+                while !root.has_holder_waiter() {
+                    tokio::task::yield_now().await;
+                }
+            } => {}
+        }
+        holder.run(|_, _| Box::pin(async { Ok(()) })).await
+    }
 }
 
 #[cfg(test)]
