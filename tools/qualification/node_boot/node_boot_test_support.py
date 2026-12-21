@@ -25,6 +25,19 @@ def read_runner(path):
 RUN_TEXT = read_runner(RUN_SH)
 
 
+def ready_log():
+    from boot_stages import EXPECTED_STAGES
+
+    event = "oteryn-game-server ts=0 level=info module=node event="
+    stages = [f"{event}boot_stage stage={stage} ms=0" for stage in EXPECTED_STAGES]
+    return "\n".join([
+        f"{event}content_activated detail=activation_sequence=1 ",
+        *stages,
+        f'{event}readiness detail="ready=true ownership_generation=1"',
+        "",
+    ])
+
+
 def load(name):
     spec = importlib.util.spec_from_file_location(name, HERE / f'{name}.py')
     module = importlib.util.module_from_spec(spec)

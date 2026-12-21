@@ -6,7 +6,7 @@ use crate::durability::exercise_training::{
 };
 use crate::durability::item_timed_state::TimedDefinitionFacts;
 use oteryn_gameplay_foundation::scheduled_events::{
-    EventRates, NEUTRAL_RATE, current_unix_micros, rates_at, scale_gain,
+    NEUTRAL_RATE, current_unix_micros, rates_at, scale_gain,
 };
 use oteryn_protocol_oteryn::loop_training::{COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent};
 
@@ -107,7 +107,9 @@ fn next_exercise_charge(
     if ticks_left == 0 {
         return None;
     }
-    let (tick_at, rates) = exercise_tick_rates(now, unix_now, due)?;
+    let elapsed = i64::try_from(now.checked_sub(due)?).ok()?;
+    let tick_at = unix_now.saturating_sub(elapsed).div_euclid(1_000_000);
+    let rates = rates_at(tick_at);
     Some((
         due.checked_add(exercise_interval(rates.fast_exercise))?,
         tick_at,
@@ -121,12 +123,6 @@ mod exercise_cadence_tests;
 
 // Crystal 201189f exercise_training_weapons.lua:1,200-203,211.
 const EXERCISE_START_EXHAUST_US: u64 = 10_000_000;
-fn exercise_tick_rates(now: u64, unix_now: i64, due: u64) -> Option<(i64, EventRates)> {
-    let elapsed = i64::try_from(now.checked_sub(due)?).ok()?;
-    let tick_unix_seconds = unix_now.saturating_sub(elapsed).div_euclid(1_000_000);
-    Some((tick_unix_seconds, rates_at(tick_unix_seconds)))
-}
-
 impl Run {
     pub(super) fn matches_session(&self, admitted: AdmittedSession) -> Option<bool> {
         (admitted.runtime_actor == Some(self.actor) && admitted.item_fence == Some(self.fence))
@@ -895,10 +891,6 @@ mod tests {
         assert_eq!(super::remaining_charges(1, 2), 0);
     }
 }
-
-#[cfg(test)]
-#[path = "exercise_event_tests.rs"]
-mod event_tests;
 
 fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool {
     error.is_holder_unavailable()

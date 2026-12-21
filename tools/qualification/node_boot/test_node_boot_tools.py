@@ -15,7 +15,7 @@ import tomllib
 import unittest
 
 from node_boot_evidence_cases import CloudRunSummaryTests, FailureSummaryTests, TimelineTests
-from node_boot_test_support import HERE, RUN_SH, RUN_TEXT, bash, function, load, section
+from node_boot_test_support import HERE, RUN_SH, RUN_TEXT, bash, function, load, ready_log, section
 
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
@@ -40,9 +40,9 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
         end = '  if [[ -n "$w19a" ]]; then'
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / 'node.log'
-            log.write_text(extra_log + 'event=readiness ready=true ownership_generation=1\n')
+            log.write_text(extra_log + ready_log())
             return bash(
-                function('fail') + '\n' + function('assert_ready_activation') + '\n' + '''
+                function('soulpit_instance_enabled') + '\n' + function('fail') + '\n' + function('assert_ready_activation') + '\n' + '''
                 set -Eeuo pipefail
                 await_log() { grep -Eq "$1" "$node_log"; }
                 psql_admin() {
@@ -72,6 +72,7 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                     local NODE_ACTIVATION_WAIT_SECONDS=2
                 ''' + section(start, end) + '}\nready_stage',
                 {'node_log': str(log), 'FIRST_READ': first_read, 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
+                 'GAME_SOURCE': str(HERE.parents[2]), 'WORLD_REGIONS': '', 'NODE_BOOT_WORLD': '0',
                  'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
                  'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},
             )
@@ -86,12 +87,12 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             log = root / 'node.log'
-            log.write_text('event=readiness ready=true\n')
+            log.write_text(ready_log())
             docker = root / 'docker'
             docker.write_text('#!/bin/bash\ntouch "$node_log.attempt"\nsleep 4\necho t\n')
             docker.chmod(0o755)
             script = '\n'.join(function(name) for name in (
-                'fail', 'psql_admin', 'assert_ready_activation',
+                'fail', 'psql_admin', 'assert_ready_activation', 'soulpit_instance_enabled',
             ))
             stage = section('  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))', '  if [[ -n "$w19a" ]]; then')
             started = time.monotonic()
@@ -101,10 +102,12 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                 WORLD_ID=world
                 CHANNEL_ID=channel
                 await_log() { SECONDS=$((ready_deadline - 1)); }
+                python3() { [[ $1 == */boot_stages.py && $2 == "$node_log" && $3 == 2 ]]; }
                 ready_stage() {
                     local NODE_ACTIVATION_WAIT_SECONDS=2
                 """ + stage + '}\nready_stage', {
-                    'node_log': str(log), 'PATH': directory + os.pathsep + os.environ['PATH'],
+                    'node_log': str(log), 'GAME_SOURCE': str(HERE.parents[2]), 'WORLD_REGIONS': '',
+                    'NODE_BOOT_WORLD': '0', 'PATH': directory + os.pathsep + os.environ['PATH'],
                 })
             elapsed = time.monotonic() - started
             self.assertTrue((root / 'node.log.attempt').exists(), result.stderr)
@@ -536,12 +539,12 @@ class ReuseTests(unittest.TestCase):
             ''') + self.WORLD_SELECTION + guard + 'printf "kept=%s work=%s pid=%s fresh=%s\\n" "$STACK_KEPT" "$WORK" "$NODE_PID" "$([[ -e ' + f'{temp}/fresh' + ' ]] && echo yes || echo no)"\n'
         return bash(script)
 
-    def save_state(self, temp, batch='0:15'):
+    def save_state(self, temp, batch='0:15', groups='rows'):
         script = textwrap.dedent(f'''\
             set -Eeuo pipefail
             REUSE_STATE={temp}/state.env
             NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; STACK_KEPT=0
-            NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH={batch}
+            NODE_BOOT_E2E_ONLY={groups}; OTERYN_E2E_ROW_BATCH={batch}
             GAME_SOURCE={HERE.parents[2]}
             blocked() {{ echo "NODE_BOOT_RESULT=BLOCKED reason=$1"; exit 2; }}
             PVP_GAME_PORT=17182
@@ -616,7 +619,7 @@ class ReuseTests(unittest.TestCase):
 
     def test_rows_reuse_requires_the_kept_premium_activation(self):
         with tempfile.TemporaryDirectory() as temp:
-            self.assertEqual(self.save_state(temp).returncode, 0)
+            self.assertEqual(self.save_state(temp, batch="118:1").returncode, 0)
             without_activation = 'sudo() { [[ "$1" != grep ]]; }'
             rows = self.run_guard(temp, 1, f"{without_activation}; OTERYN_E2E_ROW_BATCH=118:1")
             self.assertEqual(rows.returncode, 2, rows.stdout + rows.stderr)
@@ -628,7 +631,7 @@ class ReuseTests(unittest.TestCase):
                     temp, mode, f'{without_activation}; NODE_BOOT_E2E_ONLY={groups}'
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(self.run_guard(temp, 1).returncode, 0)
+            self.assertEqual(self.run_guard(temp, 1, 'OTERYN_E2E_ROW_BATCH=118:1').returncode, 0)
 
     def test_every_premium_row_blocks_reuse_without_activation(self):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
@@ -637,11 +640,11 @@ class ReuseTests(unittest.TestCase):
             r'(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_w15c::run_packet)\(\s*"([^"]+)"', world,
         ))
         with tempfile.TemporaryDirectory() as temp:
-            self.assertEqual(self.save_state(temp).returncode, 0)
             for row in ("E06.full", "C12.full", "S07.full", "W12.full", "S13c.full",
                         "P14.full", "S13a.client", "S13b.client", "S13c.client",
                         "W15c.full", "I07.client", "P06.full", "P20.full", "S05.full"):
                 with self.subTest(row=row):
+                    self.assertEqual(self.save_state(temp, batch=f"{rows[row]}:1").returncode, 0)
                     result = self.run_guard(
                         temp, 1, f'OTERYN_E2E_ROW_BATCH={rows[row]:0>6}:0001; sudo() {{ [[ "$1" != grep ]]; }}'
                     )

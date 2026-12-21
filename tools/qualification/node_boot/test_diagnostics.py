@@ -13,7 +13,7 @@ import unittest
 
 from pathlib import Path
 
-from node_boot_test_support import read_runner
+from node_boot_test_support import read_runner, ready_log
 
 # The workflows run this file only; it carries the node boot tool tests with it.
 from test_provisioning_diagnostics import ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
@@ -825,6 +825,10 @@ ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
 W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01; G23_ACCOUNT=g23
+C20D_ACCOUNT=c20d; E03_CLIENT_ACCOUNT=e03; I08_ACCOUNT=i08; C20B_ACCOUNT=c20b
+C11_ACCOUNT_ID=c11; P04_ACCOUNT_ID=p04; P04_399_ACCOUNT_ID=p04399; P04_400_ACCOUNT_ID=p04400
+C05_EXIVA_ACCOUNT=c05exiva; C05_TARGET_ACCOUNT=c05target; C06_CASTER_ACCOUNT=c06caster
+C06_PEER_ACCOUNT=c06peer; C12_MONK_ACCOUNT=c12monk; WORK=$PWD
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 # run.sh sets w11_rows before seam_stages; this fixture selects no W11 row.
@@ -867,7 +871,7 @@ NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_UNPRIVILEGED=0
 WORLD_REGIONS=126,125
 NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH=12:1
 BASE=$GAME_SOURCE; SERVICE_UID=123; WORLD_ID=world; CHANNEL_ID=channel
-WORLD_DIGEST=digest; MAP_REVISION=revision; NODE_ACTIVATION_WAIT_SECONDS=1
+WORLD_DIGEST=digest; MAP_REVISION=revision; NODE_ACTIVATION_WAIT_SECONDS=5
 node_field() { echo value; }
 remember() { printf '%s=%s\n' "$1" "$2"; }
 ops() { case "$*" in *ungranted.json*|*content-stale.json*) return 6 ;; esac; }
@@ -915,8 +919,7 @@ sleep() { :; }
             ):
                 with self.subTest(detail=detail):
                     log.write_text(
-                        "event=content_activated detail=activation_sequence=1 \n"
-                        "event=readiness detail=ready=true\n" + calendar + detail + "\n"
+                        ready_log() + calendar + detail + "\n"
                     )
                     result = subprocess.run(
                         [

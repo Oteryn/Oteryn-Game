@@ -51,6 +51,22 @@ fn fast_exercise_catchup_uses_each_ticks_utc_window() -> TestResult {
     );
     assert_eq!(starting.last().ok_or("last opening charge")?.1, 100);
     assert_eq!(ending.last().ok_or("last closing charge")?.1, 100);
+    // A charge queued before the opening edge keeps its ordinary interval.
+    let now = 5_000_000;
+    let unix_now = (START + 2) * 1_000_000;
+    let mut due = 2_000_000;
+    let mut deadlines = Vec::new();
+    let mut gain = 0;
+    while due <= now {
+        let (next, _, rate) =
+            next_exercise_charge(due, now, unix_now, 30).ok_or("exercise tick rates")?;
+        deadlines.push(due);
+        gain += scale_gain(7, rate);
+        due = next;
+    }
+    assert_eq!(deadlines, [2_000_000, 4_000_000, 5_000_000]);
+    assert_eq!((500 - deadlines.len(), gain), (497, 21));
+    assert_eq!(due, 6_000_000);
     Ok(())
 }
 
