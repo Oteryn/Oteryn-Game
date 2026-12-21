@@ -129,6 +129,19 @@
       "note": "GPO-4 native read or application refusal, including unknown commit. Contains no credential or identity."
     },
     {
+      "event": "security_revocation_stream_halted",
+      "level": "error",
+      "span": false,
+      "fields": [
+        "result",
+        "after",
+        "expected",
+        "received"
+      ],
+      "codes": [],
+      "note": "GPO-4 position gap, or a Platform journal that no longer holds the committed record at the Game cursor. The cursor is held until an operator reconciles the Platform journal."
+    },
+    {
       "event": "security_revocation_stream_page",
       "level": "info",
       "span": false,

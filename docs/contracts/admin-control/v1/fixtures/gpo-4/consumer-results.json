@@ -7,5 +7,7 @@
   {"event":"security_revocation_stream_failed","result":"invalid_page"},
   {"event":"security_revocation_stream_failed","result":"apply_rejected"},
   {"event":"security_revocation_stream_failed","result":"idempotency_conflict"},
-  {"event":"security_revocation_stream_failed","result":"issued_unknown"}
+  {"event":"security_revocation_stream_failed","result":"issued_unknown"},
+  {"event":"security_revocation_stream_halted","result":"position_gap","after":2,"expected":3,"received":4},
+  {"event":"security_revocation_stream_halted","result":"counter_rewound","after":2}
 ]

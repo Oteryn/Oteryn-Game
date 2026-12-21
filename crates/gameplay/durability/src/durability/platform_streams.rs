@@ -120,6 +120,14 @@ impl PageCounts {
     }
 }
 
+/// Positions of a refused security-revocation page (0 is the null origin).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecurityRevocationGap {
+    pub after: i64,
+    pub expected: i64,
+    pub received: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageOutcome {
     /// The records are projected and the cursor moved to the page's next cursor.
@@ -132,6 +140,8 @@ pub enum PageOutcome {
     SecurityRevocationNotIssued,
     /// The cursor or page size violates the native security-revocation profile.
     InvalidSecurityRevocationPage,
+    /// The page does not end at the position its record count requires; nothing was kept.
+    SecurityRevocationGap(SecurityRevocationGap),
     /// Another puller moved the cursor first; nothing of this page was kept.
     Superseded,
 }
@@ -218,6 +228,13 @@ impl DurabilityRoot {
             commit_semantic_read(tx,deadline).await?;
             Ok(last)
         })).await
+    }
+    /// Whether Game holds the receipt of exactly this Platform revocation.
+    pub async fn security_revocation_receipted(
+        &self,
+        item: SecurityRevocation,
+    ) -> Result<bool, DurabilityError> {
+        security_revocation::receipted(self, item).await
     }
     /// The stored resume cursor of `stream`; `None` before its first page.
     pub async fn platform_stream_cursor(
