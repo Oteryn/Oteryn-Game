@@ -1819,9 +1819,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Before further player input, reconcile an interrupted commit with its original cause.
     /// The Channel's existing input gate closes a connection if a result is still unknown.
     pub(super) async fn reconcile_quest_callbacks(&self, session: GameSessionId) -> bool {
-        if !self.reconcile_source_boss(Some(session)).await
-            || !self.reconcile_grizzly_boss(session).await
-        {
+        let diagnostic_started = tokio::time::Instant::now();
+        if !self.reconcile_source_boss(Some(session)).await {
+            super::record_entry_decision(
+                "unplayable", 1, diagnostic_started.elapsed(), "callback_source_boss",
+            );
+            return false;
+        }
+        let diagnostic_started = tokio::time::Instant::now();
+        if !self.reconcile_grizzly_boss(session).await {
+            super::record_entry_decision(
+                "unplayable", 1, diagnostic_started.elapsed(), "callback_grizzly_boss",
+            );
             return false;
         }
         let session = match self.states.quest_callbacks.records.lock() {
@@ -1833,7 +1842,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .unwrap_or(session),
             Err(_) => return false,
         };
+        let diagnostic_started = tokio::time::Instant::now();
         if !self.reconcile_quest_callback_receipts(session).await {
+            super::record_entry_decision(
+                "unplayable", 1, diagnostic_started.elapsed(), "callback_receipts",
+            );
             return false;
         }
         let pending = match self.states.quest_callbacks.records.lock() {
