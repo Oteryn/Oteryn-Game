@@ -46,15 +46,17 @@ pub fn room(console: &Console, guild: [u8; 16]) -> Option<&GuestRoom> {
     console.guests.rooms.iter().find(|room| room.guild == guild)
 }
 
-/// The server's room list replaces the previous one; a tab whose invitation ended closes.
+/// The server's room list replaces the previous one; a tab whose invitation ended closes. The
+/// selected tab stays until the player leaves it, so its draft never reaches another channel.
 pub fn replace_rooms(console: &mut Console, rooms: Vec<GuestRoom>) {
     console.guests.rooms = rooms;
     let gone: Vec<ChannelTab> = console
         .channels
         .iter()
-        .filter(
-            |tab| matches!(tab, ChannelTab::GuildGuest(guild) if room(console, *guild).is_none()),
-        )
+        .filter(|tab| {
+            matches!(tab, ChannelTab::GuildGuest(guild) if room(console, *guild).is_none())
+                && console.current.as_ref() != Some(*tab)
+        })
         .cloned()
         .collect();
     for tab in &gone {
@@ -92,6 +94,10 @@ pub fn request(panel: &mut ChatPanel) -> Option<Option<([u8; 16], String)>> {
     };
     if crate::chat::inline_text(&panel.text) {
         return None;
+    }
+    if room(&panel.console, guild).is_none() {
+        panel.feedback = Some(tr!("You are not invited to this channel").into());
+        return Some(None);
     }
     if !panel.selected || panel.pending || !panel.console.can_send() {
         panel.feedback = Some(tr!("Chat unavailable or waiting for the server").into());

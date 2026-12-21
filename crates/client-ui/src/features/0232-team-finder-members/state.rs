@@ -8,6 +8,8 @@ pub struct Panel {
     pub applicants: bool,
     /// The current Applicants query started without a continuation cursor.
     pub first_applicants_page: bool,
+    /// The shown page was requested with a continuation cursor.
+    pub later_page: bool,
     pub result: Option<TeamFinderResult>,
     pub selected_row: usize,
     /// The server announced a Team Finder change after the shown page was requested.
@@ -15,6 +17,11 @@ pub struct Panel {
     pub feedback: String,
 }
 impl Panel {
+    /// The server announced a change that the shown later page cannot follow on its own: its
+    /// cursor expired with the previous page, so only the player may go back to the first one.
+    pub fn outdated(&self) -> bool {
+        self.refresh_due && self.later_page && self.result.is_some()
+    }
     pub fn next(&self) -> Option<u64> {
         match self.result.as_ref()? {
             TeamFinderResult::Browse { next, .. } | TeamFinderResult::Applicants { next, .. } => {

@@ -36,15 +36,17 @@ pub fn query(panel: &mut Panel, applicants: bool, next: bool) -> Option<ServerMe
     let command = request(panel, 444, payload)?;
     panel.applicants = applicants;
     panel.first_applicants_page = applicants && after.is_none();
+    panel.later_page = next;
     panel.refresh_due &= next;
     panel.selected_row = 0;
     panel.result = None;
     Some(command)
 }
-/// Reads the open list again from its first page once the server announced a change. The shown
-/// page and its selection stay until the reply; the pending request blocks actions on them.
+/// Reads the open first page again once the server announced a change. The shown page and its
+/// selection stay until the reply; the pending request blocks actions on them. A later page stays
+/// as it is, see [`Panel::outdated`].
 pub fn refresh(panel: &mut Panel) -> Option<ServerMechanicCommand> {
-    if !panel.refresh_due || !panel.open {
+    if !panel.refresh_due || !panel.open || panel.outdated() {
         return None;
     }
     let (shown, row) = (panel.result.clone(), panel.selected_row);

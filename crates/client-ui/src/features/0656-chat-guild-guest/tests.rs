@@ -111,7 +111,22 @@ fn joining_the_host_guild_moves_its_lines_to_the_guild_channel() {
     };
     close_own_guild(&mut panel);
     assert!(room(&panel.console, HOST).is_none());
-    assert_eq!(panel.console.current, None);
     panel.console.open_channel(ChannelTab::Guild);
     assert!(panel_text(&panel).contains("[Guild] Ada: welcome"));
+}
+
+#[test]
+fn a_draft_for_an_ended_invitation_never_reaches_another_channel() {
+    let mut panel = panel();
+    let tab = ChannelTab::GuildGuest(HOST);
+    panel.console.open_channel(tab.clone());
+    panel.text = "for the guild only".into();
+    replace_rooms(&mut panel.console, Vec::new());
+    assert_eq!(panel.console.current, Some(tab.clone()));
+    assert_eq!(request(&mut panel), Some(None));
+    assert!(panel.feedback.is_some() && !panel.pending);
+    // The tab closes with the next room list after the player left it.
+    panel.console.open_channel(ChannelTab::Guild);
+    replace_rooms(&mut panel.console, Vec::new());
+    assert!(!panel.console.channels.contains(&tab));
 }

@@ -110,8 +110,6 @@ fn browse_reply_feedback(status: oteryn_client_runtime::CommandStatus, payload: 
         &mut panel,
         &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
             command_id: 1,
-            server_sequence: 1,
-            command_id: 1,
             status,
             server_sequence: 1,
             payload,
@@ -157,7 +155,9 @@ fn team_finder_members_distinguishes_malformed_and_wrong_pages() -> Result<(), T
 fn an_announced_change_reads_the_open_list_again_and_keeps_the_selection() {
     use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
     let reply = |result: &TeamFinderResult| ServerMechanicResponse {
+        command_id: 1,
         status: CommandStatus::Accepted,
+        server_sequence: 1,
         payload: encode_result(result).unwrap_or_default(),
     };
     let mut panel = browse(Some(9));
@@ -199,4 +199,55 @@ fn an_announced_change_reads_the_open_list_again_and_keeps_the_selection() {
     };
     assert!(apply_result(&mut panel, &reply(&page)));
     assert_eq!((panel.selected_row, panel.handle()), (0, Some(11)));
+}
+
+#[test]
+fn an_announced_change_leaves_a_later_page_and_its_selection_in_place() {
+    use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+    let reply = |payload| ServerMechanicResponse {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload,
+    };
+    for applicants in [false, true] {
+        let page = if applicants {
+            let member = |handle| Applicant {
+                handle,
+                name: format!("Applicant {handle}"),
+                level: 55,
+                vocation: 2,
+                status: MemberStatus::Pending,
+            };
+            Some(TeamFinderResult::Applicants {
+                listing: Some(listing()),
+                occupied_slots: 1,
+                members: vec![member(5), member(9)],
+                next: Some(9),
+            })
+        } else {
+            browse(Some(9)).result
+        };
+        let payload = page.as_ref().and_then(|page| encode_result(page).ok());
+        let payload = payload.unwrap_or_default();
+        let mut panel = Panel {
+            applicants,
+            result: page.clone(),
+            open: true,
+            ..browse(None)
+        };
+        assert!(query(&mut panel, applicants, true).is_some());
+        assert!(apply_result(&mut panel, &reply(payload.clone())));
+        panel.selected_row = 1;
+        panel.refresh_due = true;
+        assert_eq!(refresh(&mut panel), None);
+        assert_eq!((&panel.result, panel.handle()), (&page, Some(9)));
+        assert!(panel_text(&panel).contains(outdated_text()));
+        // Going back to the first page reads the change and ends the hint.
+        assert!(query(&mut panel, applicants, false).is_some());
+        assert!(apply_result(&mut panel, &reply(payload)));
+        assert!(!panel.refresh_due && !panel_text(&panel).contains(outdated_text()));
+        panel.refresh_due = true;
+        assert!(refresh(&mut panel).is_some());
+    }
 }

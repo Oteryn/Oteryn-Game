@@ -126,16 +126,20 @@ fn an_invited_guest_reads_and_speaks_in_the_guild_chat_until_the_invitation_ends
         wait_for(&link, |panel| !panel.pending).await?;
         assert_eq!(link.chat_panel().feedback, None);
 
-        // A refusal re-reads the rooms, and the ended invitation closes the tab.
+        // A refusal re-reads the rooms; the ended invitation keeps the draft away from others.
         link.chat_text("Still here?".into());
         link.chat_request(Mode::Say, "");
         answer_line(&mut peer, 4, "Still here?", ChatDisposition::NotAllowed).await?;
         answer_rooms(&mut peer, 5, &[]).await?;
         wait_for(&link, |panel| panel.console.guests.rooms.is_empty()).await?;
         let panel = link.chat_panel();
-        assert!(!panel.console.channels.contains(&tab));
-        assert_eq!(panel.console.current, None);
+        assert_eq!(panel.console.current, Some(tab.clone()));
         assert_eq!(panel.text, "Still here?");
+        link.chat_request(Mode::Say, "");
+        let panel = link.chat_panel();
+        assert_eq!(panel.text, "Still here?");
+        assert_eq!(panel.feedback.as_deref(), Some("You are not invited to this channel"));
+        assert!(!panel.pending, "nothing was sent");
         assert!(!link.chat_dialog_entries().contains(&entry));
         drop(link);
         task.await?;
