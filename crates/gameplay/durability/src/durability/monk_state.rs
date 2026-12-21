@@ -348,6 +348,44 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// Detached first-entry facts, not a session or actor authorization.
+    /// Use the same read-committed statement order and decoders as the
+    /// individual reads; return neither observation before the read commits.
+    pub async fn read_login_spell_and_monk(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> std::result::Result<
+        (std::collections::BTreeSet<String>, DurableMonkState),
+        (&'static str, DurabilityError),
+    > {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ("known_spells", DurabilityError::Unavailable))?;
+        self.try_issue_semantic_pass()
+            .map_err(|error| ("known_spells", error))?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let learned =
+                        super::character_known_spells::read_known_spells_in_transaction(
+                            &mut tx,
+                            character_id,
+                        )
+                        .await?;
+                    let monk = match read_monk_in_transaction(&mut tx, character_id).await {
+                        Ok(state) => state,
+                        Err(error) => return Ok(Err(("monk", error))),
+                    };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok((learned, monk)))
+                })
+            })
+            .await
+            .map_err(|error| ("known_spells", error))?
+    }
+
     /// The durable values a new runtime actor loads: a fresh admission, and the first actor after
     /// a restart. A Character without a typed progression row has never saved either value and
     /// reads 0 and 0. A stored value outside the storage bounds fails the load closed with
@@ -365,21 +403,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let row = sqlx::query(
-                        "SELECT harmony, serene_forced_remaining_micros \
-                           FROM game_character_progression_state \
-                          WHERE character_id = encode($1,'hex')::uuid",
-                    )
-                    .bind(character_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let state = match row {
-                        Some(row) => DurableMonkState::stored(
-                            row.try_get("harmony")?,
-                            row.try_get("serene_forced_remaining_micros")?,
-                        )?,
-                        None => DurableMonkState::default(),
-                    };
+                    let state = read_monk_in_transaction(&mut tx, character_id).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(state))
                 })
@@ -496,4 +520,26 @@ mod tests {
             Some((5, 7_000_000))
         );
     }
+}
+
+async fn read_monk_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<DurableMonkState, DurabilityError> {
+    let row = sqlx::query(
+        "SELECT harmony, serene_forced_remaining_micros \
+           FROM game_character_progression_state \
+          WHERE character_id = encode($1,'hex')::uuid",
+    )
+    .bind(character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let state = match row {
+        Some(row) => DurableMonkState::stored(
+            row.try_get("harmony")?,
+            row.try_get("serene_forced_remaining_micros")?,
+        )?,
+        None => DurableMonkState::default(),
+    };
+    Ok(state)
 }

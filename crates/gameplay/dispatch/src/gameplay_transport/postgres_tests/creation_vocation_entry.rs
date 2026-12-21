@@ -156,6 +156,27 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
                         .map_err(debug)?;
                     assert!(familiar.is_familiar, "native Familiar policy must be installed");
                 }
+                if regression.is_none() {
+                    // Compare the detached projections before normal first entry.
+                    h.root.await_ready().await.map_err(debug)?;
+                    let (learned, monk) = h
+                        .root
+                        .read_login_spell_and_monk(&authority, character)
+                        .await
+                        .map_err(debug)?;
+                    h.root.await_ready().await.map_err(debug)?;
+                    assert_eq!(
+                        learned,
+                        h.root.read_character_known_spells(&authority, character).await.map_err(debug)?,
+                    );
+                    h.root.await_ready().await.map_err(debug)?;
+                    let old_monk = h.root.read_character_monk_state(&authority, character)
+                        .await.map_err(debug)?;
+                    assert_eq!(
+                        (monk.harmony(), monk.serene_forced_remaining_micros()),
+                        (old_monk.harmony(), old_monk.serene_forced_remaining_micros()),
+                    );
+                }
                 let budget = AdmissionRetryBudget::for_root(&session, &h.root);
                 let entry = Box::pin(
                     owner.enter_committed_actor(&budget, &request, session, transport, deps.actor),

@@ -169,25 +169,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         phase.set("known_spells");
-        let learned = match self
+        let (learned, monk) = match self
             .root
-            .read_character_known_spells(self.character, character_id)
+            .read_login_spell_and_monk(self.character, character_id)
             .await
         {
-            Ok(learned) => learned,
-            Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            Ok((learned, monk)) => (
+                learned,
+                (monk.harmony(), monk.serene_forced_remaining_micros()),
+            ),
+            Err((leaf, error)) => {
+                phase.set(leaf);
+                return phase.unavailable(format_args!("{error:?}"));
+            }
         };
         #[cfg(test)]
         stage("character_facts_loaded");
-        phase.set("monk");
-        let monk = match self
-            .root
-            .read_character_monk_state(self.character, character_id)
-            .await
-        {
-            Ok(state) => (state.harmony(), state.serene_forced_remaining_micros()),
-            Err(error) => return phase.unavailable(format_args!("{error:?}")),
-        };
         let native = self
             .active_generation
             .and_then(|active| active.native_gameplay());
