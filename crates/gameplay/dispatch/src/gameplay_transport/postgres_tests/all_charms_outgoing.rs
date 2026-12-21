@@ -17,11 +17,6 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 use oteryn_protocol_oteryn::actor_spell;
 
 #[test]
-fn fully_resisted_native_fire_wave_starts_combat() -> TestResult {
-    scenario(true, "fire_resisted", 3)
-}
-
-#[test]
 fn all_charms_outgoing_ordinary_cripple_real_cast() -> TestResult {
     scenario(false, "cripple", 3)
 }

@@ -162,9 +162,6 @@ pub use session_loop::{Stepper, SubmissionStamp};
 mod audit_c10_tests;
 
 #[cfg(test)]
-pub(crate) mod quest_test_session;
-
-#[cfg(test)]
 #[path = "screenshots_live_tests.rs"]
 mod screenshots_live_tests;
 

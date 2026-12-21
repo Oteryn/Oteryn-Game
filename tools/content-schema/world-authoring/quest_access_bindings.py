@@ -83,7 +83,9 @@ def capture_sources(source_root):
         raw = (source_root / path).read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
         if digest != SOURCE_HASHES[name]:
-            raise ValueError(f"source table differs from pinned Crystal201189f blob: {path}")
+            raise ValueError(
+                f"source table differs from pinned Crystal201189f blob: {path}"
+            )
         sources.append(
             {
                 "path": path,

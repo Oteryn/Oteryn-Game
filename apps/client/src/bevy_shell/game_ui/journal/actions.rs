@@ -338,3 +338,7 @@ fn number(value: &str) -> Option<u32> {
 #[cfg(test)]
 #[path = "mission_tracking_tests.rs"]
 mod mission_tracking_tests;
+
+#[cfg(test)]
+#[path = "quest_test_session.rs"]
+mod quest_test_session;

@@ -1,8 +1,6 @@
+use super::quest_test_session::{DEADLINE, admit};
 use super::*;
-use crate::play::{
-    quest_test_session::{DEADLINE, admit},
-    run_session,
-};
+use crate::play::run_session;
 use oteryn_protocol_oteryn::{
     decode_wire_envelope, encode_command_result, encode_liveness_probe, encode_state_delta,
 };
