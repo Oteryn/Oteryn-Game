@@ -380,6 +380,33 @@ pub fn world_extent(root: &Path) -> Result<Extent, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mintwallin_fire_field_has_no_shared_ruby() -> Result<(), Error> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let project = project_regions(&root, &[(126, 125)])?;
+        let bytes = project
+            .regions
+            .iter()
+            .find(|bytes| bytes.get(5..10) == Some(&[15, 126, 0, 125, 0]))
+            .ok_or_else(|| Error::Format("missing Mintwallin region".into()))?;
+        let mut budget = bundle::BUNDLE_BUDGET;
+        let region = b3::decode_region(bytes, bundle::TILE_LIMITS, &mut budget)?;
+        let tile = region
+            .sectors
+            .iter()
+            .flat_map(|(_, _, tiles)| tiles)
+            .find(|tile| (tile.x, tile.y, tile.house) == (32437, 32174, 0))
+            .ok_or_else(|| Error::Format("missing Mintwallin field".into()))?;
+        let source_items: Vec<_> = tile
+            .items
+            .iter()
+            .map(|item| project.index["palette"][item.palette as usize]["source_item_id"].as_u64())
+            .collect();
+        assert_eq!(source_items, [Some(103), Some(2123)]);
+        Ok(())
+    }
+
     #[test]
     fn region_selection_refuses_empty_and_out_of_world_coordinates() {
         for selected in [&[][..], &[(256, 125)][..], &[(126, 256)][..]] {

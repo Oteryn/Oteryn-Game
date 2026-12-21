@@ -83,13 +83,10 @@ async fn exercise(h: &Harness) -> TestResult {
         .find(|record| record["key"] == key.as_str())
         .ok_or("Pale Count record")?
         .clone();
-    source["active"] = serde_json::json!(true);
-    source["inactive_reasons"] = serde_json::json!([]);
-    // The catalogue normalizes the coincident XML events to warning at 1 s
-    // and spawn at 2 s. The timeout is expressed relative to the last wave.
-    source["end"] = serde_json::json!({"kind": "despawn_after", "despawn_after_ms": 899_000});
-    // Use a bounded test chamber on the real crypt map next to the sourced boss
-    // position. The production content lane supplies its full lair geometry.
+    assert_eq!(source["active"], true);
+    assert_eq!(source["inactive_reasons"], serde_json::json!([]));
+    // Exercise ejection over adjacent walkable tiles in the source crypt.
+    // The production entrance stairs are covered by the movement blocker test.
     source["pale_count_lair"] = serde_json::json!({
         "from": {"x": ENTRY.x, "y": ENTRY.y, "floor": ENTRY.floor},
         "to": {"x": 32970, "y": 32420, "floor": 15},

@@ -76,7 +76,7 @@ impl CellBlocker for PaleCountBlocker<'_> {
         self.inner.blocks(cell)
             || self.closed_lair.is_some_and(|lair| {
                 i16::try_from(cell.z).is_ok_and(|floor| {
-                    lair.area().contains(RaidPosition {
+                    lair.blocks_entry(RaidPosition {
                         x: cell.x,
                         y: cell.y,
                         floor,
@@ -240,6 +240,36 @@ mod tests {
     use oteryn_gameplay_encounter_rules::raid::CataloguePosition;
 
     #[test]
+    fn pale_count_closed_world_blocks_both_published_stairs_and_keeps_the_exit_clear()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let generation = crate::foundation::ScopeOwnershipGeneration::new(1)?;
+        let exit = LogicalCell {
+            x: 33001,
+            y: 32431,
+            z: 12,
+        };
+        let ordinary = std::collections::BTreeSet::new();
+        let blocker = PaleCountBlocker {
+            inner: &ordinary,
+            closed_lair: PaleCountBlocker::closed_lair_from(None, generation, None),
+        };
+        for x in [33001, 33002] {
+            assert!(blocker.blocks(LogicalCell {
+                x,
+                y: 32432,
+                ..exit
+            }));
+        }
+        assert!(blocker.blocks(LogicalCell {
+            x: 32940,
+            y: 32406,
+            z: 14
+        }));
+        assert!(!blocker.blocks(exit));
+        Ok(())
+    }
+
+    #[test]
     fn a_closed_pale_count_lair_blocks_entry_but_lets_a_player_inside_walk_out()
     -> Result<(), Box<dyn std::error::Error>> {
         let at = |x, y| CataloguePosition { x, y, floor: 7 };
@@ -247,6 +277,7 @@ mod tests {
             from: at(100, 100),
             to: at(110, 110),
             exit: at(99, 99),
+            entrance: Some([at(98, 100), at(98, 101)]),
         };
         let generation = crate::foundation::ScopeOwnershipGeneration::new(1)?;
         let access = Some(PaleCountAccess {

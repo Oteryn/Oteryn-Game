@@ -2,6 +2,48 @@
 use super::*;
 
 #[test]
+fn q115_demon_oak_bird_cut_binds_the_bonebeast_wave() -> Result<(), String> {
+    let callbacks = load()?;
+    let wave = callbacks
+        .iter()
+        .find(|callback| callback.key == "oteryn:quest-callback/demon-oak/begin-cut/bird")
+        .and_then(|callback| callback.effects.wave.as_ref())
+        .ok_or("Demon Oak bird cut wave")?;
+    assert_eq!(wave.monsters, ["oteryn:creature.bonebeast"; 4]);
+    assert_eq!(wave.chance_percent, Some(11));
+    assert_eq!(wave.earth_damage, Some([170, 210]));
+    assert_eq!(wave.positions.len(), 8);
+    assert!(
+        wave.positions
+            .iter()
+            .all(|&position| wave.contains(position))
+    );
+    Ok(())
+}
+
+#[test]
+fn q115_norest_miniboss_offerings_require_selected_items() -> Result<(), String> {
+    let callbacks = load()?;
+    let offerings: Vec<_> = callbacks
+        .iter()
+        .filter(|callback| {
+            callback
+                .key
+                .starts_with("oteryn:quest-callback/shared-offering/nrwicked/")
+        })
+        .collect();
+    assert_eq!(offerings.len(), 3);
+    for callback in offerings {
+        let tool = callback
+            .item_on_target
+            .as_ref()
+            .ok_or_else(|| format!("missing offering input for {}", callback.key))?;
+        assert!(tool.selected_instance, "{}", callback.key);
+    }
+    Ok(())
+}
+
+#[test]
 fn world_callback_clock_operations_are_lowered_and_bounded() -> Result<(), String> {
     let mut value = serde_json::to_value(
         load()?
