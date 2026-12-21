@@ -373,6 +373,15 @@ pub(super) async fn trade(
         return Err(Box::new(NpcTradeStep::rejected()));
     };
     // Resolve the offer, reach and schedule after the last backpack read.
+    #[cfg(test)]
+    let checkout_probe = TRADE_BACKPACK_CHECKOUT_PROBE
+        .try_with(std::cell::Cell::take)
+        .ok()
+        .flatten();
+    #[cfg(test)]
+    if let Some(probe) = &checkout_probe {
+        probe.pause().await;
+    }
     let backpack = retry
         .retry_command_guard(async || {
             match admission
@@ -380,7 +389,15 @@ pub(super) async fn trade(
                 .read_character_backpack(admission.character, fence.character_id)
                 .await
             {
-                Err(ItemTransferError::Unavailable(error)) => Err(error),
+                Err(ItemTransferError::Unavailable(error)) => {
+                    #[cfg(test)]
+                    if error.is_holder_unavailable()
+                        && let Some(probe) = &checkout_probe
+                    {
+                        probe.blocked();
+                    }
+                    Err(error)
+                }
                 reply => Ok(reply),
             }
         })
@@ -877,3 +894,9 @@ fn offer_full_charges(
 #[allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 #[path = "npc_trade_command_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TRADE_BACKPACK_CHECKOUT_PROBE:
+        std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
+}
