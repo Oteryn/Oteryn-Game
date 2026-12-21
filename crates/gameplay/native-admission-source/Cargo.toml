@@ -28,5 +28,10 @@ unicode-properties = "=0.1.5"
 cap-std.workspace = true
 rustix.workspace = true
 
+[dev-dependencies]
+futures = "=0.3.34"
+rcgen.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
 [lints]
 workspace = true

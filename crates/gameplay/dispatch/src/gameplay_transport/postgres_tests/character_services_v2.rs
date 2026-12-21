@@ -76,6 +76,11 @@ fn character_services_v2_pg_house_blocks_finalize() -> TestResult {
 }
 
 #[test]
+fn character_services_v2_pg_finalizes_deletion_after_world_transfer() -> TestResult {
+    scenario(false, "g56_delete_after_world_transfer", false)
+}
+
+#[test]
 fn character_services_v2_pg_prey_blocks_finalize() -> TestResult {
     scenario(false, "g56_prey", false)
 }
@@ -672,6 +677,45 @@ async fn review_case(
                      "CHAR_CMD_LIFECYCLE_CONFLICT")?;
             assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_service_deletions")
                 .fetch_one(&h.pool).await?, 0);
+        }
+        "g56_delete_after_world_transfer" => {
+            let world_a: String = sqlx::query_scalar(
+                "INSERT INTO game_durability_admission_character_guards
+                    (character_id, account_id, world_id, eligible, lease_generation,
+                     publication_revision, source_authority, source_revision, decision_identity,
+                     source_observed_at, clock_uncertainty_seconds, change_json)
+                 SELECT character_id, account_id, world_id, true, 1, 1, 'fixture', 1, 'fixture', $2, 0, '{}'
+                 FROM game_character_roots WHERE character_id=$1::uuid
+                 RETURNING world_id::text",
+            ).bind(character).bind(now).fetch_one(&h.pool).await?;
+            let world_b = operation(250);
+            assert_ne!(world_a, world_b);
+            // Model the persisted placement left by a transfer without running its settlement.
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+            let moved = sqlx::query("UPDATE game_character_roots SET world_id=$2::uuid WHERE character_id=$1::uuid")
+                .bind(character).bind(&world_b).execute(&mut *tx).await?;
+            assert_eq!(moved.rows_affected(), 1);
+            tx.commit().await?;
+
+            committed(decide("ScheduleCharacterDeletion", 1, schedule(1, now)?).await)?;
+            let worlds: (String, String) = sqlx::query_as(
+                "SELECT g.world_id::text, r.world_id::text FROM game_character_roots r
+                 JOIN game_durability_admission_character_guards g USING (character_id)
+                 WHERE r.character_id=$1::uuid AND g.holder_game_session_id IS NULL AND r.lifecycle=3",
+            ).bind(character).fetch_one(&h.pool).await?;
+            assert_eq!(worlds, (world_a, world_b));
+            let due: i64 = sqlx::query_scalar(
+                "SELECT effective_at FROM game_character_service_deletions WHERE character_id=$1::uuid",
+            ).bind(character).fetch_one(&h.pool).await?;
+            let finalization_time = due + MAX_INTENT_TTL_SECONDS as i64;
+            sqlx::query("UPDATE service_test_clock SET value=$1").bind(finalization_time).execute(&h.pool).await?;
+            sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(finalization_time).execute(&h.pool).await?;
+            super::HOST_NOW.replace(Some(finalization_time));
+            assert!(finalize(&h.root, authority, &h.node).await.map_err(debug)?);
+            let lifecycle: i16 = sqlx::query_scalar("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid")
+                .bind(character).fetch_one(&h.pool).await?;
+            assert_eq!(lifecycle, 4);
         }
         "g56_house" | "g56_prey" | "g56_charm" | "g56_paid_item_finalize" => {
             committed(decide("ScheduleCharacterDeletion", 1, schedule(1, now)?).await)?;

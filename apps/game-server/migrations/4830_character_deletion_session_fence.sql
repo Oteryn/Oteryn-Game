@@ -17,7 +17,7 @@ RETURNS TEXT LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
       AND g.holder_game_session_id IS NULL
       AND (
           g.character_id IS NULL
-          OR (g.account_id = r.account_id AND g.world_id = r.world_id
+          OR (g.account_id = r.account_id
               AND (history.game_session_id IS NULL
                    OR g.lease_generation >= history.character_lease_generation))
       )

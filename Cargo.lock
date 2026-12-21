@@ -5425,8 +5425,10 @@ name = "oteryn-gameplay-native-admission-source"
 version = "0.1.0"
 dependencies = [
  "cap-std",
+ "futures",
  "oteryn-error-codes",
  "oteryn-gameplay-admission-evidence",
+ "rcgen",
  "rustix 1.1.6",
  "rustls",
  "serde",
@@ -5661,9 +5663,7 @@ dependencies = [
  "httpdate",
  "oteryn-error-codes",
  "oteryn-foundation",
- "oteryn-gameplay-native-admission-source",
  "oteryn-platform-contracts",
- "rcgen",
  "reqwest",
  "rustls",
  "serde",
@@ -5671,7 +5671,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
- "tokio-rustls",
  "tough",
  "url",
 ]
