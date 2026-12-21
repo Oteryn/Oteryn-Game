@@ -1016,6 +1016,9 @@ async fn emit_command_relocation<S: AsyncWrite + Unpin, A: FreshAdmissionAuthori
     {
         return Err(command::disconnected("outbound.emit.relocation", "none"));
     }
+    if let Some(observation) = npc_relocation {
+        session.own_spatial = observation;
+    }
     Ok(())
 }
 

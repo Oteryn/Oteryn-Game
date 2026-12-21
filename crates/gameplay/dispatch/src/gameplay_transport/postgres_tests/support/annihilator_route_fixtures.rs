@@ -1,4 +1,8 @@
 use super::fixture::{debug, id};
+#[path = "annihilator_route_fixtures/party_wire.rs"]
+mod party_wire;
+use party_wire::lever_moves_party_over_wire;
+
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_world::map::view::MapFacts;
 
@@ -315,6 +319,11 @@ fn run_route(route: Route, relog: bool) -> TestResult {
             );
         let mut pending =
             vec![oteryn_protocol_oteryn::world_object::CAPABILITY_WORLD_INTERACTION_V1];
+        if route == Route::Entry {
+            pending.push(
+                oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            );
+        }
         if route == Route::Complete {
             pending.push(oteryn_protocol_oteryn::tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1);
         }
@@ -630,7 +639,7 @@ fn run_route(route: Route, relog: bool) -> TestResult {
             );
         }
         let disposition = if route == Route::Entry {
-            check_wire_entry(&mut owner, &mut admitted[0], map, &lever).await?
+            check_wire_entry(&mut owner, &mut admitted, map, &lever).await?
         } else {
             use_target(&mut owner, &mut admitted[0], &lever).await?
         };
@@ -667,51 +676,47 @@ fn run_route(route: Route, relog: bool) -> TestResult {
 
 async fn check_wire_entry(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    member: &mut AdmittedSession,
+    members: &mut [AdmittedSession],
     map: &crate::map::boot::BundleMap,
     lever: &WorldObjectTarget,
 ) -> TestResult<UseDisposition> {
-    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, encode_use_intent};
-
     for x in 33219..=33222 {
-        let pos = crate::map::overlay::TilePos { x, y: 31659, floor: -13 };
-        let tile = map.overlay.base().tile(pos.x, pos.y, pos.floor)
+        let pos = crate::map::overlay::TilePos {
+            x,
+            y: 31659,
+            floor: -13,
+        };
+        let tile = map
+            .overlay
+            .base()
+            .tile(pos.x, pos.y, pos.floor)
             .ok_or("authored Annihilator arrival tile missing")?;
         assert!(tile.walkable(), "authored arrival is not walkable: {pos:?}");
         assert!(
-            !map.facts.quest_callback_blocked(map.overlay.base(), pos, false),
+            !map.facts
+                .quest_callback_blocked(map.overlay.base(), pos, false),
             "authored arrival is blocked: {pos:?}"
         );
     }
-    owner.clock_origin = owner.clock_origin
+    owner.clock_origin = owner
+        .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
         .ok_or("clock")?;
-    member.item_fence = Some(
-        owner.current_quest_fence(member.game_session_id).await
-            .map_err(|_| "fence")?
-            .ok_or("current session")?
-            .item_fence(),
-    );
-    let command = member.continuity.next_command_id;
-    let replies = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        super::quest_world_callbacks_fixtures::wire_commands_observing(
-            owner,
-            member,
-            vec![
-                (command, COMMAND_TYPE_USE_INTENT, encode_use_intent(lever).map_err(debug)?),
-                (command + 1, u32::MAX, Vec::new()),
-            ],
-            |_| {},
-            |index, status| {
-                if index == 1 {
-                    assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Rejected);
-                }
-            },
-        ),
-    ).await??;
-    let reply = replies.first().ok_or("missing Annihilator lever reply")?;
-    oteryn_protocol_oteryn::world_object::decode_use_result(reply).map_err(debug)
+    for member in members.iter_mut() {
+        member.item_fence = Some(
+            owner
+                .current_quest_fence(member.game_session_id)
+                .await
+                .map_err(|_| "fence")?
+                .ok_or("current session")?
+                .item_fence(),
+        );
+    }
+    let party: [AdmittedSession; 4] = members
+        .try_into()
+        .map(|party: &mut [AdmittedSession; 4]| *party)?;
+    lever_moves_party_over_wire(owner, party, lever).await?;
+    Ok(UseDisposition::Committed)
 }
 
 pub(super) fn target(

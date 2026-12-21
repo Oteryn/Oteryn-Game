@@ -2,6 +2,9 @@
 
 mod melee_damage;
 
+#[path = "swing_skip.rs"]
+mod swing_skip;
+
 use super::super::pvp_live::StagedPvpEquipment;
 use super::shared_experience::aggressive_monster;
 use super::skill_training::{TrainingDue, swing_block, swing_family, train_hit};
@@ -590,11 +593,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let state_before = entry.state.clone();
             let ordinal_before = entry.next_ordinal;
-            let Some(mut selected) =
-                select_swing(entry, &runtime, &states, room, digest, now, constants)
-            else {
-                continue;
-            };
+            let mut selected =
+                match select_swing_result(entry, &runtime, &states, room, digest, now, constants) {
+                    Ok(selected) => selected,
+                    Err(reason) => {
+                        if !matches!(reason, swing_skip::Reason::Cooldown)
+                            && let Some((target, command)) = state_before.held_target_lineage()
+                            && state_before
+                                .next_due(constants.attack_interval_micros())
+                                .is_none_or(|due| now >= due)
+                        {
+                            swing_skip::report(entry.actor, target, command, reason);
+                        }
+                        continue;
+                    }
+                };
             // The selected swing already owns the current weapon. Read its current
             // selections as for spell casts; no reward survives a weapon change.
             if let Some(catalogue) = &self.proficiency_catalogue
@@ -2929,17 +2942,32 @@ pub(super) fn select_swing(
     now: SemanticTimeMicros,
     constants: &AttackConstants,
 ) -> Option<SelectedSwing> {
-    let target = entry.state.target()?;
-    let player = states.get(runtime, entry.actor, entry.session)?;
+    select_swing_result(entry, runtime, states, room, digest, now, constants).ok()
+}
+
+fn select_swing_result(
+    entry: &mut ActorAttack,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    digest: [u8; 32],
+    now: SemanticTimeMicros,
+    constants: &AttackConstants,
+) -> Result<SelectedSwing, swing_skip::Reason> {
+    use swing_skip::Reason;
+    let target = entry.state.target().ok_or(Reason::NoTarget)?;
+    let player = states
+        .get(runtime, entry.actor, entry.session)
+        .ok_or(Reason::AttackerUnavailable)?;
     if !runtime.contains_live_creature(target)
         && states.player_hidden_from(runtime, entry.actor, target, now)
     {
         entry.clear_target();
-        return None;
+        return Err(Reason::HiddenTarget);
     }
     if states.is_dead(entry.actor) {
         entry.clear_target();
-        return None;
+        return Err(Reason::DeadAttacker);
     }
     // CONDITIONS-0 §3.5: applying `pacified` clears a running target.
     if pacified_applied_since(
@@ -2950,7 +2978,7 @@ pub(super) fn select_swing(
         entry.target_set_at,
     ) {
         entry.clear_target();
-        return None;
+        return Err(Reason::Pacified);
     }
     // Canary Player::doAttacking pauses swings without dropping the held target or timer.
     if player
@@ -2958,14 +2986,14 @@ pub(super) fn select_swing(
         .group_ready_at(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY)
         .is_some_and(|until| now < until)
     {
-        return None;
+        return Err(Reason::StairhopCooldown);
     }
     // SPELL-LOCK-2 §1.3: while the attacker's own slot is reserved by a pending spell
     // batch, its swing defers to a later turn; the held target and swing clock stay.
     if states.has_pending_spell_commit(entry.actor, entry.session)
         || runtime.assert_actor_spell_unreserved(entry.actor).is_err()
     {
-        return None;
+        return Err(Reason::SpellPending);
     }
     // ATTACK-2: a swing waits for a swing weapon read under this pin within one attack
     // interval; the attacker's own connection refreshes it (`refresh_attack_weapon`).
@@ -2979,9 +3007,12 @@ pub(super) fn select_swing(
                     .elapsed_since(facts.read_at)
                     .is_ok_and(|age| age <= constants.attack_interval_micros())
         })
-        .cloned()?;
+        .cloned()
+        .ok_or(Reason::WeaponUnavailable)?;
     let mut character_facts = player.character_facts();
-    character_facts.magic_level = player.owned_effective_magic_level(now.get()).ok()?;
+    character_facts.magic_level = player
+        .owned_effective_magic_level(now.get())
+        .map_err(|_| Reason::SkillUnavailable)?;
     // MELEE-SKILL-1: the swing reads the attacker's live skill of the swung weapon (fist for
     // fists) and live shielding, before the swing is taken, so an unresolved skill takes none.
     let attack_index = if weapon.ranged.is_some() {
@@ -2993,7 +3024,8 @@ pub(super) fn select_swing(
         }
     };
     let mut skills = player
-        .swing_skills(attack_index, now.get())?
+        .swing_skills(attack_index, now.get())
+        .ok_or(Reason::SkillUnavailable)?
         .unwrap_or(SwingSkills {
             attack: constants.starting_skill,
             shielding: constants.starting_skill,
@@ -3002,12 +3034,18 @@ pub(super) fn select_swing(
         && player
             .wheel_effects_at(now.get())
             .is_some_and(|effects| effects.active_unique_perks.contains("positional_tactics"))
-        && crate::spell::cast::wheel_adjacent_monsters(runtime, entry.actor)? == 0
+        && crate::spell::cast::wheel_adjacent_monsters(runtime, entry.actor)
+            .ok_or(Reason::PositionUnavailable)?
+            == 0
     {
         // Crystal player_wheel.cpp:3009-3017: the no-adjacent-monster branch adds 3 distance.
-        skills.attack = skills.attack.checked_add(3)?;
+        skills.attack = skills
+            .attack
+            .checked_add(3)
+            .ok_or(Reason::SkillUnavailable)?;
     }
-    let mut facts = target_facts(runtime, room, entry.actor, entry.session, target, now).ok()?;
+    let mut facts = target_facts(runtime, room, entry.actor, entry.session, target, now)
+        .map_err(|_| Reason::PositionUnavailable)?;
     // Held-target loss is settled by the actual owner before the swing is selected.
     if let Some(ranged) = &weapon.ranged
         && facts.present_and_visible
@@ -3015,7 +3053,7 @@ pub(super) fn select_swing(
         && facts.alive
     {
         if character_facts.level < u32::from(ranged.projectile_min_level) {
-            return None;
+            return Err(Reason::ProjectileLevel);
         }
         ranged
             .ready(
@@ -3023,7 +3061,7 @@ pub(super) fn select_swing(
                 facts.present_and_visible,
                 player.vitals().mana,
             )
-            .ok()?;
+            .map_err(Reason::Ranged)?;
         // Range was checked with the qualified launcher range. All other target gates and
         // the timer remain the existing attack owner's rules.
         facts.distance = facts.distance.min(1);
@@ -3033,13 +3071,13 @@ pub(super) fn select_swing(
         .poll_swing(now, constants.attack_interval_micros(), &facts)
     {
         SwingPoll::Swing(swing) => swing,
-        SwingPoll::Cleared(_) => {
+        SwingPoll::Cleared(reason) => {
             entry.target_ref = None;
-            return None;
+            return Err(Reason::Cleared(reason));
         }
-        SwingPoll::NoTarget | SwingPoll::Waiting(_) | SwingPoll::NotDue { .. } => {
-            return None;
-        }
+        SwingPoll::NoTarget => return Err(Reason::NoTarget),
+        SwingPoll::Waiting(reason) => return Err(Reason::Waiting(reason)),
+        SwingPoll::NotDue { .. } => return Err(Reason::Cooldown),
     };
     // The ordinal advances on every swing, a zero draw included, so every swing has its
     // own RNG occurrence; the lineage ends at the last ordinal.
@@ -3048,7 +3086,7 @@ pub(super) fn select_swing(
         Some(next) => entry.next_ordinal = next,
         None => entry.clear_target(),
     }
-    Some(SelectedSwing {
+    Ok(SelectedSwing {
         target,
         character_facts,
         skills,

@@ -459,7 +459,7 @@ pub(super) fn default_world_cast_facts() -> crate::spell::cast::CharacterCastFac
 }
 
 macro_rules! world_scenario {
-    ($tag:literal, $(forge_at: $forge_at:expr,)? $(actor_capacity: $capacity:expr, cast_facts: $facts:expr,)? |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block $(, $book_text:expr)?) => {{
+    ($tag:literal, $(configure = $configure:expr,)? $(forge_at: $forge_at:expr,)? $(actor_capacity: $capacity:expr, cast_facts: $facts:expr,)? |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block $(, $book_text:expr)?) => {{
         use $crate::gameplay_transport::monk_save::postgres_tests::full_world_support::*;
         run(async |admin| {
         use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
@@ -557,6 +557,7 @@ macro_rules! world_scenario {
                     });
             }
         )?
+        $(($configure)(sector);)?
         sector.tiles.sort_by_key(|tile| (tile.y, tile.x));
         $(
             if let Some(forge_at) = $forge_at {

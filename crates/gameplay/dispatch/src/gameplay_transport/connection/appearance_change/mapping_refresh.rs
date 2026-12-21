@@ -30,6 +30,7 @@ impl SessionAppearance {
                 attach_spatial_handles(staged_items.as_mut(), entities)
             })
             .map_err(|_| Unavailable)?;
+        let moved = moved || view.has_actor_movement(&update);
         let generation = admitted.continuity.connection_generation;
         let selected = admitted.continuity.selected_capabilities;
         if !self.selected {

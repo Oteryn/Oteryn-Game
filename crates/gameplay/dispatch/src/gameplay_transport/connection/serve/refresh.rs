@@ -929,26 +929,7 @@ where
     let Some(observation) = outcome.moved_to else {
         return Ok(());
     };
-    if moved_step_frames(
-        stream,
-        authority,
-        session.actor,
-        &mut session.admitted,
-        session.visibility.as_mut(),
-        session.item_view.as_mut(),
-        session.container_views.as_mut(),
-        session.world_map.as_mut(),
-        session.generation,
-        &mut session.sequence,
-        &mut session.revision,
-        &mut session.appearances,
-        observation,
-    )
-    .await
-    .is_none()
-    {
-        return Err(command::disconnected("refresh.chase.relocation", "none"));
-    }
+    effects::publish_position(stream, authority, session, observation).await?;
     if outcome.disposition == StepDisposition::Moved {
         effects::movement_vitals(stream, authority, session).await?;
     }
@@ -1112,6 +1093,11 @@ where
     }
     // VIS-3: entities that moved, entered or left without this actor's step.
     if session.visibility.is_none() {
+        if let Some(current) = authority.observe(session.actor).await
+            && current != session.own_spatial
+        {
+            effects::publish_position(stream, authority, session, current).await?;
+        }
         return cyclopedia_tracker::emit(stream, session).await;
     }
     match spatial_entities(stream, authority, session, step).await {
@@ -1257,13 +1243,27 @@ where
         return Ok(());
     };
     *step = "entity_names";
-    let projection = match Box::pin(crate::gameplay_transport::entity_names::observe_result(
+    let mut channel = Box::pin(crate::gameplay_transport::entity_names::observe_result(
         authority,
         session.actor,
         session.admitted.continuity.selected_capabilities,
     ))
-    .await
-    {
+    .await;
+    if matches!(channel, Err(AdmissionRefusal::Unavailable)) {
+        let selected = session.admitted.continuity.selected_capabilities;
+        let without_names = selected.without_projection(
+            oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
+        );
+        if selected != without_names
+            && let Ok(mut cached) = authority
+                .observe_projected_entities(session.actor, without_names)
+                .await
+        {
+            view.defer_unnamed_actors(&mut cached);
+            channel = Ok(cached);
+        }
+    }
+    let projection = match channel {
         Ok(channel) => {
             *step = "appearances";
             Box::pin(session.appearances.refresh_result(
