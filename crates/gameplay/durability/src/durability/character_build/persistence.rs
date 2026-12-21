@@ -368,6 +368,47 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// One fenced holder pass for the build and offline stamina used by training admission.
+    /// Both values are decoded from the same locked row and returned only after the read commits.
+    pub async fn read_training_admission_projection(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> Result<(DurableBuildState, u16)> {
+        use super::offline_training_state::OfflineTrainingState;
+
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let row = sqlx::query(concat!(
+                        "SELECT b.vocation, ", family_columns!("b.", ""),
+                        ", ", durable_build_binding_column!(),
+                        ", b.stamina_minutes, b.offline_pool_s, b.offline_skill
+                         FROM game_character_build_state b
+                         WHERE b.character_id = encode($1,'hex')::uuid FOR UPDATE OF b"
+                    ))
+                    .bind(character_id.as_bytes().as_slice())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let (build, offline) = match row {
+                        Some(row) => (
+                            DurableBuildState::stored_with_mana_policy(&row)?,
+                            OfflineTrainingState::decode(&row)?,
+                        ),
+                        None => (DurableBuildState::default(), OfflineTrainingState::default()),
+                    };
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok((build, offline.stamina_minutes)))
+                })
+            })
+            .await?
+    }
+
     /// Keep the Character revision bracket and its owned reads in one holder pass.
     pub async fn read_character_cast_inputs(
         &self,
