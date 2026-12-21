@@ -19,16 +19,16 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: d6d28a53a3aa5449e098d7d744f107227c71cd1b
-      APPROVED_PREDECESSOR_TREE: 10587fee8cb1bddfe92a9ddfdc3ecab30ca9c652
+      APPROVED_PREDECESSOR: 1fa9102d2705db394438bfe57a3dbf5bb26383b6
+      APPROVED_PREDECESSOR_TREE: 22ac893888e54517038244e9f1cf21f520145a10
       GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
-      GAME_FIX_TREE: 32c6e5ee6495f7cadf6e1e4528af024ef87bb8ed
+      GAME_FIX_TREE: db9f7926dff25c73ab98986247a183b07f245e8d
       THIRD_FIX_PATHS: |
         crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs
         crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs
         crates/gameplay/durability/src/durability/character_equipment.rs
-      GAME_FIX_SHA: e763489d81fba83fec01bbaf96ef8414226daafb
+      GAME_FIX_SHA: 5266d01fa46b1ba0fa7094d8a61aa5c9766c4e5e
       SECOND_FIX_PATHS: |
         crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs
         crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training.rs
@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: e763489d81fba83fec01bbaf96ef8414226daafb
+          ref: 5266d01fa46b1ba0fa7094d8a61aa5c9766c4e5e
           path: _gamefix
           persist-credentials: false
           fetch-depth: 4
@@ -91,7 +91,6 @@ jobs:
           import os, re, subprocess
           approved = {
               b".github/workflows/oteryn-lcfa-stationary-next.yml",
-              b"tools/qualification/capacity/sanitize_entry_log.py",
           }
           changed = set(subprocess.check_output(
               ["git", "diff", "--name-only", "--no-renames", "-z",
