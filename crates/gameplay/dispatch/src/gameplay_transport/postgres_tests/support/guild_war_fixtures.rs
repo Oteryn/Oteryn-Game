@@ -298,7 +298,18 @@ fn scenario(
                 stake_gold: u32::try_from(stake)?,
             }
         };
-        let declared = command(&owner, &mut leader, declaration).await?;
+        let command_id = leader.continuity.next_command_id;
+        let (status, payload) = guild_wire_fixtures::exchange_with_holder_pressure(
+            &owner,
+            &mut leader,
+            command_id,
+            COMMAND_TYPE_GUILD_WAR_INTENT,
+            &encode_guild_war_intent(&declaration).map_err(debug)?,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let declared = decode_guild_war_result(&payload).map_err(debug)?;
+        assert_eq!(declared.code, 1);
         assert_eq!(score(&h, declared.war).await?, (1, 0, 0, None));
         assert_eq!(
             balances(&h, *declaring.as_bytes(), *opposing.as_bytes()).await?,
