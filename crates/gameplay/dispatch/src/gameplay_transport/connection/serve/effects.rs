@@ -153,9 +153,12 @@ async fn write_vitals<S: AsyncWrite + Unpin>(
     };
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &delta).await.is_err() {
-        return Err(ServeEnd::Disconnected);
-    }
+    write_frame(stream, &delta).await.map_err(|error| {
+        super::command::disconnected(
+            "effects.write_vitals.write_delta",
+            format_args!("{:?}", error.kind()),
+        )
+    })?;
     session.admitted.continuity.vitals_revision = to;
     Ok(())
 }
