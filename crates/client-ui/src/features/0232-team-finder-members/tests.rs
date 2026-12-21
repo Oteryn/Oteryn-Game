@@ -109,8 +109,8 @@ fn browse_reply_feedback(status: oteryn_client_runtime::CommandStatus, payload: 
     assert!(!apply_result(
         &mut panel,
         &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
-        command_id: 1,
-        server_sequence: 1,
+            command_id: 1,
+            server_sequence: 1,
             command_id: 1,
             status,
             server_sequence: 1,
