@@ -1,0 +1,112 @@
+diff --git a/tools/dev-client/examples/capacity_driver.rs b/tools/dev-client/examples/capacity_driver.rs
+--- a/tools/dev-client/examples/capacity_driver.rs
++++ b/tools/dev-client/examples/capacity_driver.rs
+@@ -185,6 +185,7 @@
+     server_name: String,
+     ca: CertificateDer<'static>,
+     pace: Duration,
++    stock_survival: bool,
+     admit_until: Instant,
+     warmup: Option<RuntimeWarmup>,
+     ramp: Option<RuntimeRamp>,
+@@ -210,6 +211,8 @@
+     admitted: usize,
+     min_concurrent_admitted: usize,
+     measured_seconds: u64,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    stock_survival_end_accepted: Option<bool>,
+     unexpected_disconnects: usize,
+     scheduler_lag_max_ms: f64,
+     admission_failures: usize,
+@@ -244,6 +247,7 @@
+     admitted: bool,
+     wire_attempted: bool,
+     completed_measurement: bool,
++    stock_survival_end_accepted: bool,
+     newhaven_entry_steps_verified: usize,
+     failure: Option<&'static str>,
+     failure_wire_code: Option<u32>,
+@@ -270,6 +274,7 @@
+             admitted: false,
+             wire_attempted: false,
+             completed_measurement: false,
++            stock_survival_end_accepted: false,
+             newhaven_entry_steps_verified: 0,
+             failure: None,
+             failure_wire_code: None,
+@@ -1045,6 +1050,14 @@
+     let mut direction = index % DIRECTIONS.len();
+     while Instant::now() < end {
+         let start = Instant::now();
++        // Do not cancel a partially-read STEP reply at the measurement boundary
++        // when this lane still needs to use the same session for its final proof.
++        if runtime.stock_survival && end.saturating_duration_since(start) <= STEP_TIMEOUT {
++            if let Err(err) = session.service_liveness(end.saturating_duration_since(start)).await {
++                return report.fail(if closed_connection(&err) {"unexpected_disconnect"} else {"liveness_error"});
++            }
++            continue;
++        }
+         report.attempted_steps += 1;
+         let step_deadline = (start + STEP_TIMEOUT).min(end);
+         match timeout_at(step_deadline, session.step(DIRECTIONS[direction])).await {
+@@ -1096,6 +1109,19 @@
+             let _ = session.take_events();
+         }
+     }
++    if runtime.stock_survival {
++        // Full ordinary pacing before an independent STEP sent AFTER the barrier.
++        if let Err(err) = session.service_liveness(runtime.pace).await {
++            return report.fail(if closed_connection(&err) {"unexpected_disconnect"} else {"liveness_error"});
++        }
++        match tokio::time::timeout(STEP_TIMEOUT, session.step(DIRECTIONS[direction])).await {
++            Ok(Ok(reply)) if accepted_movement(reply.status, reply.disposition) => {
++                report.stock_survival_end_accepted = true;
++            }
++            Ok(Err(err)) if closed_connection(&err) => return report.fail("unexpected_disconnect"),
++            _ => return report.fail("stock_survival_end_unproven"),
++        }
++    }
+     report.completed_measurement = true;
+     report
+ }
+@@ -1119,11 +1145,20 @@
+         return Err("warmup_only_supported_in_native_ramp");
+     }
+     let count = players.len();
++    let stock_survival = std::env::var("OTERYN_STOCK_SURVIVAL_TEST").as_deref() == Ok("1");
++    if stock_survival && (std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
++        || count != 1 || config.measured_seconds != 120 || config.step_delay_ms != 250
++        || ramp.is_some() || warmup.is_some() || config.newhaven_entry_probe
++        || config.diagnostic_native_admission || config.parking_pacing_diagnostics)
++    {
++        return Err("unsupported_stock_survival_scope");
++    }
+     let runtime = Arc::new(Runtime {
+         address: config.address,
+         server_name: config.server_name,
+         ca,
+         pace: Duration::from_millis(config.step_delay_ms),
++        stock_survival,
+         admit_until: Instant::now() + Duration::from_secs(config.admission_timeout_seconds),
+         ramp,
+         warmup,
+@@ -1329,6 +1364,7 @@
+         } else {
+             0
+         },
++        stock_survival_end_accepted: stock_survival.then(|| results.len() == 1 && results[0].stock_survival_end_accepted),
+         unexpected_disconnects: disconnects,
+         scheduler_lag_max_ms: results
+             .iter()
+diff --git a/tools/qualification/capacity/stage.py b/tools/qualification/capacity/stage.py
+--- a/tools/qualification/capacity/stage.py
++++ b/tools/qualification/capacity/stage.py
+@@ -351,6 +351,8 @@
+                "newhaven_entry_steps_verified"}
+     arrays = {"accepted_steps_by_player", "accepted_step_latency_ms", "server_pacing_ms"}
+     result = {"target": requested}
++    if os.environ.get("OTERYN_STOCK_SURVIVAL_TEST") == "1":
++        result["stock_survival_end_accepted"] = data.get("stock_survival_end_accepted") is True
+     for key in scalars & data.keys():
+         value = data[key]
+         if type(value) not in (int, float) or not math.isfinite(value) or value < 0:

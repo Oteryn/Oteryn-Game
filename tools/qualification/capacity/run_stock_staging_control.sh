@@ -86,17 +86,32 @@ game_image="$(image_id "$game")"
 portal_image="$(image_id "$portal")"
 [[ "$game_image" =~ ^sha256:[0-9a-f]{64}$ && "$portal_image" =~ ^sha256:[0-9a-f]{64}$ ]]
 {
-  printf 'kind=stock_staging_smoke_only\nqualification=none\narchive_run=%s\narchive_id=%s\narchive_digest=sha256:%s\n' \
+  printf 'kind=stock_staging_%s_only\nqualification=none\narchive_run=%s\narchive_id=%s\narchive_digest=sha256:%s\n' "${STOCK_MODE:-smoke}" \
     "$ARCHIVE_RUN" "$ARCHIVE_ID" "$ARCHIVE_DIGEST"
   printf 'game=%s\ngame_tree=%s\ngame_image=%s\nplatform=%s\nplatform_tree=%s\nplatform_image=%s\n' \
     "$GAME_SOURCE_SHA" "$GAME_TREE" "$game_image" "$GAME_PLATFORM_REF" "$PLATFORM_TREE" "$portal_image"
+  if [[ "${STOCK_MODE:-smoke}" == survival-120 ]]; then
+    printf 'capacity_driver_blob=%s\ncapacity_stage_blob=%s\n' \
+      "$(git hash-object "$client/tools/dev-client/examples/capacity_driver.rs")" \
+      "$(git hash-object "$stage_python")"
+  fi
   printf 'fixture_scripts_and_client=%s\nclient_tree=%s\nclient_binary_sha256=%s\nworld_pin_blob=%s\n' \
     "$CLIENT_SHA" "$CLIENT_TREE" "$LCFA_TEST_BINARY_SHA" "$(git hash-object "$fixture_tree/$world_pin")"
 } >"$out/provenance.txt"
 
 run_case() (
-  local role=smoke count=1 budget=164
+  local role=smoke count=1 budget=164 outer=204
   local -a scenario=(--measured-seconds 20)
+  if [[ "${STOCK_MODE:-smoke}" == survival-120 ]]; then
+    [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/capacity-stock-survival-20261221 ]]
+    role=survival-120
+    scenario=(--measured-seconds 120 --step-delay-ms 250)
+    outer=324
+    export OTERYN_STOCK_SURVIVAL_TEST=1
+  else
+    [[ "${STOCK_MODE:-smoke}" == smoke ]]
+    unset OTERYN_STOCK_SURVIVAL_TEST
+  fi
   test "$(image_id "$game")" = "$game_image"
   test "$(image_id "$portal")" = "$portal_image"
   export COMPOSE_PROJECT_NAME="ofs-capacity-stock-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$role"
@@ -146,7 +161,7 @@ run_case() (
     if sample preauth; then
       ( while :; do sleep 5; sample during || :; done ) &
       sampler=$!
-      timeout --signal=TERM --kill-after=15s "$((budget + 40))s" \
+      timeout --signal=TERM --kill-after=15s "${outer}s" \
         python3 "$stage_python" --work "$work" --driver "$driver" --stage "$count" \
           --auth-workers 1 --auth-spacing-ms 3300 --admission-timeout "$budget" "${scenario[@]}" \
           >"$private/stage.json" 2>"$private/stage.err" || status=$?

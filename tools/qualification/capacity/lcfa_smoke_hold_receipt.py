@@ -12,7 +12,7 @@ portal_login_timeout gateway_health_timeout game_assignment_timeout game_readine
 """.split())
 FAILURES = set("""
 grant_deadline malformed_grant_file grant_file_unreadable admission_failed admission_deadline
-stage_not_started unexpected_disconnect liveness_error task_aborted game_connect_timeout
+stage_not_started stock_survival_end_unproven unexpected_disconnect liveness_error task_aborted game_connect_timeout
 game_connect_io game_tls game_tls_server_name game_alpn game_wire_refusal
 game_premium_required game_snapshot_timeout game_admit_timeout game_snapshot_io
 game_admit_io game_unexpected_entry_frame game_snapshot_invalid game_admit_protocol
@@ -71,14 +71,14 @@ def derive(role, rc, lcfa, raw, stderr, setup):
     failures.update(reasons)
     wire = bounded_counts(raw.get("native_wire_refusal_counts"),
                           lambda k: bool(re.fullmatch(r"[0-9]{4}", k)) and 1000 <= int(k) <= 1299)
-    if role not in ("smoke", "stationary-ten"):
+    if role not in ("smoke", "stationary-ten", "survival-120"):
         raise ValueError("unexpected proof scope")
-    count, duration = (1, 20) if role == "smoke" else (10, 0)
+    count, duration = (1, 120) if role == "survival-120" else ((1, 20) if role == "smoke" else (10, 0))
     expected = {"target": count, "admitted": count, "min_concurrent_admitted": count, "measured_seconds": duration,
                 "unexpected_disconnects": 0, "admission_failures": 0, "failed_players": 0}
     passed = (raw.get("passed") is True and rc == 0 and lcfa and bool(phases) and phases[-1]["phase"] == "ready"
               and all(type(raw.get(k)) is int and raw[k] == v for k, v in expected.items()))
-    if role == "smoke":
+    if role in ("smoke", "survival-120"):
         accepted = raw.get("accepted_steps_by_player")
         passed = (passed and raw.get("scenario") == "movement" and isinstance(accepted, list)
                   and len(accepted) == 1 and type(accepted[0]) is int and accepted[0] > 0)
@@ -89,6 +89,8 @@ def derive(role, rc, lcfa, raw, stderr, setup):
                   and isinstance(moves, list) and len(moves) == 10 and all(type(v) is int and v == 0 for v in moves)
                   and type(raw.get("warmup_accepted_steps")) is int and raw["warmup_accepted_steps"] == 0
                   and raw.get("accepted_step_latency_ms") == [] and raw.get("server_pacing_ms") == [])
+    if role == "survival-120":
+        passed = passed and raw.get("stock_survival_end_accepted") is True
     if not passed and not failures:
         failures["runner_timeout" if rc in (124, 137) else
                  "setup_incomplete" if not phases or phases[-1]["phase"] != "ready" else
@@ -96,9 +98,9 @@ def derive(role, rc, lcfa, raw, stderr, setup):
     counts = bounded_counts(raw, {"target", "admitted", "min_concurrent_admitted",
                                    "unexpected_disconnects", "admission_failures", "failed_players",
                                    "warmup_accepted_steps", "native_accepted_before_failure"}.__contains__)
-    if type(raw.get("measured_seconds")) is int and raw["measured_seconds"] in (0, 20):
+    if type(raw.get("measured_seconds")) is int and raw["measured_seconds"] in (0, 20, 120):
         counts["measured_seconds"] = raw["measured_seconds"]
-    if role == "smoke":
+    if role in ("smoke", "survival-120"):
         # The closed driver report exposes accepted Moved replies, not attempts
         # or all replies; missing/malformed observations are not zero.
         counts["measured_accepted_steps"] = (
@@ -106,7 +108,11 @@ def derive(role, rc, lcfa, raw, stderr, setup):
             and len(accepted) == 1 and type(accepted[0]) is int and 0 <= accepted[0] <= 10000
             else None
         )
-    return {"scenario": "one_player_join_movement_smoke" if role == "smoke" else "stationary_native_ten",
+    if role == "survival-120":
+        counts["terminal_accepted_step"] = int(raw.get("stock_survival_end_accepted") is True)
+    return {"scenario": {"smoke": "one_player_join_movement_smoke",
+                         "survival-120": "one_player_stock_survival_only",
+                         "stationary-ten": "stationary_native_ten"}[role],
             "throughput_measured": False, "passed": passed, "lcfa_prepost_valid": lcfa,
             "runner_exit_code": rc, "last_setup": phases[-1] if phases else None, "observed_counts": counts,
             "fresh_stationary_proof": observed[0] if observed else None, "failure_counts": failures,
@@ -203,6 +209,14 @@ def main():
         assert derive("smoke", 1, True, {}, b"", b"ready 73")["observed_counts"]["measured_accepted_steps"] is None
         assert not derive("smoke", 0, False, smoke, b"", b"ready 73")["passed"]
         assert not derive("smoke", 0, True, dict(smoke, accepted_steps_by_player=[0]), b"", b"ready 73")["passed"]
+        survival = dict(smoke, measured_seconds=120, stock_survival_end_accepted=True)
+        args = (0, True)
+        assert derive("survival-120", *args, survival, b"", b"ready 73")["passed"]
+        for invalid in (dict(survival, stock_survival_end_accepted=False),
+                        dict(survival, stock_survival_end_accepted=1),
+                        dict(survival, measured_seconds=119),
+                        dict(survival, unexpected_disconnects=1), smoke):
+            assert not derive("survival-120", *args, invalid, b"", b"ready 73")["passed"]
         assert fixture_observation(b"capacity_fixtures_failed: Game character bootstrap failed (exit 6)\n") == {
             "code": "game_character_bootstrap", "kind": "nonzero_exit", "exit_code": 6}
         assert fixture_observation(b"capacity_fixtures_failed: Platform bootstrap-intent seed did not complete") == {

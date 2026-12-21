@@ -1,7 +1,7 @@
-name: Oteryn stock staging one-player control
+name: Oteryn stock staging one-player survival 120 seconds
 on:
   push:
-    branches: [capacity-stock-staging-control-20261221]
+    branches: [capacity-stock-survival-20261221]
     paths: [.github/workflows/oteryn-stock-staging-control.yml]
 permissions:
   contents: read
@@ -12,11 +12,12 @@ concurrency:
 
 jobs:
   stock-control:
-    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-stock-staging-control-20261221'
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-stock-survival-20261221'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      BASE: 6b468edc2b9ee8f4ca83823a1948a67905f10c74
+      BASE: bab2ee4366c67b4fc2d0f377ee7725227d56cad7
+      STOCK_MODE: survival-120
       GAME_SOURCE_SHA: 9101ad615b2c6912cd3660f564e107f08b6304f0
       GAME_TREE: bbf01eef8126d9a7b7fe41a8c5c25eee71fa4eda
       GAME_PLATFORM_REF: b010d04170e6e6797aded020d8e69fa2519449dc
@@ -59,6 +60,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse "$BASE^{tree}")" = 685dfafce42e3f5fbb5212a7bdc902ac2a1af440
           test "$(git show -s --format=%P HEAD)" = "$BASE"
           python3 - <<'PY'
           import os, subprocess
@@ -66,8 +68,8 @@ jobs:
               ["git", "diff", "--name-only", "--no-renames", "-z", os.environ["BASE"], "HEAD"]
           ).split(b"\0")) - {b""}
           assert changed == {b".github/workflows/oteryn-stock-staging-control.yml",
-                             b"tools/qualification/capacity/sanitize_entry_log.py",
-                             b"tools/qualification/capacity/test_sanitize_entry_log.py",
+                             b"tools/qualification/capacity/run_stock_staging_control.sh",
+                             b"tools/qualification/capacity/stock_survival_client.patch",
                              b"tools/qualification/capacity/lcfa_smoke_hold_receipt.py"}
           PY
           for record in "_stock_game:$GAME_SOURCE_SHA:$GAME_TREE" \
@@ -114,18 +116,28 @@ jobs:
           printf '%s  %s\n' "$ARCHIVE_DIGEST" "$dir/archive.zip" | sha256sum --strict --check
           test "$(unzip -Z1 "$dir/archive.zip")" = full-stack-images.tar.zst
           unzip -p "$dir/archive.zip" full-stack-images.tar.zst | zstd -dc | docker load
+      - name: Apply exact test-client-only survival proof
+        run: |
+          set -Eeuo pipefail
+          patch="$GITHUB_WORKSPACE/tools/qualification/capacity/stock_survival_client.patch"
+          (
+            cd _stationary_client
+            git apply --check "$patch"
+            git apply "$patch"
+            test "$(git diff --name-only)" = "$(printf '%s\n' tools/dev-client/examples/capacity_driver.rs tools/qualification/capacity/stage.py)"
+          )
       - name: Build only the pinned headless test client
         working-directory: _stationary_client
         run: |
           set -Eeuo pipefail
           rustup toolchain install 1.100.1 --profile minimal
           cargo +1.100.1 build --release --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
-      - name: One stock native admission and twenty seconds of movement
+      - name: Run selected stock one-session control
         run: bash tools/qualification/capacity/run_stock_staging_control.sh
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-stock-staging-one-player-control
+          name: oteryn-stock-staging-one-player-survival-120
           path: |
             ${{ runner.temp }}/oteryn-stock-report/provenance.txt
             ${{ runner.temp }}/oteryn-stock-report/receipt.json
