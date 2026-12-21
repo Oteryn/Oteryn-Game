@@ -26,14 +26,31 @@ both already workspace dependencies.
 - The nodespec allowlist is installed configuration and is empty by default.
 - `chain.pem` must include its trust anchor.
 
-## Open owner decisions
+## Owner decisions (2026-12-21, test/staging only)
 
-1. Which operation issues the drain receipt, and who approves the ADM-01 parent?
-   `world.restart` is R3 and `node.drain` R2, but approvals exist only for R4.
-2. Who applies and attests a migration for a deploy that needs one?
-3. Which nodespec keys may change, and does the game unit take its configuration
-   and certificate from `activation`?
-4. Who checks `image_digest`, which a native package cannot prove?
+1. The game runtime issues the drain receipt when `world.save_now` commits after a
+   committed drain. Staging policy sets `min_risk_class = R4` for `world.restart`
+   and `node.drain`; the host action keeps its own approval. One person may give
+   both approvals, but never the requester of either.
+2. ADM-03 keeps refusing a release with a migration scope other than `none`; such
+   releases use the existing operator deploy. A later design covers stop, migrate,
+   start.
+3. The game unit reads binary, launch authorization, configuration and certificate
+   from `activation/`. The staging nodespec allowlist is `listener.max_connections`,
+   `listener.entry_deadline_ms` and `boot.pass_deadline_ms` only: no database,
+   identity, Platform or file-path key.
+4. The release-signing pipeline checks `image_digest`. The host records it as
+   provenance and relies on `package_digest`.
+
+## Follow-up, not implemented
+
+- Decision 3: game unit, `node.toml` template and a run on real systemd, including
+  reads through the activation links.
+- Decision 1: runtime drain, save and receipt; the R4 policy and an end-to-end
+  `world.restart` at R4; the delegation call.
+- To design with decision 1: how the receipt digest returns to the console and the
+  ops signer, and fitting countdown, drain, save and the second approval into the
+  30-minute approval window.
 
 ## Validation
 

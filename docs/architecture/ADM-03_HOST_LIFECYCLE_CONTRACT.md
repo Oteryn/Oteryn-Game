@@ -121,7 +121,9 @@ it does not implement socket admission, durable retries or an executor.
 The dedicated Game release signer signs the JCS release object with only its
 own top-level signature removed. All of image digest, Git SHA, package digest,
 rules ABI, migration scope (`none`, `expand-only`, `maintenance`), rollback_safe
-and release signer key id are bound. Both forward and rollback require a
+and release signer key id are bound. The release-signing pipeline checks the
+image digest before signing; the host records it as provenance and relies on the
+package digest. Both forward and rollback require a
 trusted release signature; rollback additionally requires rollback_safe=true
 on the destination release. Local compatibility/migration preconditions must
 also hold; the flag cannot reverse an irreversible database migration.
