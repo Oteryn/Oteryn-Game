@@ -17,10 +17,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      HARNESS_PARENT: 1fa9102d2705db394438bfe57a3dbf5bb26383b6
-      HARNESS_PARENT_TREE: 22ac893888e54517038244e9f1cf21f520145a10
-      EXACT_PRODUCT: e763489d81fba83fec01bbaf96ef8414226daafb
-      EXACT_PRODUCT_TREE: 32c6e5ee6495f7cadf6e1e4528af024ef87bb8ed
+      HARNESS_PARENT: 78a13fb992a147dfe6a59661ceae60383a3da4dd
+      HARNESS_PARENT_TREE: 31e15c3267775169b091277bedaf7fb0f80b314e
+      EXACT_PRODUCT: 5266d01fa46b1ba0fa7094d8a61aa5c9766c4e5e
+      EXACT_PRODUCT_TREE: db9f7926dff25c73ab98986247a183b07f245e8d
       PRODUCT_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       PG_IMAGE: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
       PG_CASE: gameplay_transport::monk_save::postgres_tests::creation_vocation_entry::familiar_login_retries_first_write_checkout_without_replaying_first_entry_postgres
@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: e763489d81fba83fec01bbaf96ef8414226daafb
+          ref: 5266d01fa46b1ba0fa7094d8a61aa5c9766c4e5e
           path: _product
           fetch-depth: 2
           persist-credentials: false
