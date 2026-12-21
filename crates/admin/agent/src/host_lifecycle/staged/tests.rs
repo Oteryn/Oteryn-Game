@@ -5,6 +5,7 @@ use std::{
     path::PathBuf,
     time::Duration,
 };
+use uuid::Uuid;
 
 struct Fixture {
     root: PathBuf,
@@ -25,7 +26,7 @@ impl Fixture {
 
     fn package(&self, manifest: &str) -> Result<(HostHash, PathBuf), Box<dyn std::error::Error>> {
         let package = digest(&Sha256::digest(manifest)).map_err(|error| format!("{error:?}"))?;
-        let name = digest_text(&package).map_err(|error| format!("{error:?}"))?;
+        let name = package.as_str().to_owned();
         let release = self.root.join("releases").join(name);
         fs::create_dir(&release)?;
         fs::write(release.join(MANIFEST), manifest)?;
@@ -34,7 +35,7 @@ impl Fixture {
 
     fn stage(&self, bytes: &[u8]) -> Result<(HostHash, PathBuf), Box<dyn std::error::Error>> {
         let binary = digest(&Sha256::digest(bytes)).map_err(|error| format!("{error:?}"))?;
-        let binary = digest_text(&binary).map_err(|error| format!("{error:?}"))?;
+        let binary = binary.as_str().to_owned();
         let (package, release) = self.package(&format!("{binary}  {GAME_BINARY}\n"))?;
         fs::create_dir(release.join("bin"))?;
         fs::write(release.join(GAME_BINARY), bytes)?;

@@ -1,4 +1,5 @@
-//! ADM-03 candidate wire contract; conformance checks only, no host executor.
+//! ADM-03 wire contract and pure conformance checks. The executor is
+//! `oteryn-admin-agent`'s `host_lifecycle` module.
 use crate::{WireError, verify_signature};
 use ed25519_dalek::VerifyingKey;
 use schemars::{JsonSchema, schema_for};
@@ -23,6 +24,11 @@ macro_rules! text {
                     return Err(concat!(stringify!($name), " invalid"));
                 }
                 Ok(Self(s))
+            }
+        }
+        impl $name {
+            pub fn as_str(&self) -> &str {
+                &self.0
             }
         }
     };
@@ -61,6 +67,11 @@ impl TryFrom<u64> for HostNumber {
         (n <= 9_007_199_254_740_991)
             .then_some(Self(n))
             .ok_or("unsafe integer")
+    }
+}
+impl HostNumber {
+    pub fn get(self) -> u64 {
+        self.0
     }
 }
 

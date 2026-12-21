@@ -1,6 +1,7 @@
 use oteryn_admin_contracts::{HostError, HostId, WireError};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
+use std::sync::{Mutex, PoisonError};
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
@@ -12,17 +13,18 @@ use uuid::Uuid;
 pub struct RuntimeTarget {
     world_id: Uuid,
     channel_id: Uuid,
-    launch_binding: String,
+    launch_binding: Mutex<String>,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub(super) struct Readiness {
-    node_id: Uuid,
+    pub(super) node_id: Uuid,
     registration_revision: String,
     ownership_generation: String,
     publication_revision: String,
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub(super) enum Launch {
     Unavailable,
     Available,
@@ -48,7 +50,7 @@ pub(super) async fn observe(
             "SELECT authorization_available, node_id, registration_revision, ownership_generation, publication_revision
              FROM admin_read.host_start_readiness($1, $2, $3)",
         )
-        .bind(&target.launch_binding)
+        .bind(target.binding())
         .bind(target.world_id)
         .bind(target.channel_id)
         .fetch_optional(pool),
@@ -96,7 +98,7 @@ pub(super) async fn reserve_launch(
             .execute(&mut *tx)
             .await?;
         let reserved: bool = sqlx::query_scalar("SELECT admin_read.lock_host_start_launch($1, $2)")
-            .bind(&target.launch_binding)
+            .bind(target.binding())
             .bind(attempt)
             .fetch_one(&mut *tx)
             .await?;
@@ -134,7 +136,7 @@ pub(super) async fn release_launch(
             let mut tx = pool.begin_with("BEGIN READ WRITE").await?;
             let released =
                 sqlx::query_scalar("SELECT admin_read.release_host_start_launch($1, $2)")
-                    .bind(&target.launch_binding)
+                    .bind(target.binding())
                     .bind(attempt)
                     .fetch_one(&mut *tx)
                     .await?;
@@ -148,18 +150,41 @@ pub(super) async fn release_launch(
 
 impl RuntimeTarget {
     pub(super) fn validate(&self) -> Result<(), WireError> {
+        let binding = self.binding();
         if self.world_id.get_version_num() != 7
             || self.channel_id.get_version_num() != 7
-            || self.launch_binding.is_empty()
-            || self.launch_binding.len() > 128
-            || !self
-                .launch_binding
+            || binding.is_empty()
+            || binding.len() > 128
+            || !binding
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
         {
             return Err("invalid native Game launch binding or scope".into());
         }
         Ok(())
+    }
+
+    /// The installed binding, or the superseding one after a transition.
+    pub(super) fn binding(&self) -> String {
+        self.launch_binding
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(super) fn set_binding(&self, binding: String) {
+        *self
+            .launch_binding
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = binding;
+    }
+
+    pub(super) fn world(&self) -> Uuid {
+        self.world_id
+    }
+
+    pub(super) fn channel(&self) -> Uuid {
+        self.channel_id
     }
 
     pub(super) fn world_id(&self) -> Result<HostId, WireError> {
@@ -175,7 +200,7 @@ pub(super) async fn active_sessions(
     let active: i64 = timeout_at(
         deadline,
         sqlx::query_scalar("SELECT admin_read.host_start_impact_count($1, $2, $3)")
-            .bind(&target.launch_binding)
+            .bind(target.binding())
             .bind(target.world_id)
             .bind(target.channel_id)
             .fetch_one(pool),
