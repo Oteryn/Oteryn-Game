@@ -26,9 +26,9 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      EXPECTED_MERGE_GROUP_GATE_BLOB: "287a7493649b81a3a53747aea51ce39b1973989b"
+      EXPECTED_MERGE_GROUP_GATE_BLOB: "194751293bbc487237d4e1794776edee0704d857"
       EXPECTED_AGENT_GOVERNANCE_BLOB: "42d84c9089cdef928c6cb17268269156c87c0abb"
-      EXPECTED_MERGE_GATE_BLOB: "a5e2ba73a0740f5e71f9a8c01a8014d8ddaab144"
+      EXPECTED_MERGE_GATE_BLOB: "f2c1a667bf16887ea30d9da6c4670156e5c7f2bb"
     steps:
       - name: Validate control-plane candidate as inert data
         shell: bash
