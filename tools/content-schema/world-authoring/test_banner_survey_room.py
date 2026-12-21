@@ -246,7 +246,7 @@ class BannerSurveyOverlayTest(unittest.TestCase):
                             {"callbacks": [{**callback, **changes}]}
                         )
                     },
-                    "reserved cells.*windward-survey",
+                    "reserved cells.*windward_survey",
                 )
 
     def test_installed_region_drift_is_rejected(self):
