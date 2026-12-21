@@ -15,7 +15,8 @@ ROOT_UID=0 # plain variable, never read from the environment; only test-preprod-
 WORLD_UID=1001 # owner of the staged World Bundle: the service user (same rule: plain variable, tests only)
 WORLD_GID=1001
 WORLD_MODE=644
-WORLD_BUNDLE_FORMAT="OTERYN_WORLD_BUNDLE/v8" # crates/world-bundle FORMAT; the digest covers FORMAT, a NUL byte, then the body
+WORLD_BUNDLE_FORMAT="OTERYN_WORLD_BUNDLE/v9" # crates/world-bundle FORMAT; the digest covers FORMAT, a NUL byte, then the body
+WORLD_BUNDLE_LEGACY_FORMAT="OTERYN_WORLD_BUNDLE/v8" # LEGACY_FORMAT: used when the header version (bytes 4..6) is 8
 WORLD_BUNDLE_MAX=1073741824 # bytes; a larger incoming file is refused
 RUNNER_UID=1001 # the runner user that calls this wrapper; stage-world refuses directories it could write (tests only)
 
@@ -75,9 +76,11 @@ regular_file() { [[ -f "$1" && ! -L "$1" ]] || fail "missing or not a regular fi
 # bundle_digest <file>: prints the bundle's own digest, sha256(FORMAT 0x00 body) over every byte but the
 # 32-byte trailer, and fails unless that equals the trailer (format document section 6).
 bundle_digest() {
-  local f="$1" got trailer
+  local f="$1" format="$WORLD_BUNDLE_FORMAT" got trailer
   [[ "$(stat -c %s "$f")" -ge 33 ]] || return 1
-  got="$({ printf '%s\0' "$WORLD_BUNDLE_FORMAT"; head -c -32 "$f"; } | sha256sum | cut -d ' ' -f 1)"
+  # Same choice as crates/world-bundle digest_of.
+  [[ "$(head -c -32 "$f" | od -An -v -tx1 -j 4 -N 2 | tr -d ' \n')" != 0800 ]] || format="$WORLD_BUNDLE_LEGACY_FORMAT"
+  got="$({ printf '%s\0' "$format"; head -c -32 "$f"; } | sha256sum | cut -d ' ' -f 1)"
   trailer="$(tail -c 32 "$f" | od -An -v -tx1 | tr -d ' \n')"
   [[ "$got" = "$trailer" ]] || return 1
   printf '%s' "$got"

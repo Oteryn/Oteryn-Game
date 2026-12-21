@@ -112,9 +112,23 @@ fill_manifest; render; sub "$REPORT_CONFIG" "s|^\"$NODE\" = |\"CN=other\" = |"; 
 fill_manifest; render; sub "$REPORT_CONFIG" "s|^node_identities = .*|node_identities = [\"CN=other\"]|"; expect_refused "report.toml node_identities"
 fill_manifest; render; sub "$REPORT_CONFIG" "s|^node_identities = .*|node_identities = [\"$NODE\", \"CN=other\"]|"; expect_refused "report.toml extra node identity"
 fill_manifest; render; sub "$REPORT_CONFIG" "s|^\(\"$NODE\" = .*\)|\1\n\"CN=other\" = \"/x\"|"; expect_refused "report.toml extra certificate key"
-# The wrapper hashes with the domain the compiler writes: it must equal crates/world-bundle FORMAT, not a copy of itself.
-rust_format="$(sed -n 's/^pub const FORMAT: &str = "\(.*\)";$/\1/p' "$here/../../crates/world-bundle/src/bundle.rs")"
-[ -n "$rust_format" ] && [ "$WORLD_BUNDLE_FORMAT" = "$rust_format" ] || { echo "FAIL: WORLD_BUNDLE_FORMAT '$WORLD_BUNDLE_FORMAT' != crates/world-bundle FORMAT '$rust_format'"; exit 1; }
+# No template may repeat a key inside one table: the node and ops parsers refuse the whole file.
+for template in "$here"/*.toml.template; do
+  repeated="$(awk '/^[ \t]*\[/ { sec = NR; next } match($0, /^[ \t]*[A-Za-z0-9_-]+[ \t]*=/) { k = substr($0, 1, RLENGTH); gsub(/[ \t=]/, "", k); if (seen[sec, k]++) print NR ":" k }' "$template")"
+  [ -z "$repeated" ] || { echo "FAIL: ${template##*/} repeats a key in one table: $repeated"; exit 1; }
+done
+# The wrapper hashes with the domains the compiler writes: they must equal crates/world-bundle, not a copy of themselves.
+for pair in "FORMAT $WORLD_BUNDLE_FORMAT" "LEGACY_FORMAT ${WORLD_BUNDLE_LEGACY_FORMAT:-}"; do
+  rust_format="$(sed -n "s/^pub const ${pair%% *}: &str = \"\(.*\)\";$/\1/p" "$here/../../crates/world-bundle/src/bundle.rs")"
+  [ -n "$rust_format" ] && [ "${pair#* }" = "$rust_format" ] || { echo "FAIL: wrapper '${pair#* }' != crates/world-bundle ${pair%% *} '$rust_format'"; exit 1; }
+done
+# Fixed digests of one minimal header per version, computed outside the wrapper.
+fixed_digest() { # <version byte, octal> <expected digest>
+  { printf "OTWB\\$1\\000\\000\\000\\002\\000\\000\\000\\000\\000\\000\\000{}"; printf '%s' "$2" | sed 's/../\\x&/g' | xargs -0 printf; } > "$tmp/fixed.otwb"
+  [ "$(bundle_digest "$tmp/fixed.otwb" || true)" = "$2" ] || { echo "FAIL: bundle_digest refuses the fixed version \\$1 bundle"; exit 1; }
+}
+fixed_digest 011 278169dbb08d02e9bd466d74ef755181bbbc9189ba28d808515ea7d55ddc6cd4
+fixed_digest 010 def889faeccf312cad5a5ac81b3d8fc619aba99d1ac48023cd4375c190d7be20
 # World Bundle opt-in: enabled needs the bare digest as map_revision and the manifest's table in node.toml.
 # A synthetic bundle: body, then sha256(FORMAT 0x00 body) as the 32-byte trailer. The manifest pin is set to its digest.
 mkbundle() { # <file> <body text>
