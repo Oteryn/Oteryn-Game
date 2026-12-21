@@ -1,4 +1,4 @@
-name: Oteryn fresh condition restore consolidation diagnostic
+name: Oteryn locked movement equipment proof diagnostic
 on:
   push:
     branches: [capacity-session-origin-live-20261221]
@@ -19,8 +19,8 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 5dbb579b9e6f95dfed002e9c602bf7cf8ab9c759
-      APPROVED_PREDECESSOR_TREE: 3d47d1fd2024dfc26dbe3b6b16d03886603048ac
+      APPROVED_PREDECESSOR: 7664a6bed2225852cf3a64f1eec9ceccb045e017
+      APPROVED_PREDECESSOR_TREE: f76da3ab3c91025ede57ec12a7b68b8f8f448005
       GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       GAME_FIX_TREE: 45cada3c439d6874d394a63bcde9bff3a8ac4236
@@ -30,7 +30,9 @@ jobs:
         crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs
         crates/gameplay/durability/src/durability/character_equipment.rs
         docs/contracts/logging/events/gameplay_transport.json
-      GAME_FIX_SHA: 6b9a6f94a1a936b035aecdc2efb6ae116bc5b177
+      GAME_FIX_SHA: a7ed1bc056d2ff6168233693dac71b3f5df110dc
+      GAME_EQUIPMENT_PARENT: 6b9a6f94a1a936b035aecdc2efb6ae116bc5b177
+      GAME_EQUIPMENT_TREE: 6d27139a31d09f9d142ffbf60951c1e85398572d
       GAME_RESTORE_PARENT: 2ff457cd6c41ece9eeeb632fc09b1346c70f2300
       GAME_RESTORE_TREE: f9b584ea6cc0c8d7c63af9b82b1993869402a891
       GAME_INITIAL_PARENT: c6a951746e20d55d3070849e52407b6d2fe4bba2
@@ -72,10 +74,10 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 6b9a6f94a1a936b035aecdc2efb6ae116bc5b177
+          ref: a7ed1bc056d2ff6168233693dac71b3f5df110dc
           path: _gamefix
           persist-credentials: false
-          fetch-depth: 9
+          fetch-depth: 10
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: 9d9cd4b5e09b222a65aebce2556ec9df20b7bbc8
@@ -103,8 +105,10 @@ jobs:
           test "$(git -C _stationary_client rev-parse HEAD:tools/qualification/node_boot/world_epoch.sql)" = e786f4c6d680e50fae82cc6e0b53df66ccea2770
           test "$(git -C _stationary_client rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
           test "$(git -C _gamefix rev-parse HEAD)" = "$GAME_FIX_SHA"
-          test "$(git -C _gamefix show -s --format=%P HEAD)" = "$GAME_RESTORE_PARENT"
-          test "$(git -C _gamefix rev-parse 'HEAD^{tree}')" = "$GAME_RESTORE_TREE"
+          test "$(git -C _gamefix show -s --format=%P HEAD)" = "$GAME_EQUIPMENT_PARENT"
+          test "$(git -C _gamefix rev-parse 'HEAD^{tree}')" = "$GAME_EQUIPMENT_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_EQUIPMENT_PARENT")" = "$GAME_RESTORE_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_EQUIPMENT_PARENT^{tree}")" = "$GAME_RESTORE_TREE"
           test "$(git -C _gamefix show -s --format=%P "$GAME_RESTORE_PARENT")" = "$GAME_INITIAL_PARENT"
           test "$(git -C _gamefix rev-parse "$GAME_RESTORE_PARENT^{tree}")" = "$GAME_INITIAL_TREE"
           test "$(git -C _gamefix show -s --format=%P "$GAME_INITIAL_PARENT")" = "$GAME_TELEMETRY_PARENT"
@@ -169,10 +173,16 @@ jobs:
           }
           if product_paths(os.environ["GAME_INITIAL_PARENT"], os.environ["GAME_RESTORE_PARENT"]) != initial:
               raise SystemExit("unexpected paths in isolated initial telemetry predecessor")
-          if product_paths(os.environ["GAME_RESTORE_PARENT"], "HEAD") != restore:
+          if product_paths(os.environ["GAME_RESTORE_PARENT"], os.environ["GAME_EQUIPMENT_PARENT"]) != restore:
               raise SystemExit("unexpected paths in isolated condition restore successor")
-          if product_paths(os.environ["ASSETS_SHA"], "HEAD") != product_paths(os.environ["ASSETS_SHA"]) | telemetry | initial | restore:
-              raise SystemExit("unexpected complete diff in isolated condition restore successor")
+          equipment = {
+              b"crates/gameplay/durability/src/durability/character_equipment.rs",
+              b"crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_login_looks.rs",
+          }
+          if product_paths(os.environ["GAME_EQUIPMENT_PARENT"], "HEAD") != equipment:
+              raise SystemExit("unexpected paths in isolated equipment proof successor")
+          if product_paths(os.environ["ASSETS_SHA"], "HEAD") != product_paths(os.environ["ASSETS_SHA"]) | telemetry | initial | restore | equipment:
+              raise SystemExit("unexpected complete diff in isolated equipment proof successor")
           third = {p.encode("ascii") for p in os.environ["THIRD_FIX_PATHS"].splitlines()}
           fourth = {p.encode("ascii") for p in os.environ["FOURTH_FIX_PATHS"].splitlines()}
           fifth = {p.encode("ascii") for p in os.environ["FIFTH_FIX_PATHS"].splitlines()}
@@ -585,7 +595,7 @@ jobs:
           mapfile -d '' -t approved_product_paths < <(git -C _gamefix diff --name-only --no-renames -z "$ASSETS_SHA" HEAD)
           (
             cd _gamefix
-            GAME_FIX_PARENT="$GAME_RESTORE_PARENT" \
+            GAME_FIX_PARENT="$GAME_EQUIPMENT_PARENT" \
               bash "$RUNNER_TEMP/lcfa-alt-scripts/build_lcfa_overlay.sh" \
               verified-existing-ghcr-pair "$GAME_FIX_SHA" \
               "${approved_product_paths[@]}"
@@ -596,7 +606,7 @@ jobs:
             docker image inspect -f 'platform_image={{.Id}}' "oteryn-full-stack-portal:$PLATFORM_SHA"
             printf 'diagnostic_client=%s\ndiagnostic_client_tree=%s\nqualification=false\n' "$CLIENT_SHA" "$CLIENT_TREE"
             printf 'game_build_profile=release-opt1-lto-off-jobs1\nthroughput_measured=false\n'
-            printf 'admission_telemetry=familiar_timing_promotion_last_owner_initial_leaf_v2\nbase_pair_source=verified-existing-ghcr-pair\ncondition_restore=one_fenced_holder_pass\n'
+            printf 'admission_telemetry=familiar_timing_promotion_last_owner_initial_leaf_v2\nbase_pair_source=verified-existing-ghcr-pair\ncondition_restore=one_fenced_holder_pass\nequipment_read=existing_locked_character_proof\n'
             printf 'base_game_ref=%s\nbase_platform_ref=%s\n' "$GAME_REF" "$PLATFORM_REF"
             printf 'targeted_postgres_regression=not_run_by_this_workflow\n'
           } > "$RUNNER_TEMP/lcfa-stationary-report/build-provenance.txt"
@@ -613,7 +623,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-condition-restore-alt-profile-diagnostic
+          name: oteryn-movement-equipment-alt-profile-diagnostic
           path: |
             ${{ runner.temp }}/lcfa-stationary-report/build-provenance.txt
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/diagnostic-receipt.json
