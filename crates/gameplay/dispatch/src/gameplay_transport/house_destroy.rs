@@ -53,6 +53,33 @@ pub(super) fn item_id(definition: &TypedDefinitionRef) -> Option<u32> {
         .parse()
         .ok()
 }
+pub(super) async fn dispatch_channel_bar_use<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    intent: &UseIntent,
+    view: Option<&SessionItemView>,
+) -> Option<UseOutcome> {
+    let source = match intent.target {
+        UseTarget::Item(handle) => match view?.resolve(handle)? {
+            ItemKey::Instance(id) => wooden_bars::Source::Instance(id),
+            _ => return None,
+        },
+        UseTarget::ItemByDefinition(reference) => wooden_bars::Source::Definition(reference),
+        _ => return None,
+    };
+    let target = match intent.use_with_map_item.clone()? {
+        MapUseTarget::Object(object) => wooden_bars::Target::Object(object),
+        MapUseTarget::Item(handle) => match view?.resolve(handle)? {
+            key @ ItemKey::MapBase { .. } => wooden_bars::Target::Handle(key),
+            _ => return None,
+        },
+    };
+    authority
+        .destroy_map_bars(actor, command, source, target)
+        .await
+}
+
 pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,

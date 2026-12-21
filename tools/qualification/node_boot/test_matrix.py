@@ -6,6 +6,8 @@ import re
 import tempfile
 import unittest
 
+from runner_source import runner_source
+
 import matrix
 
 ROOT = matrix.ROOT
@@ -13,7 +15,7 @@ WORKFLOW = ROOT / ".github/workflows/node-boot-qualification.yml"
 
 
 def harness_text():
-    return (ROOT / matrix.NODE_BOOT_RUN).read_text()
+    return runner_source(ROOT / matrix.NODE_BOOT_RUN)
 
 
 def rust_text():

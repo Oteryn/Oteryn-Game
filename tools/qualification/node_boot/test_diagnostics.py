@@ -10,25 +10,27 @@ import sys
 import tempfile
 import time
 import unittest
+
+from runner_source import runner_source
 from pathlib import Path
 
 # The workflows run this file only; it carries the node boot tool tests with it.
+from test_node_boot_reports import FailureSummaryTests, TimelineTests  # noqa: F401
+from test_provisioning_diagnostics import ProvisioningDiagnosticsTests  # noqa: F401
 from test_node_boot_tools import (  # noqa: F401
-    FailureSummaryTests,
     KnobTests,
     PgObserveTests,
     ReadyActivationTests,
     ReuseTests,
     SeamPassThroughTests,
     StageDumpTests,
-    TimelineTests,
 )
 
 SOURCE = Path(__file__).resolve().with_name("run.sh")
 # An explicit source path also runs the same fixture against a saved baseline.
 if len(sys.argv) > 1 and sys.argv[1].endswith("run.sh"):
     SOURCE = Path(sys.argv.pop(1))
-TEXT = SOURCE.read_text()
+TEXT = runner_source(SOURCE)
 
 
 def function(name):

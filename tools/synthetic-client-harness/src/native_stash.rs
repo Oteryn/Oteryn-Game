@@ -5,7 +5,7 @@ use oteryn_client::{
 };
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_client_ui::stash::stash;
-use oteryn_client_ui::stash::{Intent, panel_text};
+use oteryn_client_ui::stash::{Intent, carried_intent, panel_text};
 use oteryn_session::{
     CommandStatus, ExchangeProgress, GatedCommandResult, ItemEntry, LogoutResult, SessionError,
     SessionEvent, StepDirection, StepOutcome,
@@ -17,7 +17,7 @@ use std::{
 type Error = Box<dyn std::error::Error + Send + Sync>;
 fn item() -> ItemEntry {
     ItemEntry {
-        appearance_id: 0,
+        appearance_id: 3585,
         handle: NonZeroU64::MIN,
         item_definition_ref: NonZeroU32::MIN,
         count: NonZeroU32::MIN,
@@ -166,11 +166,14 @@ fn native_stash_picker_stow_refusal_retrieve_refresh_and_logout() -> Result<(), 
                     link.open_stash();
                     ready(&link, true, false).await?;
                     assert!(link.stash_panel().open);
-                    let displayed = link.stash_panel().carried;
-                    link.stash_stow_selected(&displayed, 0);
+                    let displayed = link.stash_panel();
+                    let stow = carried_intent(&displayed, &displayed.carried, 0)
+                        .ok_or("carried apple row")?;
+                    assert_eq!(stow, Intent::Stow(item().handle));
+                    assert!(link.stash_stow_bound(&displayed, stow, Some(true)));
                     ready(&link, false, true).await?;
                     assert!(panel_text(&link.stash_panel()).contains("Stowed 1 object"));
-                    link.stash_stow_selected(&displayed, 0);
+                    assert!(!link.stash_stow_bound(&displayed, stow, Some(true)));
                     assert!(!link.stash_panel().pending);
                     link.stash_request(Intent::Withdraw { row: 0, amount: 1 });
                     ready(&link, false, true).await?;

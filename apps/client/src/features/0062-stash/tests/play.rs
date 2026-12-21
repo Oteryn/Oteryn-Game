@@ -8,6 +8,9 @@ use oteryn_session::{
 use std::time::Duration;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
+#[path = "stow.rs"]
+mod stow;
+
 #[derive(Default)]
 struct Peer {
     logout_gate: oteryn_session::LogoutGate,
