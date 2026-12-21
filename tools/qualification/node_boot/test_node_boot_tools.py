@@ -558,6 +558,7 @@ class ReuseTests(unittest.TestCase):
             WP5_DB_PASSWORD=a; WP5_DB_ROOT_PASSWORD=b; WP5_APP_KEY=c; PG_PORT=15433
             PG_ADMIN_PASSWORD=d; CONTROL_PASSWORD=e; RUNTIME_PASSWORD=f
             ADMIN_URL='postgresql://x:y@127.0.0.1:15433/oteryn_node_boot'
+            TEST_ADMIN_URL='postgresql://x:y@127.0.0.1:15433/postgres'
             FRESH_SEED_HEX=00; RECOVERY_SEED_HEX=11; MAP_REVISION=digest; NODE_PID=4242
             NODE_CLOCK_FEATURES=(--features qualification-clock)
             NODE_SPAWN_FEATURES=(--features qualification-spawn)
