@@ -3,7 +3,7 @@ use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::domain::cyclopedia::{MapAction, Point};
 use crate::durability::character_cyclopedia::{CyclopediaPremiumGate, MapRequest};
-use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::character_progression::{CharacterProgressionError, CurrentCharacterGameplayFence};
 use crate::durability::character_revision_sequencer::{CharacterRevisionSequencer, RevisionSlot};
 use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
 use crate::durability::item_mint_audit::Type2Transaction;
@@ -83,6 +83,7 @@ impl CyclopediaPremiumGate for NoPremium {
 fn discovery_milestones_grant_outfit_addons_and_achievements() -> TestResult {
     execute(
         false,
+        false,
         "discovery_milestones_grant_outfit_addons_and_achievements",
     )
 }
@@ -91,18 +92,28 @@ fn discovery_milestones_grant_outfit_addons_and_achievements() -> TestResult {
 fn discovery_milestones_replay_and_relogin_keep_one_grant() -> TestResult {
     execute(
         true,
+        false,
         "discovery_milestones_replay_and_relogin_keep_one_grant",
     )
 }
 
-fn execute(relogin: bool, name: &'static str) -> TestResult {
+#[test]
+fn discovery_milestones_roll_back_completion_when_achievement_grant_fails() -> TestResult {
+    execute(
+        false,
+        true,
+        "discovery_milestones_roll_back_completion_when_achievement_grant_fails",
+    )
+}
+
+fn execute(relogin: bool, reject_final_grant: bool, name: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || scenario(relogin, name).map_err(|error| error.to_string()))?
+        .spawn(move || scenario(relogin, reject_final_grant, name).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "discovery milestones PostgreSQL scenario panicked")??;
     eprintln!(
@@ -308,7 +319,7 @@ fn reconcile_scenario(
     })
 }
 
-fn scenario(relogin: bool, name: &'static str) -> TestResult {
+fn scenario(relogin: bool, reject_final_grant: bool, name: &'static str) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "discovery_m12", true, false).await?;
         eprintln!("POSTGRES_STARTED {name}");
@@ -349,6 +360,45 @@ fn scenario(relogin: bool, name: &'static str) -> TestResult {
             assert_eq!(decode_retained_result(&reply).map_err(debug)?.code, 0);
             for (index, x) in (20..27).enumerate() {
                 let find = next(MapAction::Find, x)?;
+                if reject_final_grant && area == 20 && index == 6 {
+                    let before: serde_json::Value = sqlx::query_scalar(
+                        "SELECT progress FROM game_character_cyclopedia WHERE character_id=$1",
+                    )
+                    .bind(sqlx::types::Uuid::from_bytes(*fence.character_id.as_bytes()))
+                    .fetch_one(&h.pool)
+                    .await?;
+                    sqlx::query(
+                        "ALTER TABLE game_account_achievement_grant_requests \
+                         ADD CONSTRAINT test_refuse_measuring_the_world \
+                         CHECK (achievement_key <> 'oteryn:achievement/measuring_the_world')",
+                    )
+                    .execute(&h.pool)
+                    .await?;
+                    let rejected = slot
+                        .cyclopedia(&h.root, &authority, &h.node, fence, find.clone(), &NoPremium)
+                        .await;
+                    assert!(
+                        matches!(
+                            rejected,
+                            Err(CharacterProgressionError::Unavailable(DurabilityError::Database(_)))
+                        ),
+                        "the final discovery must reach the failing database grant",
+                    );
+                    let after: serde_json::Value = sqlx::query_scalar(
+                        "SELECT progress FROM game_character_cyclopedia WHERE character_id=$1",
+                    )
+                    .bind(sqlx::types::Uuid::from_bytes(*fence.character_id.as_bytes()))
+                    .fetch_one(&h.pool)
+                    .await?;
+                    assert_eq!(after, before, "the final point must roll back with its rewards");
+                    assert_rewards(&h, &[BASE, ADDON_ONE], &[WIDELY]).await?;
+                    sqlx::query(
+                        "ALTER TABLE game_account_achievement_grant_requests \
+                         DROP CONSTRAINT test_refuse_measuring_the_world",
+                    )
+                    .execute(&h.pool)
+                    .await?;
+                }
                 let reply = call(&mut slot, &h, &authority, fence, find.clone()).await?;
                 let result = decode_retained_result(&reply).map_err(debug)?;
                 assert_eq!(result.code, 0);

@@ -113,6 +113,7 @@ pub enum ForgeCommitPhase {
 tokio::task_local! {
     static FORGE_COMMIT_FAULT: std::cell::Cell<(Option<ForgeCommitPhase>, bool)>;
     static FORGE_COMMITTED: std::cell::Cell<Option<tokio::sync::oneshot::Sender<tokio::time::Instant>>>;
+    static FORGE_RESERVATION_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
 #[cfg(feature = "test-support")]
@@ -178,6 +179,18 @@ impl DurabilityRoot {
         let (result, committed, _) =
             Self::with_forge_receipt_faults(action, ForgeCommitPhase::Effects, false).await;
         (result, committed)
+    }
+
+    /// Drop the Forge preparation transaction at its COMMIT boundary.
+    #[cfg(feature = "test-support")]
+    pub async fn with_forge_reservation_commit_loss<F: std::future::Future>(
+        action: F,
+    ) -> (F::Output, bool) {
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+        let armed = Arc::new(AtomicBool::new(true));
+        let result = FORGE_RESERVATION_COMMIT_LOSS.scope(armed.clone(), action).await;
+        (result, !armed.load(Ordering::Acquire))
     }
 
     /// Report which post-COMMIT acknowledgement and receipt faults were reached.
@@ -476,7 +489,16 @@ impl DurabilityRoot {
                             ).await?;
                         }
                     }
-                    commit_semantic_transaction(tx, deadline).await?;
+                    let commit = commit_semantic_transaction(tx, deadline);
+                    #[cfg(feature = "test-support")]
+                    let commit = async {
+                        if let Ok(armed) = FORGE_RESERVATION_COMMIT_LOSS.try_with(Clone::clone) {
+                            super::super::db::with_commit_transport_loss(armed, commit).await
+                        } else {
+                            commit.await
+                        }
+                    };
+                    commit.await?;
                     #[cfg(feature = "test-support")]
                     after_forge_commit(ForgeCommitPhase::Reservation).await?;
                     Ok(Ok(Ok(reserved)))
