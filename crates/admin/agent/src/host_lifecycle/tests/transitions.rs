@@ -2,7 +2,8 @@
 
 use super::super::{delegation::Authorization, machine::Machine, transition::DrainEvidence};
 use super::*;
-use oteryn_gameplay_node_files::operator_files::LaunchAuthorizationFile;
+use oteryn_gameplay_node_files::operator_files::{LaunchAuthorizationFile, hex};
+use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
     os::unix::fs::{MetadataExt, symlink},
@@ -26,6 +27,8 @@ pub(super) struct Host {
     pub log: RefCell<Vec<&'static str>>,
     pub reads: Cell<u32>,
     pub delegation: RefCell<Option<Authorization>>,
+    /// The secret that the owner issued for the successor launch.
+    pub secret: Cell<[u8; 32]>,
 }
 
 impl Host {
@@ -44,6 +47,7 @@ impl Host {
             log: RefCell::new(Vec::new()),
             reads: Cell::new(0),
             delegation: RefCell::new(None),
+            secret: Cell::new([0; 32]),
         }
     }
 
@@ -108,6 +112,11 @@ impl Machine for Host {
 
     async fn successor(&self, _: Instant) -> Result<Option<String>, ()> {
         Ok(self.next.borrow().clone())
+    }
+
+    async fn accepts(&self, next: &str, digest: &[u8; 32], _: Instant) -> Result<bool, ()> {
+        let issued: [u8; 32] = Sha256::digest(self.secret.get()).into();
+        Ok(self.next.borrow().as_deref() == Some(next) && *digest == issued)
     }
 
     async fn delegation(&self, id: &HostId, _: Instant) -> Result<Option<Authorization>, ()> {
@@ -216,6 +225,13 @@ impl NodeRoot {
         let path = self.path("launches").join(directory);
         fs::create_dir(&path)?;
         self.authorize(&path, binding, "0".repeat(64))
+    }
+
+    /// Stage a launch whose authorization carries `secret`.
+    pub fn launch_with(&self, binding: &str, secret: [u8; 32]) -> Result<(), WireError> {
+        let path = self.path("launches").join(binding);
+        fs::create_dir(&path)?;
+        self.authorize(&path, binding, hex(&secret))
     }
 
     fn authorize(&self, path: &Path, binding: &str, secret: String) -> Result<(), WireError> {
@@ -644,6 +660,7 @@ async fn a_launch_secret_the_node_rejects_refuses_before_the_node_stops() -> Res
         ("long", "0".repeat(66)),
         ("uppercase", "A".repeat(64)),
         ("not hexadecimal", "g".repeat(64)),
+        ("stale", "1".repeat(64)),
     ] {
         let bench = Bench::new()?;
         let root = NodeRoot::new(&["launch-1", "launch-2"])?;
@@ -676,6 +693,22 @@ async fn a_launch_secret_the_node_rejects_refuses_before_the_node_stops() -> Res
             "{case}"
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_start_refuses_a_successor_with_a_stale_secret() -> Result<(), WireError> {
+    let bench = Bench::new()?;
+    let root = NodeRoot::new(&["launch-1", "launch-2"])?;
+    let host = Host::stopped(root.store()?);
+    host.secret.set([1; 32]);
+    let mut state = bench.open()?;
+    let start = bench.sign(bench.draft(&state, "start", json!({}), false)?)?;
+    let receipt = result(bench.send(&mut state, &host, &start).await)?;
+    assert_eq!(receipt.error, Some(HostError::PreconditionFailed));
+    assert_eq!(receipt.safe_point, HostSafePoint::BeforeEffect);
+    assert!(host.effects().is_empty(), "the launch must not advance");
+    assert_eq!(root.selected("launch")?, Path::new("../launches/launch-1"));
     Ok(())
 }
 

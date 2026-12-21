@@ -25,6 +25,11 @@ both already workspace dependencies.
 - A release with any migration scope other than `none` is refused.
 - The nodespec allowlist is installed configuration and is empty by default.
 - `chain.pem` must include its trust anchor.
+- A deploy records the pair it leaves and the pair it selects (`planned`) in the
+  journal before it stops the node. The safe point is `after-switch` as soon as both
+  links moved, also when the launch is then refused.
+- The database confirms the digest of the staged launch secret before the stop
+  (`host_successor_accepts` in migration 5200). The secret never leaves the host.
 
 ## Owner decisions (2026-12-21, test/staging only)
 
@@ -65,7 +70,7 @@ both already workspace dependencies.
 
 - `cargo fmt --all --check`: pass
 - `cargo build --offline --locked -p oteryn-admin-agent`: pass, no warnings
-- `cargo test --offline -p oteryn-admin-agent`: pass, 284 library tests. The PostgreSQL
+- `cargo test --offline -p oteryn-admin-agent`: pass, 288 library tests. The PostgreSQL
   cases return early without a database, so they prove nothing here.
 - `cargo test --offline -p oteryn-admin-contracts`: pass
 - `python3 deploy/admin-host-lifecycle/smoke-postgres-socket.py --dry-run`: pass

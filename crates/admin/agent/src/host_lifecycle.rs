@@ -32,7 +32,7 @@ use oteryn_admin_contracts::{
     HostReceiptStatus, HostSafePoint, HostState, HostVerification, WireError, canonical,
     parse_json, signed_bytes, verify_host_command, verify_signature,
 };
-use plan::{Observation, Plan, RELEASE_BUDGET, ReleaseSwitch, observed, preview_required};
+use plan::{Observation, Plan, RELEASE_BUDGET, observed, preview_required};
 use process_effect::{StopOutcome, StopRefusal};
 use provision::Provision;
 pub use readiness::RuntimeTarget;
@@ -345,6 +345,7 @@ impl ExecutorState {
             final_receipt: None,
             in_progress: None,
             boundaries: Vec::new(),
+            planned: None,
             effect: None,
         });
         self.journal.persist(&self.path)?;
@@ -460,6 +461,12 @@ impl ExecutorState {
                 next,
                 release,
             } => {
+                // The first boundary persists this before any effect.
+                self.journal
+                    .entries
+                    .last_mut()
+                    .ok_or(Refusal::Host(HostError::Internal))?
+                    .planned = release.clone();
                 if let Some(stop) = &stop {
                     self.boundary(HostState::Running, HostSafePoint::AfterSave, emit)?;
                     if let Err(effect) = exit(machine, stop).await {
@@ -477,21 +484,24 @@ impl ExecutorState {
                     }
                     self.boundary(HostState::Stopped, HostSafePoint::BeforeEffect, emit)?;
                 }
-                let release = match switch_release(machine, release).await {
-                    Ok(release) => release,
-                    Err(SelectError::Refused(error)) => {
-                        let release = None;
-                        return Ok((
-                            Effect::Halted {
-                                stop,
-                                error,
-                                release,
-                            },
-                            None,
-                        ));
+                if let Some(release) = &release {
+                    match switch_release(machine, release.clone()).await {
+                        Ok(()) => {}
+                        Err(SelectError::Refused(error)) => {
+                            let release = None;
+                            return Ok((
+                                Effect::Halted {
+                                    stop,
+                                    error,
+                                    release,
+                                },
+                                None,
+                            ));
+                        }
+                        Err(SelectError::Unknown) => return Ok((Effect::IssuedUnknown, None)),
                     }
-                    Err(SelectError::Unknown) => return Ok((Effect::IssuedUnknown, None)),
-                };
+                    self.boundary(HostState::Stopped, HostSafePoint::AfterSwitch, emit)?;
+                }
                 match select(machine, next.as_deref()).await {
                     Ok(()) => {}
                     Err(SelectError::Refused(error)) => {
@@ -506,7 +516,9 @@ impl ExecutorState {
                     }
                     Err(SelectError::Unknown) => return Ok((Effect::IssuedUnknown, None)),
                 }
-                self.boundary(HostState::Stopped, HostSafePoint::AfterSwitch, emit)?;
+                if release.is_none() {
+                    self.boundary(HostState::Stopped, HostSafePoint::AfterSwitch, emit)?;
+                }
                 match start(machine, attempt).await {
                     Effect::Committed(running) => Effect::Transitioned {
                         stop,
@@ -749,34 +761,25 @@ async fn exit(machine: &impl Machine, stop: &StopEvidence) -> Result<(), Box<Eff
 /// is stopped. A later failure never selects the previous ones again by itself.
 async fn switch_release(
     machine: &impl Machine,
-    release: Option<ReleaseSwitch>,
-) -> Result<Option<ReleaseEvidence>, SelectError> {
-    let Some(ReleaseSwitch {
-        expected,
-        package,
-        nodespec,
-    }) = release
-    else {
-        return Ok(None);
-    };
+    release: ReleaseEvidence,
+) -> Result<(), SelectError> {
     let store = machine
         .store()
         .cloned()
         .ok_or(SelectError::Refused(HostError::PreconditionFailed))?;
     let deadline = (Instant::now() + RELEASE_BUDGET).into_std();
     // A lost worker leaves the links unproven.
-    let (receipt, nodespec) = spawn_blocking(move || {
-        store
-            .switch_release(expected.as_ref(), &package, &nodespec, deadline)
-            .map(|receipt| (receipt, nodespec))
+    spawn_blocking(move || {
+        store.switch_release(
+            release.previous.as_ref(),
+            &release.current,
+            &release.nodespec,
+            deadline,
+        )
     })
     .await
     .map_err(|_| SelectError::Unknown)??;
-    Ok(Some(ReleaseEvidence {
-        previous: receipt.previous,
-        current: receipt.current,
-        nodespec,
-    }))
+    Ok(())
 }
 
 async fn install(machine: &impl Machine, installation: Installation, state: HostState) -> Effect {

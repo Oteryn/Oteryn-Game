@@ -54,7 +54,8 @@ calls the issuer yet, so an installed host refuses `stop`, `restart` and
 A successor launch is the only unused, unrevoked bootstrap authorization that
 supersedes the incarnation of the assigned launch. The owner also stages its
 `launches/<launch_binding>/authorization.json` in the node root. The supervisor
-checks both before it stops a node, then moves its own database assignment.
+checks both before it stops a node, and the database confirms the digest of the
+staged secret. It then moves its own database assignment.
 
 The local supervisor must supply a private, durable journal directory and a
 dedicated host receipt key. The journal serializes callers with a file lock,
@@ -303,10 +304,12 @@ world_schema_version = "<WORLD_SCHEMA_VERSION>"
 `deploy` copies the selected `node.toml`, replaces these nine keys and selects the
 result together with the release. The file must set exactly those of the nine keys
 that the selected `node.toml` has, with the same value types. Any other key, a
-missing pin or a missing file refuses the deploy before the node stops. The new
+missing pin, a value that the node refuses at boot or a missing file refuses the deploy before the node stops. The new
 `node.toml` has no comments. With unchanged pins the selection stays. If the
-supervisor dies between the two links, the host enters reconciliation. The owner
-then checks that both links belong to one release before clearing it.
+supervisor dies between the two links, the host enters reconciliation. The
+`planned` field of that command in the host journal then names the previous and the
+new release and configuration. The owner checks that both links belong to one of
+these pairs, and relinks them if not, before clearing it.
 
 The supervisor does not check the content activation in the database. When a
 gameplay input changes, the owner runs `oteryn-game-ops content activate` for the

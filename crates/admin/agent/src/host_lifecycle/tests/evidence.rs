@@ -1,6 +1,7 @@
 //! The supervisor's own evidence queries, for the PostgreSQL cases.
 
 use super::super::{delegation, readiness::RuntimeTarget, transition};
+use super::transitions::NodeRoot;
 use oteryn_admin_contracts::{HostDelegation, HostHash, HostId, WireError};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::time::Duration;
@@ -57,6 +58,24 @@ pub(crate) async fn successor(
     pool: &PgPool,
 ) -> Result<Option<String>, WireError> {
     transition::successor(target, pool, deadline())
+        .await
+        .map_err(unavailable)
+}
+
+/// Whether the database accepts a staged authorization with this secret.
+pub(crate) async fn accepts(
+    target: &RuntimeTarget,
+    pool: &PgPool,
+    next: &str,
+    secret: [u8; 32],
+) -> Result<bool, WireError> {
+    let staged = NodeRoot::new(&[])?;
+    staged.launch_with(next, secret)?;
+    let digest = staged
+        .configured()?
+        .verify_launch(next)
+        .map_err(|error| format!("{error:?}"))?;
+    transition::accepts(target, pool, next, &digest, deadline())
         .await
         .map_err(unavailable)
 }

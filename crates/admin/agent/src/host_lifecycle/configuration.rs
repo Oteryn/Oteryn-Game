@@ -162,6 +162,7 @@ pub(super) fn with_pins(current: &[u8], pins: &[u8]) -> Result<Vec<u8>, StagedEr
             .values()
             .zip(leaves.values())
             .all(|(pin, value)| pin.same_type(value))
+        || !pins.iter().all(|(key, pin)| accepted(key, pin))
     {
         return Err(StagedError::UnsafeLayout);
     }
@@ -181,6 +182,34 @@ pub(super) fn with_pins(current: &[u8], pins: &[u8]) -> Result<Vec<u8>, StagedEr
         return Err(StagedError::LimitExceeded);
     }
     Ok(text.into_bytes())
+}
+
+/// The value rules of `NodeConfig::validate` and `check_world_bundle` in the
+/// Game server's `node/config.rs`. A value that the node refuses at boot must
+/// be refused before the running node stops.
+fn accepted(key: &str, pin: &toml::Value) -> bool {
+    let token = |extra: &[u8]| {
+        pin.as_str().is_some_and(|value| {
+            (1..=128).contains(&value.len())
+                && value.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || b"._:-".contains(&byte) || extra.contains(&byte)
+                })
+        })
+    };
+    match key {
+        "readiness.content_revision" | "readiness.map_revision" => token(b""),
+        "world_bundle.content_revision"
+        | "world_bundle.project_format_version"
+        | "world_bundle.world_schema_version" => token(b"/"),
+        "world_bundle.digest" => pin
+            .as_str()
+            .is_some_and(|digest| HostHash::try_from(digest.to_owned()).is_ok()),
+        "world_bundle.start_floor" => pin.as_integer().is_some_and(|z| (-15..=15).contains(&z)),
+        "world_bundle.start_x" | "world_bundle.start_y" => pin
+            .as_integer()
+            .is_some_and(|position| u16::try_from(position).is_ok()),
+        _ => false,
+    }
 }
 
 fn flatten(prefix: &str, table: toml::Table, leaves: &mut Leaves) -> Result<(), StagedError> {

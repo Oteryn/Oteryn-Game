@@ -123,6 +123,27 @@ pub(super) async fn successor(
     .map_err(|_| ())
 }
 
+/// Whether the database would register `next` with this authorization digest.
+pub(super) async fn accepts(
+    target: &RuntimeTarget,
+    pool: &PgPool,
+    next: &str,
+    digest: &[u8; 32],
+    deadline: Instant,
+) -> Result<bool, ()> {
+    timeout_at(
+        deadline,
+        sqlx::query_scalar("SELECT admin_read.host_successor_accepts($1, $2, $3)")
+            .bind(target.binding())
+            .bind(next)
+            .bind(digest.as_slice())
+            .fetch_one(pool),
+    )
+    .await
+    .map_err(|_| ())?
+    .map_err(|_| ())
+}
+
 pub(super) enum AdvanceError {
     NotIssued(HostError),
     CommitUnknown,

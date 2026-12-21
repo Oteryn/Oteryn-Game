@@ -480,6 +480,7 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         final_receipt: None,
         in_progress: Some(in_progress),
         boundaries: Vec::new(),
+        planned: None,
         effect: None,
     });
     executor.journal.persist(&directory.0)?;

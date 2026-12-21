@@ -143,6 +143,10 @@ pub(super) fn select_all(
         return Ok(());
     }
     for (name, link) in &pending {
+        #[cfg(test)]
+        if *link != RELEASE.link && activation.exists(".fail-second-rename") {
+            return Err(SwitchError::IssuedUnknown(io::Error::other("test fault")));
+        }
         activation
             .rename(name, activation, link)
             .map_err(SwitchError::IssuedUnknown)?;

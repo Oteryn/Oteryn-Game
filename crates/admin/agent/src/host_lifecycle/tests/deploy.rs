@@ -14,9 +14,10 @@ fn hex(bytes: &[u8]) -> String {
 
 /// The pins of one content build, as a release and a configuration carry them.
 fn pins(content: &str, start_x: u16) -> String {
+    let digest = hex(content.as_bytes());
     format!(
-        "[readiness]\ncontent_revision = \"{content}\"\nmap_revision = \"map-{content}\"\n\n\
-         [world_bundle]\ncontent_revision = \"world-{content}\"\ndigest = \"map-{content}\"\n\
+        "[readiness]\ncontent_revision = \"{content}\"\nmap_revision = \"{digest}\"\n\n\
+         [world_bundle]\ncontent_revision = \"world-{content}\"\ndigest = \"{digest}\"\n\
          project_format_version = \"project-1\"\nstart_floor = 7\nstart_x = {start_x}\n\
          start_y = 20\nworld_schema_version = \"schema-1\"\n"
     )
@@ -120,6 +121,25 @@ impl Deployment {
     ) -> Result<Vec<u8>, WireError> {
         self.bench
             .sign(self.bench.draft(state, "deploy", arguments, dry_run)?)
+    }
+
+    /// The pair that the last command intended, recorded even without an outcome.
+    fn assert_planned(&self, state: &ExecutorState, case: &str) -> Result<(), WireError> {
+        let entry = serde_json::to_value(last(state)?)?;
+        assert_eq!(entry["effect"], json!("IssuedUnknown"), "{case}");
+        let planned = &entry["planned"];
+        assert_eq!(planned["previous"], json!(self.old), "{case}");
+        assert_eq!(planned["current"], json!(self.new), "{case}");
+        assert_eq!(planned["nodespec"]["previous"], json!(self.spec), "{case}");
+        let next = planned["nodespec"]["current"].as_str().ok_or("no pair")?;
+        assert_eq!(next, self.next_spec()?, "{case}");
+        Ok(())
+    }
+
+    /// The digest of the configuration with the pins of build two.
+    fn next_spec(&self) -> Result<String, WireError> {
+        let next = spec(&pins("two", 20)).parse::<toml::Table>()?;
+        Ok(hex(toml::to_string(&next)?.as_bytes()))
     }
 
     /// The selected configuration as text.
@@ -258,6 +278,9 @@ async fn deploy_refuses_failed_local_preconditions_while_the_node_runs() -> Resu
         "first rollback",
         "no configuration",
         "undrained",
+        "stale launch secret",
+        "damaged configuration",
+        "linked configuration",
         "no successor",
     ] {
         let mut deployment = Deployment::new()?;
@@ -291,6 +314,23 @@ async fn deploy_refuses_failed_local_preconditions_while_the_node_runs() -> Resu
                 fs::remove_file(deployment.root.path("activation/nodespec"))?;
             }
             "undrained" => deployment.host.drained.set(false),
+            "stale launch secret" => deployment.host.secret.set([1; 32]),
+            // The configuration the deploy would select is already staged.
+            "damaged configuration" => {
+                let staged = deployment
+                    .root
+                    .path("nodespecs")
+                    .join(deployment.next_spec()?);
+                fs::create_dir(&staged)?;
+                fs::write(staged.join("node.toml"), "[listener]\n")?;
+            }
+            "linked configuration" => std::os::unix::fs::symlink(
+                &deployment.spec,
+                deployment
+                    .root
+                    .path("nodespecs")
+                    .join(deployment.next_spec()?),
+            )?,
             _ => {
                 deployment.host.next.replace(None);
             }
@@ -357,7 +397,78 @@ async fn a_failure_after_the_switch_never_rolls_back_by_itself() -> Result<(), W
         (HostState::Reconciling, HostSafePoint::AfterSwitch)
     );
     assert_eq!(host.effects(), ["stop", "advance", "start"]);
+    deployment.assert_planned(&state, "unready")?;
     deployment.assert_active(&deployment.new, "unready")
+}
+
+#[tokio::test]
+async fn a_launch_refused_after_the_switch_reports_the_switch() -> Result<(), WireError> {
+    let deployment = Deployment::new()?;
+    let (bench, host) = (&deployment.bench, &deployment.host);
+    let mut state = bench.open()?;
+    let arguments = arguments(bench, &deployment.new, "forward")?;
+    let wire = deployment.wire(&state, arguments, false)?;
+    host.fail.set(Some("advance"));
+    let receipt = result(bench.send(&mut state, host, &wire).await)?;
+    assert_eq!(receipt.status, HostReceiptStatus::Failed);
+    assert_eq!(
+        (receipt.state, receipt.safe_point),
+        (HostState::Stopped, HostSafePoint::AfterSwitch)
+    );
+    assert_eq!(host.effects(), ["stop"]);
+    let effect = serde_json::to_value(&last(&state)?.effect)?;
+    assert_eq!(
+        effect["Halted"]["release"]["current"],
+        json!(deployment.new)
+    );
+    deployment.assert_active(&deployment.new, "refused launch")?;
+    drop(state);
+    bench.open().map(drop)
+}
+
+/// Only the release link moved. The journal must name both pairs.
+#[tokio::test(start_paused = true)]
+async fn an_interruption_between_the_links_keeps_both_pairs() -> Result<(), WireError> {
+    for case in ["failure", "crash"] {
+        let deployment = Deployment::new()?;
+        let (bench, host) = (&deployment.bench, &deployment.host);
+        let mut state = bench.open()?;
+        let arguments = arguments(bench, &deployment.new, "forward")?;
+        let wire = deployment.wire(&state, arguments, false)?;
+        if case == "failure" {
+            fs::write(deployment.root.path("activation/.fail-second-rename"), b"")?;
+        } else {
+            // The journal of a supervisor that died after the exit, with the
+            // first link moved as a crash between the renames leaves it.
+            host.crash.set(Some("after-stop"));
+            state = bench.crash(state, host, &wire).await?;
+            host.crash.set(None);
+            let link = deployment.root.path("activation/current");
+            fs::remove_file(&link)?;
+            std::os::unix::fs::symlink(format!("../releases/{}", deployment.new), link)?;
+        }
+        let receipt = result(bench.send(&mut state, host, &wire).await)?;
+        assert_eq!(
+            (receipt.state, receipt.safe_point),
+            (HostState::Reconciling, HostSafePoint::AfterSave),
+            "{case}"
+        );
+        assert_eq!(host.effects(), ["stop"], "{case}");
+        assert_eq!(
+            deployment.root.selected("current")?,
+            Path::new("../releases").join(&deployment.new),
+            "{case}"
+        );
+        assert_eq!(
+            deployment.root.selected("nodespec")?,
+            Path::new("../nodespecs").join(&deployment.spec),
+            "{case}"
+        );
+        deployment.assert_planned(&state, case)?;
+        drop(state);
+        deployment.assert_planned(&bench.open()?, case)?;
+    }
+    Ok(())
 }
 
 #[tokio::test(start_paused = true)]
@@ -367,7 +478,7 @@ async fn a_crash_during_deploy_never_repeats_an_effect() -> Result<(), WireError
         ("after-stop", HostSafePoint::AfterSave, &["stop"], false),
         (
             "after-advance",
-            HostSafePoint::AfterSave,
+            HostSafePoint::AfterSwitch,
             &["stop", "advance"],
             true,
         ),
@@ -404,6 +515,7 @@ async fn a_crash_during_deploy_never_repeats_an_effect() -> Result<(), WireError
         } else {
             &deployment.old
         };
+        deployment.assert_planned(&state, crash)?;
         deployment.assert_active(active, crash)?;
     }
     Ok(())
@@ -419,6 +531,25 @@ async fn deploy_refuses_pins_that_do_not_replace_exactly_the_content() -> Result
             "other type",
             good.replace("start_x = 20", "start_x = \"20\""),
         ),
+        ("map revision", good.replacen(&hex(b"two"), "map two", 1)),
+        ("content revision", good.replacen("\"two\"", "\"two/1\"", 1)),
+        ("empty revision", good.replace("world-two", "")),
+        ("long revision", good.replace("project-1", &"p".repeat(129))),
+        ("schema", good.replace("schema-1", "schema 1")),
+        (
+            "digest",
+            good.replace(
+                &format!("\ndigest = \"{}", hex(b"two")),
+                &format!("\ndigest = \"{}", hex(b"two").to_uppercase()),
+            ),
+        ),
+        ("floor", good.replace("start_floor = 7", "start_floor = 16")),
+        (
+            "deep floor",
+            good.replace("start_floor = 7", "start_floor = -16"),
+        ),
+        ("x", good.replace("start_x = 20", "start_x = 65536")),
+        ("y", good.replace("start_y = 20", "start_y = -1")),
         ("production", format!("{good}production = true\n")),
         ("path", format!("{good}path = \"/other\"\n")),
         ("tuning", format!("{good}[listener]\nmax_connections = 1\n")),
@@ -428,6 +559,7 @@ async fn deploy_refuses_pins_that_do_not_replace_exactly_the_content() -> Result
         ),
         ("not toml", "[readiness".into()),
     ] {
+        assert_ne!(next, good, "{case}");
         let deployment = Deployment::with_pins(&next)?;
         let (bench, host) = (&deployment.bench, &deployment.host);
         let mut state = bench.open()?;

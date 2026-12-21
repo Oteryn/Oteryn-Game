@@ -1,7 +1,7 @@
-use super::effect::Effect;
+use super::effect::{Effect, ReleaseEvidence};
 use ed25519_dalek::SigningKey;
 use oteryn_admin_contracts::{
-    HostEnvelope, HostError, HostHash, HostId, HostImpact, HostNumber, HostReceipt,
+    HostAction, HostEnvelope, HostError, HostHash, HostId, HostImpact, HostNumber, HostReceipt,
     HostReceiptStatus, HostSafePoint, HostState, WireError, canonical, parse_json, sign,
     signed_bytes,
 };
@@ -38,6 +38,10 @@ pub(super) struct Entry {
     /// In-progress receipts for each later safe point, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub boundaries: Vec<HostReceipt>,
+    /// The switch a deploy intends, recorded before it stops the unit or moves
+    /// a link. It names both pairs when the outcome is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned: Option<ReleaseEvidence>,
     pub effect: Option<Effect>,
 }
 
@@ -158,6 +162,7 @@ fn validate(entries: &[Entry]) -> Result<(), WireError> {
                 && receipt.request_digest == accepted.request_digest
         };
         if (entry.in_progress.is_none() && !entry.boundaries.is_empty())
+            || (entry.planned.is_some() && !matches!(command.action, HostAction::Deploy(_)))
             || entry
                 .progress()
                 .any(|receipt| receipt.status != HostReceiptStatus::InProgress || !linked(receipt))

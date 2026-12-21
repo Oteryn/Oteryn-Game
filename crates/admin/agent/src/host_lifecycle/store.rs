@@ -4,7 +4,7 @@
 use super::{
     configuration::{MAX_NODESPEC_BYTES, PINS_DIRECTORY, PINS_FILE, read_nodespec, with_pins},
     effect::NodespecSwitch,
-    pointer::{self, CERTIFICATE, Change, LAUNCH, NODESPEC, RELEASE, Selection, Slot},
+    pointer::{self, CERTIFICATE, LAUNCH, NODESPEC, RELEASE, Selection, Slot},
     provision::stage_nodespec,
     staged::{
         self, StagedError, StagedReleases, SwitchError, SwitchReceipt, open_file, open_root,
@@ -107,7 +107,8 @@ impl NodeStore {
     }
 
     /// Require the owner-staged one-use authorization that carries `binding`.
-    pub(super) fn verify_launch(&self, binding: &str) -> Result<(), StagedError> {
+    /// Returns the digest that registration computes from its secret.
+    pub(super) fn verify_launch(&self, binding: &str) -> Result<[u8; 32], StagedError> {
         let (root, _, owner) = self.activation()?;
         launch(&root, binding, owner)
     }
@@ -125,7 +126,7 @@ impl NodeStore {
             current.as_deref(),
             binding,
             deadline,
-            || launch(&root, binding, owner),
+            || launch(&root, binding, owner).map(drop),
         )
     }
 
@@ -142,7 +143,15 @@ impl NodeStore {
         deadline: Instant,
     ) -> Result<HostHash, StagedError> {
         self.releases()?.verify(package, deadline)?;
-        Ok(self.pinned_nodespec(package, nodespec)?.0)
+        let (target, _) = self.pinned_nodespec(package, nodespec)?;
+        let (root, owner) = self.open()?;
+        let staging = directory(&root, NODESPEC.staging, owner)?;
+        match directory(&staging, target.as_str(), owner) {
+            // The switch stages it.
+            Err(StagedError::Missing) => {}
+            staged => drop(read_nodespec(&staged?, &target, owner)?),
+        }
+        Ok(target)
     }
 
     /// The selected configuration with the content pins of `package`.
@@ -175,13 +184,9 @@ impl NodeStore {
         }
         let (root, owner) = self.open()?;
         stage_nodespec(&root, &target, &bytes, owner)?;
-        let paired = Change {
-            slot: NODESPEC,
-            expected: Some(nodespec.previous.as_str()),
-            target: target.as_str(),
-        };
+        let staging = directory(&root, NODESPEC.staging, owner)?;
         self.releases()?
-            .switch(expected, package, Some(paired), deadline)
+            .switch(expected, package, Some((&staging, nodespec)), deadline)
     }
 }
 
@@ -214,16 +219,17 @@ pub(super) fn read(
 
 /// Accept only what the node accepts at boot. A name still being staged is
 /// refused because its authorization carries another binding.
-fn launch(root: &Dir, binding: &str, owner: u32) -> Result<(), StagedError> {
+fn launch(root: &Dir, binding: &str, owner: u32) -> Result<[u8; 32], StagedError> {
     if !pointer::is_entry(binding) {
         return Err(StagedError::UnsafeLayout);
     }
     let staged = directory(&directory(root, LAUNCH.staging, owner)?, binding, owner)?;
     let (bytes, _) = read(&staged, AUTHORIZATION, MAX_OPERATOR_FILE_BYTES, owner)?;
-    match LaunchAuthorizationFile::decode(&bytes) {
-        Ok(file) if file.launch_binding == binding && hex_bytes::<32>(&file.secret).is_ok() => {
-            Ok(())
-        }
-        _ => Err(StagedError::DigestMismatch),
+    let mismatch = |_| StagedError::DigestMismatch;
+    let file = LaunchAuthorizationFile::decode(&bytes).map_err(mismatch)?;
+    if file.launch_binding != binding {
+        return Err(StagedError::DigestMismatch);
     }
+    let secret = hex_bytes::<32>(&file.secret).map_err(mismatch)?;
+    Ok(Sha256::digest(secret).into())
 }

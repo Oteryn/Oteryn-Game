@@ -3,7 +3,7 @@
 //! Callers issue a switch only after host authorization, fenced drain/save
 //! evidence, and confirmed unit exit. This module never obtains release bytes.
 
-use super::pointer;
+use super::{configuration::read_nodespec, effect::NodespecSwitch, pointer, store::directory};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
 use cap_std::{
     ambient_authority,
@@ -148,14 +148,15 @@ impl StagedReleases {
     }
 
     /// Verify again immediately before switching and compare the active digest
-    /// under the store lock. `paired` moves together with the release. A
+    /// under the store lock. A paired configuration, staged in the given directory,
+    /// is verified and moves together with the release. A
     /// failure after a rename was attempted requires reconciliation. This method
     /// never rolls back or starts the unit.
     pub(super) fn switch(
         &self,
         expected: Option<&HostHash>,
         package: &HostHash,
-        paired: Option<pointer::Change<'_>>,
+        paired: Option<(&Dir, &NodespecSwitch)>,
         deadline: Instant,
     ) -> Result<SwitchReceipt, SwitchError> {
         let release = pointer::Change {
@@ -163,9 +164,22 @@ impl StagedReleases {
             expected: expected.map(HostHash::as_str),
             target: package.as_str(),
         };
-        let changes: Vec<_> = [release].into_iter().chain(paired).collect();
+        let changes: Vec<_> = [release]
+            .into_iter()
+            .chain(paired.map(|(_, nodespec)| pointer::Change {
+                slot: pointer::NODESPEC,
+                expected: Some(nodespec.previous.as_str()),
+                target: nodespec.current.as_str(),
+            }))
+            .collect();
         pointer::select_all(&self.activation, &changes, deadline, || {
-            self.verify(package, deadline)
+            self.verify(package, deadline)?;
+            if let Some((staging, nodespec)) = paired {
+                let target = &nodespec.current;
+                let staged = directory(staging, target.as_str(), self.owner)?;
+                read_nodespec(&staged, target, self.owner)?;
+            }
+            Ok(())
         })?;
         Ok(SwitchReceipt {
             previous: expected.cloned(),

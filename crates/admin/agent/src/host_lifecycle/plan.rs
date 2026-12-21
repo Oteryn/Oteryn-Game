@@ -1,8 +1,9 @@
 //! One consistent read of the host, and the transition it permits.
 
 use super::{
+    READ_BUDGET,
     configuration::Installation,
-    effect::{Effect, NodespecSwitch, RunningEvidence, StopEvidence},
+    effect::{Effect, NodespecSwitch, ReleaseEvidence, RunningEvidence, StopEvidence},
     journal,
     machine::Machine,
     provision::Provision,
@@ -152,7 +153,8 @@ pub(super) enum Plan {
     Relaunch {
         stop: Option<StopEvidence>,
         next: Option<String>,
-        release: Option<ReleaseSwitch>,
+        /// Compared again under the switch lock.
+        release: Option<ReleaseEvidence>,
     },
     /// Replace configuration or transport material and leave the unit alone.
     Install {
@@ -168,14 +170,6 @@ pub(super) enum Plan {
     },
 }
 
-/// The active package and configuration the deploy replaces, compared again
-/// under the lock.
-pub(super) struct ReleaseSwitch {
-    pub expected: Option<HostHash>,
-    pub package: HostHash,
-    pub nodespec: NodespecSwitch,
-}
-
 /// Decide what the observed host permits. A dry run makes the same decision.
 pub(super) async fn plan(
     machine: &impl Machine,
@@ -188,14 +182,14 @@ pub(super) async fn plan(
         HostAction::Start(_) => match (&observation.unit, &observation.launch) {
             (UnitState::Running(_), Launch::Ready(_)) => Ok(Plan::Observe),
             (unit, _) if unit.is_quiescent() => Ok(Plan::Start {
-                next: unused_launch(machine, observation)?,
+                next: unused_launch(machine, observation).await?,
             }),
             _ => refused(),
         },
         HostAction::Stop(_) => Ok(Plan::Stop(stop(observation)?)),
         HostAction::Restart(_) => Ok(Plan::Relaunch {
             stop: Some(stop(observation)?),
-            next: Some(staged_launch(machine, observation)?),
+            next: Some(staged_launch(machine, observation).await?),
             release: None,
         }),
         HostAction::Deploy(deploy) if deploy.drain_receipt.is_none() => {
@@ -204,13 +198,13 @@ pub(super) async fn plan(
             }
             Ok(Plan::Relaunch {
                 stop: None,
-                next: unused_launch(machine, observation)?,
+                next: unused_launch(machine, observation).await?,
                 release: Some(staged_release(machine, observation, deploy).await?),
             })
         }
         HostAction::Deploy(deploy) => Ok(Plan::Relaunch {
             stop: Some(stop(observation)?),
-            next: Some(staged_launch(machine, observation)?),
+            next: Some(staged_launch(machine, observation).await?),
             release: Some(staged_release(machine, observation, deploy).await?),
         }),
         HostAction::ApplyNodespec(spec) => {
@@ -297,25 +291,35 @@ fn stop(observation: &Observation) -> Result<StopEvidence, HostError> {
 }
 
 /// The launch a stopped unit moves to, or `None` to use its unused current one.
-fn unused_launch(
+async fn unused_launch(
     machine: &impl Machine,
     observation: &Observation,
 ) -> Result<Option<String>, HostError> {
     match observation.launch {
         Launch::Available => Ok(None),
-        _ => staged_launch(machine, observation).map(Some),
+        _ => staged_launch(machine, observation).await.map(Some),
     }
 }
 
 /// A node that cannot be started again is never stopped for a restart.
-fn staged_launch(machine: &impl Machine, observation: &Observation) -> Result<String, HostError> {
+async fn staged_launch(
+    machine: &impl Machine,
+    observation: &Observation,
+) -> Result<String, HostError> {
     let (Some(store), Some(next)) = (machine.store(), &observation.next_launch) else {
         return Err(HostError::PreconditionFailed);
     };
-    store
+    let digest = store
         .verify_launch(next)
         .map_err(|_| HostError::PreconditionFailed)?;
-    Ok(next.clone())
+    match machine
+        .accepts(next, &digest, Instant::now() + READ_BUDGET)
+        .await
+    {
+        Ok(true) => Ok(next.clone()),
+        Ok(false) => Err(HostError::PreconditionFailed),
+        Err(()) => Err(HostError::TargetUnavailable),
+    }
 }
 
 /// The signature and `rollback_safe` were checked at admission. These are the
@@ -324,7 +328,7 @@ async fn staged_release(
     machine: &impl Machine,
     observation: &Observation,
     deploy: &HostDeploy,
-) -> Result<ReleaseSwitch, HostError> {
+) -> Result<ReleaseEvidence, HostError> {
     let refused = HostError::PreconditionFailed;
     let (Some(store), Some(inventory)) = (machine.store(), &observation.inventory) else {
         return Err(refused);
@@ -333,13 +337,13 @@ async fn staged_release(
         return Err(refused);
     };
     let release = &deploy.release;
-    let expected = inventory.release.clone();
+    let active = inventory.release.clone();
     // No installed authority attests an applied migration, so a release that
     // needs one cannot be proven compatible here.
     if release.migration_scope != HostMigrationScope::None
         || store.rules_abi.as_ref() != Some(&release.rules_abi)
-        || expected.as_ref() == Some(&release.package_digest)
-        || (deploy.mode == HostDeployMode::Rollback && expected.is_none())
+        || active.as_ref() == Some(&release.package_digest)
+        || (deploy.mode == HostDeployMode::Rollback && active.is_none())
     {
         return Err(refused);
     }
@@ -349,9 +353,9 @@ async fn staged_release(
     let verified =
         spawn_blocking(move || store.verify_release(&package, &selected, deadline)).await;
     match verified {
-        Ok(Ok(current)) => Ok(ReleaseSwitch {
-            expected,
-            package: release.package_digest.clone(),
+        Ok(Ok(current)) => Ok(ReleaseEvidence {
+            previous: active,
+            current: release.package_digest.clone(),
             nodespec: NodespecSwitch { previous, current },
         }),
         Ok(Err(_)) => Err(refused),

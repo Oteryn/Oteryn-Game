@@ -79,7 +79,8 @@ BEGIN
        AND saved.receipt #>> '{result,operation}' = 'world.save_now'
        AND (saved.receipt ->> 'completed_at')::timestamptz >= (drained.receipt ->> 'completed_at')::timestamptz
        AND (saved.receipt #>> '{result,result,saved_at}')::timestamptz
-           >= (drained.receipt ->> 'completed_at')::timestamptz
+           BETWEEN (drained.receipt ->> 'completed_at')::timestamptz
+               AND (saved.receipt ->> 'completed_at')::timestamptz
        AND uuid_extract_timestamp(v_admission) <= (drained.receipt ->> 'completed_at')::timestamptz;
     IF v_saved IS NULL THEN
         RETURN NULL;
@@ -193,6 +194,24 @@ BEGIN
 END;
 $$;
 
+-- Whether registration would accept the authorization staged for the next launch.
+-- The caller sends the SHA-256 of the 32 secret bytes, as game_node_register
+-- computes it, and never the secret.
+CREATE FUNCTION admin_read.host_successor_accepts(
+    p_launch_binding text, p_next_binding text, p_authorization_digest bytea
+) RETURNS boolean
+LANGUAGE plpgsql STABLE STRICT SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    RETURN admin_read.host_successor_launch(p_launch_binding) IS NOT DISTINCT FROM p_next_binding
+       AND EXISTS (
+           SELECT 1 FROM public.game_node_bootstrap_authorizations AS a
+            WHERE a.launch_binding = p_next_binding AND a.authorization_digest = p_authorization_digest
+       );
+END;
+$$;
+
 CREATE FUNCTION admin_read.advance_host_start_assignment(p_launch_binding text, p_next_binding text)
 RETURNS boolean
 LANGUAGE plpgsql VOLATILE STRICT SECURITY DEFINER
@@ -213,7 +232,9 @@ $$;
 
 REVOKE ALL ON FUNCTION admin_read.host_drain_evidence(text, uuid, uuid, text, boolean),
     admin_read.host_assigned_launch(uuid, uuid), admin_read.host_successor_launch(text),
+    admin_read.host_successor_accepts(text, text, bytea),
     admin_read.advance_host_start_assignment(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION admin_read.host_drain_evidence(text, uuid, uuid, text, boolean),
     admin_read.host_assigned_launch(uuid, uuid), admin_read.host_successor_launch(text),
+    admin_read.host_successor_accepts(text, text, bytea),
     admin_read.advance_host_start_assignment(text, text) TO oteryn_game_host_supervisor;

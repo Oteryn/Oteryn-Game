@@ -247,6 +247,8 @@ fn postgres_host_drain_receipt_is_current_only_while_admission_stays_closed() ->
         let unused = launch.commit(pool, "node.drain", drained(0)).await?;
         let last = launch.commit(pool, "world.save_now", saved(revision, now())?).await?;
         let stale = launch.commit(pool, "world.save_now", saved(revision, before)?).await?;
+        let after = now() + Duration::seconds(5);
+        let future = launch.commit(pool, "world.save_now", saved(revision, after)?).await?;
 
         // Only the admission state differs from the receipt that is issued below.
         launch.admission_state(pool, "open").await?;
@@ -255,6 +257,7 @@ fn postgres_host_drain_receipt_is_current_only_while_admission_stays_closed() ->
         assert_eq!(launch.receipt(pool, open_drain, save).await?, None, "drained before the closing");
         assert_eq!(launch.receipt(pool, drain, undated).await?, None, "no save time");
         assert_eq!(launch.receipt(pool, drain, stale).await?, None, "saved before the drain completed");
+        assert_eq!(launch.receipt(pool, drain, future).await?, None, "saved after its receipt completed");
         assert_eq!(launch.receipt(pool, busy, save).await?, None, "sessions remain");
         assert_eq!(launch.receipt(pool, drain, early).await?, None, "saved before the drain");
         assert_eq!(launch.receipt(pool, save, drain).await?, None, "swapped operations");
@@ -267,7 +270,7 @@ fn postgres_host_drain_receipt_is_current_only_while_admission_stays_closed() ->
         .bind(launch.world)
         .fetch_all(pool)
         .await?;
-        assert_eq!(recorded, [digest.clone()]);
+        assert_eq!(recorded, std::slice::from_ref(&digest));
 
         let other = Launch {
             binding: "host-other".into(),
@@ -350,6 +353,21 @@ fn postgres_host_relaunch_advances_only_to_the_single_successor() -> Result<(), 
             .execute(pool)
             .await?;
             assert_eq!(evidence::successor(&target, &supervisor).await?.as_deref(), Some("host-next"));
+
+            for (next, secret, accepted) in [
+                ("host-next", [37u8; 32], true),
+                ("host-next", [31; 32], false),
+                ("host-next", launch.secret, false),
+                ("host-revoked", [31; 32], false),
+                (launch.binding.as_str(), launch.secret, false),
+            ] {
+                assert_eq!(
+                    evidence::accepts(&target, &supervisor, next, secret).await?,
+                    accepted,
+                    "{next} {}",
+                    secret[0]
+                );
+            }
 
             assert!(!evidence::advance(&target, &supervisor, "host-revoked").await);
             assert_eq!(evidence::assigned(&target, &supervisor).await?.as_ref(), Some(&launch.binding));

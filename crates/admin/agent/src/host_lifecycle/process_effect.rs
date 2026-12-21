@@ -60,7 +60,8 @@ async fn stop_with(
         UnitCall::NotIssued => StopOutcome::NotIssued(StopRefusal::SupervisorUnavailable),
         UnitCall::IssuedUnknown => StopOutcome::IssuedUnknown,
         UnitCall::Acknowledged => match observe(deadline).await {
-            Ok(UnitState::Stopped) => StopOutcome::Committed {
+            // A killed process exited too. The caller held the save evidence.
+            Ok(unit) if unit.is_quiescent() => StopOutcome::Committed {
                 stopped_invocation: invocation,
             },
             Ok(_) | Err(()) => StopOutcome::IssuedUnknown,
@@ -95,14 +96,14 @@ mod tests {
 
     #[tokio::test]
     async fn stop_job_requires_confirmed_exit_before_committing() {
-        let observe = |confirmed_exit| async move {
+        let observe = |after: UnitState| async move {
             let issued = Cell::new(false);
             stop_with(
                 "drained",
                 Instant::now() + Duration::from_secs(2),
                 async |_| {
-                    if issued.get() && confirmed_exit {
-                        Ok(UnitState::Stopped)
+                    if issued.get() {
+                        Ok(after.clone())
                     } else {
                         Ok(UnitState::Running("drained".into()))
                     }
@@ -114,12 +115,16 @@ mod tests {
             )
             .await
         };
-        assert_eq!(
-            observe(true).await,
-            StopOutcome::Committed {
-                stopped_invocation: "drained".into()
-            }
-        );
-        assert_eq!(observe(false).await, StopOutcome::IssuedUnknown);
+        for exited in [UnitState::Stopped, UnitState::Failed] {
+            assert_eq!(
+                observe(exited).await,
+                StopOutcome::Committed {
+                    stopped_invocation: "drained".into()
+                }
+            );
+        }
+        for unproven in [UnitState::Running("drained".into()), UnitState::Unknown] {
+            assert_eq!(observe(unproven).await, StopOutcome::IssuedUnknown);
+        }
     }
 }

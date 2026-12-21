@@ -123,6 +123,51 @@ fn tampered_package_stops_before_switch_and_leaves_the_old_build_selected()
 }
 
 #[test]
+fn a_paired_configuration_is_verified_under_the_switch_lock()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = Fixture::new()?;
+    let (old, _) = fixture.stage(b"retained game build")?;
+    let (new, _) = fixture.stage(b"staged game build")?;
+    fixture
+        .store
+        .switch(None, &old, None, deadline())
+        .map_err(|e| format!("{e:?}"))?;
+    let name = |bytes: &[u8]| digest(&Sha256::digest(bytes)).map_err(|e| format!("{e:?}"));
+    let nodespec = NodespecSwitch {
+        previous: name(b"one")?,
+        current: name(b"two")?,
+    };
+    let link = fixture.root.join("activation/nodespec");
+    let selected = format!("../nodespecs/{}", nodespec.previous.as_str());
+    symlink(&selected, &link)?;
+    let staged = fixture
+        .root
+        .join("nodespecs")
+        .join(nodespec.current.as_str());
+    fs::create_dir_all(&staged)?;
+    let staging = Dir::open_ambient_dir(fixture.root.join("nodespecs"), ambient_authority())?;
+    let switch = || {
+        let paired = Some((&staging, &nodespec));
+        fixture.store.switch(Some(&old), &new, paired, deadline())
+    };
+    // The configuration changed after it was staged.
+    fs::write(staged.join("node.toml"), b"changed")?;
+    assert!(matches!(
+        switch(),
+        Err(SwitchError::NotIssued(StagedError::DigestMismatch))
+    ));
+    assert_eq!(fs::read_link(&link)?, PathBuf::from(&selected));
+    assert_eq!(
+        fixture.store.current().map_err(|e| format!("{e:?}"))?,
+        Some(old.clone())
+    );
+    fs::write(staged.join("node.toml"), b"two")?;
+    switch().map_err(|e| format!("{e:?}"))?;
+    assert_eq!(fs::read(link.join("node.toml"))?, b"two");
+    Ok(())
+}
+
+#[test]
 fn stage_refuses_traversal_symlinks_and_unlisted_entries() -> Result<(), Box<dyn std::error::Error>>
 {
     let fixture = Fixture::new()?;

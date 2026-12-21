@@ -32,6 +32,16 @@ pub(super) trait Machine {
         Ok(None)
     }
 
+    /// Whether registration of `next` accepts the staged authorization digest.
+    async fn accepts(
+        &self,
+        _next: &str,
+        _digest: &[u8; 32],
+        _deadline: Instant,
+    ) -> Result<bool, ()> {
+        Ok(false)
+    }
+
     /// The live ADM-01 authorization for the current assignment.
     async fn delegation(
         &self,
@@ -147,6 +157,10 @@ impl Machine for LocalMachine {
 
     async fn successor(&self, deadline: Instant) -> Result<Option<String>, ()> {
         transition::successor(&self.target, &self.read_pool, deadline).await
+    }
+
+    async fn accepts(&self, next: &str, digest: &[u8; 32], deadline: Instant) -> Result<bool, ()> {
+        transition::accepts(&self.target, &self.read_pool, next, digest, deadline).await
     }
 
     async fn delegation(
