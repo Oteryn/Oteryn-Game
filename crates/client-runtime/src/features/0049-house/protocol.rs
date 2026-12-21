@@ -149,8 +149,18 @@ pub fn mutation_with_door_guild(
 ) -> Result<FeatureCommand> {
     id(&world)?;
     text(house.as_bytes())?;
-    let positive = !matches!(action, Action::Notice(0));
+    let positive = !matches!(action, Action::Bid(0) | Action::Notice(0));
     require(positive, "Enter a positive amount or time")?;
+    encode_mutation(world, house, revision, action, rules)
+}
+
+fn encode_mutation(
+    world: [u8; 16],
+    house: &str,
+    revision: u64,
+    action: &Action,
+    rules: Option<&[&str]>,
+) -> Result<FeatureCommand> {
     let binding = [bytes(1, &world), bytes(2, house.as_bytes())].concat();
     let (tag, mut body) = match action {
         Action::Bid(n) => (1, number(1, *n)),
@@ -399,7 +409,9 @@ fn house_client_encodes_zero_maximum() -> Result<()> {
     let mut world = [1; 16];
     world[6] = 0x70;
     world[8] = 0x80;
-    let command = mutation(world, "oteryn:content.house.test", 1, &Action::Bid(0))?;
+    let house = "oteryn:content.house.test";
+    let command = encode_mutation(world, house, 1, &Action::Bid(0), None)?;
+    assert!(mutation(world, house, 1, &Action::Bid(0)).is_err());
     assert!(command.payload.ends_with(&[10, 2, 8, 0]));
     assert!(mutation(world, "oteryn:content.house.test", 1, &Action::Notice(0)).is_err());
     Ok(())

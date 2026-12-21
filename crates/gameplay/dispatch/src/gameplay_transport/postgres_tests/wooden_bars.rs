@@ -608,7 +608,7 @@ fn fixture_world(
         crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
         |key| crate::map::boot::native_item_definition(Some(native), key),
     )
-    .map_err(|error| debug(error).into())
+    .map_err(debug)
 }
 
 #[test]

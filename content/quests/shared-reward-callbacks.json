@@ -1772,7 +1772,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:f37f696dc2b88008e81101ea7a64ce9c7b9456d68b428c4f6d6c20a78b71b05a"
       ],
       "fee": {
         "gold": 500000000,
@@ -1808,7 +1808,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:f37f696dc2b88008e81101ea7a64ce9c7b9456d68b428c4f6d6c20a78b71b05a"
       ],
       "requires_outfits": [
         "oteryn:outfit.golden"
@@ -1843,7 +1843,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:f37f696dc2b88008e81101ea7a64ce9c7b9456d68b428c4f6d6c20a78b71b05a"
       ],
       "fee": {
         "gold": 250000000,
@@ -1882,7 +1882,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:f37f696dc2b88008e81101ea7a64ce9c7b9456d68b428c4f6d6c20a78b71b05a"
       ],
       "requires_addons": [
         {
@@ -1917,7 +1917,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:f37f696dc2b88008e81101ea7a64ce9c7b9456d68b428c4f6d6c20a78b71b05a"
       ],
       "completes": true,
       "requires_addons": [
@@ -1956,7 +1956,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:f37f696dc2b88008e81101ea7a64ce9c7b9456d68b428c4f6d6c20a78b71b05a"
       ],
       "fee": {
         "gold": 250000000,
@@ -1996,7 +1996,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:f37f696dc2b88008e81101ea7a64ce9c7b9456d68b428c4f6d6c20a78b71b05a"
       ],
       "completes": true,
       "requires_addons": [

@@ -180,7 +180,7 @@ async fn read_exiva(h: &Harness) -> TestResult<ExivaDecision> {
         },
     )
     .await?
-    .map_err(|error| debug(error).into())
+    .map_err(|error| Box::<dyn std::error::Error>::from(debug(error)))
 }
 
 async fn try_update_spell_access_identity(h: &Harness) -> TestResult<(Option<String>, String)> {
