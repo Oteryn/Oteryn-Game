@@ -353,6 +353,33 @@ pub(super) async fn walk_bot(
     Ok(())
 }
 
+pub(super) async fn walk_victim_to_logout_rest(
+    bots: &mut [Bot<'_, '_>],
+    world: &BundleWorld,
+) -> TestResult {
+    let victim_index = 1;
+    let victim = bots
+        .get_mut(victim_index)
+        .ok_or("PvP victim missing")?
+        .client()?;
+    let from = tile(victim.world_spatial().actor_position)?;
+    let occupied = full_e2ef3::occupied_tiles(victim);
+    // Keep the exact-position persistence check clear of Quentin's wander radius.
+    let path = route_avoiding(
+        world,
+        from,
+        |at| {
+            at.floor == TOWN.floor
+                && at.y < TOWN.y
+                && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) <= 3
+                && is_logout_rest_tile(world, at)
+        },
+        |at| !occupied.contains(&at),
+    )
+    .ok_or("MP01 has no free logout cell north of the Thais temple")?;
+    walk_bot_to_logout(bots, victim_index, world, &path).await
+}
+
 pub(super) async fn walk_bot_to_logout(
     bots: &mut [Bot<'_, '_>],
     index: usize,
@@ -612,9 +639,11 @@ pub(super) async fn party_skull_query(
     bot: &mut Bot<'_, '_>,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
+    let ordinal = bot.ordinal;
     let client = bot.client()?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     tokio::time::timeout_at(deadline, async {
+        let mut attempts = 0;
         loop {
             let reply = client
                 .session_mut()
@@ -635,6 +664,11 @@ pub(super) async fn party_skull_query(
                 )
                 .into());
             }
+            attempts += 1;
+            evidence(&format!(
+                "mp_party_query_busy bot={ordinal} attempt={attempts} command_id={}",
+                reply.command_id,
+            ));
             client.service_liveness(Duration::from_millis(50)).await?;
         }
     })

@@ -3,6 +3,8 @@
 use super::*;
 #[path = "provision.rs"]
 mod original;
+#[path = "full_e2ef1/rope_logout.rs"]
+mod rope_logout;
 pub(super) use original::provision_profile;
 
 pub(super) async fn with_peer_liveness<T>(
@@ -1559,7 +1561,11 @@ mod e2ef1 {
                 })
                 .await?;
             }
-            logout(&mut client).await?;
+            if *row == "M07" && checks.passed.contains("rope-ascent") {
+                rope_logout::logout_on_rope_landing(&mut client, world, &bytes, saved).await?;
+            } else {
+                logout(&mut client).await?;
+            }
             drop(client);
             client = connect_world(clients, 0xb0 + u8::try_from(ordinal)?).await?;
             let durable = client.world_spatial().actor_position == saved

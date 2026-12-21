@@ -39,6 +39,46 @@ fn closed_binding_document_rejects_unknown_fields_and_foreign_storage() -> Resul
 }
 
 #[test]
+fn dreamer_binding_retains_the_pre_offer_definition_defaults() -> Result<(), String> {
+    use crate::quest::{dreamer_death_ring::ENTRANCE_TRACK, dreamer_fire_bug::QUEST, npc_rules};
+
+    const TERMINAL: &str = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4";
+    let terminal = QuestTrack {
+        key: TERMINAL.into(),
+        quest: QUEST.into(),
+        initial: 0,
+        min: 0,
+        max: 1,
+    };
+    let shipped = QuestStateCatalogue::new("content-1", vec![terminal.clone()], vec![])
+        .map_err(|error| format!("{error:?}"))?;
+    let hash = shipped
+        .definition_hash(QUEST)
+        .ok_or("pre-offer Dreamer hash")?;
+    let entrance = QuestTrack {
+        key: ENTRANCE_TRACK.into(),
+        ..terminal.clone()
+    };
+    let mut base = QuestStateCatalogue::new("content-1", vec![terminal, entrance], vec![])
+        .map_err(|error| format!("{error:?}"))?;
+    assert_ne!(base.definition_hash(QUEST), Some(hash));
+
+    // The production offer catalogue retains exact older hashes and their absent defaults.
+    base.npc_legacy
+        .insert(QUEST.into(), (hash, [(ENTRANCE_TRACK.into(), 0)].into()));
+    let binding = Bindings::parse(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/authored-bindings/dreamers_challenge_journey.json"
+    )))?;
+    let active = binding.attach(&base)?;
+    let defaults =
+        npc_rules::legacy_defaults(&active, QUEST, &hash).ok_or("pre-offer Dreamer predecessor")?;
+    assert_eq!(defaults.get(ENTRANCE_TRACK), Some(&0));
+    assert!(!defaults.contains_key(TERMINAL));
+    Ok(())
+}
+
+#[test]
 fn native_attach_validates_reward_receipt_ownership() -> Result<(), String> {
     use crate::quest::reward_callbacks::ReceiptPredicate;
 

@@ -1,3 +1,6 @@
+#[path = "npc_shop/held_dialogue.rs"]
+mod held_dialogue;
+
 use super::antidup;
 use tokio::io::AsyncWriteExt;
 use super::fixture::{self, Harness, debug, id, run};
@@ -330,6 +333,7 @@ pub(super) fn run_shop_scenario(wandering_rashid: bool) -> TestResult {
 }
 
 pub(super) enum ShopScenario {
+    HeldTradeWindow,
     Seasonal,
     Sell,
     Rashid,
@@ -886,6 +890,13 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             },
         )
         .ok_or("npc shop selection")?;
+        if matches!(case, ShopScenario::HeldTradeWindow) {
+            held_dialogue::exercise(&owner, deps.actor, admitted, npc, revision).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if token_buy || token_sell {
             let (side, unit_price) = if token_buy {
                 (NpcTradeSide::Buy, 1)
