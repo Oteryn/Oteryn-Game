@@ -2073,15 +2073,16 @@ fn needs_exercise_preflight(command: wire::ClientCommandView<'_>) -> bool {
     };
     use wire::quest_log::{COMMAND_TYPE_QUEST_LOG_QUERY, COMMAND_TYPE_QUEST_MISSION_TRACK};
 
+    if command.command_type == COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE {
+        return decode_offline_training_skill(command.payload).is_ok();
+    }
+
     match command.command_type {
         COMMAND_TYPE_QUEST_LOG_QUERY | COMMAND_TYPE_QUEST_MISSION_TRACK => false,
         COMMAND_TYPE_CHARACTER_INFO => !matches!(
             crate::gameplay_transport::character_info::decode(command.payload),
             Ok(CharacterInfoOperation::QueryPremium)
         ),
-        COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE => {
-            decode_offline_training_skill(command.payload).is_ok()
-        }
         _ => true,
     }
 }

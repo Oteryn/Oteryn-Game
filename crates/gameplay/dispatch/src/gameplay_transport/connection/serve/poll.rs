@@ -203,9 +203,6 @@ pub(super) async fn next_with_held<
         });
         let input_after_refresh = session.input_after_refresh;
         let mut input = |context: &mut std::task::Context<'_>| {
-            if let std::task::Poll::Ready(wake) = step_due.as_mut().poll(context) {
-                return Some(Next::StepDue(wake));
-            }
             // CHASE-1: one ready client frame is read before a due chase step, so a client
             // step wins over the chase (RANGED-0 §8) and is never paced behind it; after
             // that frame the due chase step runs before the next one.
@@ -232,6 +229,11 @@ pub(super) async fn next_with_held<
         let next = std::future::poll_fn(|context| {
             if combat_unlock.as_mut().poll(context).is_ready() {
                 return std::task::Poll::Ready(Next::CombatUnlock);
+            }
+            // A ready buffered command already owns the next result and may
+            // have only its reserved refusal window left.
+            if let std::task::Poll::Ready(wake) = step_due.as_mut().poll(context) {
+                return std::task::Poll::Ready(Next::StepDue(wake));
             }
             if input_after_refresh && let Some(next) = input(context) {
                 return std::task::Poll::Ready(next);

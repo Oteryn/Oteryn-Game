@@ -112,7 +112,7 @@ const INVENTORY: &[Entry] = &[
         state: COMBAT_ENABLE,
         calls: &[
             ("gameplay_transport/attack/drain.rs", 1),
-            ("gameplay_transport/attack/ranged.rs", 1),
+            ("gameplay_transport/attack/ranged/damage.rs", 1),
             // CHARMS: real primary/secondary target regression uses the existing attack gate.
             (
                 "gameplay_transport/postgres_tests/support/all_charms_secondary_fixtures.rs",
@@ -1315,7 +1315,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs",
         2,
     ),
-    ("gameplay_transport/postgres_tests/utility_runes.rs", 3),
+    ("gameplay_transport/postgres_tests/utility_runes.rs", 2),
+    (
+        "gameplay_transport/postgres_tests/utility_runes/world_item_cases.rs",
+        1,
+    ),
     // Published Soul War levers use the combat room and keep qualification closed.
     (
         "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",

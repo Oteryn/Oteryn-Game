@@ -146,8 +146,8 @@ impl Owner {
                     tile(10, 10, 0),
                     tile(11, 10, 0),
                     tile(12, 10, 3),
-                    tile(12, 11, 0),
                     tile(10, 11, if underwater { 2 } else { 0 }),
+                    tile(12, 11, 0),
                 ],
             },
         ];

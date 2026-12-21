@@ -9,7 +9,7 @@ drain due	crates/gameplay/durability/src/durability/item_loop_move/floor_transfo
 drain elemental altar boss unit	crates/gameplay/dispatch/src/gameplay_transport/loop_move/elemental_arrival.rs:49	Needs two authorized altar realizations and visible boss spawn results.
 drain native activity attempts	crates/gameplay/dispatch/src/gameplay_transport/native_activity/replay.rs:107	Needs two native attempts with independently controlled admission receipts.
 drain source house dispositions	crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs:112	Needs two House disposition records and separate custody receipts.
-drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:312	Needs two due parties and observable expiry under refusal.
+drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:321	Needs two due parties and observable expiry under refusal.
 due	crates/admin/agent/src/store/reconcile.rs:77	Needs an admin journal fixture with two operations and an observable retry clock.
 edit guest	crates/gameplay/durability/src/durability/guild_chat/guests.rs:129	Edits one Guild chat guest for one request; SKIP LOCKED skips a target holding its own session fence. No scheduled worker case covers it.
 freeze	crates/gameplay/durability/src/durability/server_save_sweep.rs:607	Censuses one Channel Ground sweep within one server-save occurrence. Needs a caller-level recovery case.
