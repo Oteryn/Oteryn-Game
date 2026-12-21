@@ -18,7 +18,7 @@ envelope is unchanged.
 | `start` | Unused launch, or a staged successor launch | Starts the unit and waits for readiness |
 | `stop` | Current drain receipt | Stops the unit and proves that its process exited |
 | `restart` | Current drain receipt, staged successor launch | Stops, selects the next launch, starts, waits for readiness |
-| `deploy` | As `restart`, plus a signed and staged release | Switches the release between stop and start |
+| `deploy` | As `restart`, plus a signed and staged release | Switches the release and its content pins between stop and start |
 | `apply-nodespec` | Selected revision, allowlisted keys | Replaces the configuration link |
 | `install-cert` | Staged chain and matching key | Replaces the certificate link |
 | `provision-node` | Quiescent unit, installed profile | Creates the node root layout |
@@ -275,6 +275,35 @@ or the host enters reconciliation when the outcome is unknown. The supervisor
 never switches back by itself. It cannot check `image_digest` for a
 native package.
 
+Each release carries `nodespec/content.toml` with the pins of its content.
+
+```toml
+[readiness]
+content_revision = "<CONTENT_REVISION>"
+map_revision = "<WORLD_BUNDLE_DIGEST>"
+
+[world_bundle]
+content_revision = "<BUNDLE_CONTENT_REVISION>"
+digest = "<WORLD_BUNDLE_DIGEST>"
+project_format_version = "<PROJECT_FORMAT_VERSION>"
+start_floor = 7
+start_x = 32534
+start_y = 32513
+world_schema_version = "<WORLD_SCHEMA_VERSION>"
+```
+
+`deploy` copies the selected `node.toml`, replaces these nine keys and selects the
+result together with the release. The file must set exactly those of the nine keys
+that the selected `node.toml` has, with the same value types. Any other key, a
+missing pin or a missing file refuses the deploy before the node stops. The new
+`node.toml` has no comments. With unchanged pins the selection stays. If the
+supervisor dies between the two links, the host enters reconciliation. The owner
+then checks that both links belong to one release before clearing it.
+
+The supervisor does not check the content activation in the database. When a
+gameplay input changes, the owner runs `oteryn-game-ops content activate` for the
+staged release first, or the node refuses to start.
+
 ## Node root
 
 ```text
@@ -338,6 +367,7 @@ A release for this unit contains these entries, all listed in `SHA256SUMS`.
 | `gameplay/` | `deploy/synology-game/stage_gameplay.py` |
 | `npc-data/` | `deploy/synology-game/stage_npc_data.py` |
 | `world/world.otbundle` | World bundle build |
+| `nodespec/content.toml` | Content pins, from `content/world/pins/oteryn.json` |
 
 The unit refuses to start without the NPC pin. The supervisor checks only the
 manifest and the executable, so a release that lacks another entry fails at start.
@@ -347,10 +377,10 @@ stages the release and its launch (`authorization.json` with mode 0600, because
 it holds the launch secret) and links `activation/current` to
 `../releases/<package_digest>`. `start` selects the launch.
 
-`node.toml` also pins the content, map and World bundle revisions, and none of
-those keys is allowlisted. `deploy` therefore fits only a release with the same
-content. A release with new content needs the owner to replace the nodespec
-selection by hand while the unit is stopped.
+A release that needs another `readiness.ruleset_revision` or other
+`readiness.required_gameplay_capabilities` cannot be deployed alone, because no
+verb sets those keys. The owner then replaces the nodespec selection by hand while
+the unit is stopped.
 
 ## Delegation from ADM-01
 

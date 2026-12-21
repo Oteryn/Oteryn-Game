@@ -22,7 +22,22 @@ use std::{collections::BTreeMap, time::Instant};
 pub(super) const NODE_FILE: &str = "node.toml";
 const CHAIN_FILE: &str = "chain.pem";
 const KEY_FILE: &str = "key.pem";
-const MAX_NODESPEC_BYTES: usize = 64 * 1024;
+pub(super) const MAX_NODESPEC_BYTES: usize = 64 * 1024;
+/// Directory and file in a release with the content it was built for.
+pub(super) const PINS_DIRECTORY: &str = "nodespec";
+pub(super) const PINS_FILE: &str = "content.toml";
+/// The only configuration keys a release may set.
+const CONTENT_PINS: [&str; 9] = [
+    "readiness.content_revision",
+    "readiness.map_revision",
+    "world_bundle.content_revision",
+    "world_bundle.digest",
+    "world_bundle.project_format_version",
+    "world_bundle.start_floor",
+    "world_bundle.start_x",
+    "world_bundle.start_y",
+    "world_bundle.world_schema_version",
+];
 const MAX_PEM_BYTES: usize = 64 * 1024;
 const MAX_CHAIN: usize = 8;
 
@@ -125,11 +140,47 @@ pub(super) fn read_nodespec(
 /// Every value by its dotted path. A key that itself contains a dot could
 /// pose as another path, so it is refused.
 pub(super) fn parse_nodespec(bytes: &[u8]) -> Result<Leaves, StagedError> {
-    let text = std::str::from_utf8(bytes).map_err(|_| StagedError::UnsafeLayout)?;
-    let table: toml::Table = toml::from_str(text).map_err(|_| StagedError::UnsafeLayout)?;
     let mut leaves = Leaves::new();
-    flatten("", table, &mut leaves)?;
+    flatten("", table(bytes)?, &mut leaves)?;
     Ok(leaves)
+}
+
+fn table(bytes: &[u8]) -> Result<toml::Table, StagedError> {
+    let text = std::str::from_utf8(bytes).map_err(|_| StagedError::UnsafeLayout)?;
+    toml::from_str(text).map_err(|_| StagedError::UnsafeLayout)
+}
+
+/// The node configuration `current` with the content pins of a release. The
+/// release must set exactly the pins that the configuration already has, so
+/// no old pin stays beside new ones and nothing else can change.
+pub(super) fn with_pins(current: &[u8], pins: &[u8]) -> Result<Vec<u8>, StagedError> {
+    let mut leaves = parse_nodespec(current)?;
+    leaves.retain(|key, _| CONTENT_PINS.contains(&key.as_str()));
+    let pins = parse_nodespec(pins)?;
+    if !pins.keys().eq(leaves.keys())
+        || !pins
+            .values()
+            .zip(leaves.values())
+            .all(|(pin, value)| pin.same_type(value))
+    {
+        return Err(StagedError::UnsafeLayout);
+    }
+    if pins == leaves {
+        return Ok(current.to_vec());
+    }
+    let mut spec = table(current)?;
+    for (key, value) in pins {
+        let slot = key
+            .split_once('.')
+            .and_then(|(section, key)| spec.get_mut(section)?.get_mut(key))
+            .ok_or(StagedError::UnsafeLayout)?;
+        *slot = value;
+    }
+    let text = toml::to_string(&spec).map_err(|_| StagedError::UnsafeLayout)?;
+    if text.len() > MAX_NODESPEC_BYTES {
+        return Err(StagedError::LimitExceeded);
+    }
+    Ok(text.into_bytes())
 }
 
 fn flatten(prefix: &str, table: toml::Table, leaves: &mut Leaves) -> Result<(), StagedError> {

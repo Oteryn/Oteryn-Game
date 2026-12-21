@@ -34,7 +34,6 @@ pub(super) const CERTIFICATE: Slot = Slot {
 #[derive(Debug)]
 pub(super) struct Selection {
     pub previous: Option<String>,
-    pub changed: bool,
 }
 
 pub(super) fn selected(activation: &Dir, slot: Slot) -> Result<Option<String>, StagedError> {
@@ -56,9 +55,15 @@ pub(super) fn selected(activation: &Dir, slot: Slot) -> Result<Option<String>, S
     Ok(Some(name.into()))
 }
 
-/// Compare the selected name and verify the target under the store lock, then
-/// rename the new link into place. A failure after the rename was attempted
-/// requires reconciliation.
+/// One link to move from the `expected` staged directory to `target`.
+#[derive(Clone, Copy)]
+pub(super) struct Change<'a> {
+    pub slot: Slot,
+    pub expected: Option<&'a str>,
+    pub target: &'a str,
+}
+
+/// Select one staged directory. See `select_all`.
 pub(super) fn select(
     activation: &Dir,
     slot: Slot,
@@ -67,6 +72,26 @@ pub(super) fn select(
     deadline: Instant,
     verify: impl FnOnce() -> Result<(), StagedError>,
 ) -> Result<Selection, SwitchError> {
+    let change = Change {
+        slot,
+        expected,
+        target,
+    };
+    select_all(activation, &[change], deadline, verify)?;
+    Ok(Selection {
+        previous: expected.map(Into::into),
+    })
+}
+
+/// Compare every selected name and verify the targets under the store lock,
+/// then rename the new links into place. A refusal moves no link. A failure
+/// after the first rename was attempted requires reconciliation.
+pub(super) fn select_all(
+    activation: &Dir,
+    changes: &[Change<'_>],
+    deadline: Instant,
+    verify: impl FnOnce() -> Result<(), StagedError>,
+) -> Result<(), SwitchError> {
     let precondition = |error: io::Error| SwitchError::from(StagedError::from(error));
     let lock = activation
         .open_with(
@@ -85,29 +110,40 @@ pub(super) fn select(
         std::fs::TryLockError::WouldBlock => SwitchError::Busy,
         std::fs::TryLockError::Error(error) => precondition(error),
     })?;
-    let previous = selected(activation, slot)?;
-    if previous.as_deref() != expected {
-        return Err(SwitchError::ActiveChanged);
+    for change in changes {
+        if selected(activation, change.slot)?.as_deref() != change.expected {
+            return Err(SwitchError::ActiveChanged);
+        }
     }
     verify()?;
     check_deadline(deadline)?;
-    let changed = previous.as_deref() != Some(target);
-    if changed {
-        let pending = format!(".{}-{}", slot.link, Uuid::now_v7());
-        activation
-            .symlink_contents(format!("../{}/{target}", slot.staging), &pending)
-            .map_err(precondition)?;
-        if let Err(error) = check_deadline(deadline) {
-            let _ = activation.remove_file(&pending);
-            return Err(SwitchError::NotIssued(error));
+    let mut pending = Vec::new();
+    let prepared = changes
+        .iter()
+        .filter(|change| change.expected != Some(change.target))
+        .try_for_each(|Change { slot, target, .. }| {
+            let name = format!(".{}-{}", slot.link, Uuid::now_v7());
+            activation.symlink_contents(format!("../{}/{target}", slot.staging), &name)?;
+            pending.push((name, slot.link));
+            Ok(())
+        })
+        .and_then(|()| check_deadline(deadline));
+    if let Err(error) = prepared {
+        for (name, _) in &pending {
+            let _ = activation.remove_file(name);
         }
+        return Err(error.into());
+    }
+    if pending.is_empty() {
+        return Ok(());
+    }
+    for (name, link) in &pending {
         activation
-            .rename(&pending, activation, slot.link)
-            .map_err(SwitchError::IssuedUnknown)?;
-        activation
-            .open(".")
-            .and_then(|directory| directory.sync_all())
+            .rename(name, activation, link)
             .map_err(SwitchError::IssuedUnknown)?;
     }
-    Ok(Selection { previous, changed })
+    activation
+        .open(".")
+        .and_then(|directory| directory.sync_all())
+        .map_err(SwitchError::IssuedUnknown)
 }

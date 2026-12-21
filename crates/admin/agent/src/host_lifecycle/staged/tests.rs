@@ -62,7 +62,7 @@ fn switch_changes_only_the_pointer_for_a_verified_staged_build()
     let (new, _) = fixture.stage(b"second game build")?;
     let first = fixture
         .store
-        .switch(None, &old, deadline())
+        .switch(None, &old, None, deadline())
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         first,
@@ -73,12 +73,12 @@ fn switch_changes_only_the_pointer_for_a_verified_staged_build()
         }
     );
     assert!(matches!(
-        fixture.store.switch(None, &new, deadline()),
+        fixture.store.switch(None, &new, None, deadline()),
         Err(SwitchError::ActiveChanged)
     ));
     let next = fixture
         .store
-        .switch(Some(&old), &new, deadline())
+        .switch(Some(&old), &new, None, deadline())
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         next,
@@ -90,7 +90,7 @@ fn switch_changes_only_the_pointer_for_a_verified_staged_build()
     );
     let duplicate = fixture
         .store
-        .switch(Some(&new), &new, deadline())
+        .switch(Some(&new), &new, None, deadline())
         .map_err(|e| format!("{e:?}"))?;
     assert!(!duplicate.changed);
     assert_eq!(
@@ -108,11 +108,11 @@ fn tampered_package_stops_before_switch_and_leaves_the_old_build_selected()
     let (new, staged) = fixture.stage(b"staged game build")?;
     fixture
         .store
-        .switch(None, &old, deadline())
+        .switch(None, &old, None, deadline())
         .map_err(|e| format!("{e:?}"))?;
     fs::write(staged.join(GAME_BINARY), b"changed game data")?;
     assert!(matches!(
-        fixture.store.switch(Some(&old), &new, deadline()),
+        fixture.store.switch(Some(&old), &new, None, deadline()),
         Err(SwitchError::NotIssued(StagedError::DigestMismatch))
     ));
     assert_eq!(
@@ -156,12 +156,12 @@ fn missing_package_and_expired_switch_do_not_create_an_active_pointer()
     let fixture = Fixture::new()?;
     let missing = HostHash::try_from("f".repeat(64))?;
     assert!(matches!(
-        fixture.store.switch(None, &missing, deadline()),
+        fixture.store.switch(None, &missing, None, deadline()),
         Err(SwitchError::NotIssued(StagedError::Missing))
     ));
     let (build, _) = fixture.stage(b"test game")?;
     assert!(matches!(
-        fixture.store.switch(None, &build, Instant::now()),
+        fixture.store.switch(None, &build, None, Instant::now()),
         Err(SwitchError::NotIssued(StagedError::Deadline))
     ));
     assert_eq!(fixture.store.current().map_err(|e| format!("{e:?}"))?, None);

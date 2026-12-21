@@ -21,11 +21,20 @@ pub(super) struct StopEvidence {
     pub drain: DrainEvidence,
 }
 
-/// The package the active-build link left and the one it now selects.
+/// The package and configuration a deploy left and the ones it selected.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ReleaseEvidence {
     pub previous: Option<HostHash>,
+    pub current: HostHash,
+    pub nodespec: NodespecSwitch,
+}
+
+/// The same digest twice when the release keeps the current content.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NodespecSwitch {
+    pub previous: HostHash,
     pub current: HostHash,
 }
 

@@ -2,9 +2,13 @@
 //! descriptors beneath it, so no command can name another location.
 
 use super::{
-    pointer::{self, CERTIFICATE, LAUNCH, NODESPEC, RELEASE, Selection, Slot},
+    configuration::{MAX_NODESPEC_BYTES, PINS_DIRECTORY, PINS_FILE, read_nodespec, with_pins},
+    effect::NodespecSwitch,
+    pointer::{self, CERTIFICATE, Change, LAUNCH, NODESPEC, RELEASE, Selection, Slot},
+    provision::stage_nodespec,
     staged::{
-        StagedError, StagedReleases, SwitchError, SwitchReceipt, open_file, open_root, trusted,
+        self, StagedError, StagedReleases, SwitchError, SwitchReceipt, open_file, open_root,
+        trusted,
     },
 };
 use cap_fs_ext::DirExt;
@@ -14,6 +18,7 @@ use oteryn_gameplay_node_files::operator_files::{
     LaunchAuthorizationFile, MAX_OPERATOR_FILE_BYTES,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -129,21 +134,54 @@ impl NodeStore {
         StagedReleases::open_at(&root, owner)
     }
 
+    /// Verify the staged package and name the configuration it will run with.
     pub(super) fn verify_release(
         &self,
         package: &HostHash,
+        nodespec: &HostHash,
         deadline: Instant,
-    ) -> Result<(), StagedError> {
-        self.releases()?.verify(package, deadline)
+    ) -> Result<HostHash, StagedError> {
+        self.releases()?.verify(package, deadline)?;
+        Ok(self.pinned_nodespec(package, nodespec)?.0)
+    }
+
+    /// The selected configuration with the content pins of `package`.
+    fn pinned_nodespec(
+        &self,
+        package: &HostHash,
+        nodespec: &HostHash,
+    ) -> Result<(HostHash, Vec<u8>), StagedError> {
+        let (root, owner) = self.open()?;
+        let releases = directory(&root, RELEASE.staging, owner)?;
+        let release = directory(&releases, package.as_str(), owner)?;
+        let pins = directory(&release, PINS_DIRECTORY, owner)?;
+        let (pins, _) = read(&pins, PINS_FILE, MAX_NODESPEC_BYTES, owner)?;
+        let nodespecs = directory(&root, NODESPEC.staging, owner)?;
+        let current = directory(&nodespecs, nodespec.as_str(), owner)?;
+        let bytes = with_pins(&read_nodespec(&current, nodespec, owner)?, &pins)?;
+        Ok((staged::digest(Sha256::digest(&bytes).as_slice())?, bytes))
     }
 
     pub(super) fn switch_release(
         &self,
         expected: Option<&HostHash>,
         package: &HostHash,
+        nodespec: &NodespecSwitch,
         deadline: Instant,
     ) -> Result<SwitchReceipt, SwitchError> {
-        self.releases()?.switch(expected, package, deadline)
+        let (target, bytes) = self.pinned_nodespec(package, &nodespec.previous)?;
+        if target != nodespec.current {
+            return Err(StagedError::DigestMismatch.into());
+        }
+        let (root, owner) = self.open()?;
+        stage_nodespec(&root, &target, &bytes, owner)?;
+        let paired = Change {
+            slot: NODESPEC,
+            expected: Some(nodespec.previous.as_str()),
+            target: target.as_str(),
+        };
+        self.releases()?
+            .switch(expected, package, Some(paired), deadline)
     }
 }
 

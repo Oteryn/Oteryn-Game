@@ -12,12 +12,33 @@ fn hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Stage one build and return its package digest.
-fn stage(root: &NodeRoot, build: &[u8]) -> Result<String, WireError> {
-    let manifest = format!("{}  bin/oteryn-game-server\n", hex(build));
+/// The pins of one content build, as a release and a configuration carry them.
+fn pins(content: &str, start_x: u16) -> String {
+    format!(
+        "[readiness]\ncontent_revision = \"{content}\"\nmap_revision = \"map-{content}\"\n\n\
+         [world_bundle]\ncontent_revision = \"world-{content}\"\ndigest = \"map-{content}\"\n\
+         project_format_version = \"project-1\"\nstart_floor = 7\nstart_x = {start_x}\n\
+         start_y = 20\nworld_schema_version = \"schema-1\"\n"
+    )
+}
+
+/// The same pins with values that no release may set.
+fn spec(pins: &str) -> String {
+    format!("[listener]\nmax_connections = 64\n\n{pins}production = false\n")
+}
+
+/// Stage one build with its content pins and return its package digest.
+fn stage(root: &NodeRoot, build: &[u8], pins: &str) -> Result<String, WireError> {
+    let manifest = format!(
+        "{}  bin/oteryn-game-server\n{}  nodespec/content.toml\n",
+        hex(build),
+        hex(pins.as_bytes())
+    );
     let package = hex(manifest.as_bytes());
     let release = root.path("releases").join(&package);
     fs::create_dir_all(release.join("bin"))?;
+    fs::create_dir(release.join("nodespec"))?;
+    fs::write(release.join("nodespec/content.toml"), pins)?;
     fs::write(release.join("SHA256SUMS"), manifest)?;
     let binary = release.join("bin/oteryn-game-server");
     fs::write(&binary, build)?;
@@ -53,13 +74,28 @@ struct Deployment {
     host: Host,
     old: String,
     new: String,
+    /// The selected configuration before the deploy.
+    spec: String,
 }
 
 impl Deployment {
     fn new() -> Result<Self, WireError> {
+        Self::with_pins(&pins("two", 20))
+    }
+
+    /// Build two carries `next`. The node runs the pins of content one.
+    fn with_pins(next: &str) -> Result<Self, WireError> {
         let root = NodeRoot::new(&["launch-1", "launch-2"])?;
-        let old = stage(&root, b"build one")?;
-        let new = stage(&root, b"build two")?;
+        let old = stage(&root, b"build one", &pins("one", 10))?;
+        let new = stage(&root, b"build two", next)?;
+        let text = spec(&pins("one", 10));
+        let spec = hex(text.as_bytes());
+        fs::create_dir_all(root.path("nodespecs").join(&spec))?;
+        fs::write(root.path("nodespecs").join(&spec).join("node.toml"), text)?;
+        std::os::unix::fs::symlink(
+            format!("../nodespecs/{spec}"),
+            root.path("activation/nodespec"),
+        )?;
         std::os::unix::fs::symlink(
             format!("../releases/{old}"),
             root.path("activation/current"),
@@ -72,6 +108,7 @@ impl Deployment {
             root,
             old,
             new,
+            spec,
         })
     }
 
@@ -85,7 +122,27 @@ impl Deployment {
             .sign(self.bench.draft(state, "deploy", arguments, dry_run)?)
     }
 
+    /// The selected configuration as text.
+    fn active_spec(&self) -> Result<String, WireError> {
+        Ok(fs::read_to_string(
+            self.root.path("activation/nodespec/node.toml"),
+        )?)
+    }
+
+    /// The release and the configuration for its content are selected together.
     fn assert_active(&self, package: &str, case: &str) -> Result<(), WireError> {
+        let old = package == self.old;
+        assert_eq!(
+            self.root.selected("nodespec")? == Path::new("../nodespecs").join(&self.spec),
+            old,
+            "{case}"
+        );
+        let (content, start_x) = if old { ("one", 10) } else { ("two", 20) };
+        assert_eq!(
+            self.active_spec()?.parse::<toml::Table>()?,
+            spec(&pins(content, start_x)).parse::<toml::Table>()?,
+            "{case}"
+        );
         assert_eq!(
             self.root.selected("current")?,
             Path::new("../releases").join(package),
@@ -127,6 +184,11 @@ async fn deploy_switches_a_verified_release_between_exit_and_new_readiness() -> 
         let release = &effect["Transitioned"]["release"];
         assert_eq!(release["previous"], json!(deployment.old), "{mode}");
         assert_eq!(release["current"], json!(deployment.new), "{mode}");
+        assert_eq!(
+            release["nodespec"],
+            json!({ "previous": deployment.spec, "current": hex(deployment.active_spec()?.as_bytes()) }),
+            "{mode}"
+        );
 
         drop(state);
         let mut reopened = bench.open()?;
@@ -194,6 +256,7 @@ async fn deploy_refuses_failed_local_preconditions_while_the_node_runs() -> Resu
         "damaged",
         "active",
         "first rollback",
+        "no configuration",
         "undrained",
         "no successor",
     ] {
@@ -224,6 +287,9 @@ async fn deploy_refuses_failed_local_preconditions_while_the_node_runs() -> Resu
                 mode = "rollback";
                 fs::remove_file(deployment.root.path("activation/current"))?;
             }
+            "no configuration" => {
+                fs::remove_file(deployment.root.path("activation/nodespec"))?;
+            }
             "undrained" => deployment.host.drained.set(false),
             _ => {
                 deployment.host.next.replace(None);
@@ -244,7 +310,7 @@ async fn deploy_refuses_failed_local_preconditions_while_the_node_runs() -> Resu
             assert_eq!(receipt.safe_point, HostSafePoint::BeforeEffect, "{case}");
         }
         assert!(deployment.host.effects().is_empty(), "{case}");
-        if case != "first rollback" {
+        if !["first rollback", "no configuration"].contains(&case) {
             deployment.assert_active(&deployment.old, case)?;
         }
     }
@@ -340,5 +406,60 @@ async fn a_crash_during_deploy_never_repeats_an_effect() -> Result<(), WireError
         };
         deployment.assert_active(active, crash)?;
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn deploy_refuses_pins_that_do_not_replace_exactly_the_content() -> Result<(), WireError> {
+    let good = pins("two", 20);
+    for (case, next) in [
+        ("empty", String::new()),
+        ("missing pin", good.replace("start_y = 20\n", "")),
+        (
+            "other type",
+            good.replace("start_x = 20", "start_x = \"20\""),
+        ),
+        ("production", format!("{good}production = true\n")),
+        ("path", format!("{good}path = \"/other\"\n")),
+        ("tuning", format!("{good}[listener]\nmax_connections = 1\n")),
+        (
+            "no bundle",
+            good.split("[world_bundle]").next().ok_or("pins")?.into(),
+        ),
+        ("not toml", "[readiness".into()),
+    ] {
+        let deployment = Deployment::with_pins(&next)?;
+        let (bench, host) = (&deployment.bench, &deployment.host);
+        let mut state = bench.open()?;
+        let arguments = arguments(bench, &deployment.new, "forward")?;
+        for dry_run in [true, false] {
+            let wire = deployment.wire(&state, arguments.clone(), dry_run)?;
+            let receipt = result(bench.send(&mut state, host, &wire).await)?;
+            assert_eq!(receipt.error, Some(HostError::PreconditionFailed), "{case}");
+        }
+        assert!(host.effects().is_empty(), "{case}");
+        deployment.assert_active(&deployment.old, case)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn deploy_with_the_same_content_keeps_the_selected_configuration() -> Result<(), WireError> {
+    let deployment = Deployment::with_pins(&pins("one", 10))?;
+    let (bench, host) = (&deployment.bench, &deployment.host);
+    let mut state = bench.open()?;
+    let arguments = arguments(bench, &deployment.new, "forward")?;
+    let wire = deployment.wire(&state, arguments, false)?;
+    let receipt = result(bench.send(&mut state, host, &wire).await)?;
+    assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
+    assert_eq!(
+        deployment.root.selected("current")?,
+        Path::new("../releases").join(&deployment.new)
+    );
+    assert_eq!(
+        deployment.root.selected("nodespec")?,
+        Path::new("../nodespecs").join(&deployment.spec)
+    );
+    assert_eq!(fs::read_dir(deployment.root.path("nodespecs"))?.count(), 1);
     Ok(())
 }

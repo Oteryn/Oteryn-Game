@@ -726,13 +726,18 @@ async fn exit(machine: &impl Machine, stop: &StopEvidence) -> Result<(), Effect>
     }
 }
 
-/// Verify the package again and select it while the unit is stopped. A later
-/// failure never selects the previous release again by itself.
+/// Verify the package again and select it with its configuration while the unit
+/// is stopped. A later failure never selects the previous ones again by itself.
 async fn switch_release(
     machine: &impl Machine,
     release: Option<ReleaseSwitch>,
 ) -> Result<Option<ReleaseEvidence>, SelectError> {
-    let Some(ReleaseSwitch { expected, package }) = release else {
+    let Some(ReleaseSwitch {
+        expected,
+        package,
+        nodespec,
+    }) = release
+    else {
         return Ok(None);
     };
     let store = machine
@@ -740,14 +745,18 @@ async fn switch_release(
         .cloned()
         .ok_or(SelectError::Refused(HostError::PreconditionFailed))?;
     let deadline = (Instant::now() + RELEASE_BUDGET).into_std();
-    // A lost worker leaves the link unproven.
-    let receipt =
-        spawn_blocking(move || store.switch_release(expected.as_ref(), &package, deadline))
-            .await
-            .map_err(|_| SelectError::Unknown)??;
+    // A lost worker leaves the links unproven.
+    let (receipt, nodespec) = spawn_blocking(move || {
+        store
+            .switch_release(expected.as_ref(), &package, &nodespec, deadline)
+            .map(|receipt| (receipt, nodespec))
+    })
+    .await
+    .map_err(|_| SelectError::Unknown)??;
     Ok(Some(ReleaseEvidence {
         previous: receipt.previous,
         current: receipt.current,
+        nodespec,
     }))
 }
 

@@ -93,26 +93,39 @@ impl Provision {
             create(root, name)?;
             directory(root, name, owner)?;
         }
-        let staging = directory(root, NODESPEC.staging, owner)?;
-        let name = self.nodespec.as_str();
-        if matches!(directory(&staging, name, owner), Err(StagedError::Missing)) {
-            let pending = format!(".{}", Uuid::now_v7());
-            create(&staging, &pending)?;
-            let directory = staging.open_dir_nofollow(&pending)?;
-            let mut file = directory.open_with(
-                NODE_FILE,
-                OpenOptions::new().write(true).create_new(true).mode(0o644),
-            )?;
-            file.write_all(bytes)?;
-            file.set_permissions(Permissions::from_mode(0o644))?;
-            file.sync_all()?;
-            sync(&directory)?;
-            staging.rename(&pending, &staging, name)?;
-        }
-        sync(&staging)?;
+        stage_nodespec(root, &self.nodespec, bytes, owner)?;
         sync(root)?;
         self.staged(root, owner)
     }
+}
+
+/// Publish `bytes` as `nodespecs/<name>/node.toml` unless it is already staged.
+pub(super) fn stage_nodespec(
+    root: &Dir,
+    name: &HostHash,
+    bytes: &[u8],
+    owner: u32,
+) -> Result<(), StagedError> {
+    let staging = directory(root, NODESPEC.staging, owner)?;
+    if matches!(
+        directory(&staging, name.as_str(), owner),
+        Err(StagedError::Missing)
+    ) {
+        let pending = format!(".{}", Uuid::now_v7());
+        create(&staging, &pending)?;
+        let directory = staging.open_dir_nofollow(&pending)?;
+        let mut file = directory.open_with(
+            NODE_FILE,
+            OpenOptions::new().write(true).create_new(true).mode(0o644),
+        )?;
+        file.write_all(bytes)?;
+        file.set_permissions(Permissions::from_mode(0o644))?;
+        file.sync_all()?;
+        sync(&directory)?;
+        staging.rename(&pending, &staging, name.as_str())?;
+    }
+    sync(&staging)?;
+    read_nodespec(&directory(&staging, name.as_str(), owner)?, name, owner).map(drop)
 }
 
 /// Readable by the node's service account whatever the supervisor's umask is.

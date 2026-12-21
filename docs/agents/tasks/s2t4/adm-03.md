@@ -41,14 +41,16 @@ both already workspace dependencies.
    identity, Platform or file-path key.
 4. The release-signing pipeline checks `image_digest`. The host records it as
    provenance and relies on `package_digest`.
+5. `deploy` switches the content, map and World bundle pins of `node.toml` together
+   with the release. The package carries them in `nodespec/content.toml`; the
+   allowlist of decision 3 is unchanged. Implemented.
 
 ## Follow-up, not implemented
 
 - Decision 3 is implemented by `deploy/admin-host-lifecycle/oteryn-game-server.service`
   and the README. Still open: a run of the real Game server and the supervisor on a
   staging host.
-- Open owner question: `node.toml` pins the content, map and World bundle revisions,
-  which the allowlist excludes. `deploy` therefore cannot ship new content alone.
+- No build step writes `nodespec/content.toml` or assembles a release package yet.
 - Outside this lane: `deploy/synology-game/node.toml.template` sets
   `database.holder_slot` twice, so a filled copy is not valid TOML.
 - Decision 1: runtime drain, save and receipt; the R4 policy and an end-to-end
@@ -61,7 +63,7 @@ both already workspace dependencies.
 
 - `cargo fmt --all --check`: pass
 - `cargo build --offline --locked -p oteryn-admin-agent`: pass, no warnings
-- `cargo test --offline -p oteryn-admin-agent`: pass, 275 library tests. The PostgreSQL
+- `cargo test --offline -p oteryn-admin-agent`: pass, 277 library tests. The PostgreSQL
   cases return early without a database, so they prove nothing here.
 - `cargo test --offline -p oteryn-admin-contracts`: pass
 - `python3 deploy/admin-host-lifecycle/smoke-postgres-socket.py --dry-run`: pass

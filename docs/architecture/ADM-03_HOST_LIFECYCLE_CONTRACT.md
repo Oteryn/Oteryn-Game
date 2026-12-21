@@ -128,6 +128,12 @@ trusted release signature; rollback additionally requires rollback_safe=true
 on the destination release. Local compatibility/migration preconditions must
 also hold; the flag cannot reverse an irreversible database migration.
 
+A deploy also selects the node configuration for the content of the release
+(owner, 2026-12-21, test/staging). The package, and so the release signature,
+carries the content, map and World bundle pins. The host replaces only those pins
+in the selected nodespec and switches both links under one lock. A rollback
+returns to the pins of its release. Every other key still needs `apply-nodespec`.
+
 Pins are provisioned out of band by the owner, scoped by purpose and inventory.
 Rotation installs the new key id/public key with an explicit validity interval,
 then switches the signer, drains the <=120-second overlap, then removes the

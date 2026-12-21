@@ -2,7 +2,7 @@
 
 use super::{
     configuration::Installation,
-    effect::{Effect, RunningEvidence, StopEvidence},
+    effect::{Effect, NodespecSwitch, RunningEvidence, StopEvidence},
     journal,
     machine::Machine,
     provision::Provision,
@@ -167,10 +167,12 @@ pub(super) enum Plan {
     },
 }
 
-/// The active package the deploy replaces, compared again under the lock.
+/// The active package and configuration the deploy replaces, compared again
+/// under the lock.
 pub(super) struct ReleaseSwitch {
     pub expected: Option<HostHash>,
     pub package: HostHash,
+    pub nodespec: NodespecSwitch,
 }
 
 /// Decide what the observed host permits. A dry run makes the same decision.
@@ -306,6 +308,9 @@ async fn staged_release(
     let (Some(store), Some(inventory)) = (machine.store(), &observation.inventory) else {
         return Err(refused);
     };
+    let Some(previous) = inventory.nodespec.clone() else {
+        return Err(refused);
+    };
     let release = &deploy.release;
     let expected = inventory.release.clone();
     // No installed authority attests an applied migration, so a release that
@@ -319,11 +324,14 @@ async fn staged_release(
     }
     let (store, package) = (store.clone(), release.package_digest.clone());
     let deadline = (Instant::now() + RELEASE_BUDGET).into_std();
-    let verified = spawn_blocking(move || store.verify_release(&package, deadline)).await;
+    let selected = previous.clone();
+    let verified =
+        spawn_blocking(move || store.verify_release(&package, &selected, deadline)).await;
     match verified {
-        Ok(Ok(())) => Ok(ReleaseSwitch {
+        Ok(Ok(current)) => Ok(ReleaseSwitch {
             expected,
             package: release.package_digest.clone(),
+            nodespec: NodespecSwitch { previous, current },
         }),
         Ok(Err(_)) => Err(refused),
         Err(_) => Err(HostError::Internal),

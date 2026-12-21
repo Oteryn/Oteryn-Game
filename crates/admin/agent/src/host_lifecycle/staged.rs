@@ -148,26 +148,29 @@ impl StagedReleases {
     }
 
     /// Verify again immediately before switching and compare the active digest
-    /// under the store lock. A failure after rename was attempted requires
-    /// reconciliation. This method never rolls back or starts the unit.
-    pub fn switch(
+    /// under the store lock. `paired` moves together with the release. A
+    /// failure after a rename was attempted requires reconciliation. This method
+    /// never rolls back or starts the unit.
+    pub(super) fn switch(
         &self,
         expected: Option<&HostHash>,
         package: &HostHash,
+        paired: Option<pointer::Change<'_>>,
         deadline: Instant,
     ) -> Result<SwitchReceipt, SwitchError> {
-        let selection = pointer::select(
-            &self.activation,
-            pointer::RELEASE,
-            expected.map(HostHash::as_str),
-            package.as_str(),
-            deadline,
-            || self.verify(package, deadline),
-        )?;
+        let release = pointer::Change {
+            slot: pointer::RELEASE,
+            expected: expected.map(HostHash::as_str),
+            target: package.as_str(),
+        };
+        let changes: Vec<_> = [release].into_iter().chain(paired).collect();
+        pointer::select_all(&self.activation, &changes, deadline, || {
+            self.verify(package, deadline)
+        })?;
         Ok(SwitchReceipt {
             previous: expected.cloned(),
             current: package.clone(),
-            changed: selection.changed,
+            changed: expected != Some(package),
         })
     }
 }
