@@ -1,30 +1,29 @@
-name: Oteryn isolated Familiar PostgreSQL regression
+name: Oteryn isolated session origin and receipt PostgreSQL regression
 on:
   push:
-    branches: [capacity-familiar-pg-20261221]
+    branches: [capacity-session-origin-pg-20261221]
     paths: [.github/workflows/oteryn-familiar-postgres-regression.yml]
 
 permissions:
   contents: read
 
 concurrency:
-  group: oteryn-familiar-postgres-regression
+  group: oteryn-session-origin-postgres-regression
   cancel-in-progress: false
 
 jobs:
   mounted-dispatch-regression:
-    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-familiar-pg-20261221'
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-session-origin-pg-20261221'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      HARNESS_PARENT: d2b10d3b11e5232d2a3f2d73ef489c8405ba81b2
-      HARNESS_PARENT_TREE: 021874cd83961c58bfc54765ef73cd0cde8e2ac6
-      EXACT_PRODUCT: ec3f28a9a8215e51a60c51018e95eeadc3a50402
-      EXACT_PRODUCT_TREE: 74a23f62ed20612e9e2f529a834ea6a7f09df177
-      TEST_ONLY_PARENT: 5266d01fa46b1ba0fa7094d8a61aa5c9766c4e5e
-      PRODUCT_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
+      HARNESS_PARENT: 0f7290d8946d879b8b321475e67e6cc8a0362a1c
+      HARNESS_PARENT_TREE: 8fb85af2a581e589b4beca776912ca9a3e1b4336
+      EXACT_PRODUCT: 7fb890c242d2b778289d9aaba616f183c2eab749
+      EXACT_PRODUCT_TREE: 7496d18798cba1a37417dbfc2b6b14bfc47b55f7
+      PRODUCT_PARENT: fed8941c852db3b119e5cdc9e862a58e487ab3e8
       PG_IMAGE: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
-      PG_CASE: gameplay_transport::monk_save::postgres_tests::creation_vocation_entry::familiar_login_retries_first_write_checkout_without_replaying_first_entry_postgres
+      PG_CASE: gameplay_transport::monk_save::postgres_tests::staged_boss_admission::staged_boss_lever_rejects_drifted_admission_policy_postgres
       CARGO_BUILD_JOBS: "2"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -34,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ec3f28a9a8215e51a60c51018e95eeadc3a50402
+          ref: 7fb890c242d2b778289d9aaba616f183c2eab749
           path: _product
           fetch-depth: 3
           persist-credentials: false
@@ -50,18 +49,15 @@ jobs:
           test "$(git diff --name-only --no-renames "$HARNESS_PARENT" HEAD)" = .github/workflows/oteryn-familiar-postgres-regression.yml
           test "$(git -C _product rev-parse HEAD)" = "$EXACT_PRODUCT"
           test "$(git -C _product rev-parse 'HEAD^{tree}')" = "$EXACT_PRODUCT_TREE"
-          test "$(git -C _product show -s --format=%P HEAD)" = "$TEST_ONLY_PARENT"
-          test "$(git -C _product show -s --format=%P "$TEST_ONLY_PARENT")" = "$PRODUCT_PARENT"
-          test "$(git -C _product diff --name-only --no-renames "$TEST_ONLY_PARENT" HEAD)" = crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs
+          test "$(git -C _product show -s --format=%P HEAD)" = "$PRODUCT_PARENT"
           expected="$(printf '%s\n' \
-            crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs \
-            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs \
-            crates/gameplay/durability/src/durability/character_equipment.rs | LC_ALL=C sort)"
+            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/staged_boss_admission.rs \
+            crates/gameplay/durability/src/durability/fresh_admission/lifecycle.rs | LC_ALL=C sort)"
           actual="$(git -C _product diff --name-only --no-renames "$PRODUCT_PARENT" HEAD | LC_ALL=C sort)"
           test "$actual" = "$expected"
       - name: Install only the pinned Rust toolchain for one dispatch test
         run: rustup toolchain install 1.100.1 --profile minimal
-      - name: Run one mounted Familiar case on dedicated canonical PostgreSQL
+      - name: Run one mounted session-origin case on dedicated canonical PostgreSQL
         working-directory: _product
         run: |
           set +x
@@ -118,7 +114,7 @@ jobs:
               except OSError:
                   pass
           Path(sys.argv[10]).write_text(json.dumps(report, indent=2) + "\n")
-          print("Familiar PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
+          print("Session origin PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
           PY
             local receipt_rc=$?
             if [[ "$private" == "$RUNNER_TEMP/training-pg-private."* && -d "$private" ]]; then
@@ -185,7 +181,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-familiar-postgres-regression-redacted
+          name: oteryn-session-origin-postgres-regression-redacted
           path: ${{ runner.temp }}/training-pg-redacted/regression.json
           if-no-files-found: warn
           retention-days: 7
