@@ -109,6 +109,8 @@ fn browse_reply_feedback(status: oteryn_client_runtime::CommandStatus, payload: 
     assert!(!apply_result(
         &mut panel,
         &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+        command_id: 1,
+        server_sequence: 1,
             command_id: 1,
             status,
             server_sequence: 1,
@@ -149,4 +151,52 @@ fn team_finder_members_distinguishes_malformed_and_wrong_pages() -> Result<(), T
             .contains("The server returned the wrong Team Finder list")
     );
     Ok(())
+}
+
+#[test]
+fn an_announced_change_reads_the_open_list_again_and_keeps_the_selection() {
+    use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+    let reply = |result: &TeamFinderResult| ServerMechanicResponse {
+        status: CommandStatus::Accepted,
+        payload: encode_result(result).unwrap_or_default(),
+    };
+    let mut panel = browse(Some(9));
+    panel.selected_row = 1;
+    panel.open = true;
+    assert_eq!(refresh(&mut panel), None);
+    panel.refresh_due = true;
+    panel.pending = Some(445);
+    assert_eq!(refresh(&mut panel), None);
+    panel.pending = None;
+    panel.open = false;
+    assert_eq!(refresh(&mut panel), None);
+    panel.open = true;
+    let shown = panel.result.clone();
+    let first = encode_query(TeamFinderQuery::Browse { after: None }).ok();
+    assert_eq!(refresh(&mut panel).map(|command| command.payload), first);
+    assert_eq!((&panel.result, panel.selected_row), (&shown, 1));
+    assert!(!panel.refresh_due);
+    // The first team has gone; the selected leader moves up and stays selected.
+    let mut listings = match shown {
+        Some(TeamFinderResult::Browse { listings, .. }) => listings,
+        _ => Vec::new(),
+    };
+    assert_eq!(listings.len(), 2);
+    listings.remove(0);
+    let page = TeamFinderResult::Browse {
+        listings: listings.clone(),
+        next: None,
+    };
+    assert!(apply_result(&mut panel, &reply(&page)));
+    assert_eq!((panel.selected_row, panel.handle()), (0, Some(9)));
+    // A selected leader who left falls back to the first row.
+    panel.refresh_due = true;
+    assert!(refresh(&mut panel).is_some());
+    listings[0].leader_handle = 11;
+    let page = TeamFinderResult::Browse {
+        listings,
+        next: None,
+    };
+    assert!(apply_result(&mut panel, &reply(&page)));
+    assert_eq!((panel.selected_row, panel.handle()), (0, Some(11)));
 }

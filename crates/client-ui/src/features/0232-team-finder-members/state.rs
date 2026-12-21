@@ -10,6 +10,8 @@ pub struct Panel {
     pub first_applicants_page: bool,
     pub result: Option<TeamFinderResult>,
     pub selected_row: usize,
+    /// The server announced a Team Finder change after the shown page was requested.
+    pub refresh_due: bool,
     pub feedback: String,
 }
 impl Panel {
@@ -30,6 +32,19 @@ impl Panel {
             TeamFinderResult::Applicants { members, .. } => {
                 members.get(self.selected_row).map(|v| v.handle)
             }
+        }
+    }
+
+    /// Selects the row that carries `handle`, or the first row when no shown row does.
+    pub(super) fn select_handle(&mut self, handle: Option<u64>) {
+        let rows = self.visible_indices().len();
+        self.selected_row = 0;
+        if handle.is_some() {
+            let found = (0..rows).find(|row| {
+                self.selected_row = *row;
+                self.handle() == handle
+            });
+            self.selected_row = found.unwrap_or(0);
         }
     }
 

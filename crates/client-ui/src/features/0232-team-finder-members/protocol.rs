@@ -36,8 +36,20 @@ pub fn query(panel: &mut Panel, applicants: bool, next: bool) -> Option<ServerMe
     let command = request(panel, 444, payload)?;
     panel.applicants = applicants;
     panel.first_applicants_page = applicants && after.is_none();
+    panel.refresh_due &= next;
     panel.selected_row = 0;
     panel.result = None;
+    Some(command)
+}
+/// Reads the open list again from its first page once the server announced a change. The shown
+/// page and its selection stay until the reply; the pending request blocks actions on them.
+pub fn refresh(panel: &mut Panel) -> Option<ServerMechanicCommand> {
+    if !panel.refresh_due || !panel.open {
+        return None;
+    }
+    let (shown, row) = (panel.result.clone(), panel.selected_row);
+    let command = query(panel, panel.applicants, false)?;
+    (panel.result, panel.selected_row) = (shown, row);
     Some(command)
 }
 pub fn member(panel: &mut Panel, cancel: bool) -> Option<ServerMechanicCommand> {
@@ -93,8 +105,9 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
                     "The server returned the wrong Team Finder list. Refresh to try again."
                 }
                 Ok(result) => {
+                    let selected = panel.handle();
                     panel.result = Some(result);
-                    panel.selected_row = 0;
+                    panel.select_handle(selected);
                     panel.feedback = tr!("Page received").into();
                     return true;
                 }

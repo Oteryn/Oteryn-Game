@@ -25,16 +25,16 @@ owned_paths:
 ## Result
 
 - 656 rooms, guest speakers and guest speech; 657 activity history; 758 marker; 629 purchase line.
+- 575: `Session` reports the notice category, and a Team Finder notice reads the open list again.
 - 670 and 671 already worked; 671 gained a test through the client path.
 - CTEST-13: seven new tests in `apps/client/src/features/0011-world-interaction/tests/world_use_outcomes.rs`;
   the other eight rows already had one in `apps/client/tests/`.
-- 21 registrations became supported; 149, 575 and 656 stay unsupported with their reason.
+- 22 registrations became supported; 149 and 656 stay unsupported with their reason.
 
 ## Open gaps
 
 - 656 invite and exclude need a character id the server never sends for a non-member. A request by
-  name needs a protocol and server change.
-- 575: `Session` drops the message category after decoding.
+  name needs a protocol and server change; the Server line was asked for it.
 
 ## Validation
 

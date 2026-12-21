@@ -2,13 +2,21 @@
   "mechanic": "0575-server-message-category",
   "kind": "handlers",
   "id": "0575-server-message-category-push",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
-  "reason": "The native client offers the capability and shows each categorized notice by its message kind. Session drops the category after decoding, so no view distinguishes Global, Raid, System or Team Finder notices.",
+  "direction": "server_to_client",
+  "capability": 575,
+  "entry_owner": "native",
+  "entry": "features/0232-team-finder-members/protocol.rs::notices",
+  "test": "features/0232-team-finder-members/tests/play.rs::cgap_0575_team_finder_notice_reads_the_open_list_again",
+  "push_messages": [
+    "ServerMessageCategory"
+  ],
+  "reducer": "features/0232-team-finder-members/protocol.rs::notices",
   "not_applicable": {
-    "state": "The existing notice state stores the message without its category.",
-    "protocol": "Session decodes and validates the category on domain 57 notices.",
-    "view": "The notice appears in the screen area of its message kind.",
+    "state": "The Team Finder panel keeps the pending refresh.",
+    "protocol": "Session reports the category just before its domain 57 notice.",
+    "view": "The category does not change how a notice is shown; the open Team Finder list is read again.",
     "input": "This capability carries unsolicited server output.",
     "settings": "The capability has no client setting."
   }

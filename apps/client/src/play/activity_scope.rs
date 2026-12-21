@@ -68,6 +68,12 @@ impl Outbox {
                 oteryn_client_runtime::guild::GuildCommand::GuestRooms,
             ));
         }
+        if !mailbox.activity_reset_commands
+            && let Some(refresh) =
+                oteryn_client_ui::team_finder::refresh(&mut mailbox.discovery.teams)
+        {
+            return Ok(PlayCommand::ServerMechanic(refresh));
+        }
         let retiring = mailbox.activity_reset_commands;
         drain_cyclopedia_intents(&mut mailbox);
         let command = super::feature_local_death_respawn::protocol::receive_command(
