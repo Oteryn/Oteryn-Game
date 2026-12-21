@@ -16,7 +16,7 @@ final_head_sha: null
 final_head_frozen_at: null
 owner: content lane (S5)
 created_at: 2026-12-21T21:20:00Z
-updated_at: 2026-12-21T23:05:00Z
+updated_at: 2026-12-21T23:55:00Z
 execution_policy: continuous_progress
 owned_paths:
   - crates/gameplay/quests/
@@ -112,6 +112,11 @@ still need Rust:
    NPC's own single greeting line still wins over the quest greeting. A `greeting_words`
    alias without a letter or digit is refused. Such an NPC talks as a quest contact, so
    Wyda, who has literal lore topics, would lose them with an entry greeting.
+   An invalid contact or greeting document fails the boot: `bind_source_voices`, which the
+   boot calls on every new talk book, returns `VoiceError::QuestDocument` with the file
+   name. The boot error itself says only `NPC source voices`. That each entry greeting has
+   a contact is checked in `quests` (`npc_keys.rs`), because `npc` has no direct
+   dependency on it and cannot see the native contacts.
 4. Registry totals become the exact existing total plus the entry rows, which the tests
    read from the content directories, not from the packed data. Only `map_use` and
    `step_in` stages of a binding entry are World rows. The lowered tracks are compared as an
@@ -191,17 +196,12 @@ authorised.
 
 ## Validation
 
-- Step 1 items 1 to 5 are written. Nothing was compiled in the authoring container;
-  `rustfmt --check` of the changed files is clean.
-- Pending on the PC: capture the pilot fixtures on the base, then the `quests` and
-  `npc` tests, clippy and the PostgreSQL journeys of both pilots. The two
-  `quest_entry_pilot` tests are red until `tests/fixtures/quest_entry_pilot.txt`
-  (`quests`) and `tests/fixtures/npc_entry_pilot.txt` (`npc`) are captured on the base
-  with `OTERYN_QUEST_CAPTURE`. Both are captured and committed.
-- Pending on the PC: `tests/fixtures/embedded_tracks.txt` (`quests`), written by
-  `explicit_empty_native_bindings_preserve_the_legacy_catalogue` with the same variable.
-  That test is red until then. The file must hold 2,781 lines: the last exact total,
-  2,789, less the eight tracks that the current entries name.
+- Step 1 items 1 to 5 are written. Nothing was compiled in the authoring container, and
+  the commit after the last fixture capture not at all before CI.
+- Captured with `OTERYN_QUEST_CAPTURE` and committed: `quest_entry_pilot.txt` (`quests`)
+  and `npc_entry_pilot.txt` (`npc`) on the base, and `embedded_tracks.txt` (`quests`,
+  2,781 lines: the last total, 2,789, less the eight tracks that the entries name).
+- Pending: the PostgreSQL journeys of both pilots on this head.
 - An entry-only Quest (World step-in, NPC accept and report with a new track, offer,
   greeting, journal) was traced through every whole-registry assertion in `quests`, `npc`
   and `dispatch`. Each takes its rows from the entry files or compares only named rows.

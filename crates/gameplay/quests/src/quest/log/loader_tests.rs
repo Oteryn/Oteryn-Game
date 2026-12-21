@@ -38,6 +38,13 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             .map(String::as_str),
         Some("oteryn:quest.25_years_of_tibia_quest")
     );
+    assert!(
+        loaded
+            .content
+            .active()
+            .quests()
+            .is_sorted_by(|left, right| left.key < right.key)
+    );
     let first = loaded
         .content
         .active()

@@ -37,4 +37,58 @@ mod tests {
         assert_eq!(keys.into_iter().collect::<BTreeSet<_>>(), expected);
         Ok(())
     }
+
+    /// The NPCs that an entry greeting can open: the native contacts of the boot
+    /// (`bundle_npcs.rs`), the contacts of the entry callbacks and the quest merchants.
+    fn greeting_contacts() -> Result<BTreeSet<String>, String> {
+        let programs = crate::quest::npc_rules::NpcRuleCatalog::runtime()
+            .map_err(|error| format!("{error:?}"))?;
+        let mut contacts: BTreeSet<String> = native_dialogue_npcs()?.into_iter().collect();
+        for program in programs.programs() {
+            contacts.extend(program.document.rules.iter().map(|rule| rule.npc.clone()));
+        }
+        for reward in crate::quest::reward_callbacks::load()? {
+            if reward.carried_item.is_none() {
+                contacts.insert(reward.npc);
+            }
+        }
+        // The boot names Viola and Gruffy itself.
+        contacts.extend(["oteryn:npc.viola", "oteryn:npc.gruffy"].map(str::to_owned));
+        // The talk book opens every contact of an entry callback, carried use included.
+        let mut rows = crate::r4_entries::rows("npc-callbacks", "callbacks")?;
+        for source in [
+            include_str!("../../../../../../content/quests/shared-quest-shops.json"),
+            include_str!("../../../../../../content/npcs/farmine-quest-shops.json"),
+        ] {
+            let document: serde_json::Value =
+                serde_json::from_str(source).map_err(|error| error.to_string())?;
+            rows.extend(document["shops"].as_array().ok_or("shops")?.iter().cloned());
+        }
+        for row in rows {
+            contacts.insert(row["npc"].as_str().ok_or("contact")?.to_owned());
+        }
+        Ok(contacts)
+    }
+
+    #[test]
+    fn every_entry_greeting_has_a_contact() -> Result<(), String> {
+        let contacts = greeting_contacts()?;
+        for row in crate::r4_entries::rows("../dialogues/quests", "npcs")? {
+            let npc = row["npc"].as_str().ok_or("greeting npc")?;
+            assert!(contacts.contains(npc), "{npc}");
+        }
+        for npc in [
+            crate::quest::carried_demand::LULLABY_NPC,
+            // A program rule, a conversation binding and a merchant.
+            "oteryn:npc.albinius",
+            "oteryn:npc.smaralda",
+            "oteryn:npc.yaman",
+        ] {
+            assert!(contacts.contains(npc), "{npc}");
+        }
+        assert!(!contacts.contains("oteryn:npc.unqualified"));
+        // His only binding is a carried use, which admits no conversation.
+        assert!(!native_dialogue_npcs()?.contains(&"oteryn:npc.albinius".to_owned()));
+        Ok(())
+    }
 }

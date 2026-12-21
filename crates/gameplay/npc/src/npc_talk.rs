@@ -194,9 +194,13 @@ fn load_reward_messages(entries: &[(&str, &str)]) -> Result<Vec<RewardMessages>,
     Ok(rows)
 }
 
-fn reward_greetings() -> &'static [RewardMessages] {
-    static DATA: std::sync::OnceLock<Vec<RewardMessages>> = std::sync::OnceLock::new();
-    DATA.get_or_init(|| load_reward_messages(R4_DIALOGUES_QUESTS).unwrap_or_default())
+fn reward_greetings() -> Result<&'static [RewardMessages], &'static str> {
+    static DATA: std::sync::OnceLock<Result<Vec<RewardMessages>, String>> =
+        std::sync::OnceLock::new();
+    DATA.get_or_init(|| load_reward_messages(R4_DIALOGUES_QUESTS))
+        .as_ref()
+        .map(Vec::as_slice)
+        .map_err(String::as_str)
 }
 
 /// A greeting opens a reward contact. An entry greeting also opens an NPC that the caller
@@ -215,14 +219,14 @@ fn admitted_messages<'a>(
 
 #[cfg(test)]
 fn reward_messages(key: &str) -> Option<&'static RewardMessages> {
-    admitted_messages(reward_greetings(), key, &[])
+    admitted_messages(reward_greetings().unwrap_or_default(), key, &[])
 }
 
 // Project only the identities here. The Quest loader owns validation of the
 // complete callback; admitting a greeting grants no durable reward authority.
 fn load_reward_callback_npcs(
     entries: &[(&str, &str)],
-) -> Option<std::collections::BTreeSet<String>> {
+) -> Result<std::collections::BTreeSet<String>, String> {
     #[derive(serde::Deserialize)]
     struct Document {
         schema: u32,
@@ -235,25 +239,34 @@ fn load_reward_callback_npcs(
     let sources = REWARD_CALLBACKS.len() + entries.len();
     let mut count = 0_usize;
     let mut keys = std::collections::BTreeSet::new();
-    for source in with_entries(REWARD_CALLBACKS, entries) {
-        let document = serde_json::from_str::<Document>(source).ok()?;
+    let listed = REWARD_CALLBACKS
+        .iter()
+        .map(|text| ("listed callbacks", *text));
+    for (name, source) in listed.chain(entries.iter().copied()) {
+        let document =
+            serde_json::from_str::<Document>(source).map_err(|error| format!("{name}: {error}"))?;
         if document.schema != 1 || document.callbacks.len() > questpc7_reward_bounds::PER_DOCUMENT {
-            return None;
+            return Err(format!("{name}: callback schema or bounds"));
         }
-        count = count.checked_add(document.callbacks.len())?;
+        count = count.saturating_add(document.callbacks.len());
         if !questpc7_reward_bounds::within_registered_total(count, sources) {
-            return None;
+            return Err(format!("{name}: registered callback bounds"));
         }
         keys.extend(document.callbacks.into_iter().map(|c| c.npc));
     }
-    Some(keys)
+    Ok(keys)
+}
+
+fn reward_callback_npcs() -> Result<&'static std::collections::BTreeSet<String>, &'static str> {
+    static NPCS: std::sync::OnceLock<Result<std::collections::BTreeSet<String>, String>> =
+        std::sync::OnceLock::new();
+    NPCS.get_or_init(|| load_reward_callback_npcs(R4_NPC_CALLBACKS))
+        .as_ref()
+        .map_err(String::as_str)
 }
 
 fn reward_callback_npc(key: &str) -> bool {
-    static NPCS: std::sync::OnceLock<std::collections::BTreeSet<String>> =
-        std::sync::OnceLock::new();
-    NPCS.get_or_init(|| load_reward_callback_npcs(R4_NPC_CALLBACKS).unwrap_or_default())
-        .contains(key)
+    reward_callback_npcs().is_ok_and(|npcs| npcs.contains(key))
 }
 
 /// The listed documents in order, then the entry documents by file name.
@@ -656,12 +669,26 @@ const LITERAL_SHOP_FOCUS: &[&str] = &[
 ];
 
 impl NpcTalkBook {
+    /// The boot binding. It also refuses a book built while an embedded Quest contact or
+    /// greeting document was invalid, because the constructors then admit none of them.
     pub fn bind_source_voices(
         &mut self,
         catalogue: &crate::content::NpcDataCatalogue,
         model: &NpcServiceModel,
         qualify: impl Fn(&str) -> Option<String>,
     ) -> Result<(), crate::npc_voice::VoiceError> {
+        let documents = reward_greetings().and(reward_callback_npcs()).map(|_| ());
+        self.bind_with_documents(documents, catalogue, model, qualify)
+    }
+
+    fn bind_with_documents(
+        &mut self,
+        documents: Result<(), &'static str>,
+        catalogue: &crate::content::NpcDataCatalogue,
+        model: &NpcServiceModel,
+        qualify: impl Fn(&str) -> Option<String>,
+    ) -> Result<(), crate::npc_voice::VoiceError> {
+        documents.map_err(crate::npc_voice::VoiceError::QuestDocument)?;
         if self.catalogue_revision != Self::from_model(model).catalogue_revision {
             return Err(crate::npc_voice::VoiceError::ContentSourceMismatch);
         }
@@ -700,7 +727,7 @@ impl NpcTalkBook {
             model,
             native_npcs,
             world_change_journals::SOURCE,
-            reward_greetings(),
+            reward_greetings().unwrap_or_default(),
         )
     }
 
@@ -710,7 +737,12 @@ impl NpcTalkBook {
         native_npcs: &[&str],
         source: &str,
     ) -> Self {
-        Self::from_model_with_sources(model, native_npcs, source, reward_greetings())
+        Self::from_model_with_sources(
+            model,
+            native_npcs,
+            source,
+            reward_greetings().unwrap_or_default(),
+        )
     }
 
     fn from_model_with_sources(

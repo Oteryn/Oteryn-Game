@@ -7,6 +7,8 @@ const NAME: &str = "r4_entry_test.json";
 /// dialogue; Wyda has one greeting line of her own.
 const ATUI: &str = "oteryn:npc.atui";
 const WYDA: &str = "oteryn:npc.wyda";
+/// The boot admits her for her carried demand; no binding or reward document names her.
+const DEMON_MOTHER: &str = "oteryn:npc.demon_mother";
 
 fn greeting() -> Value {
     json!({"schema": 1, "npcs": [{
@@ -18,15 +20,19 @@ fn greeting() -> Value {
     }]})
 }
 
-fn model() -> Result<NpcServiceModel, String> {
+fn catalogue() -> Result<crate::content::NpcDataCatalogue, String> {
     crate::content::NpcDataCatalogue::load(
         std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
         std::ffi::OsStr::new("world"),
         crate::content::npc_catalogue_preproduction_limits(),
     )
-    .map_err(|error| format!("{error:?}"))?
-    .service_model_for_project()
     .map_err(|error| format!("{error:?}"))
+}
+
+fn model() -> Result<NpcServiceModel, String> {
+    catalogue()?
+        .service_model_for_project()
+        .map_err(|error| format!("{error:?}"))
 }
 
 fn book(
@@ -43,7 +49,8 @@ fn book(
     ))
 }
 
-/// NPCs of the conversation triggers in the authored binding documents.
+/// NPCs of the conversation triggers in the authored binding documents. A carried-use
+/// callback admits no contact, as at the boot.
 fn bound_npcs() -> Result<std::collections::BTreeSet<String>, String> {
     let root = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -60,6 +67,9 @@ fn bound_npcs() -> Result<std::collections::BTreeSet<String>, String> {
         for quest in document["quests"].as_array().into_iter().flatten() {
             for stage in quest["stages"].as_array().into_iter().flatten() {
                 let trigger = &stage["trigger"];
+                if trigger["kind"] != "npc_dialogue" {
+                    continue;
+                }
                 let alternatives = trigger["alternatives"].as_array().into_iter().flatten();
                 for npc in alternatives
                     .chain([&trigger["callback"]])
@@ -103,6 +113,16 @@ fn entry_greeting_opens_an_npc_known_only_through_a_binding() -> Result<(), Stri
     );
     assert!(wyda.matches_greeting("hi"));
 
+    let mut document = greeting();
+    document["npcs"][0]["npc"] = json!(DEMON_MOTHER);
+    assert!(!bound.contains(DEMON_MOTHER) && !reward_callback_npc(DEMON_MOTHER));
+    let demand = book(&model, &[DEMON_MOTHER], &document)?;
+    assert_eq!(
+        demand.get(DEMON_MOTHER).ok_or(DEMON_MOTHER)?.farewell(),
+        "Bye."
+    );
+    document["npcs"][0]["npc"] = json!(ATUI);
+
     // A greeting alone admits nobody, and a contact without a greeting stays closed.
     assert!(book(&model, &[], &document)?.get(ATUI).is_none());
     assert!(book(&model, &[ATUI], &greeting())?.get(ATUI).is_none());
@@ -134,9 +154,9 @@ fn a_greeting_word_that_can_never_match_is_refused() -> Result<(), String> {
 #[test]
 fn quest_contact_and_greeting_register_from_their_documents_alone() -> Result<(), String> {
     let callbacks = json!({"schema": 1, "callbacks": [{"npc": NPC}]}).to_string();
-    let listed = load_reward_callback_npcs(&[]).ok_or("listed callbacks")?;
+    let listed = load_reward_callback_npcs(&[])?;
     assert!(!listed.contains(NPC));
-    let mut contacts = load_reward_callback_npcs(&[(NAME, &callbacks)]).ok_or("entry callbacks")?;
+    let mut contacts = load_reward_callback_npcs(&[(NAME, &callbacks)])?;
     assert!(contacts.remove(NPC));
     assert_eq!(contacts, listed);
 
@@ -175,15 +195,65 @@ fn invalid_greeting_entries_are_refused_with_their_file_name() -> Result<(), Str
 }
 
 #[test]
-fn embedded_entries_load_and_every_greeting_has_a_contact() -> Result<(), String> {
-    load_reward_callback_npcs(R4_NPC_CALLBACKS).ok_or("embedded callback entries")?;
-    let bound = bound_npcs()?;
-    for row in load_reward_messages(R4_DIALOGUES_QUESTS)? {
-        assert!(
-            !row.entry || reward_messages(&row.npc).is_some() || bound.contains(&row.npc),
-            "{}",
-            row.npc
+fn an_invalid_document_fails_the_boot_binding_with_its_file_name() -> Result<(), String> {
+    let catalogue = catalogue()?;
+    let model = catalogue
+        .service_model_for_project()
+        .map_err(|error| format!("{error:?}"))?;
+    let mut bad = greeting();
+    bad["schema"] = json!(2);
+    let greetings = load_reward_messages(&[(NAME, &bad.to_string())]).map(|_| ());
+    let mut contacts = Vec::new();
+    for text in [
+        "{",
+        r#"{"schema": 1, "callbacks": [{}]}"#,
+        r#"{"schema": 2, "callbacks": []}"#,
+    ] {
+        contacts.push(load_reward_callback_npcs(&[(NAME, text)]).map(|_| ()));
+    }
+    let mut book = NpcTalkBook::from_model(&model);
+    for documents in contacts.into_iter().chain([greetings]) {
+        let error: &'static str = documents.err().ok_or("document was admitted")?.leak();
+        assert!(error.starts_with(NAME), "{error}");
+        assert_eq!(
+            book.bind_with_documents(Err(error), &catalogue, &model, |_| None),
+            Err(crate::npc_voice::VoiceError::QuestDocument(error))
         );
+    }
+    assert!(book.source_walks().is_none());
+    Ok(())
+}
+
+/// The Quest crate checks that the boot admits a contact for each entry greeting
+/// (`every_entry_greeting_has_a_contact`), because only it can see all of them.
+#[test]
+fn embedded_entries_load_and_equal_their_directories() -> Result<(), String> {
+    reward_callback_npcs()?;
+    reward_greetings()?;
+    for (directory, embedded) in [
+        ("quests/npc-callbacks", R4_NPC_CALLBACKS),
+        ("dialogues/quests", R4_DIALOGUES_QUESTS),
+    ] {
+        let path = format!(
+            "{}/../../../content/{directory}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut documents = Vec::new();
+        for file in std::fs::read_dir(&path).map_err(|error| format!("{path}: {error}"))? {
+            let file = file.map_err(|error| error.to_string())?;
+            let name = file.file_name().to_string_lossy().into_owned();
+            if name.starts_with("r4_") {
+                let text = std::fs::read_to_string(file.path())
+                    .map_err(|error| format!("{name}: {error}"))?;
+                documents.push((name, text));
+            }
+        }
+        documents.sort();
+        let embedded: Vec<_> = embedded
+            .iter()
+            .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()))
+            .collect();
+        assert!(embedded == documents, "{directory}");
     }
     Ok(())
 }
