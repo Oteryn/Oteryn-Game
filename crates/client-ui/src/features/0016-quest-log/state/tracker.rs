@@ -20,9 +20,11 @@ pub struct QuestTracker {
     added: BTreeSet<u32>,
     /// First unfinished mission of the oldest discovered quest, from a server lookup.
     candidate: Option<TrackedMission>,
+    legacy_lookup: Option<u32>,
     /// Lowest mission cap the server reported since the last resync. It is lifted
     /// when a changed selection above it is confirmed.
     mission_cap: Option<usize>,
+    mission_cap_observed_at: Option<Instant>,
     /// Selection held when the cap refusal arrived.
     cap_held: Vec<TrackedMission>,
     /// Last confirmed selection.
@@ -41,6 +43,7 @@ impl QuestTracker {
         if !enabled {
             self.added.clear();
             self.candidate = None;
+            self.legacy_lookup = None;
         }
     }
 
@@ -66,7 +69,9 @@ impl QuestTracker {
         self.next_poll = None;
         self.needs_fresh_list = true;
         self.candidate = None;
+        self.legacy_lookup = None;
         self.mission_cap = None;
+        self.mission_cap_observed_at = None;
     }
 
     /// Consume every authoritative observation, even when several arrive between UI frames.
@@ -125,12 +130,28 @@ impl QuestTracker {
         }
     }
 
+    pub fn mission_cap(&self) -> Option<usize> {
+        self.mission_cap
+    }
+
+    pub fn observe_mission_allowance(&mut self, cap: usize, observed_at: Instant) {
+        if self.mission_cap_observed_at.is_none_or(|at| {
+            at < observed_at
+                || (at == observed_at && self.mission_cap.is_some_and(|previous| cap < previous))
+        }) {
+            self.mission_cap = Some(cap);
+            self.mission_cap_observed_at = Some(observed_at);
+            self.cap_held.clone_from(&self.confirmed);
+        }
+    }
+
     /// The server refused a mission replacement at its cap; never ask above it again
     /// until a larger selection is confirmed or the tracker resyncs.
     pub fn mission_cap_reached(&mut self, cap: usize) {
         self.command_failed();
         self.cap_held.clone_from(&self.confirmed);
-        self.mission_cap = Some(self.mission_cap.map_or(cap, |known| known.min(cap)));
+        self.mission_cap = Some(cap);
+        self.mission_cap_observed_at = Some(Instant::now());
     }
 
     /// A lookup reply names the first unfinished mission, or none for a finished quest.
@@ -141,6 +162,31 @@ impl QuestTracker {
         self.candidate = candidate.filter(|pair| pair.quest_index == quest_index);
         if self.candidate.is_none() {
             self.added.remove(&quest_index);
+        }
+    }
+
+    pub fn defer_to_legacy_lookup(&mut self, quest_index: u32) {
+        if self.auto_add && self.added.first() == Some(&quest_index) {
+            self.legacy_lookup = Some(quest_index);
+        }
+    }
+
+    pub fn observe_quest_detail(&mut self, line: &QuestLine) {
+        if self.legacy_lookup == Some(line.quest_index)
+            || self
+                .candidate
+                .is_some_and(|candidate| candidate.quest_index == line.quest_index)
+        {
+            let candidate = line
+                .missions
+                .iter()
+                .find(|mission| !mission.done)
+                .map(|mission| TrackedMission {
+                    quest_index: line.quest_index,
+                    mission_index: mission.mission_index,
+                });
+            self.observe_candidate(line.quest_index, candidate);
+            self.legacy_lookup = None;
         }
     }
 
@@ -292,9 +338,12 @@ pub fn tracker_request(panel: &mut QuestPanel, now: Instant) -> Option<TrackerRe
             if let Some(id) = t.added.first().copied().filter(|_| desired.len() < limit) {
                 let Some(candidate) = t.candidate.filter(|pair| pair.quest_index == id) else {
                     t.next_change = Some(now + Duration::from_secs(1));
-                    return Some(TrackerRequest::Query(
-                        QuestLogQuery::FirstUnfinishedMission { quest_index: id },
-                    ));
+                    let query = if t.legacy_lookup == Some(id) {
+                        QuestLogQuery::Quest { quest_index: id }
+                    } else {
+                        QuestLogQuery::FirstUnfinishedMission { quest_index: id }
+                    };
+                    return Some(TrackerRequest::Query(query));
                 };
                 if !desired.contains(&candidate) {
                     desired.push(candidate);

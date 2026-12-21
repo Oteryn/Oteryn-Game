@@ -180,10 +180,14 @@ pub async fn mail_recipient_root_share_lock_blocks_terminal_change_until_transac
 #[test]
 fn replay_requires_original_mailbox_and_item() {
     let item = [7; 16];
-    let mailbox = 42_u64.to_be_bytes();
-    assert!(super::replay_intent_matches(&item, &mailbox, &item, 42));
-    assert!(!super::replay_intent_matches(&item, &mailbox, &item, 43));
-    assert!(!super::replay_intent_matches(&item, &mailbox, &[8; 16], 42));
+    let receipt = PostIntent {
+        root: item.to_vec(),
+        mailbox: 42_u64.to_be_bytes().to_vec(),
+        wire: None,
+    };
+    assert!(receipt.matches_resolved(&item, 42));
+    assert!(!receipt.matches_resolved(&item, 43));
+    assert!(!receipt.matches_resolved(&[8; 16], 42));
 }
 
 #[test]

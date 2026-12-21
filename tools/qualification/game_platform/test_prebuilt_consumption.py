@@ -93,7 +93,7 @@ python3() {{ [[ "$2 $3" == 'verify server-seam' ]]; return "$VERIFY_RESULT"; }}
                     if mode != "s3b" and verify == 0:
                         self.assertEqual(executed.returncode, 0, executed.stderr)
                         self.assertEqual(executed.stdout.splitlines(), [str(package),
-                            "qualification::server_seam_real_owners_over_tcp_tls", "--ignored", "--exact", "--nocapture"])
+                            "qualification::server_seam_real_owners_over_tcp_tls", "--ignored", "--exact", "--nocapture", "--color", "never"])
                     else:
                         self.assertEqual(executed.returncode, 2)
                         self.assertNotIn(str(package), executed.stdout)

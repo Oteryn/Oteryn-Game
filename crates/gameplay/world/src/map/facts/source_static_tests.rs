@@ -1,5 +1,43 @@
 use super::*;
 
+#[test]
+fn helheim_stair_landings_inherit_source_collision() -> Result<(), String> {
+    let source: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/world/objects/objects-02000-02499.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let records = source["records"].as_array().ok_or("WorldObject records")?;
+    for appearance in [6910, 6916] {
+        let object = format!("oteryn:world-object.tibia.i{appearance}");
+        let landing = records
+            .iter()
+            .find(|record| record["identity"]["key"] == object)
+            .ok_or_else(|| format!("missing Helheim landing {object}"))?;
+        let blocks = &landing["collision"]["blocks_movement"];
+        assert_eq!(blocks["state"], "KNOWN", "{object}");
+        assert_eq!(blocks["value"], false, "{object}");
+
+        let entry = PaletteEntry {
+            key: format!("oteryn:item.tibia.i{appearance}"),
+            family: Family::Item,
+            id: 0,
+            terrain: None,
+        };
+        let facts = palette_facts(&entry, &|_| {
+            Some(ItemDefinition {
+                reference: NonZeroU32::MIN,
+                solid: None,
+                blocks_projectile: false,
+                pickupable: false,
+                door: false,
+            })
+        })
+        .map_err(|error| format!("{object}: {error:?}"))?;
+        assert!(!facts.solid, "{object}");
+    }
+    Ok(())
+}
+
 fn surface(appearance: u16) -> Result<PaletteEntry, String> {
     let key = format!("oteryn:world-object.tibia.i{appearance}");
     let source = crate::content::qualified_static_surface(&key)

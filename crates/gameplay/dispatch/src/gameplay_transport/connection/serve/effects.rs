@@ -12,26 +12,8 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    if let Some(observation) = outcome.moved_to
-        && moved_step_frames(
-            stream,
-            authority,
-            session.actor,
-            &mut session.admitted,
-            session.visibility.as_mut(),
-            session.item_view.as_mut(),
-            session.container_views.as_mut(),
-            session.world_map.as_mut(),
-            session.generation,
-            &mut session.sequence,
-            &mut session.revision,
-            &mut session.appearances,
-            observation,
-        )
-        .await
-        .is_none()
-    {
-        return Err(command::disconnected("effects.step.spatial", "none"));
+    if let Some(observation) = outcome.moved_to {
+        publish_position(stream, authority, session, observation).await?;
     }
     if outcome.disposition == StepDisposition::Moved {
         movement_vitals(stream, authority, session).await?;
@@ -58,6 +40,36 @@ where
     {
         return Err(command::disconnected("effects.step.refresh_vitals", "none"));
     }
+    Ok(())
+}
+
+pub(super) async fn publish_position<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    observation: WorldSpatialObservation,
+) -> Result<(), ServeEnd> {
+    if moved_step_frames(
+        stream,
+        authority,
+        session.actor,
+        &mut session.admitted,
+        session.visibility.as_mut(),
+        session.item_view.as_mut(),
+        session.container_views.as_mut(),
+        session.world_map.as_mut(),
+        session.generation,
+        &mut session.sequence,
+        &mut session.revision,
+        &mut session.appearances,
+        observation,
+    )
+    .await
+    .is_none()
+    {
+        return Err(command::disconnected("effects.step.spatial", "none"));
+    }
+    session.own_spatial = observation;
     Ok(())
 }
 

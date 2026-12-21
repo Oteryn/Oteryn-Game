@@ -26,9 +26,11 @@ enum Case {
     Paging,
     Relog,
     Backpack,
-    // Named by the shared browse fixture; these drivers never select it.
+    // Named by the shared browse fixture; these drivers never select them.
     #[allow(dead_code, reason = "shared browse_field/fixture.rs matches on it")]
     StackOrder,
+    #[allow(dead_code, reason = "shared browse_field/fixture.rs matches on it")]
+    RetryGroundRead,
 }
 
 #[test]
@@ -457,7 +459,7 @@ mod wire {
                 assert_eq!(by_id(&remaining, field_id)?, scrolled_field);
                 assert_eq!(by_id(&remaining, child_id)?, replaced);
             }
-            Case::Backpack | Case::MissingParent | Case::Legacy | Case::FencedObservation | Case::StackOrder => {
+            Case::Backpack | Case::MissingParent | Case::Legacy | Case::FencedObservation | Case::StackOrder | Case::RetryGroundRead => {
                 return Err("unexpected fixture case".into());
             }
         }

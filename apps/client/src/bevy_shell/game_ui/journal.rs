@@ -128,6 +128,7 @@ struct QuestCache {
 
 #[derive(Resource, Default)]
 struct State {
+    displayed_mission: Option<u32>,
     displayed_quest: Option<u32>,
     key: Option<Key>,
     tab: Tab,
@@ -226,6 +227,9 @@ fn project(
             &controls,
         );
         return;
+    }
+    if !owner.modal_active() {
+        play.link.refresh_quest_allowance();
     }
     let QuestCache {
         panel: quests,
@@ -334,6 +338,7 @@ fn project(
         None
     };
     state.displayed_catalogue = (tab == Tab::Spells && !book.selected).then_some(catalogue.clone());
+    state.displayed_mission = quests.mission;
     state.displayed_quest = quests.journal_line().map(|line| line.quest_index);
     state.selected_spell = projection.selected_spell;
     if state.rows != projection.rows {

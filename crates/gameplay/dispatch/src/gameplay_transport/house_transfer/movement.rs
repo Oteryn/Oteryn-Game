@@ -955,6 +955,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         owner.states.spell_states.try_lock(),
                         owner.door.try_lock(),
                     ) else {
+                        #[cfg(test)]
+                        let _ = HOUSE_RESUME_COLLISION_BUSY.try_with(|busy| busy.notify_one());
                         return false;
                     };
                     *valid = Some(
@@ -1254,4 +1256,9 @@ fn q_m01d_house_step_uses_the_published_ground_speed() -> Result<(), Box<dyn std
     let duration = house_step_duration(&cells, onto, 110, direction).ok_or("house duration")?;
     assert_eq!(moved_step_wait_ms(Some(duration)), 400);
     Ok(())
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static HOUSE_RESUME_COLLISION_BUSY: std::sync::Arc<tokio::sync::Notify>;
 }

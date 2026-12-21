@@ -30,9 +30,11 @@ enum Case {
     ReconnectMoving,
     ReconnectLostAck,
     Approach,
-    // Named by the shared browse fixture; these drivers never select it.
+    // Named by the shared browse fixture; these drivers never select them.
     #[allow(dead_code, reason = "shared browse_field/fixture.rs matches on it")]
     StackOrder,
+    #[allow(dead_code, reason = "shared browse_field/fixture.rs matches on it")]
+    RetryGroundRead,
 }
 
 fn run_case(case: Case, name: &str) -> TestResult {
@@ -250,7 +252,7 @@ mod wire {
                 Case::ReconnectMoving | Case::ReconnectLostAck => {
                     unreachable!("served by reconnect")
                 }
-                Case::StackOrder => unreachable!("no I18a test selects StackOrder"),
+                Case::StackOrder | Case::RetryGroundRead => unreachable!("no I18a test selects it"),
                 Case::MixedStack => {
                     mixed_stack(&mut client, &inventory.ok_or("inventory snapshot")?).await?;
                     None

@@ -177,6 +177,16 @@ pub(super) fn dwarf_letter_scenario(creature: &str) -> TestResult {
     )
 }
 
+#[path = "kill_reward_e2e_fixtures/corpse_delta.rs"]
+mod corpse_delta;
+
+pub(super) fn goblin_corpse_scenario() -> TestResult {
+    scenario_with_creature_observed(
+        None, false, None, false, false, false, (None, None, None), false,
+        Some("oteryn:creature.goblin"), false, None,
+    )
+}
+
 pub(super) fn scenario_with_blocked_bounty_read() -> TestResult {
     scenario_with_creature_observed(
         None, false, None, false, false, false, (None, None, None), false, None, true,
@@ -299,6 +309,8 @@ fn scenario_with_creature_observed(
     let open_player = in_fixture_frame(OPEN_PLAYER);
     let open_rat = in_fixture_frame(OPEN_RAT);
     let (charm, boss_policy, daily_target) = settings;
+    let observe_goblin = letter_creature == Some("oteryn:creature.goblin");
+    let letter_creature = letter_creature.filter(|_| !observe_goblin);
     let holy_target =
         matches!(radiant, Some("paragon" | "templar")) && ranged_spell && !elemental_area;
     run(async |admin| {
@@ -388,7 +400,7 @@ fn scenario_with_creature_observed(
             1,
             1,
             "runtime-scope-assignment:1",
-            if ranged_spell { 66 } else if melee_lethal.is_some() { 3 } else { 2 },
+            if ranged_spell { 66 } else if melee_lethal.is_some() || observe_goblin { 3 } else { 2 },
             channel_pin.clone(),
         )
         .map_err(debug)?;
@@ -428,11 +440,12 @@ fn scenario_with_creature_observed(
         let creature_key = match melee_lethal {
             Some(true) => "oteryn:creature.cockroach".to_owned(),
             Some(false) => "oteryn:creature.cyclops".to_owned(),
+            None if observe_goblin => "oteryn:creature.goblin".to_owned(),
             None => letter_creature.map_or(creature_key, str::to_owned),
         };
         let expected_xp = if daily_target == Some("creature") {
             10
-        } else if settle_radiant {
+        } else if settle_radiant || observe_goblin {
             native
                 .reward_table()
                 .row(&creature_key)
@@ -1459,6 +1472,19 @@ fn scenario_with_creature_observed(
             return harness.cleanup().await;
         }
         super::w22a_loot_fixtures::before_kill(&owner, &harness, actor, session).await?;
+        let mut corpse_observer = if observe_goblin {
+            let observer = {
+                let mut runtime = owner.runtime.lock().await;
+                let observer_session = GameSessionId::decode(&id(100)).map_err(debug)?;
+                let reservation = runtime.reserve_fresh_session(observer_session).map_err(debug)?;
+                let observer = runtime.commit_fresh_session(reservation).map_err(debug)?;
+                runtime.initialize_first_entry_position(observer).map_err(debug)?;
+                observer
+            };
+            Some(corpse_delta::Observer::new(&owner, observer).await?)
+        } else {
+            None
+        };
         let mut swings = 0;
         let lethal_swing_at = loop {
             // ATTACK-2: the swing weapon (here fists) is read from the equipment owner first.
@@ -1607,6 +1633,9 @@ fn scenario_with_creature_observed(
             daily_expected_loot = Some(scaled);
             drop(taken);
         }
+        if let Some(observer) = &mut corpse_observer {
+            observer.assert_pending(&owner).await?;
+        }
         // No durable rewards exist before the reward drain.
         assert_eq!(xp_receipts(&harness).await?, 0);
         assert_eq!(corpse_receipts(&harness).await?, 0);
@@ -1703,6 +1732,15 @@ fn scenario_with_creature_observed(
         // Corpse: one materialized corpse minted for this Character's kill, and its loot rows
         // are children of that very corpse.
         assert_eq!(corpse_receipts(&harness).await?, 1);
+        if let Some(observer) = &mut corpse_observer {
+            let reward = native.reward_table().row(&creature_key).map_err(debug)?;
+            let body = reward.corpse_item.as_ref().ok_or("native Goblin corpse definition")?;
+            observer.assert_committed(&owner, &harness, body).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let children: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_item_corpse_container_entries e \
              JOIN game_item_mint_receipts r ON r.item_instance_id = e.parent_item_instance_id",

@@ -250,11 +250,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
+        let mut lane = Some(permit);
         let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
+            .read_use_inventory(fence, async |retake| {
+                if retake {
+                    lane = self.optional_spell_lane_permit().await;
+                    lane.is_some()
+                } else {
+                    lane = None;
+                    true
+                }
+            })
             .await
-            .map_err(|_| ())?;
+            .map_err(|_| {
+                super::command_write::record_read_failed();
+            })?;
+        let permit = lane.ok_or(())?;
         if let Some(definition) = definition {
             let states = self.states.spell_states.lock().await;
             let reserved = states

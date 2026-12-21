@@ -1,7 +1,8 @@
 # Writer verdict (or legacy capture file) and libtest function name.
 C01.client e2e_c01_replays_server_combat_state_and_rejects_invalid_delta
 C02.client c02_replays_server_ammunition_payload_and_rejects_invalid_delta
-C03.client e2e_c03_replays_combat_pages_with_server_observed_numbers
+# C03 first replays both live sessions in the server journey, then checks the panel fixture.
+C03.client c03_fixture_checks_exact_numbers_and_cross_tab_refusal
 C04.client replays_c04_server_cooldowns_and_refusals
 C05.client e2e_c05_replays_exiva_mode_change_and_player_list
 C06.client c06_real_payloads_replay_into_client_inventory_and_vitals
@@ -83,7 +84,7 @@ P01.client e2e_p01_replays_query_refusal_and_kill_delta
 P02.client e2e_p02_replays_bosstiary_progress_slots_and_refusal
 P03.client e2e_p03_replays_query_reroll_and_refusal
 P04.client e2e_p04_replays_query_and_refused_start_weekly
-P05.client e2e_p05_replays_purchase_and_refused_repeat
+P05.client e2e_p05_replays_bounty_point_upgrade
 P06.client e2e_p06_replays_query_and_stale_revision_save
 P07.client e2e_p07_replays_atelier_state_and_stale_reveal
 P08.client e2e_p08_replays_catalogue_browse_select_and_stale_refusal

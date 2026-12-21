@@ -193,6 +193,65 @@ fn unnatural_selection_viewpoints_retain_all_source_tiles() -> Result<(), String
 }
 
 #[test]
+fn unnatural_selection_viewpoints_advance_only_in_source_order() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callbacks = load_for(catalogue)?;
+    let mission = "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission02";
+    let mut tracks = BTreeMap::from([(mission.to_owned(), 1)]);
+    for (index, (x, y, floor)) in [
+        (33263, 31834, -1),
+        (32711, 31668, -1),
+        (32537, 31772, -1),
+        (33216, 32450, -1),
+        (33153, 32845, -2),
+        (32689, 32742, -4),
+        (32346, 32808, -2),
+        (32789, 31238, -3),
+        (32236, 31096, -2),
+        (32344, 32265, 0),
+        (32316, 31752, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let expected = i64::try_from(index).map_err(|error| error.to_string())? + 2;
+        let stop = format!(
+            "oteryn:quest-callback/unnatural-selection-view-{:02}-",
+            index + 1
+        );
+        let callback = callbacks
+            .iter()
+            .find(|row| {
+                row.key.starts_with(&stop)
+                    && row.selector.matches_position(Position { x, y, floor })
+            })
+            .ok_or_else(|| format!("missing viewpoint at {x}, {y}, {floor}"))?;
+        let transition = catalogue.transition(&callback.key).ok_or(&callback.key)?;
+        let out_of_order = BTreeMap::from([(mission.to_owned(), expected)]);
+        assert_eq!(
+            catalogue.evaluate(transition, &out_of_order, 0),
+            Err(QuestRefusal::StageMismatch),
+            "{stop}"
+        );
+        let changes = catalogue
+            .evaluate(transition, &tracks, 0)
+            .map_err(|error| format!("{error:?}"))?;
+        let [change] = changes.as_slice() else {
+            return Err(format!("expected one stage change for {stop}"));
+        };
+        assert_eq!(
+            (change.track.as_str(), change.before, change.after),
+            (mission, expected - 1, expected)
+        );
+        tracks.insert(change.track.clone(), change.after);
+    }
+    assert_eq!(tracks.get(mission), Some(&12));
+    Ok(())
+}
+
+#[test]
 fn preserve_guard_does_not_reset_later_progress() -> Result<(), String> {
     let mut value = base();
     value["storage"] = serde_json::json!([

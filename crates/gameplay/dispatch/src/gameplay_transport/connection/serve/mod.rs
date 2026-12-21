@@ -250,6 +250,7 @@ struct ServeState {
     quest_log: Option<QuestLogState>,
     container_views: Option<ContainerViewState>,
     visibility: Option<SessionVisibility>,
+    own_spatial: WorldSpatialObservation,
     appearances: SessionAppearance,
     selected_capabilities: SelectedCapabilities,
     item_view: Option<SessionItemView>,

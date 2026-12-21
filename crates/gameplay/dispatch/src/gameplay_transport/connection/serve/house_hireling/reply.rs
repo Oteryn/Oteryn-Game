@@ -94,12 +94,17 @@ pub(in super::super) fn result(
         Dispatch::UseItem(decision, _) => {
             let disposition = match decision {
                 OpenDecision::Open => UseDisposition::Committed,
+                OpenDecision::Rejected => UseDisposition::Rejected,
                 OpenDecision::TooFar => UseDisposition::TooFar,
                 OpenDecision::StaleState => UseDisposition::StaleState,
                 OpenDecision::NothingToUse => UseDisposition::NothingToUse,
             };
             (
-                CommandStatus::Accepted,
+                if disposition == UseDisposition::Rejected {
+                    CommandStatus::Rejected
+                } else {
+                    CommandStatus::Accepted
+                },
                 detail(
                     encode_use_result(disposition).map_err(|_| ServeEnd::Disconnected)?,
                     RefusalDetail::of_use(disposition),

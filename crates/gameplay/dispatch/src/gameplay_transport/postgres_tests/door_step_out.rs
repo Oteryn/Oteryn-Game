@@ -29,7 +29,7 @@ fn m06_quest_door_step_out_moves_item_south_when_east_is_blocked() -> TestResult
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    run_case(admin, StepDirection::West, false)
+    run_case(admin, StepDirection::West, false, false)
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn m06_quest_door_step_out_closes_when_player_steps_south() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    run_case(admin, StepDirection::South, false)
+    run_case(admin, StepDirection::South, false, false)
 }
 
 #[test]
@@ -45,10 +45,19 @@ fn m06_quest_door_step_out_keeps_custody_when_both_exits_are_blocked() -> TestRe
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    run_case(admin, StepDirection::West, true)
+    run_case(admin, StepDirection::West, true, false)
 }
 
-fn run_case(admin: String, direction: StepDirection, south_blocked: bool) -> TestResult {
+#[test]
+fn m06_quest_door_step_out_skips_a_walkable_east_tile_with_full_ground() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_case(admin.clone(), StepDirection::West, false, true)?;
+    run_case(admin, StepDirection::West, true, true)
+}
+
+fn run_case(admin: String, direction: StepDirection, south_blocked: bool, east_full: bool) -> TestResult {
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -57,7 +66,7 @@ fn run_case(admin: String, direction: StepDirection, south_blocked: bool) -> Tes
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(Box::pin(scenario(admin, direction, south_blocked)))
+                .block_on(Box::pin(scenario(admin, direction, south_blocked, east_full)))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -69,7 +78,7 @@ fn run_case(admin: String, direction: StepDirection, south_blocked: bool) -> Tes
     Ok(())
 }
 
-async fn scenario(admin: String, direction: StepDirection, south_blocked: bool) -> TestResult {
+async fn scenario(admin: String, direction: StepDirection, south_blocked: bool, east_full: bool) -> TestResult {
     let harness = Harness::create_with_admission_seed(admin, "door_step_out", true, false).await?;
     prepare_current_session(&harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -111,7 +120,7 @@ async fn scenario(admin: String, direction: StepDirection, south_blocked: bool) 
         .find(|tile| tile.x == EAST.x)
         .ok_or("east tile")?;
     east.items.truncate(1);
-    east.items.push(wall);
+    if !east_full { east.items.push(wall); }
     // Queen of the Banshees quest door, the same action as the placed M06Q fixture.
     tiles
         .iter_mut()
@@ -170,7 +179,7 @@ async fn scenario(admin: String, direction: StepDirection, south_blocked: bool) 
         })
     );
     assert!(map.enterable(DOORWAY));
-    assert!(!map.enterable(EAST));
+    assert_eq!(map.enterable(EAST), east_full);
     assert_eq!(map.enterable(SOUTH), !south_blocked);
     let cells = map
         .movement_cells(deps.room.movement_cells())
@@ -269,10 +278,28 @@ async fn scenario(admin: String, direction: StepDirection, south_blocked: bool) 
             .await,
         LoopMoveResult::Committed
     );
+    let roots = if east_full {
+        use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+        let roots = crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT;
+        for index in 0..u64::try_from(roots)? {
+            super::quest_world_callbacks_fixtures::offering(
+                &owner,
+                fence,
+                &Offering {
+                    position: Position { x: EAST.x, y: EAST.y, floor: EAST.floor },
+                    item: "oteryn:item.tibia.i3264".into(),
+                    count: 1,
+                },
+                101 + index,
+            ).await?;
+        }
+        roots
+    } else { 0 };
     let before = owner.root.read_item_loop_ground(world, channel).await?;
-    assert_eq!(before.len(), 1);
-    assert_eq!(before[0].item.item_instance_id, item);
-    assert_eq!(before[0].item.ground.spatial_position, cell(DOORWAY));
+    assert_eq!(before.len(), roots + 1);
+    assert_eq!(before.iter().filter(|row| row.item.ground.spatial_position == cell(EAST)).count(), roots);
+    let coin = before.iter().find(|row| row.item.item_instance_id == item).ok_or("doorway coin")?;
+    assert_eq!(coin.item.ground.spatial_position, cell(DOORWAY));
 
     let (step, _) = owner
         .ordinary_paced_step(deps.actor, session, direction, None, None)
@@ -302,10 +329,11 @@ async fn scenario(admin: String, direction: StepDirection, south_blocked: bool) 
         );
         assert_eq!(moves, (0, 0));
     } else {
-        assert_eq!(after.len(), 1);
-        assert_eq!(after[0].item.item_instance_id, item);
-        assert_eq!(after[0].item.quantity, 1);
-        assert_eq!(after[0].item.ground.spatial_position, cell(SOUTH));
+        assert_eq!(after.len(), roots + 1);
+        let coin = after.iter().find(|row| row.item.item_instance_id == item).ok_or("relocated coin")?;
+        assert_eq!(coin.item.quantity, 1);
+        assert_eq!(coin.item.ground.spatial_position, cell(SOUTH));
+        assert!(after.iter().filter(|row| row.item.item_instance_id != item).all(|row| before.contains(row)));
         assert_eq!(moves, (1, 1));
     }
     assert_eq!(map.facts().doors().revision(door), 2);

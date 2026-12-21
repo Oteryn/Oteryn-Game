@@ -27,37 +27,42 @@ const START: TilePos = TilePos {
 
 #[test]
 fn mail_post_retry_after_step_away_returns_receipt_without_second_delivery() -> TestResult {
-    run(None)
+    run(None, false)
+}
+
+#[test]
+fn direct_post_wire_retry_without_original_handles_returns_exact_receipt() -> TestResult {
+    run(None, true)
 }
 
 #[test]
 fn direct_post_recovers_after_commit_and_receipt_read_failure_postgres() -> TestResult {
-    run(Some(MailRecovery::Post))
+    run(Some(MailRecovery::Post), false)
 }
 
 #[test]
 fn mail_text_rewrite_recovers_after_commit_and_receipt_read_failure_postgres() -> TestResult {
-    run(Some(MailRecovery::Text))
+    run(Some(MailRecovery::Text), false)
 }
 
 #[test]
 fn mail_text_sequences_a_source_read_error_postgres() -> TestResult {
-    run(Some(MailRecovery::TextReadFailed))
+    run(Some(MailRecovery::TextReadFailed), false)
 }
 
 #[test]
 fn mail_text_sequences_a_carried_item_read_error_postgres() -> TestResult {
-    run(Some(MailRecovery::TextCarriedReadFailed))
+    run(Some(MailRecovery::TextCarriedReadFailed), false)
 }
 
 #[test]
 fn mail_text_source_checkout_eof_replays_refusal_postgres() -> TestResult {
-    run(Some(MailRecovery::TextCheckoutEof(false)))
+    run(Some(MailRecovery::TextCheckoutEof(false)), false)
 }
 
 #[test]
 fn mail_text_carried_checkout_eof_replays_refusal_postgres() -> TestResult {
-    run(Some(MailRecovery::TextCheckoutEof(true)))
+    run(Some(MailRecovery::TextCheckoutEof(true)), false)
 }
 
 #[derive(Clone, Copy)]
@@ -79,7 +84,7 @@ impl MailRecovery {
     }
 }
 
-fn run(recover: Option<MailRecovery>) -> TestResult {
+fn run(recover: Option<MailRecovery>, replace_item_view: bool) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -90,7 +95,7 @@ fn run(recover: Option<MailRecovery>) -> TestResult {
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(scenario(admin, recover))
+                .block_on(scenario(admin, recover, replace_item_view))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -98,7 +103,7 @@ fn run(recover: Option<MailRecovery>) -> TestResult {
     Ok(())
 }
 
-async fn scenario(admin: String, recover: Option<MailRecovery>) -> TestResult {
+async fn scenario(admin: String, recover: Option<MailRecovery>, replace_item_view: bool) -> TestResult {
     let harness =
         Harness::create_with_admission_seed(admin, "mail_post_replay", true, false).await?;
     let recovery = if recover.is_some() {
@@ -320,6 +325,14 @@ async fn scenario(admin: String, recover: Option<MailRecovery>) -> TestResult {
         assert_eq!(landed.position().x, i32::from(mailbox_position.x) + 2);
     }
 
+    if replace_item_view {
+        let replay = async |command_id, payload: &[u8]| {
+            owner.mail_command(actor, admitted, command_id, payload, None, None).await
+        };
+        assert_eq!(replay(500, &first).await, Some(MailOutcome::Posted));
+        assert_eq!(replay(500, &second).await, Some(MailOutcome::Rejected));
+        assert_eq!(replay(501, &first).await, Some(MailOutcome::Rejected));
+    }
     sqlx::query("ALTER TABLE game_mail_operations RENAME TO fixture_mail_operations_unavailable")
         .execute(&harness.pool)
         .await?;

@@ -485,6 +485,29 @@ mod tests {
     }
 
     #[test]
+    fn every_fed_vocation_credits_at_least_one_hp_per_period() {
+        for vocation in [
+            Vocation::None,
+            Vocation::Druid,
+            Vocation::Sorcerer,
+            Vocation::Paladin,
+            Vocation::Knight,
+            Vocation::Monk,
+            Vocation::ElderDruid,
+            Vocation::MasterSorcerer,
+            Vocation::RoyalPaladin,
+            Vocation::EliteKnight,
+            Vocation::ExaltedMonk,
+        ] {
+            let mut state = state(1, 0);
+            for expected_health in 2..=4 {
+                tick(&mut state, vocation, 185, 90, true, 3);
+                assert_eq!(state.health, expected_health, "{vocation:?}");
+            }
+        }
+    }
+
+    #[test]
     fn vocation_none_is_flat() {
         let mut state = state(1, 0);
         tick(&mut state, Vocation::None, 100, 100, true, 5);

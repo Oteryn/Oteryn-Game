@@ -89,6 +89,7 @@ impl crate::durability::DurabilityRoot {
                     assert_recovery_fence(&mut tx, &record).await?;
                     // The posting owner takes the same relation locks before any reads or writes.
                     lock_admission_relations(&mut tx).await?;
+                    lock_mail_command(&mut tx, command).await?;
                     if crate::durability::character_progression::observe_item_only_fence(
                         &mut tx, &fence, &node,
                     )
@@ -98,9 +99,9 @@ impl crate::durability::DurabilityRoot {
                         return Ok(None);
                     }
                     let replay =
-                        match read_post_intent(&mut tx, command, fence.character_id).await? {
-                            Some((root, placement))
-                                if replay_intent_matches(&root, &placement, &item, mailbox) =>
+                        match read_post_intent(&mut tx, command, &fence).await? {
+                            Some(receipt)
+                                if receipt.matches_resolved(&item, mailbox) =>
                             {
                                 MailPostReplay::Posted
                             }
@@ -138,6 +139,39 @@ impl crate::durability::DurabilityRoot {
         .await
     }
 
+    /// Reconcile a committed Direct Post using its exact wire request after handles expire.
+    pub async fn replay_direct_mail(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        wire: [u8; 17],
+    ) -> Result<Option<MailPostOutcome>, DurabilityError> {
+        if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
+            || command.game_session_id() != fence.game_session_id
+        {
+            return Ok(None);
+        }
+        let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock_admission_relations(&mut tx).await?;
+            lock_mail_command(&mut tx, command).await?;
+            if crate::durability::character_progression::observe_item_only_fence(
+                &mut tx, &fence, &node,
+            ).await?.is_err() {
+                return Ok(None);
+            }
+            let result = read_post_intent(&mut tx, command, &fence).await?
+                .and_then(|receipt| receipt.wire.map(|stored| direct_replay(&stored, &wire)));
+            commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await
+    }
+
     /// `ReplayOnly` can return an existing receipt for the exact intent, but cannot post mail.
     pub async fn post_admitted_mail_with_target(
         &self,
@@ -147,6 +181,21 @@ impl crate::durability::DurabilityRoot {
         command_id: u64,
         item: [u8; 16],
         target: MailPostTarget,
+    ) -> Result<MailPostOutcome, DurabilityError> {
+        self.post_admitted_mail_intent(recovery, node, fence, command_id, item, target, None).await
+    }
+
+    /// Bind the Direct Post request in the same transaction as its delivery.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn post_admitted_mail_intent(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command_id: u64,
+        item: [u8; 16],
+        target: MailPostTarget,
+        wire: Option<[u8; 17]>,
     ) -> Result<MailPostOutcome, DurabilityError> {
         let mailbox_placement_key = target.placement_key();
         let fresh_refusal = matches!(target, MailPostTarget::ReplayOnly(_))
@@ -161,6 +210,7 @@ impl crate::durability::DurabilityRoot {
             assert_recovery_fence(&mut tx, &record).await?;
             lock_admission_relations(&mut tx).await?;
             let command = CommandRef::new(fence.game_session_id, CommandId::new(command_id).map_err(|_| DurabilityError::InvalidStoredState)?);
+            lock_mail_command(&mut tx, command).await?;
             let RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else { return Ok(MailPostOutcome::Refused(invalid_fence)); };
             let world = WorldId::from_bytes(*world_id.as_bytes()).map_err(|_| DurabilityError::InvalidStoredState)?;
             if mailbox_placement_key == 0 || !character_item_fence_without_root(&mut tx, &node, &fence, command, fence.character_id, *world_id.as_bytes(), *channel_id.as_bytes()).await? {
@@ -168,11 +218,15 @@ impl crate::durability::DurabilityRoot {
             }
             // A posted root is stamped and in the recipient's Inbox, so its address and stamp
             // cannot be derived again: the immutable receipt answers the replay first.
-            if let Some((root, mailbox)) = read_post_intent(&mut tx, command, fence.character_id).await? {
+            if let Some(receipt) = read_post_intent(&mut tx, command, &fence).await? {
                 if crate::durability::character_progression::observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
                     return Ok(MailPostOutcome::Refused(invalid_fence));
                 }
-                return Ok(if replay_intent_matches(&root, &mailbox, &item, mailbox_placement_key) { MailPostOutcome::AlreadyPosted } else { MailPostOutcome::Refused(MailPostRefusal::ReplayConflict) });
+                return Ok(match (&receipt.wire, &wire) {
+                    (Some(stored), Some(requested)) => direct_replay(stored, requested),
+                    (None, _) if receipt.matches_resolved(&item, mailbox_placement_key) => MailPostOutcome::AlreadyPosted,
+                    _ => MailPostOutcome::Refused(MailPostRefusal::ReplayConflict),
+                });
             }
             if let Some(refusal) = fresh_refusal {
                 return Ok(MailPostOutcome::Refused(refusal));
@@ -227,18 +281,24 @@ impl crate::durability::DurabilityRoot {
             let ids: (Vec<u8>, Vec<u8>) = sqlx::query_as("SELECT uuid_send(game_character_uuid_v7()),uuid_send(game_character_uuid_v7())").fetch_one(&mut *tx).await?;
             let mut mail_id=[0;16]; mail_id.copy_from_slice(&ids.0);
             let mut transaction_id=[0;16]; transaction_id.copy_from_slice(&ids.1);
-            let hash: [u8; 32] = Sha256::new()
+            let mut hash = Sha256::new()
                 .chain_update(fence.game_session_id.as_bytes())
                 .chain_update(command_id.to_be_bytes())
                 .chain_update(item)
                 .chain_update(mailbox_placement_key.to_be_bytes())
                 .chain_update(address.comparison_key().as_bytes())
                 .chain_update(recipient.as_bytes())
-                .chain_update(stamp.as_bytes())
-                .finalize()
-                .into();
+                .chain_update(stamp.as_bytes());
+            if let Some(wire) = wire {
+                hash.update(wire);
+            }
+            let hash = hash.finalize().into();
             sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;
             let outcome=post_mail_item(&mut tx,mail_id,*fence.game_session_id.as_bytes(),command_id,world,*channel_id.as_bytes(),fence.character_id,recipient,item,key == "oteryn:item.tibia.i3503",stamp,&mailbox_placement_key.to_be_bytes(),hash,transaction_id,b"MAIL_POSTED").await?;
+            if let (MailPostOutcome::Posted, Some(wire)) = (outcome, wire) {
+                sqlx::query("INSERT INTO game_mail_direct_post_intents (mail_id, wire_intent) VALUES (encode($1,'hex')::uuid,$2)")
+                    .bind(mail_id.as_slice()).bind(wire.as_slice()).execute(&mut *tx).await?;
+            }
             commit_semantic_transaction(tx,deadline).await?;
             Ok(outcome)
         })).await
@@ -454,30 +514,60 @@ pub async fn lock_mail_recipient_root(
 )]
 pub mod tests;
 
-async fn read_post_intent(
+// Serialize first commit and both receipt readers for a command before checking absence.
+async fn lock_mail_command(
     tx: &mut Transaction<'_, Postgres>,
     command: CommandRef,
-    sender: CharacterId,
-) -> Result<Option<(Vec<u8>, Vec<u8>)>, DurabilityError> {
-    Ok(sqlx::query_as(
-        "SELECT uuid_send(root_item_instance_id), mailbox_placement_key FROM game_mail_operations \
-         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric \
-           AND sender_character_id=encode($3,'hex')::uuid",
+) -> Result<(), DurabilityError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:mail:' || encode($1,'hex') || ':' || $2,0))",
     )
     .bind(command.game_session_id().as_bytes().as_slice())
     .bind(command.command_id().get().to_string())
-    .bind(sender.as_bytes().as_slice())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct PostIntent {
+    root: Vec<u8>,
+    mailbox: Vec<u8>,
+    wire: Option<Vec<u8>>,
+}
+
+impl PostIntent {
+    fn matches_resolved(&self, item: &[u8; 16], requested_mailbox: u64) -> bool {
+        self.root == item && self.mailbox == requested_mailbox.to_be_bytes()
+    }
+}
+
+async fn read_post_intent(
+    tx: &mut Transaction<'_, Postgres>,
+    command: CommandRef,
+    fence: &CurrentCharacterItemFence,
+) -> Result<Option<PostIntent>, DurabilityError> {
+    Ok(sqlx::query_as(
+        "SELECT uuid_send(m.root_item_instance_id) AS root, m.mailbox_placement_key AS mailbox, d.wire_intent AS wire
+         FROM game_mail_operations m LEFT JOIN game_mail_direct_post_intents d USING (mail_id)
+         WHERE m.game_session_id=encode($1,'hex')::uuid AND m.command_id=$2::text::numeric
+           AND m.sender_character_id=encode($3,'hex')::uuid
+           AND m.world_id=encode($4,'hex')::uuid",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
     .fetch_optional(&mut **tx)
     .await?)
 }
 
-fn replay_intent_matches(
-    root: &[u8],
-    mailbox: &[u8],
-    item: &[u8; 16],
-    requested_mailbox: u64,
-) -> bool {
-    root == item && mailbox == requested_mailbox.to_be_bytes()
+fn direct_replay(stored: &[u8], requested: &[u8; 17]) -> MailPostOutcome {
+    if stored == requested {
+        MailPostOutcome::AlreadyPosted
+    } else {
+        MailPostOutcome::Refused(MailPostRefusal::ReplayConflict)
+    }
 }
 
 fn mail_root_lock_order(sender: CharacterId, recipient: CharacterId) -> [CharacterId; 2] {

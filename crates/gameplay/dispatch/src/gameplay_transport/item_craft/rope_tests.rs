@@ -91,7 +91,7 @@ impl Owner {
                 max_y: 32,
                 floors: vec![-8, -7],
             },
-            palette: [100, 386, 5404]
+            palette: [100, 386, 5404, 394]
                 .into_iter()
                 .enumerate()
                 .map(|(n, id)| PaletteEntry {
@@ -132,7 +132,7 @@ impl Owner {
                 tiles: vec![
                     tile(10, 10, 1),
                     tile(11, 10, 0),
-                    tile(12, 10, 0),
+                    tile(12, 10, 2),
                     tile(13, 10, 0),
                 ],
             },
@@ -145,7 +145,9 @@ impl Owner {
                     tile(9, 10, 0),
                     tile(10, 10, 0),
                     tile(11, 10, 0),
+                    tile(12, 10, 3),
                     tile(10, 11, if underwater { 2 } else { 0 }),
+                    tile(12, 11, 0),
                 ],
             },
         ];
@@ -158,20 +160,20 @@ impl Owner {
         if with_door {
             manifest.palette.extend([
                 PaletteEntry {
-                    id: 3,
+                    id: 4,
                     key: "oteryn:item.tibia.i1647".into(),
                     family: Family::Item,
                     terrain: None,
                 },
                 PaletteEntry {
-                    id: 4,
+                    id: 5,
                     key: "oteryn:item.tibia.i1948".into(),
                     family: Family::Item,
                     terrain: None,
                 },
             ]);
             sectors[0].tiles[0].items.push(Item {
-                palette: 4,
+                palette: 5,
                 depth: 0,
                 attrs: Attrs::default(),
             });
@@ -181,7 +183,7 @@ impl Owner {
                 .find(|tile| (tile.x, tile.y) == (10, 11))
                 .unwrap();
             landing.items.push(Item {
-                palette: 3,
+                palette: 4,
                 depth: 0,
                 attrs: Attrs {
                     action: Some(1070),
@@ -221,8 +223,8 @@ impl Owner {
             channel,
             |key| {
                 let (id, door) = match key {
-                    "oteryn:item.tibia.i1647" => (4, true),
-                    "oteryn:item.tibia.i1948" => (5, false),
+                    "oteryn:item.tibia.i1647" => (5, true),
+                    "oteryn:item.tibia.i1948" => (6, false),
                     _ => return None,
                 };
                 Some(crate::map::facts::ItemDefinition {
@@ -384,6 +386,9 @@ impl FreshAdmissionAuthority for Owner {
         })
     }
 }
+
+#[path = "rope_tests/drowning.rs"]
+mod drowning;
 
 #[test]
 fn rope_spot_applies_drowning_on_underwater_landing() {

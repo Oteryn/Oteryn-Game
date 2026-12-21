@@ -144,7 +144,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await,
                 Ok(Ok(Some(current))) if current.item_fence() == expected
             ) {
-                return Some(outcome(UseDisposition::Rejected));
+                return Some(chest_refusal(command, "Fence", UseDisposition::Rejected));
             }
         }
         let native = self.active_generation?.native_gameplay()?;
@@ -170,13 +170,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .premium_current()
         {
-            return Some(outcome(UseDisposition::Rejected));
+            return Some(chest_refusal(command, "Premium", UseDisposition::Rejected));
         }
         // The tower's authored final USE owns this same once claim and its progress.
         if claim.key.as_str()
             == oteryn_gameplay_quests::quest::world_callbacks::SERPENTINE_PEARL_CLAIM
         {
-            return Some(outcome(UseDisposition::Rejected));
+            return Some(chest_refusal(
+                command,
+                "AwardRoute",
+                UseDisposition::Rejected,
+            ));
         }
         if !super::native_claim_reward::admits_forgemaster_claim(
             map,
@@ -184,7 +188,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             bound,
             self.quest_catalogue.as_deref(),
         ) {
-            return Some(outcome(UseDisposition::NotPossible));
+            return Some(chest_refusal(
+                command,
+                "UnqualifiedClaim",
+                UseDisposition::NotPossible,
+            ));
         }
         let mut quest_transition = bound.placement.quest_transition.clone();
         match oteryn_gameplay_quests::quest::completion_sets::mint_transition_for_claim(
@@ -196,12 +204,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .as_ref()
                         .is_some_and(|current| current != key)
                 {
-                    return Some(outcome(UseDisposition::Rejected));
+                    return Some(chest_refusal(
+                        command,
+                        "QuestBinding",
+                        UseDisposition::Rejected,
+                    ));
                 }
                 quest_transition = Some(key.to_owned());
             }
             Ok(None) => {}
-            Err(_) => return Some(outcome(UseDisposition::Rejected)),
+            Err(_) => {
+                return Some(chest_refusal(
+                    command,
+                    "QuestBinding",
+                    UseDisposition::Rejected,
+                ));
+            }
         }
 
         // Source shards bypass the entry-room Content check at boot. Resolve their
@@ -213,7 +231,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|catalogue| catalogue.transition(key))
                 .is_none()
         }) {
-            return Some(outcome(UseDisposition::Rejected));
+            return Some(chest_refusal(
+                command,
+                "QuestBinding",
+                UseDisposition::Rejected,
+            ));
         }
         if bound.reward_callback.is_some() {
             self.settle_native_claim_premium(claim, bound, command)
@@ -222,12 +244,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(
             tokio::time::timeout(std::time::Duration::from_secs(10), async {
                 let Some(permit) = self.optional_spell_lane_permit().await else {
-                    return outcome(UseDisposition::Rejected);
+                    return chest_refusal(
+                        command,
+                        "SpellLaneUnavailable",
+                        UseDisposition::Rejected,
+                    );
                 };
                 {
-                    let mut runtime = self.runtime.lock().await;
-                    let Ok(states) = self.states.spell_states.try_lock() else {
-                        return outcome(UseDisposition::Rejected);
+                    let (mut runtime, states) = loop {
+                        let runtime = self.runtime.lock().await;
+                        if let Ok(states) = self.states.spell_states.try_lock() {
+                            break (runtime, states);
+                        }
+                        drop(runtime);
+                        drop(self.states.spell_states.lock().await);
                     };
                     if !runtime
                         .player_control_facts(actor, command.game_session_id)
@@ -236,21 +266,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         || states.has_pending_spell_commit(actor, command.game_session_id)
                         || pinned_index(&runtime, self.active_generation).is_none()
                     {
-                        return outcome(UseDisposition::Rejected);
+                        return chest_refusal(command, "ActorState", UseDisposition::Rejected);
                     }
                     drop(states);
                     let Ok(position) = runtime.borrow_movement_position().read(actor) else {
-                        return outcome(UseDisposition::Rejected);
+                        return chest_refusal(
+                            command,
+                            "PositionUnavailable",
+                            UseDisposition::Rejected,
+                        );
                     };
                     if position.context() != runtime.pinned_movement_context() {
-                        return outcome(UseDisposition::Rejected);
+                        return chest_refusal(
+                            command,
+                            "PositionUnavailable",
+                            UseDisposition::Rejected,
+                        );
                     }
                     let position = position.position();
                     if position.x.abs_diff(i32::from(bound.cell.x)) > 1
                         || position.y.abs_diff(i32::from(bound.cell.y)) > 1
                         || i32::from(position.floor) != -i32::from(bound.cell.floor)
                     {
-                        return outcome(UseDisposition::TooFar);
+                        return chest_refusal(command, "TooFar", UseDisposition::TooFar);
                     }
                     if !self
                         .states
@@ -258,7 +296,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .lock()
                         .is_ok_and(|mut gate| gate.admit(actor, self.clock_origin.elapsed()))
                     {
-                        return outcome(UseDisposition::Exhausted);
+                        return chest_refusal(command, "Exhausted", UseDisposition::Exhausted);
                     }
                 }
                 if bound.reward_callback.is_some() {
@@ -271,7 +309,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     CommandId::new(command.command_id),
                     bound.placement.items.split_first(),
                 ) else {
-                    return outcome(UseDisposition::Rejected);
+                    return chest_refusal(command, "ClaimInput", UseDisposition::Rejected);
                 };
                 // The bag's one-time claim can settle the quest only after discovery.
                 if claim.key.as_str() == "oteryn:reward-claim.quest.u8_1.strong_potions.reward"
@@ -285,7 +323,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .is_some_and(|stage| *stage >= 2)
                         })
                 {
-                    return outcome(UseDisposition::Rejected);
+                    return chest_refusal(command, "QuestStage", UseDisposition::Rejected);
                 }
                 let command_ref = CommandRef::new(command.game_session_id, command_id);
                 let claim_ref = TypedDefinitionRef {
@@ -305,13 +343,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(bag) => bag,
-                    Err(error) => return mint_refusal(error),
+                    Err(error) => return logged_mint_refusal(command, error),
                 };
                 let (Ok(item), Ok(backpack)) = (
                     generation_item_facts(native, &item_ref(&reward.item)),
                     generation_item_facts(native, &bag),
                 ) else {
-                    return outcome(UseDisposition::Rejected);
+                    return chest_refusal(command, "RewardItemFacts", UseDisposition::Rejected);
                 };
                 let root_fluid_subtype = match validate_direct_reward_fluids(
                     &reward.item,
@@ -324,7 +362,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                 ) {
                     Ok(subtype) => subtype,
-                    Err(disposition) => return outcome(disposition),
+                    Err(disposition) => return chest_refusal(command, "InvalidFluid", disposition),
                 };
                 let contents = bound
                     .contents
@@ -343,7 +381,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                     .collect::<Result<Vec<_>, _>>();
                 let Ok(contents) = contents else {
-                    return outcome(UseDisposition::Rejected);
+                    return chest_refusal(command, "RewardItemFacts", UseDisposition::Rejected);
                 };
                 let additional_items = additional
                     .iter()
@@ -361,7 +399,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                     .collect::<Result<Vec<_>, _>>();
                 let Ok(additional_items) = additional_items else {
-                    return outcome(UseDisposition::Rejected);
+                    return chest_refusal(command, "RewardItemFacts", UseDisposition::Rejected);
                 };
                 let request = RewardClaimMintRequest {
                     cooldown_hours: claim.cooldown_hours,
@@ -468,7 +506,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     Err(error) => {
                         let unresolved = self.reward_use_unresolved(&error);
-                        let outcome = mint_refusal(error);
+                        let outcome = logged_mint_refusal(command, error);
                         if !unresolved {
                             self.complete_consumable(command, outcome.disposition);
                         }
@@ -477,7 +515,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             })
             .await
-            .unwrap_or_else(|_| outcome(UseDisposition::Rejected)),
+            .unwrap_or_else(|_| chest_refusal(command, "Timeout", UseDisposition::Rejected)),
         )
     }
 }
@@ -487,6 +525,31 @@ pub(super) fn reward_occurrence(mint: RewardClaimMintOutcome) -> [u8; 16] {
         RewardClaimMintOutcome::Committed(receipt)
         | RewardClaimMintOutcome::AlreadyCommitted(receipt) => receipt.event_id,
     }
+}
+
+fn chest_refusal(command: UseCommand, reason: &str, disposition: UseDisposition) -> UseOutcome {
+    log_chest_refusal(command, reason);
+    outcome(disposition)
+}
+
+fn log_chest_refusal(command: UseCommand, reason: &str) {
+    super::operator_event(&format!(
+        "event=chest_command_refused command_id={} reason={reason}",
+        command.command_id,
+    ));
+}
+
+fn logged_mint_refusal(command: UseCommand, error: RewardClaimMintError) -> UseOutcome {
+    let reason = match &error {
+        RewardClaimMintError::Refused(reason) => format!("{reason:?}"),
+        RewardClaimMintError::Unavailable(error) if error.is_holder_unavailable() => {
+            "MintHolderBusy".into()
+        }
+        RewardClaimMintError::Unavailable(_) => "MintUnavailable".into(),
+        _ => "MintRejected".into(),
+    };
+    log_chest_refusal(command, &reason);
+    mint_refusal(error)
 }
 
 fn mint_refusal(error: RewardClaimMintError) -> UseOutcome {
@@ -533,6 +596,36 @@ fn validate_direct_reward_fluids<'a>(
 mod tests {
     use super::*;
     use crate::content::{DefinitionFamily, DefinitionRevisionRef, ProductionKey};
+
+    #[test]
+    fn chest_mint_refusal_logs_typed_reason_and_preserves_capacity_detail()
+    -> Result<(), &'static str> {
+        let mut uuid = [0x11; 16];
+        uuid[6] = 0x70;
+        uuid[8] = 0x80;
+        let command = UseCommand {
+            game_session_id: crate::foundation::GameSessionId::decode(&uuid)
+                .map_err(|_| "session")?,
+            command_id: 27,
+            item_fence: None,
+        };
+        let lines = oteryn_error_codes::capture(|| {
+            let result = logged_mint_refusal(
+                command,
+                RewardClaimMintError::Refused(RewardClaimRefusal::CarryingCapacity),
+            );
+            assert_eq!(result.disposition, UseDisposition::Rejected);
+            assert_eq!(
+                result.refusal_detail,
+                Some(RefusalDetail::NotEnoughCapacity)
+            );
+        });
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("event=chest_command_refused"));
+        assert!(lines[0].contains("command_id=27"));
+        assert!(lines[0].contains("reason=CarryingCapacity"));
+        Ok(())
+    }
 
     #[test]
     fn train6_direct_reward_root_uses_native_vessel_policy()

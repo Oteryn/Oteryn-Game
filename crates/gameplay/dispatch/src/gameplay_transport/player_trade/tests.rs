@@ -42,3 +42,36 @@ fn player_trade_book_capacity_and_identity_boundaries() -> Result<(), Box<dyn st
     );
     Ok(())
 }
+
+#[test]
+fn nonconsuming_bar_use_preserves_editable_trade_and_refuses_reserved_weapon()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::item_transfer::CurrentCharacterItemFence;
+    use crate::foundation::ConnectionGeneration;
+    use crate::gameplay_transport::actor_spell::tests::runtime_with_player;
+
+    let uuid_v7 = |tag| [1, 0x90, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
+    let (runtime, _, session) = runtime_with_player(0x71);
+    let partner = GameSessionId::decode(&uuid_v7(0x72))?;
+    let offered = uuid_v7(0x73);
+    let free_weapon = uuid_v7(0x74);
+    let binding = runtime.binding();
+    let fence = CurrentCharacterItemFence {
+        character_id: crate::domain::CharacterId::from_bytes(uuid_v7(0x75))?,
+        game_session_id: session,
+        connection_generation: ConnectionGeneration::new(1)?,
+        character_lease_generation: 1,
+        runtime_scope: binding.runtime_scope(),
+        scope_ownership_generation: binding.scope_generation(),
+    };
+    let book = TradeBook::default();
+    book.seed_offered_for_test(binding, session, partner, offered)
+        .ok_or("editable trade")?;
+    assert!(book.permits_nonconsuming_use(session, fence, free_weapon));
+    assert!(!book.permits_nonconsuming_use(session, fence, offered));
+    let state = book.0.lock().map_err(|_| "trade lock")?;
+    let record = state.record_ref(session).ok_or("trade remains open")?;
+    assert_eq!(record.items, [Some(offered), None]);
+    assert!(record.request.is_none());
+    Ok(())
+}

@@ -1,15 +1,45 @@
 //! Vascalir's level gate and report confirmation, plus the carried barn stone.
 use super::classic_quests_fixtures::{install, talk, talk_expecting};
-use super::fixture::{Harness, id};
+use super::fixture::{Harness, debug, id};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::connection::UseCommand;
 use crate::map::view::MapFacts;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
+use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use std::cell::Cell;
+
+thread_local! {
+    pub(super) static ADMIT_DURABLE_CAST_FACTS: Cell<bool> = const { Cell::new(false) };
+}
 
 /// The first barn stone pile of `q115-rookie-guard.json`.
 pub(super) const NAME: &str = "rookie-stone-pile-1";
+pub(super) fn scenario(case: &'static str) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(case, move || {
+        // The common callback fixture seeds the real level-five progression row.
+        // Initialize at that level because the live level-up owner only raises levels.
+        ADMIT_DURABLE_CAST_FACTS.set(true);
+        let callback = super::quest_world_callbacks_fixtures::callback(NAME)?;
+        let position = callback
+            .selector
+            .native
+            .ok_or("Rookie pile selector")?
+            .position;
+        super::quest_world_callbacks_fixtures::scenario(
+            &format!("{}#{case}", NAME),
+            position,
+            false,
+        )
+    })
+}
+
 const MISSION: &str = "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02";
 /// Vascalir's mission offer names the orc shaman (Crystal npc/vascalir.lua).
 const OFFER: &str = "Kraknaknork";
@@ -51,7 +81,11 @@ pub(super) async fn exercise(
     let [npc] = install(owner, admitted, ["oteryn:npc.vascalir"]).await?;
     eprintln!("POSTGRES_STARTED Q115_ROOKIE_MISSION02 {case}");
     talk(owner, admitted, npc, 101, "hi").await?;
-    let opening = if case == "opening_yes" { "yes" } else { "mission" };
+    let opening = if case == "opening_yes" {
+        "yes"
+    } else {
+        "mission"
+    };
     assert!(offers_mission(
         &talk(owner, admitted, npc, 102, opening).await?
     ));
@@ -137,11 +171,16 @@ pub(super) async fn exercise(
             expected_revision: revision,
         },
     );
-    let outcome = if case == "revision_wait" {
+    let outcome = if matches!(case, "revision_wait" | "revision_push") {
         use crate::gameplay_transport::quest_callbacks::ROOKIE_REVISION_WAIT;
         use std::sync::Arc;
         use std::time::Duration;
 
+        let peer = if case == "revision_push" {
+            Some(push_peer(owner, actor, npc).await?)
+        } else {
+            None
+        };
         let fence = admitted.item_fence.ok_or("Rookie item fence")?;
         let slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let ready = Arc::new(tokio::sync::Notify::new());
@@ -156,6 +195,14 @@ pub(super) async fn exercise(
             .try_acquire()
             .ok_or("Rookie use occupied the spell lane while waiting for its slot")?;
         drop(lane);
+        if let Some((session, actor, intent)) = peer {
+            let outcome = tokio::time::timeout(
+                Duration::from_secs(1),
+                owner.push_creature_now(actor, session, intent),
+            )
+            .await?;
+            assert_eq!(outcome, CreaturePushDisposition::NotEnoughRoom);
+        }
         drop(slot);
         use_pile.await
     } else if case == "snapshot_wait" {
@@ -195,4 +242,34 @@ pub(super) async fn exercise(
     assert_eq!(stage(h).await?, 2);
     assert_eq!(carried(h, "oteryn:item.tibia.i12724").await?, 1);
     Ok(())
+}
+
+async fn push_peer(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    target: EntityRef,
+) -> TestResult<(GameSessionId, ExactActorRef, CreaturePushIntent)> {
+    let session = GameSessionId::decode(&id(225)).map_err(debug)?;
+    let mut runtime = owner.runtime.lock().await;
+    let position = runtime
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+    let peer = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    runtime
+        .initialize_pinned_test_position(peer, position)
+        .map_err(debug)?;
+    let destination = owner
+        .wire_position_frame(&runtime)
+        .and_then(|frame| frame.project(position))
+        .ok_or("push destination")?;
+    Ok((
+        session,
+        peer,
+        CreaturePushIntent {
+            target,
+            destination,
+        },
+    ))
 }

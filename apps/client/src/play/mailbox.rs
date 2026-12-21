@@ -68,6 +68,16 @@ pub(super) struct ConnectionInputs {
     pub(super) probe_platform: Option<String>,
 }
 
+/// A detail request to a peer that does not implement the read-only mission lookup.
+#[derive(Debug)]
+pub(super) struct LegacyQuestLookup {
+    pub(super) index: u32,
+    pub(super) restore: Option<oteryn_client_ui::quest_log::QuestLogQuery>,
+    pub(super) restore_refusals: u8,
+    pub(super) reply_after: Option<u64>,
+    pub(super) detail_complete: bool,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
     pub(super) capture_player_hits: crate::screenshots::PlayerHits,
@@ -245,6 +255,7 @@ pub(super) struct Mailbox {
     pub(super) quest_last_automatic_reply: Option<std::time::Instant>,
     pub(super) quest_pending: bool,
     pub(super) quest_automatic_pending: bool,
+    pub(super) quest_legacy_lookup: Option<LegacyQuestLookup>,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
     pub(super) stash_previous_order: Option<(bool, Option<u32>)>,

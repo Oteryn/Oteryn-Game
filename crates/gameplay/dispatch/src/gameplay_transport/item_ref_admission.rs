@@ -219,7 +219,7 @@ pub(super) fn bound_corpse_for_key(
 /// MAP-ITEM-REF-1 Part B: `USE` on a corpse projected by the spatial or world-map view.
 /// A vanished spatial corpse is `Gone`; an instance outside the corpse bindings is unrecognized.
 /// Its contents are the durable corpse entries, each named by the pinned index; any it does not
-/// name, or a failed read, is `None` (`STALE`).
+/// name is `None` (`STALE`). A failed durable read retains the corpse identity for refusal.
 pub(super) async fn observe_item_target(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -284,6 +284,12 @@ pub(super) async fn observe_item_target(
             target: UseItemTarget::Gone,
         });
     };
+    let unreadable = || {
+        Some(ItemTargetObservation {
+            actor: actor_position,
+            target: UseItemTarget::UnreadableCorpse,
+        })
+    };
     let retry = AdmissionRetryBudget::for_command(admission.root);
     let entries = loop {
         match admission
@@ -305,11 +311,11 @@ pub(super) async fn observe_item_target(
                     super::park_command(busy);
                 }
                 log("durable_contents_unavailable");
-                return None;
+                return unreadable();
             }
             Err(_) => {
                 log("durable_contents_refused");
-                return None;
+                return unreadable();
             }
         }
     };

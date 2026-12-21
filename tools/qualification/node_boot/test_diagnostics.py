@@ -10,25 +10,28 @@ import sys
 import tempfile
 import time
 import unittest
+
 from pathlib import Path
 
+from node_boot_test_support import read_runner, ready_log
+
 # The workflows run this file only; it carries the node boot tool tests with it.
+from test_provisioning_diagnostics import ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
 from test_node_boot_tools import (  # noqa: F401
     FailureSummaryTests,
+    TimelineTests,
     KnobTests,
     PgObserveTests,
     ReadyActivationTests,
     ReuseTests,
     SeamPassThroughTests,
     StageDumpTests,
-    TimelineTests,
 )
 
 SOURCE = Path(__file__).resolve().with_name("run.sh")
-# An explicit source path also runs the same fixture against a saved baseline.
 if len(sys.argv) > 1 and sys.argv[1].endswith("run.sh"):
     SOURCE = Path(sys.argv.pop(1))
-TEXT = SOURCE.read_text()
+TEXT = read_runner(SOURCE)
 
 
 def function(name):
@@ -48,6 +51,8 @@ class RuntimeEvidenceTests(unittest.TestCase):
         )[1]
         script = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0] + """
 emitted = 128
+report('oteryn-game-server event=join_progress phase=spell_repair_returned_false '
+       'entry_stage=spell_repair cause=repair_returned_false first_entry=AwaitingSpellRepair')
 for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_deadline_expired'):
     report('oteryn-game-server event=join_progress phase=' + phase +
            ' entry_stage=resolve_session first_entry=AwaitingSpellRepair cause=private')
@@ -60,6 +65,8 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
         self.assertIn("phase=spell_repair_returned_false", result.stdout)
         self.assertIn("phase=spell_repair_deadline_expired", result.stdout)
         self.assertIn("entry_stage=resolve_session", result.stdout)
+        self.assertIn("entry_stage=spell_repair", result.stdout)
+        self.assertIn("cause=repair_returned_false", result.stdout)
         self.assertNotIn("private", result.stdout)
 
     def test_served_content_revision_is_the_characters_interpretation(self):
@@ -100,6 +107,10 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
             "oteryn-game-server event=logout_unknown stage=pvp_refresh kind=unknown",
             "oteryn-game-server event=session_durability_failed stage=secret kind=secret",
         ]
+        cube_stages = (
+            "drome_cube_commit", "drome_cube_inventory", "drome_cube_receipt", "drome_cube_reconcile",
+        )
+        lines.extend(f"oteryn-game-server event=session_durability_failed stage={stage} kind=holder_busy" for stage in cube_stages)
         script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines)
         result = subprocess.run(
             [sys.executable, "-c", script, "unused", "test", "1", "0"],
@@ -114,6 +125,8 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
         self.assertIn(
             "event=logout_unknown kind=unknown failure_stage=pvp_refresh", result.stdout
         )
+        for stage in cube_stages:
+            self.assertIn(f"event=session_durability_failed kind=holder_busy failure_stage={stage}", result.stdout)
         self.assertNotIn("secret", result.stdout)
 
     def test_loss_blockers_keep_closed_stages_without_sensitive_fields(self):
@@ -740,6 +753,7 @@ class KnownFailRowsTests(unittest.TestCase):
                 'python3() { [[ "${1:-}" == */client_replay.py || "${2:-}" == */client_replay.py ]] '
                 '|| command python3 "$@"; }',
                 helpers,
+                function("stage_fail_rows"),
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
                 function("stage"),
@@ -754,6 +768,7 @@ class KnownFailRowsTests(unittest.TestCase):
             ("12:1", client, "FAIL(rows)"),
             ("216:1", client, "PASS"),
             ("216:1", full, "FAIL(rows)"),
+            ("216:1", "e2e_all scenario=W19a.client status=PASS", "FAIL(rows)"),
             ("+12:1", "", "FAIL(rows)"),
             ("+12:+1", full, "PASS"),
             ("0:18446744073709551615", "", "FAIL(rows)"),
@@ -798,19 +813,6 @@ class KnownFailRowsTests(unittest.TestCase):
         self.assertEqual(len({row[0] for row in rows}), len(rows))
 
 
-class SoulpitAssignmentTests(unittest.TestCase):
-    def test_soulpit_requires_a_world_with_the_template_region(self):
-        script = function("soulpit_instance_enabled") + """
-NODE_BOOT_WORLD=0 WORLD_REGIONS=126,121
-if soulpit_instance_enabled; then exit 1; fi
-NODE_BOOT_WORLD=1 WORLD_REGIONS=126,1210
-if soulpit_instance_enabled; then exit 1; fi
-WORLD_REGIONS='126,125;126,121;125,122'
-soulpit_instance_enabled
-"""
-        subprocess.run(["bash", "-eu", "-c", script], check=True)
-
-
 class ChristmasFixtureTests(unittest.TestCase):
     def test_world_seam_passes_normalized_row_batch_to_journeys(self):
         script = r"""
@@ -823,6 +825,10 @@ ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
 W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01; G23_ACCOUNT=g23
+C20D_ACCOUNT=c20d; E03_CLIENT_ACCOUNT=e03; I08_ACCOUNT=i08; C20B_ACCOUNT=c20b
+C11_ACCOUNT_ID=c11; P04_ACCOUNT_ID=p04; P04_399_ACCOUNT_ID=p04399; P04_400_ACCOUNT_ID=p04400
+C05_EXIVA_ACCOUNT=c05exiva; C05_TARGET_ACCOUNT=c05target; C06_CASTER_ACCOUNT=c06caster
+C06_PEER_ACCOUNT=c06peer; C12_MONK_ACCOUNT=c12monk; WORK=$PWD
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 # run.sh sets w11_rows before seam_stages; this fixture selects no W11 row.
@@ -865,7 +871,7 @@ NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_UNPRIVILEGED=0
 WORLD_REGIONS=126,125
 NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH=12:1
 BASE=$GAME_SOURCE; SERVICE_UID=123; WORLD_ID=world; CHANNEL_ID=channel
-WORLD_DIGEST=digest; MAP_REVISION=revision; NODE_ACTIVATION_WAIT_SECONDS=1
+WORLD_DIGEST=digest; MAP_REVISION=revision; NODE_ACTIVATION_WAIT_SECONDS=5
 node_field() { echo value; }
 remember() { printf '%s=%s\n' "$1" "$2"; }
 ops() { case "$*" in *ungranted.json*|*content-stale.json*) return 6 ;; esac; }
@@ -913,8 +919,7 @@ sleep() { :; }
             ):
                 with self.subTest(detail=detail):
                     log.write_text(
-                        "event=content_activated detail=activation_sequence=1 \n"
-                        "event=readiness detail=ready=true\n" + calendar + detail + "\n"
+                        ready_log() + calendar + detail + "\n"
                     )
                     result = subprocess.run(
                         [

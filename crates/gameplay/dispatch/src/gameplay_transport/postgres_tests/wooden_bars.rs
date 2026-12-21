@@ -41,12 +41,18 @@ fn hotkey_wooden_bars_2292_break_and_restore() -> TestResult {
 #[derive(Clone, Copy)]
 enum Case {
     Carried,
+    EditableTrade,
     CarriedHotkey,
     Equipped,
     EquippedHotkey { carried_copy: bool },
     Odds { weapon: u16, breaks: bool },
     Refusals,
     Variant,
+}
+
+#[test]
+fn world_wooden_bars_nonconsuming_use_preserves_editable_trade_postgres() -> TestResult {
+    cut_bar((33124, 32151), (33123, 32151), 2295, 3145, Case::EditableTrade)
 }
 
 #[test]
@@ -194,7 +200,10 @@ fn cut_bar(
         let hotkey = matches!(case, Case::CarriedHotkey | Case::EquippedHotkey { .. });
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
-        let carried = [(&*sword, 1)];
+        let mut carried = vec![(&*sword, 1)];
+        if matches!(case, Case::EditableTrade) {
+            carried.push(("oteryn:item.tibia.i3031", 1));
+        }
         let equip = matches!(case, Case::Equipped | Case::EquippedHotkey { .. });
         let carry = !equip || matches!(case, Case::EquippedHotkey { carried_copy: true });
         super::item_look_fixtures::seed_main_backpack(&h, if carry { &carried } else { &[] })
@@ -445,6 +454,29 @@ fn cut_bar(
             drop(seal);
             return h.cleanup().await;
         }
+        if matches!(case, Case::EditableTrade) {
+            let backpack = h.root.read_character_backpack(&authority, fence.character_id)
+                .await?.ok_or("carried trade items")?;
+            let find = |definition: &str| {
+                backpack.entries.iter().find(|entry| entry.item.definition.production_key == definition)
+                    .map(|entry| entry.item.item_instance_id)
+                    .ok_or("trade item")
+            };
+            let partner = crate::foundation::GameSessionId::decode(&super::fixture::id(92))?;
+            let binding = owner.runtime.lock().await.binding();
+            let trades = &owner.states.player_trades;
+            trades.seed_offered_for_test(binding, admitted.game_session_id, partner, find(&sword)?)
+                .ok_or("offered sword")?;
+            let (next, disposition, _) = super::item_craft_fixtures::exchange(
+                &owner, admitted, admitted.continuity.next_command_id, &payload, current_source,
+            ).await?;
+            assert_eq!(disposition, UseDisposition::Rejected);
+            assert_eq!(map.facts().object_revision(key), 0);
+            assert!(trades.open(admitted.game_session_id));
+            admitted = next;
+            trades.seed_offered_for_test(binding, admitted.game_session_id, partner, find("oteryn:item.tibia.i3031")?)
+                .ok_or("offered coin")?;
+        }
         // Advance the owner clock instead of sleeping between weapon rolls.
         let mut last_attempt_started = 0;
         let mut miss_cooled = false;
@@ -469,6 +501,9 @@ fn cut_bar(
                 "live sword USE_WITH on bar {appearance}"
             );
             admitted = next;
+            if matches!(case, Case::EditableTrade) {
+                assert!(owner.states.player_trades.open(admitted.game_session_id));
+            }
             if map.facts().object_revision(key) != 0 {
                 break;
             }

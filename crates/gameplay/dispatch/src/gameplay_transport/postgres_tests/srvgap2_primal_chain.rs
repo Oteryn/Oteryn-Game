@@ -26,18 +26,25 @@ use std::time::{Duration, Instant};
 #[test]
 fn srvgap2_primal_production_entry_cadence_death_settlement_and_return() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        scenario(admin, false).await
+        scenario(admin, false, false).await
     })
 }
 
 #[test]
 fn lever_first_use_on_tile_not_rejected() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        scenario(admin, true).await
+        scenario(admin, true, false).await
     })
 }
 
-async fn scenario(admin: String, transient_activation: bool) -> TestResult {
+#[test]
+fn srvgap2_primal_refused_lane_parks_the_kill_drain_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, false, true).await
+    })
+}
+
+async fn scenario(admin: String, transient_activation: bool, park_probe: bool) -> TestResult {
     let started = Instant::now();
     super::reset();
     // Qualify the real source scene before creating short-lived admission proofs.
@@ -640,6 +647,35 @@ async fn scenario(admin: String, transient_activation: bool) -> TestResult {
             now.get() / 1000,
         );
         assert!(runtime.retains_corpse_projection(target));
+    }
+    if park_probe {
+        use crate::durability::CheckoutOutcome;
+        let CheckoutOutcome::Acquired(held) =
+            destination.try_spell_lane_permit().await.checkout_outcome()
+        else {
+            return Err("held spell lane".into());
+        };
+        let outcome = crate::durability::with_holder_deadline(
+            tokio::time::Instant::now() + Duration::from_millis(500),
+            destination.task_board_lane_after_kills(),
+        )
+        .await;
+        assert!(
+            matches!(outcome, CheckoutOutcome::Busy(_)),
+            "a refused Primal checkout must park the command"
+        );
+        drop(outcome);
+        drop(held);
+        assert!(
+            destination
+                .states
+                .attack
+                .lock()
+                .await
+                .kills()
+                .has_session(admitted.game_session_id),
+            "the Primal kill stays queued for the parked retry"
+        );
     }
     assert_eq!(
         destination

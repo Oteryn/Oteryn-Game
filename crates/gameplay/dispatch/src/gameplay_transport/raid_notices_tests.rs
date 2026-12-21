@@ -587,6 +587,83 @@ fn loot_reports_keep_their_fragments_and_reserved_raid_capacity() -> TestResult 
     Ok(())
 }
 
+#[tokio::test]
+async fn party_loot_negotiation_preserves_legacy_bytes_and_nonsharing_chat() -> TestResult {
+    use crate::gameplay_transport::capabilities::{
+        PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
+    };
+    use oteryn_protocol_oteryn::{analyser::AnalyserItemCount, zones_nologout::PartyLootTracker};
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let hub = ServerMessageHub::default();
+    let source = session(1)?;
+    let mut legacy = connected(2, 1)?;
+    legacy.continuity.selected_capabilities = SelectedCapabilities::select(
+        PRODUCTION_OFFERED_CAPABILITIES,
+        &[CAPABILITY_ZONES_NOLOGOUT_V1],
+    )
+    .ok_or("legacy capability selection")?;
+    let modern = session(3)?;
+    let selected = party_loot_selection()?;
+    assert!(hub.join_selected(source, 1, &selected));
+    assert!(hub.join_selected(
+        legacy.game_session_id,
+        1,
+        &legacy.continuity.selected_capabilities
+    ));
+    assert!(hub.join_selected(modern, 1, &selected));
+
+    let text = "Loot of Rat: 1 gold coin";
+    let legacy_text = format!("{text}.");
+    hub.send_party_loot(
+        (source, Some(1)),
+        &[(legacy.game_session_id, 1, true), (modern, 1, false)],
+        &legacy_text,
+        &[PartyLootNotice {
+            text: text.into(),
+            tracker: Some(PartyLootTracker {
+                race: None,
+                items: vec![AnalyserItemCount {
+                    item_type: NonZeroU32::MIN,
+                    count: NonZeroU16::MIN,
+                }],
+            }),
+            dropped_tracker_fragments: 0,
+        }],
+    );
+    let later = ServerMessage::StatusText("Later status".into());
+    assert!(hub.send_current(legacy.game_session_id, later.clone()));
+    let notice = hub.take_for_connection(legacy).ok_or("legacy party loot")?;
+    let (mut reader, mut writer) = tokio::io::duplex(8192);
+    let mut sequence = 0;
+    super::super::connection::test_emit_server_notice(
+        &mut writer,
+        &mut legacy,
+        &mut sequence,
+        &notice,
+    )
+    .await
+    .ok_or("legacy wire emission")?;
+    let bytes = super::super::tcp_tls::read_frame(&mut reader).await?;
+    let mut payload = vec![0x12, u8::try_from(legacy_text.len())?];
+    payload.extend_from_slice(legacy_text.as_bytes());
+    let expected = oteryn_protocol_oteryn::encode_state_delta(1, 1, 57, 0, 1, 1, &payload)?;
+    assert_eq!(bytes, expected);
+    assert_eq!(sequence, 1);
+    assert_eq!(hub.take(legacy.game_session_id, 1), Some(later));
+    assert_eq!(hub.take(legacy.game_session_id, 1), None);
+    assert_eq!(
+        hub.take(modern, 1),
+        Some(ServerMessage::PartyLoot(PartyLootNotice {
+            text: text.into(),
+            tracker: None,
+            dropped_tracker_fragments: 0,
+        }))
+    );
+    assert_eq!(hub.take(modern, 1), None);
+    Ok(())
+}
+
 #[test]
 fn channel_broadcast_rejects_stale_authority_and_replays_to_the_original_snapshot() -> TestResult {
     use crate::foundation::{

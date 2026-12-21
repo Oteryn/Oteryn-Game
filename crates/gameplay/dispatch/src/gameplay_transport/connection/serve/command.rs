@@ -1180,15 +1180,10 @@ where
         .await;
     }
     let npc_relocation = None;
-    use oteryn_protocol_oteryn::loop_training::{
-        COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE, decode_offline_training_skill,
-    };
-    let training_action = command.command_type != COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE
-        || decode_offline_training_skill(command.payload).is_ok();
     if input_permit.is_some()
         && replay.is_none()
         && !guard_deferred
-        && training_action
+        && needs_exercise_preflight(command)
         && let ready @ (None | Some(false)) = with_issuance_deadline(
             issuance_deadline,
             authority.training_activity(session.admitted, command.command_type),
@@ -2064,15 +2059,32 @@ pub(super) async fn training_ready(
     admitted: AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> bool {
-    use oteryn_protocol_oteryn::loop_training::{
-        COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE, decode_offline_training_skill,
-    };
-    (command.command_type == COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE
-        && decode_offline_training_skill(command.payload).is_err())
+    !needs_exercise_preflight(command)
         || authority
             .training_activity(admitted, command.command_type)
             .await
             == Some(true)
+}
+
+fn needs_exercise_preflight(command: wire::ClientCommandView<'_>) -> bool {
+    use wire::character_info::{COMMAND_TYPE_CHARACTER_INFO, CharacterInfoOperation};
+    use wire::loop_training::{
+        COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE, decode_offline_training_skill,
+    };
+    use wire::quest_log::{COMMAND_TYPE_QUEST_LOG_QUERY, COMMAND_TYPE_QUEST_MISSION_TRACK};
+
+    if command.command_type == COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE {
+        return decode_offline_training_skill(command.payload).is_ok();
+    }
+
+    match command.command_type {
+        COMMAND_TYPE_QUEST_LOG_QUERY | COMMAND_TYPE_QUEST_MISSION_TRACK => false,
+        COMMAND_TYPE_CHARACTER_INFO => !matches!(
+            crate::gameplay_transport::character_info::decode(command.payload),
+            Ok(CharacterInfoOperation::QueryPremium)
+        ),
+        _ => true,
+    }
 }
 
 async fn bank_inventory<A>(

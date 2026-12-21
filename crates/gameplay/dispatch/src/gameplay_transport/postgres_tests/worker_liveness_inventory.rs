@@ -361,7 +361,7 @@ const INVENTORY: &[Worker] = &[
         name: "drain source party deadlines bounded",
         owner: "drain_source_party_deadlines_bounded",
         source: "crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs",
-        line: 312,
+        line: 321,
         case: None,
         finding: "",
     },
@@ -369,7 +369,7 @@ const INVENTORY: &[Worker] = &[
         name: "run source owner sweeps",
         owner: "run_source_owner_sweeps",
         source: "crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs",
-        line: 39,
+        line: 48,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/c07_fire_deadline.rs",
             "c07_idle_fire_deadline_survives_ordinary_timer_failure_postgres",

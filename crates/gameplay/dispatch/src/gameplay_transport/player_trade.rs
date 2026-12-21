@@ -341,6 +341,21 @@ impl Drop for SwitchTradeHold<'_> {
     }
 }
 impl TradeBook {
+    pub(super) fn permits_nonconsuming_use(
+        &self,
+        session: GameSessionId,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        item: [u8; 16],
+    ) -> bool {
+        let Ok(book) = self.0.lock() else {
+            return false;
+        };
+        book.live.get(&session).is_none_or(|live| live.admitted.item_fence == Some(fence))
+            && book.record_ref(session).is_none_or(|record| {
+                record.request.is_none() && !record.reserves(item)
+            })
+    }
+
     pub(super) fn hold_for_switch(
         &self,
         session: GameSessionId,

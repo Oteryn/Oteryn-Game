@@ -1,25 +1,6 @@
 //! Rookie Guard mission 02 through Vascalir's dialogue and the barn stone pile.
 use super::TestResult;
-use super::q115_rookie_mission02_fixtures as fixtures;
-
-fn scenario(case: &'static str) -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    super::kill_reward_e2e_fixtures::scenario_thread::run(case, move || {
-        let callback = super::quest_world_callbacks_fixtures::callback(fixtures::NAME)?;
-        let position = callback
-            .selector
-            .native
-            .ok_or("Rookie pile selector")?
-            .position;
-        super::quest_world_callbacks_fixtures::scenario(
-            &format!("{}#{case}", fixtures::NAME),
-            position,
-            false,
-        )
-    })
-}
+use super::q115_rookie_mission02_fixtures::scenario;
 
 #[test]
 fn q115_rookie_mission02_accepts_yes_after_the_offer() -> TestResult {

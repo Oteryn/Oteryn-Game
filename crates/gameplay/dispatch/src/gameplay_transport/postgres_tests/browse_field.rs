@@ -36,3 +36,8 @@ fn browse_field_postgres_distant_open_walks_and_retries_with_floor_and_path_refu
 {
     run_case(Case::Autowalk)
 }
+
+#[test]
+fn browse_field_postgres_retries_cancelled_ground_overlay_read() -> TestResult {
+    run_case(Case::RetryGroundRead)
+}

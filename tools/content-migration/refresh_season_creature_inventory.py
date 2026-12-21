@@ -481,9 +481,11 @@ def generated(root):
         # q115: the Salgadora Moonspawn Invasion (TibiaWiki BR 440735, Make Believe);
         # Gaz'haragoth's prison raid and its Dreamcatcher Hill opening;
         # Spring Into Life adds two active timed-hatch nest raids.
+        # Pale Count is active with its bound lair and timed ejection.
         len(raids) != 239 + 1 + 1 + 1 + 1 + 1 + 2
-        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 1 + 1 + 2 + 2
+        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 1 + 1 + 2 + 2 + 1
         + len(raid_catalogue.seasonal_raids.DAILY_KEYS)
+        or "raid:darashia.thepalecount" not in active_keys
         or len(crystal_admissions) != 19
         or not crystal_admissions <= active_keys
         or hare not in active_keys
@@ -493,7 +495,7 @@ def generated(root):
         or not backpack_raid[0]["active"]
     ):
         raise ValueError("Non-seasonal raid inventory changed; review its source first")
-    path = "crates/gameplay/encounter-rules/src/raid/catalogue.rs"
+    path = "crates/gameplay/encounter-rules/src/raid/catalogue/tests.rs"
     replace(
         path,
         r"assert_eq!\(catalogue.records\(\).len\(\), [0-9_]+\);",

@@ -88,7 +88,11 @@ pub(super) fn perform(
         Kind::LearnedOnly => {
             return action.key.tab == Tab::Spells && link.spellbook_toggle_learned_only();
         }
-        Kind::Track => return link.quest_toggle_tracking(),
+        Kind::Track => {
+            return link
+                .quest_toggle_displayed_tracking(state.displayed_quest, state.displayed_mission);
+        }
+
         Kind::Cast => {
             if action.key.tab != Tab::Spells {
                 return false;
@@ -334,3 +338,7 @@ fn number(value: &str) -> Option<u32> {
 #[cfg(test)]
 #[path = "mission_tracking_tests.rs"]
 mod mission_tracking_tests;
+
+#[cfg(test)]
+#[path = "quest_test_session.rs"]
+mod quest_test_session;

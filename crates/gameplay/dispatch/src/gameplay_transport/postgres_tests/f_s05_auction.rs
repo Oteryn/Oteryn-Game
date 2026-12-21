@@ -184,7 +184,25 @@ fn f_s05_expired_bidder_snapshot_cannot_stall_settlement() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(Case::ExpiredPremium))
 }
 
+#[test]
+fn house_auction_defers_without_activation_and_clock_proof() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(Case::ActivationProof))
+}
+
+#[test]
+fn house_auction_full_census_preserves_foreground_bid_budget() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(Case::FullCensus))
+}
+
 enum Case {
+    ActivationProof,
+    FullCensus,
     Funded,
     Refusals,
     Tie,
@@ -194,14 +212,20 @@ enum Case {
 }
 
 struct AuctionClock(crate::premium::TrustedNow);
-impl crate::gameplay_transport::spell_premium_coordinator::clock_registration::Registered for AuctionClock {}
+impl crate::gameplay_transport::spell_premium_coordinator::clock_registration::Registered
+    for AuctionClock
+{
+}
 impl crate::gameplay_transport::spell_premium_coordinator::RegisteredPremiumClock for AuctionClock {
     fn read_current_window(&self) -> Option<crate::premium::TrustedNow> {
         Some(self.0)
     }
 }
 
-async fn activated_settlement_gate(h: &Harness, expire_offline: bool) -> TestResult<SpellPremiumCoordinator> {
+async fn activated_settlement_gate(
+    h: &Harness,
+    expire_offline: bool,
+) -> TestResult<SpellPremiumCoordinator> {
     use crate::durability::premium_fence::{EntitlementState, PremiumEvidence};
     use crate::gameplay_transport::spell_premium_coordinator::PremiumActivation;
     use std::sync::Arc;
@@ -237,7 +261,9 @@ async fn activated_settlement_gate(h: &Harness, expire_offline: bool) -> TestRes
     }
     Ok(SpellPremiumCoordinator::new(
         consumer,
-        Some(Arc::new(AuctionClock(crate::premium::TrustedNow::new(now, 0).ok_or("clock")?))),
+        Some(Arc::new(AuctionClock(
+            crate::premium::TrustedNow::new(now, 0).ok_or("clock")?,
+        ))),
         Some(PremiumActivation {
             activation_id: "auction-offline-premium".into(),
             switch_over_us: now - 60_000_000,
@@ -371,6 +397,69 @@ fn scenario(case: Case) -> TestResult {
                 auction: id(AUCTION),
                 step: 0,
             };
+            if matches!(case, Case::FullCensus) {
+                let election = seed_full_census(h, settlement.world, &digest).await?;
+                let command = admitted.continuity.next_command_id;
+                let bid_wire = bid(70);
+                let started = tokio::time::Instant::now();
+                let deadline = started + std::time::Duration::from_millis(500);
+                let (award, raise) = tokio::join!(biased;
+                    crate::durability::DurabilityRoot::with_background_holder(
+                        crate::durability::with_holder_deadline(deadline,
+                            h.root.house_settlement(&authority, &h.node, &gate, election.clone()))
+                    ),
+                    exchange(&owner, &mut admitted, command, INTENT, &bid_wire)
+                );
+                assert_eq!(raise?, (CommandStatus::Accepted,
+                    wire::encode_house_result(wire::HouseDisposition::Ok, 0)));
+                let award = match award {
+                    Err(HouseOwnershipError::Unavailable(crate::durability::DurabilityError::HolderBusy(_))
+                        | HouseOwnershipError::NotPremium) => {
+                        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(500);
+                        crate::durability::with_holder_deadline(deadline,
+                            h.root.house_settlement(&authority, &h.node, &gate, election)).await
+                    }
+                    other => other,
+                };
+                assert_eq!(award.map_err(debug)?, HouseOwnershipOutcome::Applied);
+                assert!(started.elapsed() < std::time::Duration::from_secs(1));
+                return Ok(());
+            }
+            if matches!(case, Case::ActivationProof) {
+                use crate::gameplay_transport::spell_premium_coordinator::PremiumActivation;
+                use std::sync::Arc;
+
+                let command = admitted.continuity.next_command_id;
+                assert_eq!(exchange(&owner, &mut admitted, command, INTENT, &bid(70)).await?,
+                    (CommandStatus::Accepted, wire::encode_house_result(wire::HouseDisposition::Ok, 0)));
+                sqlx::query("UPDATE game_house_auctions SET ends_at=clock_timestamp()-interval '1 second' WHERE house_key=$1")
+                    .bind(HOUSE).execute(&h.pool).await?;
+                let now = 1_790_812_800_000_000;
+                let switch_over_us = now - 60_000_000;
+                h.root.latch_premium_activation("auction-offline-premium", switch_over_us, now).await?;
+                let matching = PremiumActivation { activation_id: "auction-offline-premium".into(), switch_over_us };
+                let mismatch = PremiumActivation { activation_id: "another-auction-activation".into(), switch_over_us };
+                let clock = Arc::new(AuctionClock(crate::premium::TrustedNow::new(now, 0).ok_or("clock")?));
+                let no_clock = SpellPremiumCoordinator::new(Arc::default(), None, Some(matching), Some(h.root.clone()));
+                let wrong_activation = SpellPremiumCoordinator::new(Arc::default(), Some(clock), Some(mismatch), Some(h.root.clone()));
+                for coordinator in [&gate, &no_clock, &wrong_activation] {
+                    assert!(matches!(
+                        h.root.house_settlement(&authority, &h.node, coordinator, settlement.clone()).await,
+                        Err(HouseOwnershipError::Unavailable(crate::durability::DurabilityError::Unavailable))
+                    ));
+                }
+                let counts: (i64, i64) = sqlx::query_as(
+                    "SELECT (SELECT count(*) FROM game_house_settlement_steps),
+                            (SELECT count(*) FROM game_account_housing_slots)"
+                ).fetch_one(&h.pool).await?;
+                assert_eq!(counts, (0, 0));
+                assert_eq!(title(h).await?, (2, None, None));
+                assert_eq!(money(h).await?, (10, 90, 1));
+                let verified = activated_settlement_gate(h, false).await?;
+                assert_eq!(h.root.house_settlement(&authority, &h.node, &verified, settlement).await.map_err(debug)?,
+                    HouseOwnershipOutcome::Applied);
+                return Ok(());
+            }
             if matches!(case, Case::Funded) {
                 let original = bid(70);
                 let (lost, reference) =
@@ -645,6 +734,8 @@ fn scenario(case: Case) -> TestResult {
             Ok(())
         }).await?;
         let name = match case {
+            Case::ActivationProof => "house_auction_defers_without_activation_and_clock_proof",
+            Case::FullCensus => "house_auction_full_census_preserves_foreground_bid_budget",
             Case::Funded => "f_s05_funded_bid_lost_ack_and_settlement_debit_once",
             Case::Refusals => "f_s05_refused_house_intents_leave_title_and_escrow_unchanged",
             Case::Tie => "f_s05_equal_maximum_awards_title_to_earlier_bid_and_refunds_loser",
@@ -654,5 +745,72 @@ fn scenario(case: Case) -> TestResult {
         };
         println!("POSTGRES_CASE_COMPLETED {name}");
         Ok(())
+    })
+}
+
+async fn seed_full_census(
+    h: &Harness,
+    world: WorldId,
+    digest: &[u8; 32],
+) -> TestResult<crate::durability::house_ownership::HouseSettlementRequest> {
+    let house_key = "oteryn:content.house.full_census";
+    let auction = id(217);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest)
+        VALUES(encode($1,'hex')::uuid,$2,'private_house',2,0,$3)",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(house_key)
+    .bind(digest.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO game_house_ownership(world_id,house_key,ownership_revision,acquisition_receipt_ref)
+        VALUES(encode($1,'hex')::uuid,$2,1,game_character_uuid_v7())")
+        .bind(world.as_bytes().as_slice()).bind(house_key).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_house_auctions(auction_id,world_id,house_key,first_rent,ends_at)
+        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,0,clock_timestamp()-interval '1 second')")
+        .bind(auction.as_slice()).bind(world.as_bytes().as_slice()).bind(house_key).execute(&mut *tx).await?;
+    sqlx::query("CREATE TEMP TABLE auction_fixture_accounts ON COMMIT DROP AS
+        SELECT i,game_character_uuid_v7() AS account,game_character_uuid_v7() AS actor FROM generate_series(1,256) g(i)")
+        .execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_account_guards(account_id) SELECT account FROM auction_fixture_accounts")
+        .execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,
+        profile_revision,ruleset_revision,content_revision,starter_template_revision,name)
+        SELECT actor,account,encode($1,'hex')::uuid,1,1,'profile-1','ruleset-1','content-1',
+            'starter-1','Bidder '||chr(65+i/26)||chr(65+i%26)
+        FROM auction_fixture_accounts")
+        .bind(world.as_bytes().as_slice()).execute(&mut *tx).await?;
+    let inserted = sqlx::query("INSERT INTO game_house_bids(auction_id,account_id,world_id,character_id,
+        maximum,first_rent,reached_order,state,escrow_gold)
+        SELECT encode($1,'hex')::uuid,account,encode($2,'hex')::uuid,actor,0,0,i,1,0 FROM auction_fixture_accounts")
+        .bind(auction.as_slice()).bind(world.as_bytes().as_slice()).execute(&mut *tx).await?;
+    assert_eq!(inserted.rows_affected(), 256);
+    tx.commit().await?;
+    // Pin the actual transaction deadline independently of test-host RTT.
+    sqlx::query("CREATE FUNCTION assert_auction_pass_budget() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF current_setting('transaction_timeout') = '0'
+                OR current_setting('transaction_timeout')::interval > interval '500 milliseconds' THEN
+                RAISE EXCEPTION 'auction settlement exceeded its background transaction budget';
+            END IF;
+            RETURN NEW;
+        END $$")
+        .execute(&h.pool).await?;
+    sqlx::query(
+        "CREATE TRIGGER assert_auction_pass_budget BEFORE INSERT ON game_house_settlement_steps
+        FOR EACH ROW EXECUTE FUNCTION assert_auction_pass_budget()",
+    )
+    .execute(&h.pool)
+    .await?;
+    Ok(HouseSettlementRequest {
+        world,
+        house_key: house_key.into(),
+        auction,
+        step: 0,
     })
 }

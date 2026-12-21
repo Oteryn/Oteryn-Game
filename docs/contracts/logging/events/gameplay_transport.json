@@ -113,6 +113,19 @@
       "note": "Typed attack target refusal or loss. Clear uses the command that selected the target; refusal uses the incoming command. The target reference is opaque."
     },
     {
+      "event": "auto_attack_swing_skipped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "attacker",
+        "command_id",
+        "target",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A due held attack deferred or cleared in the Channel combat owner."
+    },
+    {
       "event": "bloodjaw_target_refused",
       "level": "warn",
       "span": false,
@@ -190,6 +203,17 @@
       ],
       "codes": [],
       "note": "A committed auto-attack hit carried a critical, fatal or perfect-shot modifier. The trace is derived from the hit occurrence and target; the attacker sees the matching magic effect or feedback line."
+    },
+    {
+      "event": "chest_command_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A qualified chest USE refused at the guard or mint stage."
     },
     {
       "event": "command_guard_deferred",
@@ -1173,6 +1197,16 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "step_blocked",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "The checked movement owner refused a step for collision or protection-zone entry."
     },
     {
       "event": "step_rejected_cask_collision",

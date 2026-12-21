@@ -43,12 +43,36 @@ pub(in crate::gameplay_transport) struct TrainingRuntime {
 #[derive(Default)]
 struct Session {
     selected: Option<(CurrentCharacterItemFence, usize)>,
-    exercise_start: Arc<Mutex<()>>,
-    exercise: Option<exercise::Run>,
+    exercise: Arc<Mutex<ExerciseSession>>,
+}
+
+#[derive(Default)]
+struct ExerciseSession {
+    start: Arc<Mutex<()>>,
+    run: Option<exercise::Run>,
     ready_at_us: u64,
     last_weapon: Option<crate::durability::exercise_training::TrainingWeapon>,
 }
 impl TrainingRuntime {
+    async fn exercise_session(
+        &self,
+        session: GameSessionId,
+    ) -> Option<Arc<Mutex<ExerciseSession>>> {
+        self.sessions
+            .lock()
+            .await
+            .get(&session)
+            .map(|state| Arc::clone(&state.exercise))
+    }
+
+    async fn exercise_session_for_start(
+        &self,
+        session: GameSessionId,
+    ) -> Arc<Mutex<ExerciseSession>> {
+        let mut sessions = self.sessions.lock().await;
+        Arc::clone(&sessions.entry(session).or_default().exercise)
+    }
+
     pub(in crate::gameplay_transport) async fn forget(&self, session: GameSessionId) {
         self.sessions.lock().await.remove(&session);
     }
@@ -75,11 +99,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Option<bool> {
-        let sessions = self.states.training.sessions.lock().await;
-        let run = sessions
-            .get(&admitted.game_session_id)
-            .and_then(|state| state.exercise.as_ref());
-        match run {
+        let Some(exercise) = self
+            .states
+            .training
+            .exercise_session(admitted.game_session_id)
+            .await
+        else {
+            return Some(false);
+        };
+        match &exercise.lock().await.run {
             Some(run) => run.matches_session(admitted),
             None => Some(false),
         }

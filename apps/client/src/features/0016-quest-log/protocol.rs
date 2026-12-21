@@ -1,5 +1,7 @@
 use crate::play::{Outbox, Pushed};
-use oteryn_client_runtime::quest_log::{QuestLog, QuestState, QuestUpdate};
+use oteryn_client_runtime::quest_log::{
+    QuestLog, QuestLogQuery, QuestLogView, QuestState, QuestUpdate,
+};
 use oteryn_session::{AppliedDelta, Session, SessionError, SessionStream};
 
 pub(in crate::play) fn quest_log(pushed: &mut Pushed, delta: AppliedDelta<QuestLog>) {
@@ -28,6 +30,10 @@ impl Outbox {
         mailbox.quest_last_reply = None;
         mailbox.quest_last_automatic_reply = None;
         mailbox.quest_automatic_pending = false;
+        if mailbox.quest_legacy_lookup.take().is_some() {
+            mailbox.quest_pending = false;
+            mailbox.quest.pending_query = None;
+        }
         let panel = &mut mailbox.quest;
         panel.request_busy = false;
         panel.pinned.clear();
@@ -35,6 +41,7 @@ impl Outbox {
         panel.show_hidden = false;
         panel.tracker_selection = None;
         panel.pending_missions = None;
+        panel.mission_removals.clear();
         if matches!(
             &state.log.view,
             Some(oteryn_client_runtime::quest_log::QuestLogView::List(_))
@@ -48,7 +55,7 @@ impl Outbox {
     }
 
     pub(in crate::play) fn quest_result(&self, result: &oteryn_session::GatedCommandResult) {
-        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        let mailbox = &mut *crate::play::mailbox::lock(&self.0);
         let automatic = std::mem::take(&mut mailbox.quest_automatic_pending);
         if std::mem::take(&mut mailbox.quest_pending) {
             let acknowledged_at = std::time::Instant::now();
@@ -56,6 +63,46 @@ impl Outbox {
             if automatic {
                 mailbox.quest_last_automatic_reply = Some(acknowledged_at);
             }
+        }
+        if automatic
+            && matches!(
+                mailbox.quest.pending_query,
+                Some(QuestLogQuery::Quest { .. } | QuestLogQuery::List)
+            )
+            && let Some(lookup) = mailbox.quest_legacy_lookup.as_mut()
+        {
+            if result.status == oteryn_client_runtime::CommandStatus::Accepted
+                && result.payload.is_empty()
+            {
+                lookup.reply_after = Some(result.server_sequence);
+                mailbox.quest_pending = true;
+            } else {
+                mailbox.quest.pending_query = None;
+                if !lookup.detail_complete {
+                    // Empty refusals include rate limits. Retry the legacy detail
+                    // once the normal acknowledged query window has drained.
+                    mailbox.quest_legacy_lookup = None;
+                } else if result.status == oteryn_client_runtime::CommandStatus::Rejected
+                    && result.payload.is_empty()
+                {
+                    lookup.restore_refusals = lookup.restore_refusals.saturating_add(1);
+                    if lookup.restore == Some(QuestLogQuery::List) && lookup.restore_refusals >= 2 {
+                        lookup.restore = None;
+                    }
+                } else {
+                    lookup.restore = None;
+                }
+            }
+            return;
+        }
+        if !automatic
+            && result.status == oteryn_client_runtime::CommandStatus::Accepted
+            && matches!(
+                mailbox.quest.pending_query,
+                Some(QuestLogQuery::Quest { .. } | QuestLogQuery::List)
+            )
+        {
+            mailbox.quest_legacy_lookup = None;
         }
         let panel = &mut mailbox.quest;
         if panel.pending_missions.is_some() {
@@ -69,6 +116,15 @@ impl Outbox {
                 panel
                     .tracker
                     .mission_cap_reached(usize::try_from(cap).unwrap_or(usize::MAX));
+                return;
+            }
+            if result.status == oteryn_client_runtime::CommandStatus::Rejected
+                && result.payload.is_empty()
+                && !panel.mission_removals.is_empty()
+            {
+                // Command 6318 shares the journal window. Keep the complete
+                // replacement staged and retry after the acknowledged window.
+                panel.pending_missions = None;
                 return;
             }
             if let Err(refusal) = panel.state.record_result(result.status, &result.payload) {
@@ -99,6 +155,11 @@ impl Outbox {
                 (oteryn_client_runtime::CommandStatus::Accepted, Ok(pairs)) => panel
                     .tracker
                     .observe_candidate(quest_index, pairs.first().copied()),
+                (oteryn_client_runtime::CommandStatus::Rejected, _)
+                    if automatic && result.payload.is_empty() =>
+                {
+                    panel.tracker.defer_to_legacy_lookup(quest_index);
+                }
                 _ => panel.tracker.lookup_rejected(quest_index),
             }
             return;
@@ -116,10 +177,27 @@ impl Outbox {
                         view: Some(oteryn_client_runtime::quest_log::QuestLogView::List(list)),
                         tracked,
                     }) if tracked.is_empty() => {
+                        let mut retired = false;
+                        if automatic
+                            && let Some(lookup) = mailbox.quest_legacy_lookup.as_mut()
+                            && lookup.restore_refusals == 2
+                            && let Some(QuestLogQuery::Quest { quest_index }) = lookup.restore
+                        {
+                            lookup.restore_refusals = 0;
+                            if !list.iter().any(|entry| entry.quest_index == quest_index) {
+                                lookup.restore = None;
+                                retired = true;
+                            }
+                        }
                         let panel = &mut mailbox.quest;
                         #[cfg(any(bevy_shell, test))]
                         let prior = before_list(panel);
                         panel.tracker.observe(&list);
+                        if retired {
+                            panel.state.log.view = Some(QuestLogView::List(list.clone()));
+                            panel.tracker_selection = None;
+                            panel.mission = None;
+                        }
                         panel.state.list = list;
                         panel.tracker.confirm_state(&panel.state);
                         if !automatic {
@@ -205,9 +283,62 @@ pub(in crate::play) fn reduce(
         let prior = matches!(&delta, QuestUpdate::Delta(_))
             .then(|| before_list(panel))
             .flatten();
+        let foreground = mailbox
+            .quest_legacy_lookup
+            .as_ref()
+            .map(|_| (panel.state.log.view.clone(), panel.state.refusal));
         if let Err(refusal) = panel.state.apply_update(&delta) {
             panel.state.refusal = Some(refusal);
             continue;
+        }
+        if let QuestUpdate::Snapshot(_) = &delta {
+            if mailbox.quest_legacy_lookup.take().is_some() {
+                mailbox.quest_pending = false;
+                panel.pending_query = None;
+            }
+        } else if let QuestUpdate::Delta(delta) = &delta
+            && let Some(lookup) = mailbox.quest_legacy_lookup.as_mut()
+        {
+            let after_reply = lookup
+                .reply_after
+                .is_some_and(|seq| delta.server_sequence > seq)
+                && panel.state.revision == Some(delta.new_revision);
+            let view = &panel.state.log.view;
+            let restored = after_reply
+                && lookup.detail_complete
+                && match (&lookup.restore, view) {
+                    (Some(QuestLogQuery::List), Some(QuestLogView::List(_))) => true,
+                    (
+                        Some(QuestLogQuery::Quest { quest_index }),
+                        Some(QuestLogView::Line(line)),
+                    ) => *quest_index == line.quest_index,
+                    _ => false,
+                };
+            if restored {
+                mailbox.quest_legacy_lookup = None;
+                mailbox.quest_pending = false;
+                panel.pending_query = None;
+            } else if let Some(QuestLogView::Line(line)) = view
+                && line.quest_index == lookup.index
+            {
+                if (after_reply || lookup.detail_complete)
+                    && panel.state.revision == Some(delta.new_revision)
+                {
+                    panel.tracker.observe_quest_detail(line);
+                }
+                if after_reply && !lookup.detail_complete {
+                    lookup.detail_complete = true;
+                    lookup.reply_after = None;
+                    mailbox.quest_pending = false;
+                    panel.pending_query = None;
+                }
+                if let Some((view, refusal)) = foreground {
+                    panel.state.log.view = view;
+                    panel.state.refusal = refusal;
+                }
+            }
+        } else if let Some(QuestLogView::Line(line)) = &panel.state.log.view {
+            panel.tracker.observe_quest_detail(line);
         }
         #[cfg(any(bevy_shell, test))]
         if let Some(prior) = prior {
@@ -218,11 +349,20 @@ pub(in crate::play) fn reduce(
         if matches!(&delta, QuestUpdate::Snapshot(_)) {
             panel.tracker.reconcile();
             panel.pending_missions = None;
+            panel.mission_removals.clear();
         }
         if panel.pending_missions.as_ref().is_some_and(|expected| {
             panel.confirmed_missions().eq(expected.iter().copied())
         }) {
             panel.pending_missions = None;
+            panel.mission_removals.clear();
+        } else if !panel.mission_removals.is_empty() {
+            let confirmed = panel
+                .confirmed_missions()
+                .collect::<std::collections::BTreeSet<_>>();
+            panel
+                .mission_removals
+                .retain(|pair| confirmed.contains(pair));
         }
         if matches!(
             &panel.state.log.view,

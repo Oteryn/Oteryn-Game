@@ -1,5 +1,8 @@
 //! Authoritative depot browser state and whole-stack input.
+#[path = "../0627-cross-town-depot/protocol.rs"]
+mod cross_town;
 mod input;
+pub use cross_town::uses_cross_town;
 pub use input::open_key;
 pub use oteryn_client_runtime::depot::{
     ContainerViewOutcome, DepotAction, DepotIntent, DepotOutcome, DepotReply, ItemEntry,

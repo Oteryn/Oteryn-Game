@@ -422,7 +422,11 @@ maximum and at the maximum plus one.
 
 **Source.** The family is `Spawn.Source` under `content/world/spawns/` (index plus shards, frame
 `global-target-2026-09-27`): per record `declaration.identity.key`, `centre` and `points`
-(`cell`, `creature`, `direction`, `respawn_ms`), positions in the project frame (legacy `z`).
+(`cell`, `creature`, `direction`, `respawn_ms`, and optional `owner` and `weight`).
+Positions use the project frame (legacy `z`). `owner: "World"` admits a world placement even
+when the creature has encounter roles. `owner: "Encounter"` delegates placement to the encounter
+runtime. Where the owner is omitted, the compiler uses the creature's encounter binding.
+The owner field is consumed at compile time.
 `tools/world-bundle-compiler/convert_spawns.py` writes it from the pinned Canary
 `otservbr-monster.xml` (rev `47dfd51f`, 51,896 sources, 83,286 points): the creature key is
 `oteryn:creature.<name as lowercase, non-alphanumerics to "_">`, the direction defaults to north,
@@ -433,9 +437,10 @@ and `respawn_ms` is the spawn time times 1,000. The compiler also reads the Crea
 cell can admit it; every other point is left out and listed with its reason in the `parity` and
 `compile` output (`spawns.dropped`, `spawns.dropped_by_reason`). In this order:
 
-1. `UnboundCreature`: no admitted creature definition has the key.
-2. `Boss`: a `bosstiary` block or `reward_boss`; BOSS-RAID-0's, never realized by a spawn.
-3. `EncounterBound`: the definition has a non-empty `profile.encounters` (Encounter-bound, E3).
+1. `EncounterBound`: the point is encounter-owned.
+2. `UnboundCreature`: no admitted creature definition has the key.
+3. Boss scheduling (§15): a world-owned boss requires a policy. The pinned Koshei source admits
+   its exact 15-second ordinary respawn.
 4. The cell, from compile-time facts: `OutsideWorld`, `NoTile`, `UnclassifiedTerrain` (a ground
    record not classified yet; `compile` stops on it before), `NoGround` (no Terrain-routed ground
    on the tile), `NotWalkable`, `ProtectionZone` (tile flag bit 0, OTBM `PROTECTIONZONE`),
@@ -618,7 +623,7 @@ boss as an ordinary creature; the bundle identity requires runtime compatibility
 In `Spawn.Source` authoring each activated boss point has exactly one `boss_policy`, encoded
 as `{"respawn":{"min_s":... ,"max_s":...}}` or
 `{"at_reset":{"chance":{"numerator":...,"denominator":...}}}`. `respawn_ms` is omitted
-for a boss. A policy on an ordinary or encounter-bound creature is invalid. Legacy boss points
+for a boss. A boss policy requires a world-owned boss point. Legacy boss points
 without policy are retained as held evidence outside active spawn shards; an active boss point
 without policy fails compilation.
 Scheduling provenance lives on the source declaration, outside the runtime payload.
@@ -637,6 +642,23 @@ default with `CHOSEN_OTERYN_APPROXIMATION` provenance.
 claims, including bosses subsequently killed. Occupancy may delay realization of
 a committed claim. It adds no wire payload or Platform authority.
 
+### Weighted ordinary spawn points (runtime compatibility 5)
+
+An ordinary `Spawn.Source` point may declare a positive u32 `weight`. If an admitted point
+has a weight, the admitted ordinary points at its position within the same source form one
+spawn cell. The compiler gives any omitted weight in that cell a value of 1. The first entry
+supplies the cell's order and the last supplies its respawn delay. A weighted cell requires
+at least two distinct creature choices. Boss policies do not take weights.
+
+A weighted point writes zero in the delay field, tag byte 3, then its ordinary `respawn_ms`
+and its weight as canonical varints. The compiler adds `weighted-spawns-v1` and raises the
+minimum runtime compatibility to at least 5 when it emits a weighted table. The spawn frame
+counts encoded entries, while the Channel uses one live slot and timer per weighted cell.
+
+The Channel selects one creature at activation and at each respawn deadline. The selection
+uses the runtime scope and scope generation together with the source and cell ordinals and
+the deadline. Retrying the same deadline keeps the selection stable.
+
 ## 16. Format v6 (C20d-W23)
 
 Version 6 carries each area's `town_id` (the source engine town id or null),
@@ -644,7 +666,8 @@ Version 6 carries each area's `town_id` (the source engine town id or null),
 a positive unique town id and a temple; other areas carry neither. The catalogue
 retains the 19 hometowns admitted by the city content and the default starter
 town from the committed OTBM town sample. Runtime compatibility
-version is 4; the reader rejects earlier bundle formats. The frame layout stays
+version 4 introduced this area payload. Weighted spawn points also require runtime compatibility
+5 as described above. The reader rejects earlier bundle formats and the frame layout stays
 the same. Regenerate bytes and pins with the compiler; never relabel old bytes.
 
 The table's `default_town` is resolved from the reviewed pin's `entry_start`

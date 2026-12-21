@@ -314,6 +314,23 @@ impl SessionVisibility {
         self.published
     }
 
+    /// Detect committed movement of actors already published to this viewer.
+    pub(crate) fn has_actor_movement(&self, update: &VisibilityUpdate) -> bool {
+        let VisibilityUpdate::Delta(delta) = update else {
+            return false;
+        };
+        self.published
+            .is_some_and(|(_, position)| position != delta.actor_position)
+            || delta.leave.iter().any(|entity| self.shows(*entity))
+            || delta.update.iter().any(|current| {
+                self.shows(current.entity)
+                    && self
+                        .entities
+                        .get(&current.entity.identity)
+                        .is_some_and(|prior| prior.position != current.position)
+            })
+    }
+
     /// Reuse published names for exact incarnations and defer actors without a name.
     pub(crate) fn defer_unnamed_actors(&self, channel: &mut ChannelEntities) {
         channel.entities.retain_mut(|entity| {
