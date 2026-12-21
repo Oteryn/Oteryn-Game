@@ -4,11 +4,11 @@
 task_id: OTV2-20261221-quest-content-modules
 title: Make an ordinary Quest a data-only change
 mode: IMPLEMENT
-status: planning
+status: implementing
 repository: Oteryn/Oteryn-Game
 base_branch: staging
 branch: claude/happy-davinci-ijz3wy-qmod
-issue: null
+issue: 1622
 pr: null
 base_sha: f807b679a4a6cdae64dd37fcef5c09265601fc8d
 head_sha: null
