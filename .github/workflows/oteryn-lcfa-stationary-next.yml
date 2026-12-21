@@ -1,4 +1,4 @@
-name: Oteryn cold chat-speaker holder profile and conditional qualification
+name: Oteryn chat admission diagnostic on alternate Game build
 on:
   push:
     branches: [capacity-session-origin-live-20261221]
@@ -19,8 +19,8 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: b08b9ca60838a1d575ef98b25da9696bd1e5dfd4
-      APPROVED_PREDECESSOR_TREE: f01aaf18c117e6ecb501ae26304b5f52d98a9f14
+      APPROVED_PREDECESSOR: e287cef552ffc48d519c64ea62a898b988975b54
+      APPROVED_PREDECESSOR_TREE: fbff1ac43ff84020a361200d38324e00bb795f57
       GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       GAME_FIX_TREE: 45cada3c439d6874d394a63bcde9bff3a8ac4236
@@ -52,8 +52,6 @@ jobs:
       FULL_STACK_PREBUILT: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - name: Record monotonic job start
-        run: awk '{ print "HOLDER_PROFILE_JOB_START=" int($1) }' /proc/uptime >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -170,13 +168,43 @@ jobs:
           run-id: "50648438774"
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/lcfa-images
+      - name: Verify the exact archive and prepare diagnostic-only launchers
+        run: |
+          set -euo pipefail
+          echo "c077e9b3acca2d3ed4e368d6c818fd5fc7d87ec7ac37ce0452015e09e351e447  $RUNNER_TEMP/lcfa-images/full-stack-images.tar.zst" | sha256sum --strict -c
+          test "$(git rev-parse HEAD:tools/qualification/capacity/build_lcfa_overlay.sh)" = 222d6b2c1f20c09e84109d2276bb7257a26e0343
+          test "$(git rev-parse HEAD:tools/qualification/capacity/run_lcfa_smoke_then_hold.sh)" = 824ce01621d48f12d32dedb77e96ae490c323e39
+          alt="$RUNNER_TEMP/lcfa-alt-scripts"
+          mkdir -m 700 -- "$alt"
+          cp -a tools/qualification/capacity/. "$alt/"
+          python3 - "$alt" <<'PY'
+          import sys
+          from pathlib import Path
+          alt = Path(sys.argv[1])
+          helper = alt / "build_lcfa_overlay.sh"
+          original = "dst.write_bytes(raw.replace(needle, needle.replace(b\"--jobs 2\", b\"--jobs 1\")))"
+          replacement = "dst.write_bytes(raw.replace(needle, b\"\\nRUN CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_LTO=off cargo build --locked --release --jobs 1 -p oteryn-game-server --bins\\n\"))"
+          text = helper.read_text()
+          if text.count(original) != 1:
+              raise SystemExit("unexpected serial build launcher")
+          helper.write_text(text.replace(original, replacement))
+          runner = alt / "run_lcfa_smoke_then_hold.sh"
+          marker = "\nrun_case diagnostic-ten\n"
+          text = runner.read_text()
+          if text.count(marker) != 1:
+              raise SystemExit("unexpected diagnostic launcher")
+          decision = "printf '%s\\n' '{\"stationary_ten\":\"skipped_alternate_build_profile\",\"qualification\":false}' >\"$out/qualification-decision.json\""
+          runner.write_text(text.split(marker)[0] + "\n" + decision + marker)
+          PY
+          bash -n "$alt/build_lcfa_overlay.sh"
+          bash -n "$alt/run_lcfa_smoke_then_hold.sh"
       - name: Build the pinned headless client only
         working-directory: _stationary_client
         run: |
           set -euo pipefail
           rustup toolchain install 1.100.1 --profile minimal
           cargo +1.100.1 build --release --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
-      - name: Build patched Game only from exact source over verified assets
+      - name: Build alternate-profile Game from exact source over verified assets
         run: |
           set -euo pipefail
           docker_root=$(timeout 5 docker info --format '{{.DockerRootDir}}' 2>/dev/null || :)
@@ -197,7 +225,7 @@ jobs:
           (
             cd _gamefix
             GAME_FIX_PARENT="$GAME_CHAT_PARENT" \
-              bash "$GITHUB_WORKSPACE/tools/qualification/capacity/build_lcfa_overlay.sh" \
+              bash "$RUNNER_TEMP/lcfa-alt-scripts/build_lcfa_overlay.sh" \
               "$RUNNER_TEMP/lcfa-images/full-stack-images.tar.zst" "$GAME_FIX_SHA" \
               "${approved_product_paths[@]}"
           )
@@ -206,9 +234,10 @@ jobs:
             docker image inspect -f 'game_image={{.Id}}' "oteryn-full-stack-game:$GAME_FIX_SHA"
             docker image inspect -f 'platform_image={{.Id}}' "oteryn-full-stack-portal:$PLATFORM_SHA"
             printf 'diagnostic_client=%s\ndiagnostic_client_tree=%s\nqualification=false\n' "$CLIENT_SHA" "$CLIENT_TREE"
+            printf 'game_build_profile=release-opt1-lto-off-jobs1\nthroughput_measured=false\n'
             printf 'targeted_postgres_regression=not_run_by_this_workflow\n'
           } > "$RUNNER_TEMP/lcfa-stationary-report/build-provenance.txt"
-      - name: Profile all native admissions, qualify a fresh ten only after clean diagnosis
+      - name: Diagnose ten native admissions without qualification
         env:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           GAME_PLATFORM_REF: ${{ env.PLATFORM_SHA }}
@@ -216,12 +245,12 @@ jobs:
           CAPACITY_NATIVE_DIAGNOSTIC_ONLY: "1"
         run: |
           set -euo pipefail
-          bash tools/qualification/capacity/run_lcfa_smoke_then_hold.sh \
+          bash "$RUNNER_TEMP/lcfa-alt-scripts/run_lcfa_smoke_then_hold.sh" \
             "$RUNNER_TEMP/lcfa-stationary-report"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-chat-speaker-holder-profile
+          name: oteryn-chat-speaker-alt-profile-diagnostic
           path: |
             ${{ runner.temp }}/lcfa-stationary-report/build-provenance.txt
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/diagnostic-receipt.json
@@ -229,9 +258,5 @@ jobs:
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/game-event-counts.json
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/game-phases.txt
             ${{ runner.temp }}/lcfa-stationary-report/qualification-decision.json
-            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/receipt.json
-            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/lcfa-aggregate.txt
-            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/game-event-counts.json
-            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/game-phases.txt
           if-no-files-found: warn
           retention-days: 7
