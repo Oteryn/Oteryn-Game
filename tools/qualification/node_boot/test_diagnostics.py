@@ -16,7 +16,7 @@ from pathlib import Path
 from node_boot_test_support import read_runner, ready_log
 
 # The workflows run this file only; it carries the node boot tool tests with it.
-from test_provisioning_diagnostics import ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
+from test_provisioning_diagnostics import LogoutDiagnosticsTests, ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
 from test_node_boot_tools import (  # noqa: F401
     FailureSummaryTests,
     TimelineTests,

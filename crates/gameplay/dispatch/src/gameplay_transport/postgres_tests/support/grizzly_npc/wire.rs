@@ -3,7 +3,11 @@ use tokio::io::AsyncWriteExt;
 
 use crate::foundation::{MessageType, decode_wire_envelope};
 
-use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
+use crate::gameplay_transport::connection::{
+    AFTER_COMMAND_INPUT_GUARDS, ConnectionEnd, IDLE_LIVENESS, serve_admitted,
+};
+use tokio::sync::Notify;
 
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 
@@ -168,7 +172,39 @@ pub(super) async fn talk_refused_with_parked_confirmation(
         npc,
         commands,
         Some(NpcIntentDisposition::Rejected),
-        Some(*command_id),
+        Some(ConfirmationBlock::ParkLane(*command_id)),
+        None,
+    )
+    .await
+}
+
+#[derive(Clone, Copy)]
+enum ConfirmationBlock {
+    ParkLane(u64),
+    Hold { command_id: u64, exhaust: bool },
+}
+
+pub(super) async fn talk_with_busy_holder(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+    exhaust: bool,
+) -> TestResult {
+    let commands = if exhaust {
+        [(1, "hi"), (2, "yes"), (3, "yes")]
+    } else {
+        [(1, "hi"), (2, "yes"), (3, "hi")]
+    };
+    conversation(
+        owner,
+        admitted,
+        npc,
+        &commands,
+        Some(NpcIntentDisposition::Ok),
+        Some(ConfirmationBlock::Hold {
+            command_id: 2,
+            exhaust,
+        }),
         None,
     )
     .await
@@ -189,7 +225,7 @@ async fn conversation(
     npc: EntityRef,
     commands: &[(u64, &str)],
     expected_last: Option<NpcIntentDisposition>,
-    park_before: Option<u64>,
+    block: Option<ConfirmationBlock>,
     expected_reply: Option<&str>,
 ) -> TestResult {
     let fresh = commands
@@ -205,10 +241,26 @@ async fn conversation(
         .checked_sub(std::time::Duration::from_secs(2))
         .ok_or("clock")?;
     let before = *admitted;
-    let parked_lane = park_before.map(|id| (id, owner.spell_lane.clone()));
+    let parked_lane = match block {
+        Some(ConfirmationBlock::ParkLane(id)) => Some((id, owner.spell_lane.clone())),
+        _ => None,
+    };
+    let holder_test = matches!(block, Some(ConfirmationBlock::Hold { .. }));
+    let gate = Arc::new((Notify::new(), Notify::new()));
+    let queued = Arc::new(Notify::new());
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
-        let ended = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
+        let serve = serve_admitted(&mut server, before, owner, IDLE_LIVENESS);
+        let ended = if holder_test {
+            AFTER_COMMAND_INPUT_GUARDS
+                .scope(
+                    Arc::clone(&gate),
+                    HOLDER_TICKET_REGISTERED.scope(Arc::clone(&queued), serve),
+                )
+                .await
+        } else {
+            serve.await
+        };
         drop(server);
         ended
     };
@@ -251,6 +303,28 @@ async fn conversation(
             )
             .map_err(debug)?;
             write_frame(&mut client, &frame).await?;
+            let mut holder = None;
+            let mut exhaust = false;
+            if holder_test {
+                gate.0.notified().await;
+                if let Some(ConfirmationBlock::Hold {
+                    command_id: target,
+                    exhaust: held_until_reply,
+                }) = block
+                    && *command_id == target
+                {
+                    owner.root.await_ready().await?;
+                    holder = Some(owner.root.issue_ready_semantic_pass().await?);
+                    exhaust = held_until_reply;
+                }
+                gate.1.notify_one();
+                if holder.is_some() {
+                    queued.notified().await;
+                    if !exhaust && let Some(held) = holder.take() {
+                        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    }
+                }
+            }
             let mut result_received = false;
             let mut lines = None;
             loop {
@@ -268,7 +342,9 @@ async fn conversation(
                 if envelope.message_type() == MessageType::CommandResult {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     assert_eq!(result.command_id, *command_id);
-                    let expected = if last {
+                    let expected = if exhaust {
+                        NpcIntentDisposition::RateLimited
+                    } else if last {
                         expected_last.ok_or("unknown command was sequenced")?
                     } else {
                         NpcIntentDisposition::Ok
@@ -290,6 +366,9 @@ async fn conversation(
                         expected,
                         "{command_id}: {text}"
                     );
+                    if let Some(held) = holder.take() {
+                        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    }
                     result_received = true;
                 } else if expected_reply.is_some()
                     && envelope.message_type() == MessageType::StateDelta

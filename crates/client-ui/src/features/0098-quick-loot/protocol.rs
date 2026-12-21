@@ -113,13 +113,19 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
             wire.fallback_to_main = *fallback;
         }
     }
-    // A visible item travels as a session target handle on command 6253 once negotiated;
-    // every other action keeps the UUID grammar of command 114.
+    // Command 6253 carries negotiated item handles and implicit Gold Pouch assignments.
     let command = match action {
         Action::Item(_) if panel.handles_selected => crate::quick_loot_target_handles::request(
             crate::quick_loot_v2::target_version(panel),
             &wire,
         ),
+        Action::Destination {
+            recipient: QuickLootRecipient::GoldPouch,
+            id: None,
+            ..
+        } if panel.v2_selected && panel.handles_selected => {
+            crate::quick_loot_target_handles::request(QuickLootTargetVersion::V2, &wire)
+        }
         Action::Item(handle) => encode_quick_loot_view_request(&wire, handle).map(command_114),
         _ => encode_quick_loot_request(&wire).map(command_114),
     };
@@ -148,6 +154,28 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
         response.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     );
+    if accepted
+        && response.payload.is_empty()
+        && panel.v2_selected
+        && matches!(
+            action,
+            Action::Destination {
+                recipient: QuickLootRecipient::GoldPouch,
+                id: None,
+                ..
+            }
+        )
+        && let Action::Destination { category, .. } = &action
+    {
+        panel.destinations.retain(|previous| {
+            !matches!(previous, Action::Destination { category: previous, .. } if previous == category)
+        });
+        panel.destinations.push(action.clone());
+        panel.record_edit(action);
+        panel.destinations_refresh |= panel.destinations_selected;
+        panel.feedback = tr!("Confirmed by the server").into();
+        return false;
+    }
     if accepted && let Ok(result) = decode_quick_loot_result(&response.payload) {
         let looted = matches!(
             action,

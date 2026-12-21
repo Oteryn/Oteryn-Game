@@ -200,18 +200,42 @@ pub(super) async fn replay(
         return None;
     }
     let (fence, reference) = retained_bank_key(&command).ok().flatten()?;
-    match admission
-        .root
-        .reconcile_bank_robbery_return(
-            admission.character,
-            admission.holder,
-            fence,
-            reference,
-            intent.cloned(),
-        )
-        .await
-    {
-        Ok(Some(receipt)) => {
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let refusal = |error: crate::durability::DurabilityError| {
+        intent.map_or_else(held_bank_outcome, |input| {
+            super::NpcReadRefusal::Durability(error).reply(input, command, "bank_robbery_receipt")
+        })
+    };
+    if intent.is_some() {
+        match admission
+            .root
+            .bank_robbery_return_receipt_exists(reference, budget.deadline)
+            .await
+        {
+            Ok(false) => return None,
+            Ok(true) => {}
+            Err(error) => return Some(refusal(error)),
+        }
+    }
+    let result = budget
+        .retry_command_guard(async || {
+            super::npc_read_attempt(
+                admission
+                    .root
+                    .reconcile_bank_robbery_return(
+                        admission.character,
+                        admission.holder,
+                        fence,
+                        reference,
+                        intent.cloned(),
+                    )
+                    .await,
+                super::progression_read_error,
+            )
+        })
+        .await;
+    match result {
+        Ok(Ok(Some(receipt))) => {
             let intent = NpcTalkIntent {
                 npc_actor: receipt.npc,
                 text: String::new(),
@@ -235,8 +259,9 @@ pub(super) async fn replay(
             }
             Some(outcome)
         }
-        Ok(None) => None,
-        Err(CharacterProgressionError::Unavailable(_)) => Some(held_bank_outcome()),
-        Err(_) => Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
+        Ok(Ok(None)) => None,
+        Err(error) => Some(refusal(error)),
+        Ok(Err(CharacterProgressionError::Unavailable(_))) => Some(held_bank_outcome()),
+        Ok(Err(_)) => Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
     }
 }

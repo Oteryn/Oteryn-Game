@@ -95,3 +95,89 @@ fn fresh_quest_callback_admission_retries_busy_grizzly_lookup_postgres() -> Test
     }
     result
 }
+
+#[test]
+fn grizzly_input_probe_deadline_reports_join_unavailable() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| run(blocked_grizzly_join))
+}
+
+async fn blocked_grizzly_join(admin: String) -> TestResult {
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted_by};
+    use oteryn_protocol_oteryn::{FoundationProtocolError, decode_protocol_error};
+
+    let harness =
+        Harness::create_with_admission_seed(admin, "grizzly_probe_deadline", false, false).await?;
+    prepare_current_session(&harness).await?;
+    let seal = harness.recovery.seal_current().map_err(debug)?;
+    let authority = harness
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let deps = Dependencies::new()?;
+    let owner = deps.owner(&harness, &authority);
+    deps.initialize(&owner).await;
+
+    let mut blocker = harness.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_character_grizzly_boss_entries IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    let (mut server, mut client) = tokio::io::duplex(4096);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let serving = async {
+        let end = serve_admitted_by(
+            &mut server,
+            deps.admitted,
+            &owner,
+            IDLE_LIVENESS,
+            Some(deadline),
+        )
+        .await;
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+            "{end:?}"
+        );
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let blocked = async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_locks
+                  WHERE relation='game_character_grizzly_boss_entries'::regclass
+                    AND NOT granted AND mode='AccessShareLock')",
+            )
+            .fetch_one(&harness.pool)
+            .await?;
+            if waiting {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::try_join!(serving, blocked)
+    })
+    .await??;
+    let frame = tokio::time::timeout(
+        Duration::from_secs(2),
+        super::item_look_fixtures::read_frame(&mut client),
+    )
+    .await??;
+    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+    assert_eq!(envelope.message_type(), MessageType::ProtocolError);
+    assert_eq!(
+        decode_protocol_error(envelope.payload())
+            .map_err(debug)?
+            .error_code,
+        FoundationProtocolError::SessionJoinUnavailable.code(),
+    );
+    blocker.rollback().await?;
+    drop(owner);
+    drop(authority);
+    drop(seal);
+    harness.cleanup().await
+}
