@@ -203,7 +203,12 @@ class ClassARowWiringTests(unittest.TestCase):
         self.assertIn('.bind(clients.characters[index].as_slice())', prep)
         for row in ('client_row_w10.rs', 'full_row_w10.rs'):
             self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
-        self.assertIn('"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT")', RUN_TEXT)
+        bootstrap = re.search(r'^  BOOTSTRAP_ACCOUNTS\+=\(([^\n]+)\)$', RUN_TEXT, re.MULTILINE)
+        self.assertIsNotNone(bootstrap)
+        self.assertIn(
+            '"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT"',
+            bootstrap.group(1),
+        )
         self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
 
 class KnobTests(unittest.TestCase):

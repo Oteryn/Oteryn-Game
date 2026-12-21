@@ -1,8 +1,10 @@
 """Fixtures for the node boot summary and timeline tools."""
 
+import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
